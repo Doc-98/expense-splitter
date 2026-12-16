@@ -129,3 +129,63 @@ expectations, etc.) — read that first, every session.
   clearly labeled as such) — those stay as they are; this rule is about
   what a *new*, unlabeled "how much did you spend" figure should default
   to when it isn't specified otherwise.
+
+## Orchestration with subagents
+
+The main session is the **orchestrator**: it understands the request, decides, talks with the user, splits the work
+and puts it back together. Executive work goes to the role subagents in `.claude/agents/`, each on the model that fits
+its job (the same files are Antigravity's role definitions, via `.agents/skills/spesa-roles`).
+
+| Subagent | Model | When |
+|---|---|---|
+| `architect` | opus | Plans spanning several areas, briefs (`docs/brief/`), checks against conventions |
+| `designer` | opus | 2–3 mockup variants from the design system; the user picks |
+| `frontend` | sonnet | React pages/components, `src/lib` logic, styles, Vitest |
+| `backend` | sonnet | Supabase migrations, `schema.sql`, RLS, RPCs (never touches the live DB) |
+| `tester` | sonnet | Black-box tests from the brief only, never the implementation |
+| `visual-qa` | sonnet | Read-only check in the running app: 5 widths × 2 themes + 2 screenshots |
+| `reviewer` | sonnet | Read-only review of the diff + consistency on touched screens |
+| `consistency` | sonnet | Periodic sweeps of a whole area (not per PR) |
+| `domain-research` | sonnet | How other products/standards handle money questions (settlement, FX, bank formats) |
+| `docs` | haiku | README sections, `WHATS_NEW`, design-system mirror, from the diff |
+
+**How work is sized**
+
+1. **Small fix** (a text, a colour, an obvious bug): the main session does it directly, no subagents.
+2. **Medium** (one area, small UI change): main session + one of `frontend`/`backend` → `reviewer`.
+3. **Exploration and mockups:** stay in the main session with the user; `designer` prepares variants, the user chooses.
+4. **Large:** `architect` (plan + brief) → `frontend` and `backend` in parallel (or one side handed to Antigravity
+   with `/brief`) → black-box tests by the other agent (`/blackbox-test`) → `visual-qa` → `docs` → one `reviewer` pass
+   (or `/cross-review` from the other agent) → main session fixes, commits, reports.
+5. **Money and domain-heavy areas** (settlement, currencies, bank import, subscriptions): `domain-research` first, then
+   `architect`.
+
+A subagent brief stands on its own (the subagent doesn't see this conversation): goal, the user's decisions, files and
+README sections to read, constraints, what to return and how to verify — and asks for a short report (4–5 lines where
+that's enough). Only the main session commits and pushes; two subagents never edit the same files at the same time; a
+subagent that hits an ambiguous rule reports it instead of guessing, and the main session asks the user.
+
+## Parallel work with Antigravity
+
+Claude and Antigravity share `README.md`, `AGENTS.md`, this file's product conventions, the design system and the role
+definitions in `.claude/agents/`. Antigravity also reads `GEMINI.md` and `.agents/skills/`.
+
+- **Separate folders and ports:** Antigravity works in the main checkout `expense-splitter/`, dev server on `5174`;
+  Claude works in `.claude/worktrees/*`, dev server on `5173`. Never check out a branch that the other agent has
+  checked out — read it via `origin/<branch>` or a detached HEAD.
+- **One live Supabase project:** when running the app, each agent signs in only with its own test account
+  (`SPESA_TEST_EMAIL` / `SPESA_TEST_PASSWORD` in the folder's untracked `.env.test.local`, created by the user) and
+  changes data only inside its own test group.
+- **Live coordination:** the pinned issue **"Work in progress" (#74)** lists who's on which branch, the feature, its
+  brief and the claimed shared files (`src/App.jsx`, `src/styles/tokens.css`, `WHATS_NEW`, `supabase/schema.sql`).
+  Read it before starting work and update it when starting, when ready for tests, and when done. Check it before
+  creating a migration so two branches don't race on `schema.sql`.
+- **Cross-testing on the same branch:** the implementer comments `ready for tests: <branch>` on #74 and pushes nothing
+  more until `tests landed: <branch>` appears. The tester reads only the brief and commits only
+  `*.spec-blackbox.test.*` files. Before (or right after) merge, their unique cases are folded into the canonical test
+  file and the temporary file is deleted — no test files named after batches or dates.
+- **Cross-review:** big or sensitive work (settlement/split maths, RLS/privacy, bank import, AI categorization,
+  migrations) is reviewed by the agent that didn't write it.
+- **Skills for this workflow** (in `.claude/skills/`): `/brief <feature>` hands a feature to Antigravity,
+  `/blackbox-test <branch>` writes independent tests for Antigravity's work, `/cross-review <PR|branch>` gives a second
+  review, `/second-opinion <question>` gets both agents' independent answers and compares them.
