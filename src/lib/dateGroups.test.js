@@ -10,7 +10,9 @@ describe('groupItemsByDate', () => {
   it('groups items into one month section per calendar month, in input order', () => {
     const items = [bill(2026, 8, 20, 'a'), bill(2026, 8, 5, 'b'), bill(2026, 7, 30, 'c')]
     const groups = groupItemsByDate(items)
-    expect(groups.map((g) => g.label)).toEqual(['September 2026', 'August 2026'])
+    const fmtMonth = (y, m, d) =>
+      new Date(y, m, d, 12, 0).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+    expect(groups.map((g) => g.label)).toEqual([fmtMonth(2026, 8, 20), fmtMonth(2026, 7, 30)])
   })
 
   it('splits a month into one day section per calendar day, in input order', () => {
@@ -34,8 +36,12 @@ describe('groupItemsByDate', () => {
   it('labels each day with its short month, not a bare day number', () => {
     const items = [bill(2026, 8, 5, 'a'), bill(2026, 6, 31, 'b')]
     const groups = groupItemsByDate(items)
-    expect(groups[0].days[0].label).toBe('Sep 5')
-    expect(groups[1].days[0].label).toBe('Jul 31')
+    const fmtDay = (y, m, d) =>
+      new Date(y, m, d, 12, 0).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    expect(groups[0].days[0].label).toBe(fmtDay(2026, 8, 5))
+    expect(groups[1].days[0].label).toBe(fmtDay(2026, 6, 31))
+    expect(groups[0].days[0].label).not.toBe('5')
+    expect(groups[1].days[0].label).not.toBe('31')
   })
 
   it('starts a fresh day group at a month boundary even for adjacent days', () => {

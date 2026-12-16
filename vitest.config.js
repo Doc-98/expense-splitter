@@ -10,6 +10,10 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/testSetup.js'],
+    // Keep discovery strictly inside src/ so running tests from the main
+    // checkout never picks up Claude's parallel checkouts under
+    // .claude/worktrees/* (which would double test time and cross-contaminate).
+    include: ['src/**/*.{test,spec}.{js,jsx}'],
     // Reuses one jsdom instance per worker instead of spinning up a fresh
     // one per test file — vitest's own perf warning suggested this once
     // the suite passed 10 files, and it's a one-line change with no

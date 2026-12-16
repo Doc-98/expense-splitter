@@ -4,7 +4,9 @@ This file is operational guidance for how Claude Code should behave while
 working in this repo — it is not project documentation. `README.md` is the
 source of truth for how Spesa itself works and the conventions to follow
 when changing it (working conventions, migration policy, testing
-expectations, etc.) — read that first, every session.
+expectations, etc.) — scan its `## Contents` list and read only the sections
+relevant to your task rather than loading the whole file (testing cookbook:
+`docs/testing.md`).
 
 ## PR workflow
 

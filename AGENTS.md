@@ -4,9 +4,10 @@ Spesa is a PWA for splitting receipts and shared expenses: React 19 +
 Vite, Supabase, plain CSS. This file is the short version for any AI tool
 working in this repo; people can read it too.
 
-- **Read `README.md` first.** It is the source of truth for how the app
-  works and the conventions to follow (project structure, migrations,
-  testing).
+- **Use `README.md` as the source of truth** for how the app works and the
+  conventions to follow (project structure, migrations, testing). Scan its
+  `## Contents` list and read only the sections your task needs — don't load
+  the whole file. Testing patterns live in `docs/testing.md`.
 - **Read the design system before changing anything a person sees:**
   `docs/design-system/README.md` (the brand book), `tokens.json`, and the
   card for the component you're touching (`components/<Name>/README.md`).
