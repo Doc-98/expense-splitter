@@ -174,8 +174,10 @@ definitions in `.claude/agents/`. Antigravity also reads `GEMINI.md` and `.agent
   Claude works in `.claude/worktrees/*`, dev server on `5173`. Never check out a branch that the other agent has
   checked out — read it via `origin/<branch>` or a detached HEAD.
 - **One live Supabase project:** when running the app, each agent signs in only with its own test account
-  (`SPESA_TEST_EMAIL` / `SPESA_TEST_PASSWORD` in the folder's untracked `.env.test.local`, created by the user) and
-  changes data only inside its own test group.
+  and changes data only inside its own test group. Credentials (`SPESA_TEST_EMAIL` / `SPESA_TEST_PASSWORD`) live in
+  git-ignored files in the main checkout, never in the repo: Claude's in `expense-splitter/.claude/.env.test.local`
+  (a fixed path, since each worktree is a fresh folder: find it via `git worktree list`), Antigravity's in
+  `expense-splitter/.env.test.local`. Never print, commit or copy them elsewhere.
 - **Live coordination:** the pinned issue **"Work in progress" (#74)** lists who's on which branch, the feature, its
   brief and the claimed shared files (`src/App.jsx`, `src/styles/tokens.css`, `WHATS_NEW`, `supabase/schema.sql`).
   Read it before starting work and update it when starting, when ready for tests, and when done. Check it before

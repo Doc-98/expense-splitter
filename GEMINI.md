@@ -13,7 +13,8 @@ the role definitions in [`.claude/agents/`](.claude/agents/). Read only the docu
 - **Your local environment:** you work in the main checkout `expense-splitter/` (Claude works in
   `expense-splitter/.claude/worktrees/*`). Dev server: `npx vite --port 5174 --strictPort` (Claude uses `5173`).
   There's one Supabase project and it's **live**: when running the app, sign in only with Antigravity's test account
-  (credentials in your untracked `.env.test.local`: `SPESA_TEST_EMAIL` / `SPESA_TEST_PASSWORD`) and create, edit or
+  (credentials in the git-ignored `.env.test.local` at the root of your folder: `SPESA_TEST_EMAIL` /
+  `SPESA_TEST_PASSWORD`; never print or commit them; `.claude/.env.test.local` is Claude's, not yours) and create, edit or
   delete data only inside its own test group.
 - **Database changes:** only via a new `supabase/migrations/<UTC timestamp>_<name>.sql` plus the matching
   `supabase/schema.sql` change; never edit a published migration; RLS on every new table. Merged migrations apply to
