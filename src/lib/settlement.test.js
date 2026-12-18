@@ -159,5 +159,57 @@ describe('simplifyDebts', () => {
 
   it('ignores balances within a cent of zero (rounding noise)', () => {
     expect(simplifyDebts({ alice: 0.005, bob: -0.005 })).toEqual([])
+    expect(simplifyDebts({ alice: 0.004, bob: -0.004 })).toEqual([])
+    expect(simplifyDebts({ alice: 1e-10, bob: -1e-10 })).toEqual([])
+  })
+
+  it('settles an exact one-cent debt instead of dropping it as noise', () => {
+    expect(simplifyDebts({ alice: 0.01, bob: -0.01 })).toEqual([{ from: 'bob', to: 'alice', amount: 0.01 }])
+  })
+
+  it('includes a one-cent debtor alongside bigger ones', () => {
+    const transactions = simplifyDebts({ alice: 10.01, bob: -10, carol: -0.01 })
+    expect(transactions).toEqual([
+      { from: 'bob', to: 'alice', amount: 10 },
+      { from: 'carol', to: 'alice', amount: 0.01 },
+    ])
+  })
+
+  it('does not leave a final cent unpaid after a partial match', () => {
+    // Bob pays Alice 5.00 first; the 0.01 he still owes goes to Carol.
+    const transactions = simplifyDebts({ alice: 5, carol: 0.01, bob: -5.01 })
+    expect(transactions).toEqual([
+      { from: 'bob', to: 'alice', amount: 5 },
+      { from: 'bob', to: 'carol', amount: 0.01 },
+    ])
+  })
+
+  it('produces exact cent amounts from float-noisy balances', () => {
+    // 0.1 + 0.2 style noise, as balances summed in JS can carry.
+    const transactions = simplifyDebts({ alice: 0.1 + 0.2, bob: -(0.1 + 0.2) })
+    expect(transactions).toEqual([{ from: 'bob', to: 'alice', amount: 0.3 }])
+  })
+
+  it('pays out exactly what everyone owes, to the cent, across many people', () => {
+    const balances = { a: 33.34, b: 33.33, c: -22.22, d: -22.22, e: -22.23 }
+    const transactions = simplifyDebts(balances)
+    const net = {}
+    for (const t of transactions) {
+      net[t.from] = (net[t.from] || 0) - Math.round(t.amount * 100)
+      net[t.to] = (net[t.to] || 0) + Math.round(t.amount * 100)
+    }
+    for (const [id, amount] of Object.entries(balances)) {
+      expect(net[id]).toBe(Math.round(amount * 100))
+    }
+    expect(transactions.every((t) => Number.isInteger(Math.round(t.amount * 100)) && t.amount > 0)).toBe(true)
+  })
+
+  it('treats string amounts (numeric columns from the database) the same as numbers', () => {
+    expect(simplifyDebts({ alice: '12.50', bob: '-12.50' })).toEqual([{ from: 'bob', to: 'alice', amount: 12.5 }])
+  })
+
+  it('stops cleanly when credits and debts are off by a rounding cent', () => {
+    const transactions = simplifyDebts({ alice: 10, bob: -10.01 })
+    expect(transactions).toEqual([{ from: 'bob', to: 'alice', amount: 10 }])
   })
 })
