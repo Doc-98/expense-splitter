@@ -894,6 +894,32 @@ toggle got flipped back on somehow; turn it back off rather than trying
 to fix it from the repo side — there's nothing in this repo that
 controls it.
 
+#### Testing a migration locally
+
+Since a merged migration goes straight to the live database and there
+are no preview branches, a migration that touches RLS, triggers,
+`SECURITY DEFINER` functions or money logic gets checked on a throwaway
+local Postgres first. Production's own image, `supabase/postgres:17.6.1.155`,
+is about 1.7 GB on first pull. Only Docker is needed, no Supabase CLI:
+
+```bash
+bash supabase/tests/run-local.sh                  # fresh install of supabase/schema.sql
+bash supabase/tests/run-local.sh upgrade          # master's schema.sql + this branch's new migrations
+bash supabase/tests/run-local.sh base             # master's schema.sql alone (control run)
+```
+
+`upgrade` and `base` take an optional git ref in place of `origin/master`.
+For example, `upgrade a88c4c6~1` replays PR #80's migration on the schema it was written against.
+
+- **Seed data:** `supabase/tests/seed.sql` seeds a few users, two groups, a removed member and a guest.
+- **Cases:** `supabase/tests/cases.sh` holds the cases.
+  - Each case runs as the `authenticated` role, the way the app calls the database, inside a transaction that is rolled back.
+  - A new migration adds its cases there.
+  - A `base` run should fail those new cases, which proves they test the change.
+- **Result:** the script prints PASS/FAIL per case, exits non-zero on any failure, and removes its container.
+
+This complements `src/lib/schemaContract.test.js`, which only reads the SQL text and runs in CI. This script checks what the database actually does.
+
 ## Receipt scanning
 
 Every strategy runs entirely in the browser — nothing server-side to deploy.
