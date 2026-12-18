@@ -1,6 +1,7 @@
 import { Outlet, useMatch } from 'react-router-dom'
 import GroupView from './GroupView'
 import EmptyState from '../components/EmptyState'
+import ErrorBoundary from '../components/ErrorBoundary'
 import { ReceiptIcon } from '../components/icons'
 import { useMediaQuery } from '../lib/useMediaQuery'
 
@@ -24,7 +25,19 @@ export default function GroupSplit() {
   const billMatch = useMatch('/groups/:groupId/bills/:billId')
   const activeBillId = billMatch?.params.billId ?? null
 
-  if (!wide) return activeBillId ? <Outlet /> : <GroupView />
+  // On a phone the bill is the whole page, but it still gets its own error
+  // boundary keyed by bill, same as the wide layout's detail pane below:
+  // a crashing bill resets as soon as another bill opens, rather than
+  // waiting on App.jsx's page-level boundary.
+  if (!wide) {
+    return activeBillId ? (
+      <ErrorBoundary resetKey={activeBillId}>
+        <Outlet />
+      </ErrorBoundary>
+    ) : (
+      <GroupView />
+    )
+  }
 
   return (
     <div className="group-split">
@@ -39,8 +52,13 @@ export default function GroupSplit() {
         {activeBillId ? (
           // Keyed by bill, so switching bills starts the bill page fresh
           // (its own drafts and open rows) exactly as navigating between
-          // two separate bill pages always has.
-          <Outlet key={activeBillId} />
+          // two separate bill pages always has. Its own error boundary, so
+          // a bill that crashes while rendering only takes down this pane —
+          // the bill list beside it keeps working, and picking another
+          // bill (a new resetKey) clears the error.
+          <ErrorBoundary resetKey={activeBillId}>
+            <Outlet key={activeBillId} />
+          </ErrorBoundary>
         ) : (
           <div className="page">
             <EmptyState icon={ReceiptIcon} title="No bill open">

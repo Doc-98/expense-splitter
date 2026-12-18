@@ -197,20 +197,37 @@ export function computeDailyTotalsForUser(userId, { bills, items, itemShares, ca
   return daily
 }
 
+// A balance in whole cents. Exactly half a cent (or less) counts as
+// rounding dust, the same on either side of zero — Math.round alone would
+// turn +0.005 into a cent but -0.005 into nothing. The small epsilon also
+// absorbs float noise like 0.01 * 100 = 1.0000000000000002 or
+// 0.015 * 100 = 1.4999999999999998, so a balance stored with two decimals
+// always lands on the cent it says.
+function toCents(amount) {
+  const n = Number(amount) || 0
+  return Math.sign(n) * Math.round(Math.abs(n) * 100 - 1e-6)
+}
+
 // Greedy debt simplification: repeatedly match the biggest creditor with the
 // biggest debtor. Produces close to the minimum number of payments needed to
 // settle the whole group, instead of everyone paying everyone.
+//
+// Works in integer cents throughout, so there are no float thresholds to get
+// wrong: anyone owed or owing at least one cent takes part (an exact €0.01
+// debt is settled, not dropped as noise), sub-cent dust is ignored, and each
+// payment comes out as an exact number of cents.
 export function simplifyDebts(balances) {
   const creditors = []
   const debtors = []
 
   for (const [userId, amount] of Object.entries(balances)) {
-    if (amount > 0.01) creditors.push({ userId, amount })
-    else if (amount < -0.01) debtors.push({ userId, amount: -amount })
+    const cents = toCents(amount)
+    if (cents > 0) creditors.push({ userId, cents })
+    else if (cents < 0) debtors.push({ userId, cents: -cents })
   }
 
-  creditors.sort((a, b) => b.amount - a.amount)
-  debtors.sort((a, b) => b.amount - a.amount)
+  creditors.sort((a, b) => b.cents - a.cents)
+  debtors.sort((a, b) => b.cents - a.cents)
 
   const transactions = []
   let i = 0
@@ -219,17 +236,15 @@ export function simplifyDebts(balances) {
   while (i < debtors.length && j < creditors.length) {
     const debtor = debtors[i]
     const creditor = creditors[j]
-    const amount = round2(Math.min(debtor.amount, creditor.amount))
+    const cents = Math.min(debtor.cents, creditor.cents)
 
-    if (amount > 0) {
-      transactions.push({ from: debtor.userId, to: creditor.userId, amount })
-    }
+    transactions.push({ from: debtor.userId, to: creditor.userId, amount: cents / 100 })
 
-    debtor.amount = round2(debtor.amount - amount)
-    creditor.amount = round2(creditor.amount - amount)
+    debtor.cents -= cents
+    creditor.cents -= cents
 
-    if (debtor.amount <= 0.01) i++
-    if (creditor.amount <= 0.01) j++
+    if (debtor.cents === 0) i++
+    if (creditor.cents === 0) j++
   }
 
   return transactions

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupSubscriptionsSection from './GroupSubscriptionsSection'
-import { CurrencyProvider } from '../context/CurrencyContext'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 import { groupSubscriptionsCache } from '../lib/groupSubscriptionsCache'
 
 // Same vi.hoisted() reasoning as every other lib-function-mocked suite —

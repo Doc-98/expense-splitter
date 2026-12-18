@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { ThemeContext } from './ThemeContext'
 
-const ThemeContext = createContext(null)
 const STORAGE_KEY = 'spesa-theme'
 
 // The stored preference itself — 'light'/'dark' pin it, 'system' (the
@@ -68,9 +68,7 @@ export function ThemeProvider({ children }) {
     }
   }, [theme])
 
-  return <ThemeContext.Provider value={{ mode, theme, setMode }}>{children}</ThemeContext.Provider>
-}
+  const value = useMemo(() => ({ mode, theme, setMode }), [mode, theme])
 
-export function useTheme() {
-  return useContext(ThemeContext)
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }

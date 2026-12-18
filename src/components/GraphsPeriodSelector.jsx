@@ -7,7 +7,7 @@ import { isTypingTarget } from '../lib/isTypingTarget'
 // a useful span (7 points is either 7 near-identical daily dots or, rolled
 // up to weeks, a single one) — hence three tabs instead of four, and no
 // jump tiers (nothing here is ever more than 12 steps from where you are).
-export const GRAPH_TABS = [
+const GRAPH_TABS = [
   { id: 'month', label: 'This month' },
   { id: 'quad', label: 'Last 4 months' },
   { id: 'year', label: 'This year' },

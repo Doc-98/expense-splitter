@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { fetchAllGroupMembers } from '../lib/members'
@@ -212,22 +212,30 @@ export default function GroupStats() {
   const historyGapAffectsView =
     historyStatus !== 'complete' && Boolean(historyWindowStart) && !isViewCovered(granularity, offset, historyWindowStart)
 
-  const { start, end, label, yearLabel } = getPeriodRange(granularity, offset)
-  const { bills, items, itemShares } = filterByDateRange(rawBills, rawItems, rawShares, start, end)
-  const totals = computeSpendingTotals({ bills, items, itemShares })
-  const categoryTotals = computeCategoryTotals({ bills, items })
+  // Derived from the loaded data and the selected period, memoized so a
+  // re-render that changes neither (an error message, a share sheet
+  // opening) doesn't re-filter and re-total every bill in the group.
+  const period = useMemo(() => getPeriodRange(granularity, offset), [granularity, offset])
+  const { label, yearLabel } = period
+  const { bills, items, itemShares } = useMemo(
+    () => filterByDateRange(rawBills, rawItems, rawShares, period.start, period.end),
+    [rawBills, rawItems, rawShares, period]
+  )
+  const totals = useMemo(() => computeSpendingTotals({ bills, items, itemShares }), [bills, items, itemShares])
 
-  const billTotalById = totalsByBill(items)
-  const billTotals = bills.map((b) => ({
-    id: b.id,
-    title: b.title,
-    created_at: b.created_at,
-    paid_by: b.paid_by,
-    payers: b.payers,
-    total: billTotalById.get(b.id) || 0,
-  }))
+  const billTotals = useMemo(() => {
+    const billTotalById = totalsByBill(items)
+    return bills.map((b) => ({
+      id: b.id,
+      title: b.title,
+      created_at: b.created_at,
+      paid_by: b.paid_by,
+      payers: b.payers,
+      total: billTotalById.get(b.id) || 0,
+    }))
+  }, [bills, items])
 
-  const groupTotal = billTotals.reduce((sum, b) => sum + b.total, 0)
+  const groupTotal = useMemo(() => billTotals.reduce((sum, b) => sum + b.total, 0), [billTotals])
   const billCount = billTotals.length
   const avgBill = billCount ? groupTotal / billCount : 0
 
@@ -236,42 +244,49 @@ export default function GroupStats() {
   // simply doesn't appear in that view rather than showing something
   // meaningless.
   const canCompare = granularity !== 'all'
-  let overallComparison = null
-  let previousCategoryTotals = {}
-  if (canCompare) {
-    const previousRange = getPeriodRange(granularity, offset - 1)
-    const previousFiltered = filterByDateRange(rawBills, rawItems, rawShares, previousRange.start, previousRange.end)
-    const previousGroupTotal = previousFiltered.items.reduce((sum, it) => sum + Number(it.total_price), 0)
-    overallComparison = comparePeriods(groupTotal, previousGroupTotal)
-    previousCategoryTotals = computeCategoryTotals({ bills: previousFiltered.bills, items: previousFiltered.items })
-  }
+  const { overallComparison, categoryRows } = useMemo(() => {
+    const categoryTotals = computeCategoryTotals({ bills, items })
+    let comparison = null
+    let previousCategoryTotals = {}
+    if (canCompare) {
+      const previousRange = getPeriodRange(granularity, offset - 1)
+      const previousFiltered = filterByDateRange(rawBills, rawItems, rawShares, previousRange.start, previousRange.end)
+      const previousGroupTotal = previousFiltered.items.reduce((sum, it) => sum + Number(it.total_price), 0)
+      comparison = comparePeriods(groupTotal, previousGroupTotal)
+      previousCategoryTotals = computeCategoryTotals({ bills: previousFiltered.bills, items: previousFiltered.items })
+    }
 
-  const categoryRows = Object.entries(categoryTotals)
-    .map(([categoryId, amount]) => ({
-      id: categoryId,
-      name: categoryId === 'uncategorized' ? 'Uncategorized' : categories.find((c) => c.id === categoryId)?.name || 'Uncategorized',
-      color: categoryColor(categories.find((c) => c.id === categoryId)?.color),
-      amount,
-      comparison: canCompare ? comparePeriods(amount, previousCategoryTotals[categoryId] || 0) : null,
-    }))
-    .sort((a, b) => b.amount - a.amount)
+    const categoryById = new Map(categories.map((c) => [c.id, c]))
+    const rows = Object.entries(categoryTotals)
+      .map(([categoryId, amount]) => ({
+        id: categoryId,
+        name: categoryId === 'uncategorized' ? 'Uncategorized' : categoryById.get(categoryId)?.name || 'Uncategorized',
+        color: categoryColor(categoryById.get(categoryId)?.color),
+        amount,
+        comparison: canCompare ? comparePeriods(amount, previousCategoryTotals[categoryId] || 0) : null,
+      }))
+      .sort((a, b) => b.amount - a.amount)
+    return { overallComparison: comparison, categoryRows: rows }
+  }, [bills, items, canCompare, granularity, offset, rawBills, rawItems, rawShares, groupTotal, categories])
   const maxCategoryAmount = Math.max(1, ...categoryRows.map((c) => c.amount))
 
   // A month-by-month breakdown only makes sense when the view already spans
   // multiple months — showing it while already looking at a single week or
   // month would just be one lonely bar.
   const showMonthly = granularity === 'all' || granularity === 'year'
-  const monthly = {}
-  for (const b of billTotals) {
-    const key = monthKey(b.created_at)
-    monthly[key] = (monthly[key] || 0) + b.total
-  }
-  const monthlyRows = Object.entries(monthly).sort(([a], [b]) => (a > b ? -1 : 1))
+  const monthlyRows = useMemo(() => {
+    const monthly = {}
+    for (const b of billTotals) {
+      const key = monthKey(b.created_at)
+      monthly[key] = (monthly[key] || 0) + b.total
+    }
+    return Object.entries(monthly).sort(([a], [b]) => (a > b ? -1 : 1))
+  }, [billTotals])
   const maxMonthly = Math.max(1, ...monthlyRows.map(([, v]) => v))
 
-  const biggestBills = [...billTotals].sort((a, b) => b.total - a.total).slice(0, 5)
+  const biggestBills = useMemo(() => [...billTotals].sort((a, b) => b.total - a.total).slice(0, 5), [billTotals])
 
-  const peopleWithData = members.filter((m) => totals[m.id])
+  const peopleWithData = useMemo(() => members.filter((m) => totals[m.id]), [members, totals])
 
   // Feeds both the "Share as text" and "Download as PDF" recap options
   // (see ShareButton/PrintableGroupStatsRecap below) — one object, built

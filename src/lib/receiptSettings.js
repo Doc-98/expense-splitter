@@ -3,16 +3,18 @@
 // belongs to this person alone), and keeping it off the server means there's
 // nothing here for a self-hosted instance's owner to secure or leak.
 
+import { DEFAULT_MODELS, DEFAULT_OLLAMA_URL } from './aiClients'
+
 const STORAGE_KEY = 'spesa-receipt-settings'
 
 const DEFAULTS = {
   strategyId: 'spatial', // always-available, zero-config fallback
   geminiApiKey: '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: DEFAULT_MODELS.gemini,
   claudeApiKey: '',
-  claudeModel: 'claude-sonnet-5',
-  ollamaUrl: 'http://localhost:11434',
-  ollamaModel: 'qwen2.5vl',
+  claudeModel: DEFAULT_MODELS.claude,
+  ollamaUrl: DEFAULT_OLLAMA_URL,
+  ollamaModel: DEFAULT_MODELS.ollama,
   ocrLanguage: 'eng+ita',
   // Free-text, entirely optional — read by the bill-categorization wizard
   // (see billCategorization/classifyPrompt.js) alongside every title batch

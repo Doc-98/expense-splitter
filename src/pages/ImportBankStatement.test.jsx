@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ImportBankStatement from './ImportBankStatement'
-import { CurrencyProvider } from '../context/CurrencyContext'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 
 const { mockFrom, mockFetchAllRows, mockResolveClassifyStrategy, mockClassifyEntries, mockUpdateDraftReview } = vi.hoisted(
   () => ({

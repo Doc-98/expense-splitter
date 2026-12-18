@@ -1,8 +1,9 @@
 import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { AuthProvider, useAuth } from './context/AuthContext'
-import { ThemeProvider } from './context/ThemeContext'
-import { CurrencyProvider } from './context/CurrencyContext'
+import { AuthProvider } from './context/AuthProvider'
+import { useAuth } from './context/AuthContext'
+import { ThemeProvider } from './context/ThemeProvider'
+import { CurrencyProvider } from './context/CurrencyProvider'
 import AppHeader from './components/AppHeader'
 import BootSplash from './components/BootSplash'
 import InstallPrompt from './components/InstallPrompt'
@@ -10,23 +11,32 @@ import PwaUpdater from './components/PwaUpdater'
 import ErrorBoundary from './components/ErrorBoundary'
 import { PageSkeleton } from './components/Skeleton'
 import { savePendingRedirect, takePendingRedirect } from './lib/pendingRedirect'
+// The core of the app — signing in, the groups list, a group and its bills
+// (GroupSplit lays the bill out beside the list) — stays in the main bundle
+// so opening the app and moving between groups and bills never waits on a
+// download. Everything below it is lazy-loaded.
 import Login from './pages/Login'
 import ResetPassword from './pages/ResetPassword'
 import Groups from './pages/Groups'
 import GroupSplit from './pages/GroupSplit'
-import SettleUp from './pages/SettleUp'
-import History from './pages/History'
-import RecordPayment from './pages/RecordPayment'
 import BillView from './pages/BillView'
-import JoinGroup from './pages/JoinGroup'
-import ClaimGuest from './pages/ClaimGuest'
-import About from './pages/About'
-import Guide from './pages/Guide'
-import GroupSettings from './pages/GroupSettings'
-import GroupStats from './pages/GroupStats'
-import AccountStats from './pages/AccountStats'
-import ScanSettings from './pages/ScanSettings'
-import Settings from './pages/Settings'
+
+// Secondary pages: each its own chunk, fetched the first time someone opens
+// it (and precached by the service worker, so after the first visit it's
+// instant offline too). Keeps their code — and whatever only they import —
+// out of the main entry chunk every cold start has to download and parse.
+const SettleUp = lazy(() => import('./pages/SettleUp'))
+const History = lazy(() => import('./pages/History'))
+const RecordPayment = lazy(() => import('./pages/RecordPayment'))
+const JoinGroup = lazy(() => import('./pages/JoinGroup'))
+const ClaimGuest = lazy(() => import('./pages/ClaimGuest'))
+const About = lazy(() => import('./pages/About'))
+const Guide = lazy(() => import('./pages/Guide'))
+const GroupSettings = lazy(() => import('./pages/GroupSettings'))
+const GroupStats = lazy(() => import('./pages/GroupStats'))
+const AccountStats = lazy(() => import('./pages/AccountStats'))
+const ScanSettings = lazy(() => import('./pages/ScanSettings'))
+const Settings = lazy(() => import('./pages/Settings'))
 
 // A one-time-use flow for most people — kept out of the main bundle
 // entirely (same reasoning as lazy-loading Tesseract.js) so its code, and
@@ -58,10 +68,13 @@ function RequireAuth({ children }) {
     return <Navigate to="/login" replace />
   }
 
+  // The Suspense boundary sits inside RequireAuth, below the header, so a
+  // lazy page still downloading shows a page skeleton under the real
+  // header rather than blanking the whole screen.
   return (
     <>
       <AppHeader />
-      {children}
+      <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
     </>
   )
 }
@@ -117,16 +130,7 @@ function Shell() {
           <Route path="/about" element={<RequireAuth><About /></RequireAuth>} />
           <Route path="/guide" element={<RequireAuth><Guide /></RequireAuth>} />
           <Route path="/stats" element={<RequireAuth><AccountStats /></RequireAuth>} />
-          <Route
-            path="/stats/graphs"
-            element={
-              <RequireAuth>
-                <Suspense fallback={<PageSkeleton />}>
-                  <AccountGraphs />
-                </Suspense>
-              </RequireAuth>
-            }
-          />
+          <Route path="/stats/graphs" element={<RequireAuth><AccountGraphs /></RequireAuth>} />
           <Route path="/scan-settings" element={<RequireAuth><ScanSettings /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
           <Route path="/" element={<RequireAuth><Groups /></RequireAuth>} />
@@ -143,46 +147,10 @@ function Shell() {
           <Route path="/groups/:groupId/record-payment" element={<RequireAuth><RecordPayment /></RequireAuth>} />
           <Route path="/groups/:groupId/settings" element={<RequireAuth><GroupSettings /></RequireAuth>} />
           <Route path="/groups/:groupId/stats" element={<RequireAuth><GroupStats /></RequireAuth>} />
-          <Route
-            path="/groups/:groupId/stats/graphs"
-            element={
-              <RequireAuth>
-                <Suspense fallback={<PageSkeleton />}>
-                  <GroupGraphs />
-                </Suspense>
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/groups/:groupId/import"
-            element={
-              <RequireAuth>
-                <Suspense fallback={<PageSkeleton />}>
-                  <ImportBills />
-                </Suspense>
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/groups/:groupId/import-bank-statement"
-            element={
-              <RequireAuth>
-                <Suspense fallback={<PageSkeleton />}>
-                  <ImportBankStatement />
-                </Suspense>
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/groups/:groupId/categorize"
-            element={
-              <RequireAuth>
-                <Suspense fallback={<PageSkeleton />}>
-                  <CategorizeBills />
-                </Suspense>
-              </RequireAuth>
-            }
-          />
+          <Route path="/groups/:groupId/stats/graphs" element={<RequireAuth><GroupGraphs /></RequireAuth>} />
+          <Route path="/groups/:groupId/import" element={<RequireAuth><ImportBills /></RequireAuth>} />
+          <Route path="/groups/:groupId/import-bank-statement" element={<RequireAuth><ImportBankStatement /></RequireAuth>} />
+          <Route path="/groups/:groupId/categorize" element={<RequireAuth><CategorizeBills /></RequireAuth>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </ErrorBoundary>

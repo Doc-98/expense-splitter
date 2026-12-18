@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { classifyEntries, classifyEntryKey, classifyTitles, CLASSIFY_BATCH_SIZE } from './index'
+import { AiProviderError } from '../aiClients'
 
 const { mockClassify } = vi.hoisted(() => ({ mockClassify: vi.fn() }))
 vi.mock('../receiptSettings', () => ({ getReceiptSettings: () => ({ strategyId: 'claude' }) }))
@@ -43,5 +44,27 @@ describe('classifyTitles', () => {
     mockClassify.mockRejectedValueOnce(new Error('offline'))
     const results = await classifyTitles(['Coop'], ['Groceries'])
     expect(results.get('Coop')).toBe(null)
+  })
+
+  it('still answers null after a one-off server error (5xx)', async () => {
+    mockClassify.mockRejectedValueOnce(new AiProviderError('overloaded', { provider: 'Claude', status: 503 }))
+    const results = await classifyTitles(['Coop'], ['Groceries'])
+    expect(results.get('Coop')).toBe(null)
+  })
+})
+
+describe('errors that would fail every batch', () => {
+  it.each([401, 403, 404, 429])('stops the run and throws on a %i instead of returning empty answers', async (status) => {
+    const many = Array.from({ length: CLASSIFY_BATCH_SIZE * 2 }, (_, i) => `Shop ${i}`)
+    const fatal = new AiProviderError(`provider said ${status}`, { provider: 'Claude', status })
+    mockClassify.mockRejectedValueOnce(fatal).mockResolvedValue(['Groceries'])
+    await expect(classifyTitles(many, ['Groceries'])).rejects.toBe(fatal)
+    // Never went on to the second batch.
+    expect(mockClassify).toHaveBeenCalledTimes(1)
+  })
+
+  it('throws for bank-statement entries too', async () => {
+    mockClassify.mockRejectedValueOnce(new AiProviderError('bad key', { provider: 'Gemini', status: 401 }))
+    await expect(classifyEntries([entry('Coop')], ['Groceries'])).rejects.toThrow('bad key')
   })
 })

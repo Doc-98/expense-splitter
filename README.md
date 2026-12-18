@@ -155,7 +155,7 @@ expense-splitter/
 ├── src/
 │   ├── components/             # Reusable UI pieces, one per file — *.test.jsx colocated
 │   │                           #   right alongside whatever it tests, not a separate tests/ tree
-│   ├── context/                # App-wide React context: auth, theme, currency
+│   ├── context/                # App-wide React context: auth, theme, currency (FooContext.js: context + hook; FooProvider.jsx: the provider)
 │   ├── lib/                    # Pure logic and Supabase calls — no JSX in here at all
 │   │   ├── settlement.js       #   the balance/debt-simplification math (see above)
 │   │   ├── billCategorization/ #   AI-assisted category guessing: index.js picks a strategy,
@@ -164,7 +164,7 @@ expense-splitter/
 │   │   ├── bankStatementColumns/    #   reading bank-statement files, guessing their columns,
 │   │   └── receipt-parsing/         #   and reading a scanned/photographed receipt
 │   ├── pages/                  # One file per top-level route — see the <Route> table in App.jsx
-│   ├── App.jsx                 # The route table itself, plus top-level providers
+│   ├── App.jsx                 # The route table itself, plus top-level providers; secondary pages are React.lazy chunks
 │   ├── main.jsx                # Entry point — mounts <App>, nothing else
 │   ├── supabaseClient.js       # The one Supabase client instance, imported wherever it's needed
 │   ├── styles.css              # The app's CSS entry: the cascade-layer order plus one @import per file
@@ -222,7 +222,17 @@ what's configured in Scan Settings, and one `strategies/*.js` file per
 provider (Claude, Gemini, Ollama) implementing the same interface — so
 adding a fifth provider to any one of them, or a fifth AI-calling
 feature altogether, means adding a file in a known shape rather than
-inventing a new pattern.
+inventing a new pattern. The strategies build their own prompts and parse
+their own answers, but none of them calls `fetch` itself: the HTTP side —
+headers, the default model per provider (`DEFAULT_MODELS`, also what
+`receiptSettings.js` falls back to), a timeout on every call (a minute by
+default, longer for a whole bank statement or a local Ollama model) and
+person-readable errors — lives once in `src/lib/aiClients.js`
+(`callClaude`/`callGemini`/`callOllama`). Its `AiProviderError` carries the
+HTTP status, so a batch run like bill categorization can stop and say so on
+an error that would repeat on every batch (a rejected key, an unknown
+model, a rate limit — `isFatalAiError`) instead of quietly returning no
+suggestions.
 
 **Why plain CSS files instead of CSS-in-JS or per-component
 stylesheets.** Same reasoning as this app's charts being hand-rolled
@@ -380,8 +390,9 @@ npm run test:watch   # re-runs on file change, for working on one thing
 [Vitest](https://vitest.dev), no separate config beyond `vitest.config.js`
 (deliberately its own file, not merged into `vite.config.js` — that one's
 VitePWA plugin generates a service worker on every build, which a test run
-shouldn't pay for). `npm run lint`, `npm test`, and `npm run build` all run
-on every push/PR via `.github/workflows/test.yml` — no Supabase project or
+shouldn't pay for). `npm run lint` (oxlint with `--deny-warnings`, so a
+warning fails it just like an error — keep it at zero), `npm test`, and
+`npm run build` all run on every push/PR via `.github/workflows/test.yml` — no Supabase project or
 any other secret needed for any of the three.
 
 **What's covered**: `src/lib/*.test.js`, colocated next to the module they
@@ -745,13 +756,15 @@ at either end stubbed) to cover the invite-link round trip through
 sign-in.
 
 **What isn't**: the remaining pages (the pattern extends the same way, just
-with more to mock), and the AI-calling strategy modules themselves
+with more to mock), and most of the AI-calling strategy modules themselves
 (`billCategorization/strategies/`, `bank-statement-parsing/`,
-`receipt-parsing/` — these make real network calls to whichever provider is
-configured, so testing them meaningfully needs mocking the provider
-response, not just running the code). If you're adding a test for one of
-those, `vi.mock()` the strategy/provider boundary rather than the whole
-module — keeps the test exercising real parsing/matching logic, not a
+`receipt-parsing/`). Their shared transport, `aiClients.js`, is covered by
+`aiClients.test.js` with `fetch` stubbed (`vi.stubGlobal('fetch', …)`), and
+`receipt-parsing/strategies/claudeStrategy.test.js` shows the pattern for a
+strategy: mock `receiptSettings` and stub `fetch`, so the test still runs
+the real request building and answer parsing. If you're adding a test for
+another one, stub at that same provider boundary rather than mocking the
+whole module — keeps the test exercising real parsing/matching logic, not a
 hand-waved stub of it.
 
 **Adding a test**: for `src/lib/`, colocate `yourModule.test.js` next to
