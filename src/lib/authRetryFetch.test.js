@@ -303,4 +303,29 @@ describe('createAuthRetryFetch', () => {
     expect(getHeader(fetchImpl.mock.calls[3][0], fetchImpl.mock.calls[3][1], 'authorization')).toBe('Bearer token-2')
     expect(refreshSession).toHaveBeenCalledTimes(2)
   })
+
+  it('replays a Request with a body even though the first fetch consumed it', async () => {
+    const bodies = []
+    let call = 0
+    const fetchImpl = vi.fn(async (input, init) => {
+      bodies.push(await new Request(input, init).text()) // reads the stream, as real fetch does
+      call += 1
+      return makeResponse(call === 1 ? 401 : 200)
+    })
+    const refreshSession = vi.fn().mockResolvedValue({ data: { session: { access_token: 'fresh' } }, error: null })
+    const f = createAuthRetryFetch({ fetchImpl, refreshSession })
+    const req = new Request('https://x.supabase.co/rest/v1/bills', {
+      method: 'POST',
+      body: '{"title":"Rent"}',
+      headers: { Authorization: 'Bearer stale', 'Content-Type': 'application/json' },
+    })
+
+    const res = await f(req)
+    expect(res.status).toBe(200)
+    expect(bodies).toEqual(['{"title":"Rent"}', '{"title":"Rent"}'])
+    const replay = fetchImpl.mock.calls[1][0]
+    expect(replay.method).toBe('POST')
+    expect(replay.headers.get('Authorization')).toBe('Bearer fresh')
+  })
 })
+

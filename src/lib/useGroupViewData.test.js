@@ -13,6 +13,7 @@ const {
   mockRemoveChannel,
   mockFetchAllGroupMembers,
   mockFetchCategories,
+  mockProcessDue,
 } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
   mockRpc: vi.fn(),
@@ -20,6 +21,7 @@ const {
   mockRemoveChannel: vi.fn(),
   mockFetchAllGroupMembers: vi.fn(),
   mockFetchCategories: vi.fn(),
+  mockProcessDue: vi.fn(),
 }))
 
 vi.mock('../supabaseClient', () => ({
@@ -40,7 +42,7 @@ vi.mock('./categories', () => ({
   fetchCategories: mockFetchCategories,
 }))
 vi.mock('./recurringBills', () => ({
-  processDueRecurringBills: () => Promise.resolve({ created: 0 }),
+  processDueRecurringBills: mockProcessDue,
 }))
 
 function deferred() {
@@ -174,6 +176,7 @@ beforeEach(() => {
   mockFetchCategories.mockReset().mockImplementation((gid) => categoryHandlers[gid]())
   mockChannel.mockReset().mockImplementation(() => makeChannel())
   mockRemoveChannel.mockReset()
+  mockProcessDue.mockReset().mockResolvedValue({ created: 0 })
 })
 
 afterEach(() => {
@@ -520,5 +523,31 @@ describe('useGroupViewData — non-clobbering concurrent errors', () => {
       expect(result.current.group?.id).toBe('group-b')
       expect(result.current.error).toBeNull()
     })
+  })
+})
+
+describe('useGroupViewData — subscriptions sweep', () => {
+  it("doesn't let the group just left queue a full reload into the next one", async () => {
+    const aSweep = deferred()
+    mockProcessDue.mockImplementation((_supabase, gid) => (gid === 'group-a' ? aSweep.promise : Promise.resolve({ created: 0 })))
+
+    const { result, rerender } = renderHook(({ groupId }) => useGroupViewData(groupId), {
+      initialProps: { groupId: 'group-a' },
+      wrapper,
+    })
+    rerender({ groupId: 'group-b' })
+    await waitFor(() => expect(result.current.historyComplete).toBe(true))
+
+    // Group A's sweep answers late, having created bills.
+    await act(async () => {
+      aSweep.resolve({ created: 2 })
+    })
+
+    // An edit on Group B should now refresh just that bill, not everything.
+    mockRpc.mockClear()
+    act(() => result.current.refreshBills(['bill-b1']))
+    await waitFor(() => expect(mockRpc.mock.calls.some(([fn]) => fn === 'get_group_bills')).toBe(true))
+    const billCalls = mockRpc.mock.calls.filter(([fn]) => fn === 'get_group_bills')
+    expect(billCalls.every(([, args]) => args.target_group_id === 'group-b' && args.bill_ids)).toBe(true)
   })
 })

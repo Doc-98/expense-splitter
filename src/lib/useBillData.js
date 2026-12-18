@@ -141,6 +141,13 @@ export function useBillData({ groupId, billId }) {
       setBillPayers([])
       setItems([])
       setItemsStatus('loading')
+      // A different group too: its members and categories don't belong
+      // here either (and `group` decides whether payer rows show at all).
+      if (!loadedKeyRef.current.startsWith(`${groupId}:`)) {
+        setGroup(null)
+        setAllMembers([])
+        setCategories([])
+      }
     }
     loadedKeyRef.current = key
     async function loadBillAndMembers() {

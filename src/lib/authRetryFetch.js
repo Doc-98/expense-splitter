@@ -23,13 +23,17 @@ export function createAuthRetryFetch({ fetchImpl = fetch, refreshSession, isAuth
   let refreshInFlight = null
 
   return async function authRetryFetch(input, init) {
-    const response = await fetchImpl(input, init)
-    if (response.status !== 401) return response
-
     // Never retry the auth server's own requests — a failed refresh
     // retrying itself is exactly how this loops forever.
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (isAuth(url)) return response
+    const retryable = !isAuth(url)
+    // A Request's body can only be read once, and the first fetch reads it
+    // — so the copy for a possible replay has to be taken before sending,
+    // not after the 401 (by then clone() throws "body is already used").
+    const replayRequest = retryable && input instanceof Request ? input.clone() : null
+
+    const response = await fetchImpl(input, init)
+    if (response.status !== 401 || !retryable) return response
 
     if (!refreshInFlight) {
       refreshInFlight = Promise.resolve(refreshSession()).finally(() => {
@@ -43,15 +47,11 @@ export function createAuthRetryFetch({ fetchImpl = fetch, refreshSession, isAuth
     // The replay has to carry the *new* token: supabase-js baked the old
     // one into this request's Authorization header before calling fetch,
     // so replaying `init` untouched just sends the rejected token again.
-    const headers = new Headers(input instanceof Request ? input.headers : undefined)
+    const headers = new Headers(replayRequest ? replayRequest.headers : undefined)
     if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value))
     headers.set('Authorization', `Bearer ${accessToken}`)
 
-    // A Request body can only be read once, so replaying a Request input
-    // needs its URL plus everything else from a clone, not the original.
-    if (input instanceof Request) {
-      return fetchImpl(new Request(input.clone(), { ...init, headers }))
-    }
+    if (replayRequest) return fetchImpl(new Request(replayRequest, { ...init, headers }))
     return fetchImpl(input, { ...init, headers })
   }
 }

@@ -347,4 +347,37 @@ describe('useBillData — stale ID & unmount async guards', () => {
 
     expect(mockRemoveChannel).toHaveBeenCalled()
   })
+
+  it("clears the previous group's members and categories as soon as the group changes", async () => {
+    const { result, rerender } = renderHook(({ groupId, billId }) => useBillData({ groupId, billId }), {
+      initialProps: { groupId: 'group-1', billId: 'bill-1' },
+      wrapper,
+    })
+    await waitFor(() => expect(result.current.group?.id).toBe('group-1'))
+
+    const g2 = deferred()
+    groupHandlers['group-2'] = () => g2.promise
+    rerender({ groupId: 'group-2', billId: 'bill-2' })
+    expect(result.current.group).toBeNull()
+    expect(result.current.allMembers).toEqual([])
+    expect(result.current.categories).toEqual([])
+
+    await act(async () => g2.resolve({ data: GROUP_2, error: null }))
+    await waitFor(() => expect(result.current.group?.id).toBe('group-2'))
+    expect(result.current.allMembers).toEqual(MEMBERS_2)
+  })
+
+  it('keeps the group data when only the bill changes', async () => {
+    const { result, rerender } = renderHook(({ groupId, billId }) => useBillData({ groupId, billId }), {
+      initialProps: { groupId: 'group-1', billId: 'bill-1' },
+      wrapper,
+    })
+    await waitFor(() => expect(result.current.allMembers).toEqual(MEMBERS_1))
+    const g1 = deferred()
+    groupHandlers['group-1'] = () => g1.promise
+    rerender({ groupId: 'group-1', billId: 'bill-2' })
+    expect(result.current.allMembers).toEqual(MEMBERS_1)
+    await act(async () => g1.resolve({ data: GROUP_1, error: null }))
+  })
 })
+

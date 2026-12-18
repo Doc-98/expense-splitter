@@ -264,6 +264,8 @@ describe('statement dates', () => {
     expect(detectDateOrder(['25/01/2026', '01/25/2026'])).toBe('dmy')
     expect(parseStatementDate('29/02/2028').toISOString()).toBe(utc(2028, 2, 29))
     expect(parseStatementDate('29/02/2026')).toBeNull()
+    expect(parseStatementDate('2026-02-31T10:00:00Z')).toBeNull()
+    expect(parseStatementDate('2026-02-28T10:00:00Z').toISOString()).toBe('2026-02-28T10:00:00.000Z')
     expect(parseStatementDate('')).toBeNull()
     expect(parseStatementDate(null)).toBeNull()
   })

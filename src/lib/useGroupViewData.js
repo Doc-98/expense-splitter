@@ -488,7 +488,9 @@ export function useGroupViewData(groupId) {
     // break the rest of the page, so it's logged rather than surfaced.
     processDueRecurringBills(supabase, groupId)
       .then((result) => {
-        if (result.created > 0) reloadAll()
+        // Only for the group still on screen: a late answer for the group
+        // just left would otherwise queue a full reload into the next one.
+        if (isCurrent(groupId) && result.created > 0) reloadAll()
       })
       .catch((err) => console.error('Failed to process recurring bills:', err))
 

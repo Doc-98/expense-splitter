@@ -173,6 +173,10 @@ export function parseStatementDate(cell, order = 'dmy') {
   // a date-only one is pinned to its calendar day like the shapes above.
   const parsed = new Date(text)
   if (Number.isNaN(parsed.getTime())) return null
+  // An ISO timestamp's date part is checked like any other date first —
+  // `new Date('2026-02-31T10:00:00Z')` quietly becomes 3 March.
+  const isoPrefix = /^(\d{4})-(\d{1,2})-(\d{1,2})T/.exec(text)
+  if (isoPrefix && !utcCalendarDate(Number(isoPrefix[1]), Number(isoPrefix[2]), Number(isoPrefix[3]))) return null
   if (/\d{1,2}:\d{2}/.test(text)) return parsed
   return utcCalendarDate(parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate())
 }
