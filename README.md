@@ -903,16 +903,16 @@ local Postgres first. Production's own image, `supabase/postgres:17.6.1.155`,
 is about 1.7 GB on first pull. Only Docker is needed, no Supabase CLI:
 
 ```bash
-bash supabase/tests/run-local.sh                  # fresh install of supabase/schema.sql
-bash supabase/tests/run-local.sh upgrade          # master's schema.sql + this branch's new migrations
-bash supabase/tests/run-local.sh base             # master's schema.sql alone (control run)
+bash supabase/db-checks/run-local.sh                  # fresh install of supabase/schema.sql
+bash supabase/db-checks/run-local.sh upgrade          # master's schema.sql + this branch's new migrations
+bash supabase/db-checks/run-local.sh base             # master's schema.sql alone (control run)
 ```
 
 `upgrade` and `base` take an optional git ref in place of `origin/master`.
 For example, `upgrade a88c4c6~1` replays PR #80's migration on the schema it was written against.
 
-- **Seed data:** `supabase/tests/seed.sql` seeds a few users, two groups, a removed member and a guest.
-- **Cases:** `supabase/tests/cases.sh` holds the cases.
+- **Seed data:** `supabase/db-checks/seed.sql` seeds a few users, two groups, a removed member and a guest.
+- **Cases:** `supabase/db-checks/cases.sh` holds the cases.
   - Each case runs as the `authenticated` role, the way the app calls the database, inside a transaction that is rolled back.
   - A new migration adds its cases there.
   - A `base` run should fail those new cases, which proves they test the change.

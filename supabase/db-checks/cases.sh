@@ -1,4 +1,4 @@
-# Cases for supabase/tests/run-local.sh (sourced; uses its as_user /
+# Cases for supabase/db-checks/run-local.sh (sourced; uses its as_user /
 # as_postgres / expect / reject). Ids refer to the rows in seed.sql:
 # Alice (A, admin) and Bob (B) are active in Trip (G); Carol (CU) left it;
 # Dave (D) is in no group; Erin (E) is only in Other (G2); Gina is a guest

@@ -3,10 +3,10 @@
 # same image as production. Needs Docker only (no Supabase CLI). Nothing here
 # touches the live project. See README "Testing a migration locally".
 #
-#   bash supabase/tests/run-local.sh                  # fresh install of supabase/schema.sql
-#   bash supabase/tests/run-local.sh upgrade [ref]    # schema.sql as of <ref> (default origin/master),
+#   bash supabase/db-checks/run-local.sh                  # fresh install of supabase/schema.sql
+#   bash supabase/db-checks/run-local.sh upgrade [ref]    # schema.sql as of <ref> (default origin/master),
 #                                                     # then every migration this checkout adds on top
-#   bash supabase/tests/run-local.sh base [ref]       # schema.sql as of <ref> only: a control run,
+#   bash supabase/db-checks/run-local.sh base [ref]       # schema.sql as of <ref> only: a control run,
 #                                                     # where the new migration's cases should fail
 #
 # Exits non-zero if any case fails. The container is removed afterwards.
