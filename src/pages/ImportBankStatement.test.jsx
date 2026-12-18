@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ImportBankStatement from './ImportBankStatement'
 import { CurrencyProvider } from '../context/CurrencyProvider'
+import { AiProviderError } from '../lib/aiClients'
 
 const { mockFrom, mockFetchAllRows, mockResolveClassifyStrategy, mockClassifyEntries, mockUpdateDraftReview } = vi.hoisted(
   () => ({
@@ -71,14 +72,19 @@ function table(result, single = result) {
   return chain
 }
 
-async function pasteStatement() {
-  render(
+function renderPage() {
+  return render(
     <CurrencyProvider>
       <ImportBankStatement />
     </CurrencyProvider>
   )
+}
+
+async function pasteStatement() {
+  const view = renderPage()
   fireEvent.change(await screen.findByLabelText(/Paste the CSV/), { target: { value: CSV } })
   await userEvent.click(screen.getByRole('button', { name: 'Use this CSV' }))
+  return view
 }
 
 beforeEach(() => {
@@ -127,6 +133,8 @@ describe('ImportBankStatement', () => {
 
       await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Category' }), 'cat-eating')
       expect(screen.queryByText(/Taken from the category in the file/)).not.toBeInTheDocument()
+      expect(mockClassifyEntries).not.toHaveBeenCalled()
+      expect(screen.queryByText(/No categories were suggested/)).not.toBeInTheDocument()
     })
   })
 
@@ -187,6 +195,113 @@ describe('ImportBankStatement', () => {
       expect(await screen.findByText('Coop Centro')).toBeInTheDocument()
       expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('')
       expect(screen.getByText(/AI couldn’t tell/)).toBeInTheDocument()
+      expect(screen.queryByText(/No categories were suggested/)).not.toBeInTheDocument()
+    })
+
+    describe('when the AI pass fails', () => {
+      const FALLBACK = 'No categories were suggested this time — pick them by hand as you go.'
+      const KEY_REJECTED = 'Claude rejected your API key. Double-check it in Scan settings.'
+      const notices = (container) => [...container.querySelectorAll('p.status-error')]
+
+      beforeEach(() =>
+        localStorage.setItem(
+          'spesa-bank-category-mappings',
+          JSON.stringify({ 'group-1': { 'hi-tech e informatica': 'cat-bills' } })
+        )
+      )
+
+      it.each([
+        [401, KEY_REJECTED],
+        [403, KEY_REJECTED],
+        [404, "Claude couldn't find the model you've got configured. Check the model name in Scan settings."],
+        [429, "You've hit Claude's rate limit for now. Wait a bit before trying again, or switch providers in Scan settings."],
+      ])('says why no categories were suggested on a %i, and the review carries on', async (status, message) => {
+        mockClassifyEntries.mockRejectedValue(new AiProviderError(message, { provider: 'Claude', status }))
+        const { container } = await pasteStatement()
+
+        expect(await screen.findByText(new RegExp(FALLBACK))).toBeInTheDocument()
+        const [notice, ...others] = notices(container)
+        expect(others).toEqual([])
+        expect(notice.textContent).toBe(`${message} ${FALLBACK}`)
+        // Non-blocking: the card, its starting category and Next all stay as usual.
+        expect(screen.getByText('Pagamento Pos')).toBeInTheDocument()
+        expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('cat-bills')
+        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+      })
+
+      it.each([
+        ['a 503', new AiProviderError('Claude is overloaded right now.', { provider: 'Claude', status: 503 })],
+        ['a 500', new AiProviderError('Claude had an internal error.', { provider: 'Claude', status: 500 })],
+        ['a 400', new AiProviderError('Claude rejected the request.', { provider: 'Claude', status: 400 })],
+        ['a timeout (no status)', new AiProviderError('Claude took too long to answer.', { provider: 'Claude' })],
+        ['a plain Error', new Error('Unexpected response format')],
+        ['a plain Error carrying status 401', Object.assign(new Error('Unauthorized'), { status: 401 })],
+        ['a TypeError', new TypeError('Cannot read properties of undefined')],
+      ])('stays quiet about %s', async (_label, err) => {
+        mockClassifyEntries.mockRejectedValue(err)
+        const { container } = await pasteStatement()
+
+        expect(await screen.findByText('Pagamento Pos')).toBeInTheDocument()
+        await waitFor(() => expect(mockClassifyEntries).toHaveBeenCalled())
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(notices(container)).toEqual([])
+        expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('cat-bills')
+        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+      })
+
+      it('lets every category be picked by hand and the import finished', async () => {
+        mockClassifyEntries.mockRejectedValue(new AiProviderError(KEY_REJECTED, { provider: 'Claude', status: 401 }))
+        await pasteStatement()
+        expect(await screen.findByText(new RegExp(FALLBACK))).toBeInTheDocument()
+
+        await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+        expect(await screen.findByText('Coop Centro')).toBeInTheDocument()
+        expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('')
+        await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Category' }), 'cat-groceries')
+        await userEvent.click(screen.getByRole('button', { name: 'Finish' }))
+        expect(await screen.findByText(/Imported 2 bills/)).toBeInTheDocument()
+      })
+
+      it('keeps a category picked by hand while the pass was still running', async () => {
+        let rejectPass
+        mockClassifyEntries.mockReturnValue(new Promise((_resolve, reject) => (rejectPass = reject)))
+        const { container } = await pasteStatement()
+        expect(await screen.findByText('Pagamento Pos')).toBeInTheDocument()
+        await waitFor(() => expect(mockClassifyEntries).toHaveBeenCalled())
+
+        await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Category' }), 'cat-eating')
+        rejectPass(new AiProviderError(KEY_REJECTED, { provider: 'Claude', status: 401 }))
+
+        await waitFor(() => expect(notices(container)).toHaveLength(1))
+        expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('cat-eating')
+      })
+
+      it('shows nothing on the done screen when the pass fails after the import finished', async () => {
+        let rejectPass
+        mockClassifyEntries.mockReturnValue(new Promise((_resolve, reject) => (rejectPass = reject)))
+        const { container } = await pasteStatement()
+        expect(await screen.findByText('Pagamento Pos')).toBeInTheDocument()
+        await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+        expect(await screen.findByText('Coop Centro')).toBeInTheDocument()
+        await userEvent.click(screen.getByRole('button', { name: 'Finish' }))
+        expect(await screen.findByText(/Imported 2 bills/)).toBeInTheDocument()
+
+        rejectPass(new AiProviderError(KEY_REJECTED, { provider: 'Claude', status: 401 }))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(notices(container)).toEqual([])
+      })
+
+      it('says the same for an uploaded CSV file as for a pasted one', async () => {
+        mockClassifyEntries.mockRejectedValue(new AiProviderError(KEY_REJECTED, { provider: 'Claude', status: 401 }))
+        const { container } = renderPage()
+        await screen.findByLabelText(/Paste the CSV/)
+        fireEvent.change(container.querySelector('input[type="file"]'), {
+          target: { files: [new File([CSV], 'statement.csv', { type: 'text/csv' })] },
+        })
+
+        expect(await screen.findByText('Pagamento Pos')).toBeInTheDocument()
+        expect(await screen.findByText(new RegExp(FALLBACK))).toBeInTheDocument()
+      })
     })
 
     it('uses the category a merchant was always filed under before, without asking the AI about it', async () => {

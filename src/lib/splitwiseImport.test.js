@@ -105,6 +105,84 @@ describe('parseSplitwiseCsv - expenses', () => {
   })
 })
 
+describe('parseSplitwiseCsv - short rows and categories', () => {
+  // Category last, so a row can carry a cost and shares yet stop before it.
+  const TRAILING = 'Date,Description,Cost,Currency,Mara,Theo,Category'
+  const trailing = (...rows) => [TRAILING, ...rows].join('\n')
+
+  it('treats a row cut short before Category exactly like an empty Category cell', () => {
+    const out = parseSplitwiseCsv(trailing('2025-03-01,Short,40,USD,20,-20', '2025-03-01,Empty,40,USD,20,-20,'))
+    expect(out.expenses).toHaveLength(2)
+    expect(out.expenses.map((e) => e.category)).toEqual(['', ''])
+    expect(out.expenses[0].shares).toEqual({ Mara: 20, Theo: 20 })
+    expect(out.expenses[0].shares).toEqual(out.expenses[1].shares)
+    expect(out.expenses[0].payerName).toBe(out.expenses[1].payerName)
+  })
+
+  it('handles a row ending several cells before Category, and one that lands in review', () => {
+    const csv = [
+      'Date,Description,Cost,Currency,Mara,Theo,Nisha,Category',
+      '2025-03-05,Stationery,30,USD,15,-15',
+      '2025-03-06,Shared cab,30,USD,10,10,-20',
+    ].join('\n')
+    const out = parseSplitwiseCsv(csv)
+    expect(out.expenses).toHaveLength(1)
+    expect(out.expenses[0]).toMatchObject({ description: 'Stationery', category: '' })
+    expect(out.needsReview).toEqual([expect.objectContaining({ description: 'Shared cab', category: '', cost: 30 })])
+  })
+
+  it('never reads a short row as a Payment transfer, whatever its description', () => {
+    const out = parseSplitwiseCsv(trailing('2025-03-02,Mara paid Theo,30,USD,30,-30', '2025-03-03,Payment,15,USD,15,-15'))
+    expect(out.transfers).toEqual([])
+    expect(out.expenses.map((e) => [e.description, e.category])).toEqual([
+      ['Mara paid Theo', ''],
+      ['Payment', ''],
+    ])
+  })
+
+  it('still reads a full-length Payment row in a trailing Category column, any case and padding', () => {
+    const out = parseSplitwiseCsv(trailing('2025-03-04,A,18.50,USD,18.50,-18.50,PaYmEnT', '2025-03-05,B,7.25,USD,-7.25,7.25,  Payment  '))
+    expect(out.expenses).toEqual([])
+    expect(out.transfers).toEqual([
+      expect.objectContaining({ payerName: 'Mara', receiverName: 'Theo', amount: 18.5 }),
+      expect.objectContaining({ payerName: 'Theo', receiverName: 'Mara', amount: 7.25 }),
+    ])
+  })
+
+  it('does not treat a category that merely contains "payment" as a transfer', () => {
+    const out = parseSplitwiseCsv(csv('2025-03-01,Utilities,Bill Payment,60,USD,30,-30,0', '2025-03-02,Rent,Rent payment,100,USD,50,-50,0'))
+    expect(out.transfers).toEqual([])
+    expect(out.expenses.map((e) => e.category)).toEqual(['Bill Payment', 'Rent payment'])
+  })
+
+  it('gives every expense an empty category when the file has no Category column', () => {
+    const out = parseSplitwiseCsv('Date,Description,Cost,Currency,Mara,Theo\n2025-03-01,Bakery,16,USD,8,-8')
+    expect(out.expenses).toEqual([expect.objectContaining({ description: 'Bakery', category: '', cost: 16 })])
+  })
+
+  it('treats a whitespace-only Category cell as empty, wherever the column sits', () => {
+    expect(parseSplitwiseCsv(csv('2025-03-01,Espresso," \t ",8,USD,4,-4,0')).expenses[0].category).toBe('')
+    expect(parseSplitwiseCsv(trailing('2025-03-03,Sandwich,12,USD,6,-6,   \t  ')).expenses[0].category).toBe('')
+  })
+
+  it('reads a mixed file of full rows, short rows, a transfer and a short Total balance row', () => {
+    const out = parseSplitwiseCsv(
+      trailing(
+        '2025-03-01,Supermarket,60,USD,30,-30,Groceries',
+        '2025-03-02,Corner Cafe,14,USD,7,-7',
+        '2025-03-04,Theo paid Mara,27,USD,-27,27,Payment',
+        '2025-03-05,Total balance,0,USD,0,0'
+      )
+    )
+    expect(out.expenses.map((e) => [e.description, e.category])).toEqual([
+      ['Supermarket', 'Groceries'],
+      ['Corner Cafe', ''],
+    ])
+    expect(out.transfers).toEqual([expect.objectContaining({ payerName: 'Theo', receiverName: 'Mara', amount: 27 })])
+    expect(out.finalBalances).toEqual({ Mara: 0, Theo: 0 })
+  })
+})
+
 describe('parseSplitwiseCsv - review, transfers and totals', () => {
   it('sends expenses with no positive net to review', () => {
     const out = parseSplitwiseCsv(csv('2026-03-05,Personal,General,10,EUR,0,0,0'))
