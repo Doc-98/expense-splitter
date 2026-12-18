@@ -62,12 +62,28 @@ export function createCoalescedRunner(task, delayMs = 300) {
 
 // Stable per component instance (safe in effect deps), always calling the
 // latest `task`. revive() covers StrictMode's mount/unmount/mount cycle.
-export function useCoalescedRunner(task, delayMs) {
+//
+// `resetKey` (optional) gives each key its own runner: when it changes — a
+// page switching to another group or bill — the old runner is disposed and
+// a fresh one takes over. Without it, a fetch still in flight for the
+// previous key kept the runner busy, so the new key's first load queued
+// behind it (indefinitely, if that request never came back). The old
+// task's result is the caller's to ignore; disposal only stops its re-run.
+export function useCoalescedRunner(task, delayMs, resetKey) {
   const taskRef = useRef(task)
   useEffect(() => {
     taskRef.current = task
   }, [task])
-  const [runner] = useState(() => createCoalescedRunner(() => taskRef.current(), delayMs))
+  const create = () => ({ key: resetKey, runner: createCoalescedRunner(() => taskRef.current(), delayMs) })
+  const [state, setState] = useState(create)
+  let current = state
+  if (state.key !== resetKey) {
+    // Adjusting state during render (React re-renders straight away), so
+    // the render that sees the new key already hands out the new runner.
+    current = create()
+    setState(current)
+  }
+  const { runner } = current
   useEffect(() => {
     runner.revive()
     return () => runner.dispose()

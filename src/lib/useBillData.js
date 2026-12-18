@@ -115,8 +115,11 @@ export function useBillData({ groupId, billId }) {
 
   // See coalescedRunner.js — realtime handlers schedule(), this page's own
   // writes call refreshItems().
-  const itemsRunner = useCoalescedRunner(loadItems)
-  const billRunner = useCoalescedRunner(loadBill)
+  // One pair of runners per bill (see useCoalescedRunner's resetKey), so a
+  // load still in flight for the previous bill can't hold this one's up.
+  const runnerKey = `${groupId}:${billId}`
+  const itemsRunner = useCoalescedRunner(loadItems, undefined, runnerKey)
+  const billRunner = useCoalescedRunner(loadBill, undefined, runnerKey)
   const refreshItems = itemsRunner.now
 
   // Catches whatever realtime didn't deliver — see realtimeResync.js.

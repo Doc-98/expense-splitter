@@ -345,10 +345,13 @@ export function useGroupViewData(groupId) {
   // The bills runner drains pendingRef through syncBills, so full reloads,
   // per-bill patches and verification passes all run strictly one at a
   // time: whatever is applied last was also fetched last.
-  const billsRunner = useCoalescedRunner(syncBills)
-  const settlementRunner = useCoalescedRunner(loadSettlement)
-  const membersRunner = useCoalescedRunner(loadMembers)
-  const categoriesRunner = useCoalescedRunner(loadCategories)
+  // One set of runners per group (see useCoalescedRunner's resetKey): a
+  // load still in flight for the group just left must not hold up this
+  // group's first load behind it.
+  const billsRunner = useCoalescedRunner(syncBills, undefined, groupId)
+  const settlementRunner = useCoalescedRunner(loadSettlement, undefined, groupId)
+  const membersRunner = useCoalescedRunner(loadMembers, undefined, groupId)
+  const categoriesRunner = useCoalescedRunner(loadCategories, undefined, groupId)
   useEffect(() => {
     billsRunnerRef.current = billsRunner
   }, [billsRunner])
