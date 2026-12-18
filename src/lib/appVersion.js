@@ -16,11 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Bank statements with dates written day-first (05/03/2026, 05.03.2026) import on the right day, and a date that does not exist is skipped with a warning instead of moving to another month',
-  'A new bill opens straight away without reloading the app, and pressing Enter twice no longer creates it twice',
-  "Switching groups no longer briefly shows the previous group's bills or balance",
-  "The personal space's Share recap counts a bill's category for items that don't have one of their own",
-  'Subscriptions are only split between members still in the group, skip an occurrence when nobody is left to share it, and pause themselves when the person paying has left — pick a new payer and resume to catch up',
-  'Signing out clears everything the app had kept from your account on that device',
-  'A request that failed because your login had just expired now retries with the refreshed login instead of showing an error',
+  'Importing a bank statement now tells you when your API key, the model name or the rate limit stopped the AI from suggesting categories, instead of quietly suggesting nothing',
+  'Importing from Splitwise no longer fails on a file where a row stops before its Category column',
 ]
