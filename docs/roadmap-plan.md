@@ -1,112 +1,112 @@
-# Spesa — Product & UX Plan of Action (Draft for Alignment)
+# Spesa — Internal Roadmap & Plan of Action
 
-This plan turns the product and UX opportunities from our codebase audit into concrete, prioritized sections. Review with Claude and the project owner first; once we agree on priorities and open product decisions, each approved section becomes a `docs/brief/<feature>.md` split across Claude and Antigravity without hot-file collisions.
+This is our internal working plan for coordinating work between the project owner, Claude Code, and Antigravity. The public short list lives in [`README.md` → Roadmap](../README.md#roadmap).
+
+Product and architectural decisions live in pinned GitHub issue **[#77 — Decisions](https://github.com/Doc-98/expense-splitter/issues/77)** (the discussion history); settled decisions are copied here and into each feature's `docs/brief/<feature>.md` so agents work from the repo copy. Only the project owner decides.
+
+*(Scope cuts — [Decided in #77](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848691996): Section 5 from the initial draft was removed — bank statement import stays in Personal space only, receipt photo storage is deferred to the README Roadmap as a later idea due to Supabase free-tier limits, and Trello is no longer used. Section 6 keeps its number to match `#77` references.)*
 
 ---
 
 ## Section 1 — Quick UX Polish & Navigation Hygiene (Small / Low Risk)
 
-**Why:** Removes day-to-day paper cuts with minimal architectural risk — great first parallel batch.
+**Why:** Removes day-to-day paper cuts with minimal architectural risk and zero overlap with backend stats work.
 
-- **Unify app branding in header:** `src/components/AppHeader.jsx` still displays `"Expense Splitter"` while `index.html`, `Login.jsx`, and the design system brand book use `"Spesa"`.
+- **Unify app branding in header:** `src/components/AppHeader.jsx` displays `"Spesa"`, matching `index.html`, `Login.jsx`, and the design system (`AppHeader.test.jsx` updated alongside it).
 - **Deep-linkable Settings & Group Settings:** Sync the active tab in `Settings.jsx` and `GroupSettings.jsx` with `?section=` via `useSearchParams` (so browser refresh keeps your tab and links like "Settings → Budgets" in `AccountStats.jsx` become clickable).
-- **Safe `BackButton` fallback:** Pages using `navigate(-1)` (`Settings`, `Guide`, `About`, `ScanSettings`) dead-end when opened in a new tab or fresh PWA launch. Fall back to `/` (or the parent group) when `window.history.state?.idx === 0`.
-- **iOS Safari install hint:** `InstallPrompt.jsx` only handles `beforeinstallprompt` (Chromium). Add a dismissible iOS Safari standalone-detection banner explaining Share → *Add to Home Screen* (matching the design system's `InstallPrompt` styling).
+- **Safe `BackButton` fallback:** Pages using `navigate(-1)` (`Settings`, `Guide`, `About`, `ScanSettings`) fall back to `/` (or the parent group) when `window.history.state?.idx === 0`.
+- **iOS Safari install hint:** Add a dismissible iOS Safari standalone-detection banner in `InstallPrompt.jsx` explaining Share → *Add to Home Screen*, matching the design system's `InstallPrompt` styling.
 
-**Open decisions to confirm before briefing:**
-1. Should `AppHeader` say `"Spesa"` everywhere (note: `AppHeader.test.jsx` currently queries `"Expense Splitter"` — test would update alongside it)?
+**Decided:**
+- `AppHeader` says `"Spesa"` and `AppHeader.test.jsx` updates with it ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848943112)).
 
 ---
 
-## Section 2 — True Offline PWA Experience (Medium)
+## Section 2 — Read-Only Offline PWA Mode (Medium — Runs After Section 4a)
 
 **Why:** Spesa already precaches its app shell, fonts, and PDF worker via Workbox, yet closing and reopening the PWA offline wipes `sessionStorage` caches and shows empty screens + raw Supabase fetch errors.
 
-- **Connectivity awareness:** Add a tiny `useOnlineStatus()` hook (`navigator.onLine` + `online`/`offline` listeners) and a subtle top offline banner using the design system's `StatusMessage` styling (`"You're offline — showing saved data. Edits will be available once you're back online."`).
-- **Persistent read-only cache:** Mirror critical read caches (`groupsListCache`, top N recent `groupViewCache` snapshots, `accountStatsCache`) to IndexedDB (or size-capped `localStorage` keyed by `user.id`, cleared on sign-out) so opening the installed PWA on a flight or in a supermarket basement still shows your groups, recent bills, and balances.
-- **Graceful offline guards:** Disable or clearly inform on write actions when offline instead of surfacing raw `Failed to fetch` errors. *(Full offline write-queue / conflict resolution stays out of scope for this phase.)*
+- **Read-only offline view:** Offline, the app shows groups, recent bills, balances, and stats as they were last seen online.
+- **Connectivity banner:** Add `useOnlineStatus()` (`navigator.onLine` + `online`/`offline` listeners) and a clear offline banner using `StatusMessage` styling that tells you you're offline and when the saved data was **last updated**.
+- **Graceful offline guards:** Adding and editing are turned off offline with a clear message instead of raw `Failed to fetch` errors.
+- **Storage & privacy:** Stored in **IndexedDB** (not `localStorage` — more room, non-blocking writes; a tiny helper library is fine), keyed by **`user.id`**, and **deleted on sign-out** so financial data never stays readable on a shared or borrowed device.
+- **Future work (out of scope here):** Offline drafts (adding bills offline and syncing later with conflict handling) stay on the list for a later phase.
 
-**Open decisions to confirm before briefing:**
-1. Read-only offline cache first (recommended — simple, safe with Postgres settlement), or do we want an offline "draft bill" queue too?
-2. IndexedDB (larger quota, async) vs `localStorage` (simpler, ~5 MB cap)?
-
----
-
-## Section 3 — Weighted / Unequal Item Shares in the UI (Medium)
-
-**Why:** `item_shares.shares` in Postgres and `settlement.js` **already support arbitrary numeric weights** — only the UI (`BuyerPicker.jsx` / `ItemRow.jsx`) restricts users to `0` or `1`, forcing workarounds like duplicate items when someone had 2 drinks or paid 70/30.
-
-- **UI interaction (needs `designer` 2–3 mockup variants first):**
-  - Keep one-tap toggle (`0 ↔ 1`) and double-tap ("only this person") untouched for speed.
-  - Add an unobtrusive way to adjust weights (e.g., long-press / "Custom split" popover on an item or on simple one-item bills) supporting **shares (2×, 3×)** and optionally **exact amounts / percentages** converted into `shares`.
-- **Display & recaps:** Show non-1 weights clearly on `ItemRow` (e.g., `2×` badge next to avatar, never colour-only, 44px touch targets) and in text/PDF recaps.
-
-**Open decisions to confirm before briefing:**
-1. Should v1 expose integer share multipliers (`1×`, `2×`, `3×`), exact amounts (`€12` / `€8`), or both?
-2. Should simple one-item bills also support unequal splits directly under the amount, or itemized bills first?
+**Decided:**
+- Read-only offline mode in IndexedDB, keyed by `user.id`, deleted on sign-out, with "last updated" banner; offline drafts deferred as future work ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848693717)).
+- Runs **after Section 4a**, never in parallel with 4a ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411)).
 
 ---
 
-## Section 4 — Server-Side Stats RPCs & Group Budgets (Medium-Large)
+## Section 3 — Unequal Item Shares in the UI (Medium)
 
-**Why:** Today `AccountStats` and `GroupStats` fetch every bill/item/share across all groups to aggregate client-side (slow on large histories, noted in `README.md` Roadmap). Moving aggregation to Postgres solves scaling *and* cleanly unlocks shared group budgets.
+**Why:** `item_shares.shares` (`numeric(10,2)`) in Postgres and `settlement.js` / `get_group_balances` already split proportionally to weights — only the UI restricts users to `0` or `1`, forcing duplicate-item workarounds on uneven splits.
 
-- **Phase 4a — Postgres stats RPCs:**
-  - Add `get_group_stats(target_group_id, from_date, to_date)` and `get_account_stats(from_date, to_date)` returning per-category, per-month, and paid-vs-consumed totals computed server-side (incorporating `departure_snapshots` for departed groups).
-  - Keep client-side math in `settlement.js` / `categoryStats.js` for unit tests and instant cache patching while removing full-history downloads on stats/graphs pages.
-- **Phase 4b — Shared group budgets & category hygiene:**
-  - Add optional group-level monthly budgets per category (separate from personal `spending_thresholds`, with RLS restricted to group members).
-  - Normalize cross-group category merging case-insensitively (`Groceries` = `groceries`) in `AccountStats` (resolving the `README.md` v1 limitation).
-  - Optional: effective-dated budget thresholds so editing a budget doesn't rewrite historical track-record months.
+- **Exact amounts, zero migration:** Users can enter exact amounts (e.g. `€12` / `€8`), saved directly as share weights (`12` and `8` split `€20` into `€12` / `€8`), so **no database migration is needed**.
+- **Validation & live remainder:** Amounts must add up to the item's price before saving, with a live remaining-amount indicator (e.g. `"€3.50 left to assign"`).
+- **Scaling on price edit:** If the item's price is edited later, custom amounts scale proportionally (`€12` / `€8` on `€20` → `€15` / `€10` on `€25`) with a small note explaining the custom split was adjusted.
+- **One-item bills included:** Both simple one-item bills and itemized bills support exact-amount splits.
+- **Design first:** Current one-tap toggle and double-tap ("only this person") stay untouched. The `designer` role prepares 2–3 mockups first (clear display on `ItemRow` and recaps, never colour-only, 44px targets).
 
-**Open decisions to confirm before briefing:**
-1. For group budgets, is the budget tracked against the **whole group's total spend** or each member's share?
-2. Who can edit a group budget — any active member, or group admin only?
+**Decided:**
+- Exact amounts stored as `item_shares.shares` weights (no migration), must sum to item price with live remainder, scale on price change with note, one-item bills included, `designer` mockups first ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692872)).
 
 ---
 
-## Section 5 — Shared-Group Bank Import & Receipt Photo Retention (Large)
+## Section 4 — Server-Side Stats RPCs (4a) & Group Budgets (4b) (Medium-Large)
 
-**Why:** Bank import is already a flagship feature in Personal space, and receipt scanning is a core flow — both have natural next steps requested in real use.
+### Phase 4a — Stats in Postgres (First in Wave 1)
 
-- **Phase 5a — Bank statement import for shared groups:**
-  - Lift the `is_personal`-only gate in `GroupDataSection.jsx` and `ImportBankStatement.jsx`.
-  - Add a default split selector during import setup (e.g. "Split evenly with everyone" vs per-card buyer picker during review), with `paid_by` set to the importing user.
-  - Keep existing PII stripping (`detailsForClassifier`) and cross-group duplicate detection.
-- **Phase 5b — Optional receipt photo retention:**
-  - Store client-compressed WebP/JPEG thumbnails in a private Supabase Storage bucket (`receipts/<group_id>/<bill_id>.webp`) with storage RLS tied to `is_group_member(group_id)`.
-  - Show a "View receipt" thumbnail/lightbox inside `BillView` and delete the stored file when the bill or group is deleted.
-  - Guard Free-tier storage quota (e.g. client-side resize to ≤1200px / ~150 KB, opt-in toggle per scan or per group).
+**Why:** `AccountStats` and `GroupStats` currently download full bill/item/share histories across all groups just to aggregate client-side. Moving stats aggregation to Postgres solves scaling and establishes the compact payload shape before Section 2 caches it in IndexedDB.
 
-**Open decisions to confirm before briefing:**
-1. Should receipt storage be opt-in per scan ("Save photo with bill") or an account/group setting?
-2. Do we want an automatic retention limit (e.g., keep originals 90 days or stay within Supabase's 1 GB Free Storage tier)?
+- Add Postgres RPCs (`get_group_stats`, `get_account_stats`) computing per-category, per-month, and paid-vs-consumed totals server-side (incorporating `departure_snapshots` for departed groups).
+- **Parity tests required:** Run identical fixtures through the SQL functions and existing JS (`settlement.js` / `categoryStats.js`) and assert identical numbers so the two versions of the money maths cannot drift apart.
 
----
+### Phase 4b — Shared Group Budgets & Category Hygiene
 
-## Section 6 — Subscriptions v2 & Multi-Currency Foundation (Large / Domain-Heavy)
+- **Group-level budgets:** Separate from personal budgets (`spending_thresholds`), tracked against the **group's total spending** (not each member's share).
+- **Admin-only controls, enforced by RLS:** An admin-only switch in Group settings turns budgets on (**off** by default for every new group; only admins see the switch). Only admins can edit group budgets — enforced in Postgres RLS, not just in the UI.
+- **Member visibility:** When budgets are turned on, every member of the group sees the budgets and their progress.
+- **Category hygiene:** Normalize cross-group category merging case-insensitively (`Groceries` = `groceries`) in `AccountStats`.
 
-**Why:** Current subscriptions are locked to `Europe/Rome` and single-payer fixed splits; currency in Settings is a display-only symbol swap.
-
-- **Subscriptions v2:**
-  - Store an optional IANA timezone per group (defaulting to creator's browser timezone, falling back to `Europe/Rome`) so `generate_due_recurring_bills()` fires on the group's local calendar date.
-  - Support multi-payer recurring bills and optional "notify / highlight newly generated bills" badge in the group list.
-  - Add lightweight failure visibility for `pg_cron` runs (or surface last-generated date cleanly in `GroupSubscriptionsSection`).
-- **Multi-currency (requires `domain-research` role first):**
-  - **Step 1 (low complexity):** Per-group currency (`groups.currency_code`, e.g. a trip group in `JPY` or `USD` while your home group is `EUR`) — zero FX complexity, huge real-world value for travel!
-  - **Step 2 (optional, higher complexity):** Per-bill currency with frozen exchange rate at bill creation time (requires `domain-research` on how Splitwise/Tricount handle FX rounding and cross-group `AccountStats` totals).
-
-**Open decisions to confirm before briefing:**
-1. Is **per-group currency** enough for now, or do you want mixed currencies within the same group?
-2. Should push notifications (Web Push / VAPID via Supabase Edge Function) be part of this roadmap or stay deferred?
+**Decided:**
+- 4a comes first with SQL-vs-JS fixture parity tests; Section 2 runs after 4a ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411)).
+- Group budgets track group total, admin-only toggle (off by default) & edit enforced by RLS, visible with progress to all members when enabled, separate from `spending_thresholds` ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848694243)).
 
 ---
 
-## Suggested Work-Division Order (Once Agreed)
+## Section 6 — Per-Group Currency & User Time Zones for Subscriptions (Large)
 
-| Wave | Claude Track | Antigravity Track | Shared Hot Files |
+*(Numbered Section 6 to match `#77` comments; Section 5 was cut per `#77`.)*
+
+### Per-Group Currency
+- Add a currency per group (`groups.currency_code`, e.g. a trip group in `JPY` alongside a home group in `EUR`) with no currency conversion.
+- Wherever figures from groups in different currencies meet (`AccountStats`, personal totals), display **separate totals per currency** — never add mixed currencies together.
+- Per-bill currencies and exchange rates stay out of scope (`domain-research` first if ever picked up).
+
+### Subscriptions Time Zones (User Account / Device, Not Per Group)
+- Time zone belongs to the **user** (their account and device), not to the group.
+- **Proposal to confirm when writing the brief:**
+  - Add `profiles.time_zone` (IANA name), auto-populated from the device (`Intl.DateTimeFormat().resolvedOptions().timeZone`) and editable in Settings.
+  - Server-side subscription generation (`pg_cron` → `generate_due_recurring_bills()`) uses the subscription creator's stored time zone, falling back to `Europe/Rome` if unset.
+  - Dates and times display in each viewer's own time zone.
+  - Generation stays idempotent so a time zone change cannot create the same recurring bill twice.
+- **Deferred:** Multi-payer recurring bills and push notifications stay deferred (push notifications remain on the public README Roadmap as a later item).
+
+**Decided:**
+- Per-group currency with separate totals per currency wherever groups meet; no mixed-currency sums or FX ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848693308)).
+- Time zone follows user account/device (not group); multi-payer recurring bills deferred; `profiles.time_zone` mechanics to confirm in brief ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848943507)).
+- Push notifications stay deferred ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848943965)).
+
+---
+
+## Wave Order & Work Division
+
+*(Agreed wave order — [#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411); do not brief or start any wave until the owner gives the go-ahead.)*
+
+| Wave | Track A | Track B | Hot-file / ordering notes |
 |---|---|---|---|
-| **Now (in flight)** | Brief 1 (`fix/audit-bugfixes`) + Brief 2 (`perf/engineering-hardening`) | Setup PR (`chore/agy-setup-and-optimizations`), then black-box tests & cross-review for Briefs 1 & 2 | `schema.sql` (Brief 1 only), `App.jsx` (Brief 2 only) |
-| **Wave 1** | Section 4a (Postgres stats RPCs — backend heavy) | Section 1 (UX polish & navigation) + Section 2 (Offline read-only PWA) | Minimal overlap |
-| **Wave 2** | Section 3 (Weighted item shares — after `designer` mockups) | Section 5a (Shared-group bank import) | Claim `BillView` / `GroupDataSection` cleanly on `#74` |
-| **Wave 3** | Section 4b (Group budgets) + Section 6 (Per-group currency / Subscriptions v2) | Section 5b (Receipt thumbnails in Supabase Storage) | Coordinate `schema.sql` migrations sequentially via `#74` |
+| **Now (in flight)** | `chore/agy-setup-and-optimizations` (PR #76) | `fix/audit-bugfixes`, `perf/engineering-hardening`, `fix/import-error-surfacing` | Finish reviews & merge to `master` before Wave 1 |
+| **Wave 1** | **Section 4a** — Stats in Postgres (with SQL vs JS parity tests) | **Section 1** — Quick UX polish & navigation hygiene | Zero file overlap (`supabase/` + stats RPCs vs header/Settings/InstallPrompt) |
+| **Wave 2** | **Section 2** — Read-only offline mode (IndexedDB, after 4a lands) | **Section 3** — Unequal item shares (`designer` mockups → UI, no migration) | Section 2 strictly after 4a; Section 3 touches `BillView`/`ItemRow`/`BuyerPicker` only |
+| **Wave 3** | **Section 4b** — Shared group budgets (RLS + admin toggle) | **Section 6** — Per-group currency + user account/device time zones | Coordinate `supabase/schema.sql` migrations sequentially via `#74` |

@@ -38,10 +38,6 @@ the (tiny) hosting bill. Setup takes about 20 minutes.
 > than left out entirely. A fuller reference site (mkdocs) is a likely future
 > home for the rest.
 
-📋 **[Project board](https://trello.com/b/AoQp8JgX/expense-splitter)** —
-planned features, in-progress work, and known issues, tracked publicly on
-Trello.
-
 ## Latest update
 
 **A design pass over the whole app.** The last three releases were about
@@ -99,6 +95,9 @@ fixes that came straight out of real use:
   - [Project structure](#project-structure)
 - [Design system](#design-system)
 - [Setup](#setup)
+  - [Running the tests](#running-the-tests)
+  - [Resetting the database](#resetting-the-database)
+  - [Migrations & Supabase branching](#migrations--supabase-branching)
 - [Receipt scanning](#receipt-scanning)
 - [Editing items](#editing-items)
 - [Who splits a bill](#who-splits-a-bill)
@@ -1513,9 +1512,7 @@ resumes using live data, snapshot included.
 ## Roadmap
 
 Roughly in likely order, nothing promised on a timeline — a personal
-project, built as time and interest allow. The
-[project board](https://trello.com/b/AoQp8JgX/expense-splitter) tracks the
-same list, plus what's in progress.
+project, built as time and interest allow.
 
 - Credits in the About section
 - Category-totals math moved into a Postgres function too, the way group
@@ -1524,6 +1521,8 @@ same list, plus what's in progress.
 - Group-level (shared) budgets, alongside the personal ones that
   exist today
 - Push notifications, once usage patterns make them worth the noise
+- Receipt photo storage alongside scanned bills (later — kept off the free
+  tier for now)
 - Item price tracking across visits — a real fuzzy-matching problem (item
   names from a scan aren't perfectly consistent between visits), not a
   simple lookup

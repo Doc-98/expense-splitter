@@ -3,10 +3,11 @@
 This file is operational guidance for how Claude Code should behave while
 working in this repo — it is not project documentation. `README.md` is the
 source of truth for how Spesa itself works and the conventions to follow
-when changing it (working conventions, migration policy, testing
-expectations, etc.) — scan its `## Contents` list and read only the sections
-relevant to your task rather than loading the whole file (testing cookbook:
-`docs/testing.md`).
+when changing it. Use its `## Contents` list instead of loading the whole
+file, and always read the core sections that apply to your task: `How it's
+built` (`Project structure`), `Design system`, `Running the tests` (and
+`docs/testing.md`), `Migrations & Supabase branching`, `How the data model
+works`, and `Security notes`.
 
 ## PR workflow
 
@@ -184,6 +185,8 @@ definitions in `.claude/agents/`. Antigravity also reads `GEMINI.md` and `.agent
   brief and the claimed shared files (`src/App.jsx`, `src/styles/tokens.css`, `WHATS_NEW`, `supabase/schema.sql`).
   Read it before starting work and update it when starting, when ready for tests, and when done. Check it before
   creating a migration so two branches don't race on `schema.sql`.
+- **Decisions log:** product and roadmap decisions live in pinned issue **"Decisions" (#77)** (`gh issue view 77
+  --comments`); read it before writing or implementing a brief from `docs/roadmap-plan.md`. Only the user decides.
 - **Cross-testing on the same branch:** the implementer comments `ready for tests: <branch>` on #74 and pushes nothing
   more until `tests landed: <branch>` appears. The tester reads only the brief and commits only
   `*.spec-blackbox.test.*` files. Before (or right after) merge, their unique cases are folded into the canonical test

@@ -5,9 +5,12 @@ Vite, Supabase, plain CSS. This file is the short version for any AI tool
 working in this repo; people can read it too.
 
 - **Use `README.md` as the source of truth** for how the app works and the
-  conventions to follow (project structure, migrations, testing). Scan its
-  `## Contents` list and read only the sections your task needs — don't load
-  the whole file. Testing patterns live in `docs/testing.md`.
+  conventions to follow. Always read the sections relevant to your work —
+  in particular `How it's built` (`Project structure`), `Design system`,
+  `Running the tests` (plus `docs/testing.md`), `Migrations & Supabase
+  branching`, `How the data model works`, and `Security notes` — and use
+  `## Contents` to jump to feature-specific sections instead of loading the
+  whole file.
 - **Read the design system before changing anything a person sees:**
   `docs/design-system/README.md` (the brand book), `tokens.json`, and the
   card for the component you're touching (`components/<Name>/README.md`).
@@ -30,5 +33,6 @@ working in this repo; people can read it too.
   to everyone, e.g. a personal "spent" figure means your own share, not
   what you fronted.
 - **Two agents work here in parallel** — Claude Code and Antigravity. Coordination lives in the pinned GitHub issue
-  "Work in progress" (#74); large features get a brief in `docs/brief/`; the 10 project roles are defined once in
-  `.claude/agents/`. Antigravity-specific rules are in `GEMINI.md`.
+  "Work in progress" (#74); product and roadmap decisions live in pinned issue **"Decisions" (#77)** (read it before
+  writing or implementing a brief from `docs/roadmap-plan.md`); large features get a brief in `docs/brief/`; the 10
+  project roles are defined once in `.claude/agents/`. Antigravity-specific rules are in `GEMINI.md`.

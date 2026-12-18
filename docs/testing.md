@@ -2,6 +2,8 @@
 
 Detailed guide to how Spesa's test suite is structured and how to add unit, component, and page tests. For commands and CI checks, see [README.md](../README.md#running-the-tests).
 
+> **Where tests live:** `vitest.config.js` scopes test discovery strictly to `src/**/*.{test,spec}.{js,jsx}` (so running tests from the main checkout never picks up parallel `.claude/worktrees/*` checkouts). Always colocate tests inside `src/` — test files placed outside `src/` will not be run.
+
 **What's covered**: `src/lib/*.test.js`, colocated next to the module they
 test (`splitEvenly.js` → `splitEvenly.test.js`, same folder) — this app's
 pure business logic: balance/settlement math (`settlement.js`, the one most

@@ -10,6 +10,8 @@ the role definitions in [`.claude/agents/`](.claude/agents/). Read only the docu
 - **Sync and coordinate:** before any work, `git pull --ff-only` on `master` and read the pinned GitHub issue
   **"Work in progress" (#74)** (`gh issue view 74 --comments`). Add/update your row when you start, when you're ready
   for tests, and when you finish.
+- **Decisions log:** product and roadmap decisions live in pinned issue **"Decisions" (#77)** (`gh issue view 77
+  --comments`); read it before writing or implementing a brief from `docs/roadmap-plan.md`. Only the user decides.
 - **Your local environment:** you work in the main checkout `expense-splitter/` (Claude works in
   `expense-splitter/.claude/worktrees/*`). On Windows PowerShell, use `npm.cmd` / `npx.cmd` if execution policy blocks
   `npm.ps1` / `npx.ps1`. Dev server: `npx.cmd vite --port 5174 --strictPort` (Claude uses `5173`) — start it outside
