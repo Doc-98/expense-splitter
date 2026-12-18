@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SettleUp from './SettleUp'
-import { CurrencyProvider } from '../context/CurrencyContext'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 import { groupViewCache } from '../lib/groupViewCache'
 
 // Same vi.hoisted() reasoning as every other Supabase-coupled suite —

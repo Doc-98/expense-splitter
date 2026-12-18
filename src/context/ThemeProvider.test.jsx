@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, render } from '@testing-library/react'
-import { ThemeProvider, useTheme } from './ThemeContext'
+import { ThemeProvider } from './ThemeProvider'
+import { useTheme } from './ThemeContext'
 
 // The browser/status bar colour comes from styles.css's --browser-bar for
 // the theme actually shown; a stand-in stylesheet with the same shape.

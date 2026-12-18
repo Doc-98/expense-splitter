@@ -1,10 +1,6 @@
 import { useEffect } from 'react'
 import { isTypingTarget } from '../lib/isTypingTarget'
-
-// Exported for the Settings page's own "Default period" picker (Profile
-// section) — same list and labels, so it can't drift from what this
-// selector itself offers.
-export const GRANULARITIES = ['week', 'month', 'year', 'all']
+import { GRANULARITIES, granularityLabel } from '../lib/granularity'
 
 // Extra jump tiers beyond the ordinary single ‹ / › step, smallest first.
 // Month view gets one (a full year, 12 months). Week view gets two — a
@@ -19,10 +15,6 @@ const JUMP_TIERS = {
     { amount: 52, unitLabel: '1 year' },
   ],
   month: [{ amount: 12, unitLabel: '1 year' }],
-}
-
-export function granularityLabel(g) {
-  return g === 'all' ? 'All time' : g.charAt(0).toUpperCase() + g.slice(1)
 }
 
 export default function TimeRangeSelector({

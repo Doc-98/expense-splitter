@@ -28,6 +28,33 @@ export default defineConfig({
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(readAppVersion()),
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Stable vendor chunks: React (+ the router) and the Supabase client
+        // change far less often than the app's own code, so splitting them
+        // out of the entry chunk means a deploy that only touches app code
+        // leaves these cached (both by the browser and by the service
+        // worker's precache, which re-downloads only files whose hash
+        // changed). Secondary pages are already their own chunks via
+        // React.lazy in App.jsx; this keeps what's left of the entry small.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler|cookie|set-cookie-parser)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-supabase',
+              test: /[\\/]node_modules[\\/](@supabase[\\/]|tslib[\\/]|iceberg-js[\\/])/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({

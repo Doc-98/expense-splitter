@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import AccountStats from './AccountStats'
-import { CurrencyProvider } from '../context/CurrencyContext'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 import { accountStatsCache } from '../lib/accountStatsCache'
 
 // Your Stats across two groups plus one group already left: the overall

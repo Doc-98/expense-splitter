@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import MultiPayerModal, { validatePayerDraft } from './MultiPayerModal'
-import { CurrencyProvider } from '../context/CurrencyContext'
+import MultiPayerModal from './MultiPayerModal'
+import { validatePayerDraft } from '../lib/payerDraft'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 
 // validatePayerDraft is a named export specifically so the one bit of real
 // logic in this otherwise-plain form is testable without React at all

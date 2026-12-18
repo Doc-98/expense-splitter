@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import GroupBudgetsSection from './GroupBudgetsSection'
-import { CurrencyProvider } from '../context/CurrencyContext'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 
 const { mockFrom, mockFetchThresholds, mockFetchBillsForGroups } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
