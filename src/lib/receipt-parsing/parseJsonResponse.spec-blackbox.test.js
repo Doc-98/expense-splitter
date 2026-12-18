@@ -143,9 +143,13 @@ describe('parseJsonResponse — tricky string contents', () => {
 })
 
 describe('parseJsonResponse — malformed, empty, and non-JSON inputs', () => {
-  it('throws on empty or whitespace-only input', () => {
-    expect(() => parseJsonResponse('')).toThrow()
-    expect(() => parseJsonResponse('   \n\t  ')).toThrow()
+  // Contract (confirmed by the implementer, 2026-12-18): an empty or
+  // missing answer is an empty object, not an error — every caller reads
+  // `.items || []` / `.transactions || []` / `.results || []`, so "the model
+  // said nothing" lands as "nothing found", same as before this branch.
+  it('treats empty or whitespace-only input as an empty object', () => {
+    expect(parseJsonResponse('')).toEqual({})
+    expect(parseJsonResponse('   \n\t  ')).toEqual({})
   })
 
   it('throws on plain prose with no JSON', () => {
@@ -157,8 +161,8 @@ describe('parseJsonResponse — malformed, empty, and non-JSON inputs', () => {
     expect(() => parseJsonResponse('```JSON\n{invalid: json}\n```')).toThrow()
   })
 
-  it('throws on null or undefined input', () => {
-    expect(() => parseJsonResponse(null)).toThrow()
-    expect(() => parseJsonResponse(undefined)).toThrow()
+  it('treats null or undefined input as an empty object', () => {
+    expect(parseJsonResponse(null)).toEqual({})
+    expect(parseJsonResponse(undefined)).toEqual({})
   })
 })

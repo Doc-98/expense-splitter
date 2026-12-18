@@ -25,7 +25,19 @@ export default function GroupSplit() {
   const billMatch = useMatch('/groups/:groupId/bills/:billId')
   const activeBillId = billMatch?.params.billId ?? null
 
-  if (!wide) return activeBillId ? <Outlet /> : <GroupView />
+  // On a phone the bill is the whole page, but it still gets its own error
+  // boundary keyed by bill, same as the wide layout's detail pane below:
+  // a crashing bill resets as soon as another bill opens, rather than
+  // waiting on App.jsx's page-level boundary.
+  if (!wide) {
+    return activeBillId ? (
+      <ErrorBoundary resetKey={activeBillId}>
+        <Outlet />
+      </ErrorBoundary>
+    ) : (
+      <GroupView />
+    )
+  }
 
   return (
     <div className="group-split">
