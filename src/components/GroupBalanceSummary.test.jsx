@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import GroupBalanceSummary from './GroupBalanceSummary'
-import { CurrencyProvider } from '../context/CurrencyContext'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 
 const MEMBERS = [
   { id: 'me', name: 'Me' },

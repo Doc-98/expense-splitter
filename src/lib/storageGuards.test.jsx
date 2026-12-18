@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { ThemeProvider } from '../context/ThemeContext'
+import { ThemeProvider } from '../context/ThemeProvider'
 import { setStatsPreferences, getStatsPreferences } from './statsPreferences'
 import { setReceiptSettings } from './receiptSettings'
 

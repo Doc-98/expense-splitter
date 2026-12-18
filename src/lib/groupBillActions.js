@@ -65,7 +65,9 @@ export function buildPersonalSpaceRecap(group, bills, categories) {
     for (const item of bill.items || []) {
       const amount = Number(item.total_price)
       totalSpent += amount
-      const name = categoryNameById.get(item.category_id) || 'Uncategorized'
+      // An item's own category wins; otherwise the bill's — same rule as
+      // categoryStats.js, settlement.js, billFilters.js and csv.js.
+      const name = categoryNameById.get(item.category_id || bill.category_id) || 'Uncategorized'
       byCategory.set(name, (byCategory.get(name) || 0) + amount)
     }
   }

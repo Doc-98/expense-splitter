@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupSubscriptionsSection from './GroupSubscriptionsSection'
-import { CurrencyProvider } from '../context/CurrencyContext'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 import { groupSubscriptionsCache } from '../lib/groupSubscriptionsCache'
 
 // Same vi.hoisted() reasoning as every other lib-function-mocked suite —
@@ -440,5 +440,54 @@ describe('GroupSubscriptionsSection — deleting', () => {
 
     expect(await screen.findByText('could not delete subscription')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Keep the bills' })).toBeInTheDocument() // modal still open
+  })
+})
+
+describe('GroupSubscriptionsSection — payer who has left', () => {
+  // Carol isn't in `members` (only people still in the group are).
+  const leftFixture = (overrides) =>
+    dataFixture({ templates: [templateFixture({ paid_by: 'member-carol', ...overrides })] })
+
+  it('says a paused subscription was paused because its payer left', async () => {
+    mockFetchGroupSubscriptionsData.mockResolvedValue(leftFixture({ active: false }))
+    renderSection()
+    const row = (await screen.findByText('Rent')).closest('li')
+    expect(row).toHaveTextContent('paid by someone who has left')
+    expect(row).toHaveTextContent('paused because its payer left the group. Choose a new payer, then resume.')
+  })
+
+  it('warns that an active one will pause when next due', async () => {
+    mockFetchGroupSubscriptionsData.mockResolvedValue(leftFixture({ active: true }))
+    renderSection()
+    const row = (await screen.findByText('Rent')).closest('li')
+    expect(row).toHaveTextContent('will pause when it’s next due')
+    expect(row).not.toHaveTextContent('paused because')
+  })
+
+  it("doesn't flag anything while the payer is still in the group", async () => {
+    mockFetchGroupSubscriptionsData.mockResolvedValue(dataFixture({ templates: [templateFixture({ active: false })] }))
+    renderSection()
+    const row = (await screen.findByText('Rent')).closest('li')
+    expect(row).not.toHaveTextContent('left the group')
+  })
+
+  it('asks for a new payer instead of resuming, and needs one picked before saving', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockFetchGroupSubscriptionsData.mockResolvedValue(leftFixture({ active: false }))
+    renderSection()
+    const row = (await screen.findByText('Rent')).closest('li')
+
+    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
+    await user.click(within(row).getByText('Resume'))
+
+    expect(mockSetRecurringBillActive).not.toHaveBeenCalled()
+    expect(screen.getByText(/paused because the person paying for it left the group/)).toBeInTheDocument()
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    expect(save).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: /Paid by/ })).toHaveValue('')
+
+    await user.selectOptions(screen.getByRole('combobox', { name: /Paid by/ }), 'member-bob')
+    await user.click(save)
+    expect(mockUpdateRecurringBill).toHaveBeenCalledWith({}, 'template-rent', expect.objectContaining({ paidBy: 'member-bob' }))
   })
 })

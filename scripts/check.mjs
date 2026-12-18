@@ -17,7 +17,7 @@ function run(label, cmd) {
   }
 }
 
-run('oxlint', `${npx} oxlint`)
+run('oxlint', `${npx} oxlint --deny-warnings`)
 run('vitest', `${npx} vitest run --reporter=dot`)
 run('vite build', `${npx} vite build`)
 

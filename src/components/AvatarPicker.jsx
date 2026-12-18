@@ -3,8 +3,8 @@ import AvatarGlyph from './AvatarGlyph'
 
 // The 16-icon grid, shared by Settings > Profile (the account-wide
 // default) and Group settings' Members and Guests (someone's avatar in
-// one group, see MemberAvatar.jsx) — avatarIcons.jsx holds the set itself
-// and members.js how the two resolve into what a bill's split-with
+// one group, see MemberAvatar.jsx) — avatarIcons.js holds the set itself
+// (avatarIconGlyphs.jsx the glyphs) and members.js how the two resolve into what a bill's split-with
 // avatars actually show.
 // The first tile is "nothing chosen" (value null): the initial from
 // `name`, or, in a group, the account's own default (`defaultIconId`),

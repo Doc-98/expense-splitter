@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { act, render } from '@testing-library/react'
-import { ThemeProvider, useTheme } from './ThemeContext'
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { ThemeProvider } from './ThemeProvider'
+import { useTheme } from './ThemeContext'
 
 // The browser/status bar colour comes from styles.css's --browser-bar for
 // the theme actually shown; a stand-in stylesheet with the same shape.
@@ -53,5 +56,50 @@ describe('browser bar colour', () => {
 
     act(() => setMode('light'))
     expect(metas.map((m) => m.content)).toEqual(['#2A6253', '#2A6253'])
+  })
+})
+
+describe('ThemeProvider / useTheme memoization', () => {
+  it('keeps context value and function references stable across unrelated parent re-renders', async () => {
+    const snapshots = []
+
+    function Consumer() {
+      const ctx = useTheme()
+      snapshots.push(ctx)
+      return <span data-testid="theme">{String(ctx.theme ?? ctx.resolvedTheme ?? '')}</span>
+    }
+
+    function Harness() {
+      const [tick, setTick] = useState(0)
+      return (
+        <div>
+          <button type="button" onClick={() => setTick((t) => t + 1)}>
+            Rerender {tick}
+          </button>
+          <ThemeProvider>
+            <Consumer />
+          </ThemeProvider>
+        </div>
+      )
+    }
+
+    const user = userEvent.setup()
+    render(<Harness />)
+    const first = snapshots[snapshots.length - 1]
+
+    await user.click(screen.getByRole('button', { name: /Rerender/ }))
+    const second = snapshots[snapshots.length - 1]
+
+    await user.click(screen.getByRole('button', { name: /Rerender/ }))
+    const third = snapshots[snapshots.length - 1]
+
+    expect(second).toBe(first)
+    expect(third).toBe(first)
+    for (const [key, fn] of Object.entries(first)) {
+      if (typeof fn === 'function') {
+        expect(second[key]).toBe(fn)
+        expect(third[key]).toBe(fn)
+      }
+    }
   })
 })

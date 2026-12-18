@@ -163,16 +163,13 @@ create table categories (
 -- occurrence can always be edited normally afterward (including switching
 -- it to multiple payers) since once created it's just an ordinary bill.
 --
--- next_due_date advances every time an occurrence is generated (see
--- processDueRecurringBills() in recurringBills.js) — this happens
--- client-side, opportunistically, whenever someone opens the group, rather
--- than via a server-side scheduled job. That's a deliberate choice: this
--- app has no scheduled/background infrastructure anywhere else, and
--- introducing one (a cron job, an Edge Function) just for this would be a
--- meaningfully bigger commitment than the feature calls for. The tradeoff
--- is worth naming plainly: if a group goes quiet for a while, its overdue
--- bills simply catch up — all of them, in order — the next time anyone
--- opens it, rather than appearing exactly on schedule in the background.
+-- next_due_date advances every time an occurrence is generated, which
+-- happens in the database (generate_due_recurring_bills(), near the end of
+-- this file): every hour on its own via pg_cron, and for one group straight
+-- away whenever someone opens it (process_due_recurring_bills(), called by
+-- processDueRecurringBills() in recurringBills.js). A group that's been
+-- quiet still gets each occurrence on its own date, since every occurrence
+-- is dated to its due day rather than to when it was generated.
 -- day_of_month is only meaningful for 'monthly'/'yearly' frequency, and is
 -- clamped against each landing month's actual length rather than drifting
 -- permanently short after a month like February (see advanceDate() in
@@ -407,8 +404,9 @@ create table bank_import_drafts (
 -- `.eq('bill_id', …)` on every group-page, stats, or graphs load — without
 -- an index that's a full sequential scan of the *entire* table, across
 -- every group and user, not just the one being asked for. See
--- supabase/migrations/add_indexes.sql for the same statements as a
--- standalone migration for an already-deployed database.
+-- supabase/migrations/20260827225336_add_indexes.sql (and the later
+-- *_index*.sql migrations) for the same statements as migrations for an
+-- already-deployed database.
 -- ---------------------------------------------------------------------------
 -- Composite, not just (group_id) — nearly every bills query filters by
 -- group_id *and* either orders by created_at, ranges over it (the
@@ -437,6 +435,15 @@ create index payments_to_member_idx on payments (to_member);
 -- Deleting a category sets these to null ("on delete set null").
 create index bills_category_id_idx on bills (category_id);
 create index items_category_id_idx on items (category_id);
+-- Subscriptions: a template's occurrences (counting or deleting them with
+-- it), the hourly job's "what's due" scan, and deleting a category or a
+-- member a template points at. Plus opening a guest's claim link. See
+-- 20261218170500_audit_bugfixes_and_indexes.sql.
+create index bills_recurring_bill_id_idx on bills (recurring_bill_id) where recurring_bill_id is not null;
+create index recurring_bills_category_id_idx on recurring_bills (category_id) where category_id is not null;
+create index recurring_bills_paid_by_idx on recurring_bills (paid_by);
+create index recurring_bills_next_due_date_idx on recurring_bills (next_due_date) where active;
+create index group_members_claim_token_idx on group_members (claim_token) where claim_token is not null;
 
 -- ============================================================================
 -- Row Level Security — every table is locked to "active [real-account]
@@ -564,6 +571,34 @@ create policy "members can update guests and their own membership" on group_memb
     (user_id is null and public.is_group_member(group_id))
     or user_id = (select auth.uid())
   );
+
+-- The policy above lets you update your own row and the column grant
+-- includes `active` (for archiving guests), which together would let a
+-- member deactivate themselves directly — leaving without
+-- remove_group_member()'s departure snapshot or admin hand-over. This
+-- trigger stops the API roles changing `active` on a real account's row;
+-- guests (user_id is null) are untouched. The SECURITY DEFINER functions
+-- (remove_group_member, join_group_by_code, claim_guest_profile) run as
+-- the table owner, so current_user isn't an API role inside them and they
+-- pass. See 20261218170500_audit_bugfixes_and_indexes.sql.
+create function public.guard_member_active_change()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if old.user_id is not null
+     and new.active is distinct from old.active
+     and current_user in ('authenticated', 'anon') then
+    raise exception 'Leaving or removing a member goes through remove_group_member()';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger guard_member_active_change
+  before update of active on group_members
+  for each row execute function public.guard_member_active_change();
 
 -- categories: open to any active member, same as guest management — this
 -- is shared group configuration, not the "only the admin can remove a
@@ -1418,7 +1453,11 @@ as $$
 $$;
 
 -- All groups when target_group_id is null (the hourly job), else just that
--- one. Returns how many bills it created.
+-- one. Returns how many bills it created. Each occurrence is split between
+-- the template's members who are still active; with none left, no bill is
+-- made (the due date still moves on), and a subscription whose payer has
+-- left the group is paused instead of generated — see
+-- 20261218170500_audit_bugfixes_and_indexes.sql.
 create function public.generate_due_recurring_bills(target_group_id uuid default null)
 returns integer
 language plpgsql
@@ -1432,6 +1471,7 @@ declare
   new_bill_id uuid;
   new_item_id uuid;
   occurrences integer;
+  split_ids uuid[];
   created integer := 0;
 begin
   for t in
@@ -1442,30 +1482,51 @@ begin
     order by id
     for update skip locked
   loop
+    -- A payer who has left the group would keep being credited for bills
+    -- after their balance was frozen on leaving, so the subscription is
+    -- paused instead (the same switch as Group Settings' Pause). Resuming
+    -- it without choosing a new payer just pauses it again here.
+    if t.paid_by is not null and not exists (
+      select 1 from group_members gm
+      where gm.id = t.paid_by and gm.group_id = t.group_id and gm.active
+    ) then
+      update recurring_bills set active = false where id = t.id;
+      continue;
+    end if;
+
+    select coalesce(array_agg(distinct gm.id), '{}'::uuid[]) into split_ids
+      from group_members gm
+      where gm.group_id = t.group_id
+        and gm.active
+        and gm.id = any(coalesce(t.split_member_ids, '{}'::uuid[]));
+
     due := t.next_due_date;
     occurrences := 0;
     -- The cap only guards against corrupted data looping forever.
     while due is not null and due <= today and occurrences < 1000 loop
-      insert into bills (group_id, title, note, paid_by, category_id, default_buyer_ids,
-                         recurring_bill_id, created_by, created_at)
-      values (t.group_id, t.title, t.note, t.paid_by, t.category_id, t.split_member_ids,
-              t.id, t.created_by, due::timestamp at time zone 'Europe/Rome')
-      returning id into new_bill_id;
+      if cardinality(split_ids) > 0 then
+        insert into bills (group_id, title, note, paid_by, category_id, default_buyer_ids,
+                           recurring_bill_id, created_by, created_at)
+        values (t.group_id, t.title, t.note, t.paid_by, t.category_id, split_ids,
+                t.id, t.created_by, due::timestamp at time zone 'Europe/Rome')
+        returning id into new_bill_id;
 
-      insert into items (bill_id, name, unit_price, quantity, total_price, category_id)
-      values (new_bill_id, t.title, t.amount, 1, t.amount, t.category_id)
-      returning id into new_item_id;
+        insert into items (bill_id, name, unit_price, quantity, total_price, category_id)
+        values (new_bill_id, t.title, t.amount, 1, t.amount, t.category_id)
+        returning id into new_item_id;
 
-      insert into item_shares (item_id, member_id, shares)
-      select distinct new_item_id, member_id, 1
-      from unnest(coalesce(t.split_member_ids, '{}'::uuid[])) as member_id;
+        insert into item_shares (item_id, member_id, shares)
+        select new_item_id, member_id, 1
+        from unnest(split_ids) as member_id;
+
+        created := created + 1;
+      end if;
 
       due := public.recurring_next_due(due, t.frequency, t.day_of_month);
       occurrences := occurrences + 1;
     end loop;
 
     update recurring_bills set next_due_date = due where id = t.id;
-    created := created + occurrences;
   end loop;
 
   return created;

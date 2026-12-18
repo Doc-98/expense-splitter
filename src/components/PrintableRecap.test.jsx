@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { render, within } from '@testing-library/react'
 import { PrintableBillRecap } from './PrintableRecap'
-import { CurrencyProvider } from '../context/CurrencyContext'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 
 const members = [{ id: 'm1', name: 'Ana' }]
 const categories = [

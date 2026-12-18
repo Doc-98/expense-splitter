@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ItemRow from './ItemRow'
-import { CurrencyProvider } from '../context/CurrencyContext'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 
 // CurrencyContext is the first context in this suite worth wrapping for
 // real rather than mocking useCurrency() — unlike AuthContext/ThemeContext,

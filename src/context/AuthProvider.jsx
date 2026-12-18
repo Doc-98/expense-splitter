@@ -1,7 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
-
-const AuthContext = createContext(null)
+import { AuthContext } from './AuthContext'
 
 export function AuthProvider({ children }) {
   // undefined = still checking, null = signed out, object = signed in
@@ -54,13 +53,9 @@ export function AuthProvider({ children }) {
     }
   }, [user])
 
-  return (
-    <AuthContext.Provider value={{ session, user, displayName, setDisplayName }}>
-      {children}
-    </AuthContext.Provider>
-  )
-}
+  // Memoized so every useAuth() consumer doesn't re-render whenever this
+  // provider does — only when one of these values actually changes.
+  const value = useMemo(() => ({ session, user, displayName, setDisplayName }), [session, user, displayName])
 
-export function useAuth() {
-  return useContext(AuthContext)
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

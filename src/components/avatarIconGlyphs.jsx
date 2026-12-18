@@ -2,7 +2,9 @@
 // same stroke-based style as icons.jsx (same viewBox, same currentColor
 // convention so they inherit whatever color .avatar/.avatar.active already
 // gives them), just a separate file since this is a themed, curated *set*
-// people pick from (see avatarIcons.js's AVATAR_ICONS) rather than the
+// people pick from (see avatarIcons.js's AVATAR_ICONS, which lists these
+// glyphs — kept in its own non-component file so this one exports only
+// components, as React Fast Refresh needs) rather than the
 // app's own small functional icon vocabulary. Deliberately plain outlines,
 // not colored emoji — this needs to sit inside a 26px .avatar circle next
 // to the app's other UI and read as "this app's icon language", not as a
@@ -455,30 +457,4 @@ export function SunIcon({ size = 20, ...props }) {
       ))}
     </svg>
   )
-}
-
-// Ordered as the picker grid shows them — id is what's actually stored
-// (group_members.avatar_icon / profiles.default_avatar_icon), label is
-// only for the aria-label on each picker button.
-export const AVATAR_ICONS = [
-  { id: 'bomb', label: 'Bomb', Icon: BombIcon },
-  { id: 'snowflake', label: 'Snowflake', Icon: SnowflakeIcon },
-  { id: 'shrimp', label: 'Shrimp', Icon: ShrimpIcon },
-  { id: 'duck', label: 'Duck', Icon: DuckIcon },
-  { id: 'cat', label: 'Cat', Icon: CatIcon },
-  { id: 'turtle', label: 'Turtle', Icon: TurtleIcon },
-  { id: 'bee', label: 'Bee', Icon: BeeIcon },
-  { id: 'ghost', label: 'Ghost', Icon: GhostIcon },
-  { id: 'butterfly', label: 'Butterfly', Icon: ButterflyIcon },
-  { id: 'pufferfish', label: 'Pufferfish', Icon: PufferfishIcon },
-  { id: 'flower', label: 'Flower', Icon: FlowerIcon },
-  { id: 'lemon', label: 'Lemon', Icon: LemonIcon },
-  { id: 'fire', label: 'Fire', Icon: FireIcon },
-  { id: 'lightning', label: 'Lightning', Icon: LightningIcon },
-  { id: 'moon', label: 'Moon', Icon: MoonIcon },
-  { id: 'sun', label: 'Sun', Icon: SunIcon },
-]
-
-export function getAvatarIcon(id) {
-  return AVATAR_ICONS.find((a) => a.id === id) || null
 }

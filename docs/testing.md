@@ -365,13 +365,15 @@ at either end stubbed) to cover the invite-link round trip through
 sign-in.
 
 **What isn't**: the remaining pages (the pattern extends the same way, just
-with more to mock), and the AI-calling strategy modules themselves
+with more to mock), and most of the AI-calling strategy modules themselves
 (`billCategorization/strategies/`, `bank-statement-parsing/`,
-`receipt-parsing/` — these make real network calls to whichever provider is
-configured, so testing them meaningfully needs mocking the provider
-response, not just running the code). If you're adding a test for one of
-those, `vi.mock()` the strategy/provider boundary rather than the whole
-module — keeps the test exercising real parsing/matching logic, not a
+`receipt-parsing/`). Their shared transport, `aiClients.js`, is covered by
+`aiClients.test.js` with `fetch` stubbed (`vi.stubGlobal('fetch', …)`), and
+`receipt-parsing/strategies/claudeStrategy.test.js` shows the pattern for a
+strategy: mock `receiptSettings` and stub `fetch`, so the test still runs
+the real request building and answer parsing. If you're adding a test for
+another one, stub at that same provider boundary rather than mocking the
+whole module — keeps the test exercising real parsing/matching logic, not a
 hand-waved stub of it.
 
 **Adding a test**: for `src/lib/`, colocate `yourModule.test.js` next to

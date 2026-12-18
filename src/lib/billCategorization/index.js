@@ -2,6 +2,7 @@ import { claudeTextStrategy } from './strategies/claudeText'
 import { geminiTextStrategy } from './strategies/geminiText'
 import { ollamaTextStrategy } from './strategies/ollamaText'
 import { getReceiptSettings } from '../receiptSettings'
+import { isFatalAiError } from '../aiClients'
 
 // No text-classification equivalent of the "Free OCR" strategy — the
 // spatial/Tesseract fallback only reads pixels off a receipt photo, it
@@ -28,7 +29,11 @@ export const CLASSIFY_BATCH_SIZE = 150
 
 // Runs every batch through whichever strategy is configured, tolerant of
 // one batch failing outright (network error, malformed response) without
-// losing every other batch's results. `onBatch(batch, batchResults)` gets
+// losing every other batch's results. The exception is an error that would
+// fail every remaining batch the same way — a rejected API key, a model
+// name the provider doesn't know, a rate limit (see isFatalAiError): that
+// stops the run and is thrown, so the page can say what's wrong instead of
+// quietly reporting "no suggestions" for everything. `onBatch(batch, batchResults)` gets
 // each batch's answers (a category name or null per entry), or null in
 // place of the answers when that batch failed. `onProgress(done, total)`
 // reports entry counts, not batch counts, so it stays meaningful
@@ -47,7 +52,8 @@ async function runBatches(entries, categoryNames, onProgress, extraContext, onBa
     let batchResults
     try {
       batchResults = await strategy.classify(batch, categoryNames, extraContext)
-    } catch {
+    } catch (err) {
+      if (isFatalAiError(err)) throw err
       batchResults = null
     }
     onBatch(batch, batchResults)

@@ -19,6 +19,8 @@ import { recordGroupVisit } from './recentGroups'
 import { processDueRecurringBills } from './recurringBills'
 
 const VERIFY_DELAY_MS = 30 * 1000
+// The order loader errors show in when more than one has failed.
+const ERROR_SLOTS = ['group', 'members', 'categories', 'bills', 'settlement']
 
 // Everything the group page (GroupView.jsx) shows that comes from the
 // database, and keeping it current: the first paint (from groupViewCache,
@@ -77,7 +79,28 @@ export function useGroupViewData(groupId) {
   const [settlement, setSettlement] = useState(null)
   const [weekTotal, setWeekTotal] = useState(0)
   const [monthTotal, setMonthTotal] = useState(0)
-  const [error, setError] = useState(null)
+  // One error slot per loader (plus 'page' for the page's own actions,
+  // through setError) rather than one shared string: the mount effect fires
+  // loadGroup/loadMembers/loadCategories/reloadAll all at once, and each
+  // used to setError(null) on success, so whichever loader finished last
+  // wiped a sibling's real failure off the banner. Now a loader only ever
+  // clears its own slot.
+  const [errors, setErrors] = useState({})
+  const setLoaderError = useCallback((slot, message) => {
+    setErrors((prev) => (prev[slot] === message || (!prev[slot] && !message) ? prev : { ...prev, [slot]: message }))
+  }, [])
+  const setError = useCallback((message) => setLoaderError('page', message), [setLoaderError])
+  const error = errors.page || ERROR_SLOTS.map((slot) => errors[slot]).find(Boolean) || null
+  // The group the async work in flight belongs to — null between groups
+  // and after unmount. Every loader checks it after its await, so a slow
+  // response for the group you just left never lands on the new one.
+  const activeGroupIdRef = useRef(null)
+  const isCurrent = useCallback((id) => activeGroupIdRef.current === id, [])
+  // The group the state above currently describes. Differs from `groupId`
+  // for the one commit right after a switch (before the mount effect below
+  // has swapped in the new group's cache or reset), which is exactly when
+  // the cache-write effect would otherwise save group A's data under B's id.
+  const [stateGroupId, setStateGroupId] = useState(null)
   // { [billId]: { [memberId]: { paid, consumed } } } — computed from bills
   // already fetched (see computeAndSetBillDerivedState below), independent
   // of the group's own overall balance (which comes from the server now —
@@ -97,6 +120,7 @@ export function useGroupViewData(groupId) {
   const loadGroup = useCallback(async () => {
     try {
       const { data, error: groupError } = await supabase.from('groups').select('*').eq('id', groupId).single()
+      if (!isCurrent(groupId)) return
       // A group that's already gone by the time this loads — deleted from
       // its own Danger Zone by an admin, in another tab or by someone else
       // in it, while this page was still open — used to just sit here
@@ -109,29 +133,33 @@ export function useGroupViewData(groupId) {
       }
       if (groupError) throw groupError
       setGroup(data)
-      setError(null)
+      setLoaderError('group', null)
     } catch (err) {
-      setError(`Couldn't load this group: ${loadErrorMessage(err)}`)
+      if (isCurrent(groupId)) setLoaderError('group', `Couldn't load this group: ${loadErrorMessage(err)}`)
     }
-  }, [groupId, navigate])
+  }, [groupId, navigate, isCurrent, setLoaderError])
 
   const loadMembers = useCallback(async () => {
     try {
-      setAllMembers(await fetchAllGroupMembers(groupId))
-      setError(null)
+      const members = await fetchAllGroupMembers(groupId)
+      if (!isCurrent(groupId)) return
+      setAllMembers(members)
+      setLoaderError('members', null)
     } catch (err) {
-      setError(`Couldn't load this group's members: ${loadErrorMessage(err)}`)
+      if (isCurrent(groupId)) setLoaderError('members', `Couldn't load this group's members: ${loadErrorMessage(err)}`)
     }
-  }, [groupId])
+  }, [groupId, isCurrent, setLoaderError])
 
   const loadCategories = useCallback(async () => {
     try {
-      setCategories(await fetchCategories(groupId))
-      setError(null)
+      const categoryRows = await fetchCategories(groupId)
+      if (!isCurrent(groupId)) return
+      setCategories(categoryRows)
+      setLoaderError('categories', null)
     } catch (err) {
-      setError(`Couldn't load this group's categories: ${loadErrorMessage(err)}`)
+      if (isCurrent(groupId)) setLoaderError('categories', `Couldn't load this group's categories: ${loadErrorMessage(err)}`)
     }
-  }, [groupId])
+  }, [groupId, isCurrent, setLoaderError])
 
   // Derives billPersonalTotals/week/monthTotal from bills already fetched
   // — deliberately separate from the fetch itself so both
@@ -164,12 +192,14 @@ export function useGroupViewData(groupId) {
   // special-casing "just a payment."
   const loadSettlement = useCallback(async () => {
     try {
-      setSettlement(await fetchGroupSettlement(supabase, groupId))
-      setError(null)
+      const settlementData = await fetchGroupSettlement(supabase, groupId)
+      if (!isCurrent(groupId)) return
+      setSettlement(settlementData)
+      setLoaderError('settlement', null)
     } catch (err) {
-      setError(`Couldn't load balances: ${loadErrorMessage(err)}`)
+      if (isCurrent(groupId)) setLoaderError('settlement', `Couldn't load balances: ${loadErrorMessage(err)}`)
     }
-  }, [groupId])
+  }, [groupId, isCurrent, setLoaderError])
 
   // Paints the bill list — and the week/month totals, safe from a partial
   // window since "this week"/"this month" is always inside it — fast, for
@@ -186,16 +216,15 @@ export function useGroupViewData(groupId) {
       // just a faster response. Applying this now would only ever be a
       // strictly worse, partial view of data the page already has in
       // full, so skip it entirely rather than flash backwards.
-      if (billsRef.current) return
+      if (!isCurrent(groupId) || billsRef.current) return
       setBills(billsData)
-      setError(null)
       computeAndSetBillDerivedState(billsData)
     } catch {
       // Best-effort only — loadBillsAndSettlement is what actually has to
       // succeed; if this one fails there's simply nothing extra to show
       // meanwhile, same as before this existed.
     }
-  }, [groupId])
+  }, [groupId, isCurrent])
 
   const loadBillsAndSettlement = useCallback(async () => {
     try {
@@ -205,13 +234,15 @@ export function useGroupViewData(groupId) {
         fetchGroupBills(supabase, groupId),
         fetchGroupSettlement(supabase, groupId),
       ])
+      if (!isCurrent(groupId)) return
 
       // Set directly too (not only via the mirroring effect): a patch run
       // queued right behind this one must merge into this list.
       billsRef.current = billsData
       setBills(billsData)
       setSettlement(settlementData)
-      setError(null)
+      setLoaderError('bills', null)
+      setLoaderError('settlement', null)
       computeAndSetBillDerivedState(billsData)
       // The one place this ever gets confirmed true — this is the only
       // function that fetches the group's complete, unwindowed bill list.
@@ -221,9 +252,9 @@ export function useGroupViewData(groupId) {
       relevanceRef.current.learn(billsData)
       fullyLoadedRef.current = true
     } catch (err) {
-      setError(`Couldn't load this group's bills: ${loadErrorMessage(err)}`)
+      if (isCurrent(groupId)) setLoaderError('bills', `Couldn't load this group's bills: ${loadErrorMessage(err)}`)
     }
-  }, [groupId])
+  }, [groupId, isCurrent, setLoaderError])
 
   // Queues the verification pass ~30s after the latest patch (restarting the
   // wait on each new one, so a busy stretch gets one check at the end).
@@ -243,15 +274,17 @@ export function useGroupViewData(groupId) {
         fetchGroupBills(supabase, groupId, { billIds }),
         fetchGroupSettlement(supabase, groupId),
       ])
+      if (!isCurrent(groupId)) return
       relevanceRef.current.learn(fetched)
       const next = applyBillPatch(billsRef.current, billIds, fetched)
       billsRef.current = next
       setBills(next)
       setSettlement(settlementData)
-      setError(null)
+      setLoaderError('bills', null)
+      setLoaderError('settlement', null)
       computeAndSetBillDerivedState(next)
     },
-    [groupId]
+    [groupId, isCurrent, setLoaderError]
   )
 
   // The verification period: some time after a burst of patches, fetch the
@@ -268,6 +301,7 @@ export function useGroupViewData(groupId) {
     } catch {
       return // best-effort; the periodic resync still covers correctness
     }
+    if (!isCurrent(groupId)) return
     if (changeCountRef.current !== changesBefore || billsRef.current !== before) return
     const differing = diffBillLists(fresh, before)
     if (differing.length === 0) return
@@ -276,7 +310,7 @@ export function useGroupViewData(groupId) {
     billsRef.current = fresh
     setBills(fresh)
     computeAndSetBillDerivedState(fresh)
-  }, [groupId])
+  }, [groupId, isCurrent])
 
   // The one task the bills runner executes: drains whatever's queued in
   // pendingRef. What to do is decided by planSync (billPatches.js, tested);
@@ -311,10 +345,13 @@ export function useGroupViewData(groupId) {
   // The bills runner drains pendingRef through syncBills, so full reloads,
   // per-bill patches and verification passes all run strictly one at a
   // time: whatever is applied last was also fetched last.
-  const billsRunner = useCoalescedRunner(syncBills)
-  const settlementRunner = useCoalescedRunner(loadSettlement)
-  const membersRunner = useCoalescedRunner(loadMembers)
-  const categoriesRunner = useCoalescedRunner(loadCategories)
+  // One set of runners per group (see useCoalescedRunner's resetKey): a
+  // load still in flight for the group just left must not hold up this
+  // group's first load behind it.
+  const billsRunner = useCoalescedRunner(syncBills, undefined, groupId)
+  const settlementRunner = useCoalescedRunner(loadSettlement, undefined, groupId)
+  const membersRunner = useCoalescedRunner(loadMembers, undefined, groupId)
+  const categoriesRunner = useCoalescedRunner(loadCategories, undefined, groupId)
   useEffect(() => {
     billsRunnerRef.current = billsRunner
   }, [billsRunner])
@@ -359,6 +396,8 @@ export function useGroupViewData(groupId) {
   // never mistaken for the real thing and persisted as if it were.
   useEffect(() => {
     if (!group || !bills || !historyComplete) return
+    // Never file one group's data under another's id (see stateGroupId).
+    if (stateGroupId !== groupId || group.id !== groupId) return
     // Stats (and Graphs) read the very same complete data, so they're
     // filled from here too — opening them from this page is instant, with
     // no loading of their own (see groupStatsSnapshot.js).
@@ -375,7 +414,7 @@ export function useGroupViewData(groupId) {
       weekTotal,
       monthTotal,
     })
-  }, [groupId, group, allMembers, categories, bills, billPersonalTotals, settlement, weekTotal, monthTotal, historyComplete])
+  }, [groupId, group, allMembers, categories, bills, billPersonalTotals, settlement, weekTotal, monthTotal, historyComplete, stateGroupId])
 
   useEffect(() => {
     // Per-group patch state starts over: nothing learned, nothing queued,
@@ -384,6 +423,10 @@ export function useGroupViewData(groupId) {
     relevanceRef.current = relevance
     pendingRef.current = emptyPending()
     fullyLoadedRef.current = false
+    activeGroupIdRef.current = groupId
+    setStateGroupId(groupId)
+    // The previous group's errors don't describe this one.
+    setErrors({})
 
     // Paints instantly from whatever was on screen last time this group was
     // open, if anything — then the loads just below always run anyway, so
@@ -401,10 +444,23 @@ export function useGroupViewData(groupId) {
       setSettlement(cached.settlement)
       setWeekTotal(cached.weekTotal)
       setMonthTotal(cached.monthTotal)
+      billsRef.current = cached.bills
       // A cached snapshot is only ever written once complete (see the
       // cache-write effect above) — never partial.
       setHistoryComplete(true)
     } else {
+      // Nothing cached: clear everything the previous group left behind
+      // first, so it's never shown (or cached) under this group's name.
+      setGroup(null)
+      setAllMembers([])
+      setCategories([])
+      setBills(null)
+      billsRef.current = null
+      setBillPersonalTotals({})
+      setSettlement(null)
+      setWeekTotal(0)
+      setMonthTotal(0)
+      setHistoryComplete(false)
       // Nothing cached at all — get *something* on screen fast (a recent
       // window) while the real, complete load right behind it is still in
       // flight, rather than showing nothing for however long a big or old
@@ -432,7 +488,9 @@ export function useGroupViewData(groupId) {
     // break the rest of the page, so it's logged rather than surfaced.
     processDueRecurringBills(supabase, groupId)
       .then((result) => {
-        if (result.created > 0) reloadAll()
+        // Only for the group still on screen: a late answer for the group
+        // just left would otherwise queue a full reload into the next one.
+        if (isCurrent(groupId) && result.created > 0) reloadAll()
       })
       .catch((err) => console.error('Failed to process recurring bills:', err))
 
@@ -476,6 +534,8 @@ export function useGroupViewData(groupId) {
       .subscribe(resyncOnRejoin(resyncAll))
 
     return () => {
+      // Anything still in flight for this group is now stale.
+      activeGroupIdRef.current = null
       supabase.removeChannel(channel)
       clearTimeout(verifyTimerRef.current)
     }

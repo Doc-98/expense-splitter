@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -54,6 +54,18 @@ function monthLabel(key) {
   const [year, month] = key.split('-')
   const d = new Date(Number(year), Number(month) - 1, 1)
   return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+}
+
+// Your own paid/consumed in one live group, out of an already date-filtered
+// set of bills/items/shares spanning every group — what both the "By group"
+// rows and the previous-period comparison need, per group.
+function myGroupTotals(groupId, myId, { bills, items, itemShares }) {
+  const groupBills = bills.filter((b) => b.group_id === groupId)
+  const groupBillIds = new Set(groupBills.map((b) => b.id))
+  const groupItems = items.filter((it) => groupBillIds.has(it.bill_id))
+  const groupItemIds = new Set(groupItems.map((it) => it.id))
+  const groupShares = itemShares.filter((s) => groupItemIds.has(s.item_id))
+  return computeSpendingTotals({ bills: groupBills, items: groupItems, itemShares: groupShares })[myId]
 }
 
 export default function AccountStats() {
@@ -277,191 +289,229 @@ export default function AccountStats() {
   // stays up regardless of which period happens to be selected.
   const historyIncomplete = historyStatus !== 'complete' && Boolean(historyWindowStart)
 
-  const { start, end, label, yearLabel } = getPeriodRange(granularity, offset)
-  const { bills, items, itemShares } = filterByDateRange(rawBills, rawItems, rawShares, start, end)
+  // Everything below is derived from the loaded data and the selected
+  // periods, and memoized in independent pieces: stepping the Budgets
+  // section's own arrows only recomputes the budget figures, stepping the
+  // page's period only the period figures, and a re-render that changes
+  // neither (an error message, a share sheet opening) recomputes nothing.
+  const period = useMemo(() => getPeriodRange(granularity, offset), [granularity, offset])
+  const { start, end, label, yearLabel } = period
+  const { bills, items, itemShares } = useMemo(
+    () => filterByDateRange(rawBills, rawItems, rawShares, period.start, period.end),
+    [rawBills, rawItems, rawShares, period]
+  )
 
-  const myParticipantIds = new Set(myParticipantByGroup.values())
-  const categoryNameById = new Map(rawCategories.map((c) => [c.id, c.name]))
-  const categoryColorByKey = new Map(mergeCategoriesByName(rawCategories).map((c) => [c.name.toLowerCase(), c.color]))
-
-  // A departed group's category spend for a given range, combined across
-  // every snapshot — a snapshot recorded before category tracking existed
-  // simply has no `categories` key on any of its days and contributes
-  // nothing here (see sumCategoryDailyInRange), so this stays correct for a
-  // mix of old and new snapshots without any special-casing.
-  function snapshotCategorySpendForRange(rangeStart, rangeEnd) {
-    return snapshots.reduce(
-      (acc, s) => mergeCategorySpend(acc, sumCategoryDailyInRange(s.daily_totals, rangeStart, rangeEnd)),
-      {}
-    )
-  }
+  const { myParticipantIds, categoryNameById, categoryColorByKey } = useMemo(
+    () => ({
+      myParticipantIds: new Set(myParticipantByGroup.values()),
+      categoryNameById: new Map(rawCategories.map((c) => [c.id, c.name])),
+      categoryColorByKey: new Map(mergeCategoriesByName(rawCategories).map((c) => [c.name.toLowerCase(), c.color])),
+    }),
+    [myParticipantByGroup, rawCategories]
+  )
 
   // Budgets follow their own period, not the selector above: the week or
   // month Settings → Budgets has set (lib/budgetPeriod.js), the current one
   // unless the Budgets section's own arrows have stepped back. The track
   // record always looks at the weeks or months before the current one.
-  const spendForRange = makeSpendForRange({
-    bills: rawBills,
-    items: rawItems,
-    itemShares: rawShares,
-    myParticipantIds,
-    categoryNameById,
-    snapshots,
-  })
-  const budgetRange = budgetComparisonRange(budgetPeriod, budgetOffset)
-  const thresholdRows = budgetRows(thresholds, spendForRange(budgetRange), budgetPeriod).map((row) => ({
-    ...row,
-    color: categoryColor(categoryColorByKey.get(row.key)),
-  }))
-  const trackRecord = budgetTrackRecord(thresholds, spendForRange, budgetPeriod)
+  const spendForRange = useMemo(
+    () =>
+      makeSpendForRange({
+        bills: rawBills,
+        items: rawItems,
+        itemShares: rawShares,
+        myParticipantIds,
+        categoryNameById,
+        snapshots,
+      }),
+    [rawBills, rawItems, rawShares, myParticipantIds, categoryNameById, snapshots]
+  )
+  const budgetRange = useMemo(() => budgetComparisonRange(budgetPeriod, budgetOffset), [budgetPeriod, budgetOffset])
+  const thresholdRows = useMemo(
+    () =>
+      budgetRows(thresholds, spendForRange(budgetRange), budgetPeriod).map((row) => ({
+        ...row,
+        color: categoryColor(categoryColorByKey.get(row.key)),
+      })),
+    [thresholds, spendForRange, budgetRange, budgetPeriod, categoryColorByKey]
+  )
+  const trackRecord = useMemo(
+    () => budgetTrackRecord(thresholds, spendForRange, budgetPeriod),
+    [thresholds, spendForRange, budgetPeriod]
+  )
   const budgetUnit = budgetPeriod === 'week' ? 'week' : 'month'
 
   const showMonthly = granularity === 'all' || granularity === 'year'
-  const monthly = {}
-  const billTotalById = totalsByBill(items)
-  for (const b of bills) {
-    // Only counts bills *you* fronted — has to match what a departed
-    // group's snapshot can supply below (just your own portion, by design),
-    // or the chart would silently mix "everyone's spending" with "just my
-    // spending" depending on whether a group happens to still be live.
-    // On a multi-payer bill, "you fronted" means your own entry in
-    // b.payers, not the bill's paid_by (which is null once a bill has any
-    // payers rows at all).
-    const myId = myParticipantByGroup.get(b.group_id)
-    let myContribution = 0
-    if (b.payers && b.payers.length > 0) {
-      const mine = b.payers.find((p) => p.member_id === myId)
-      if (mine) myContribution = Number(mine.amount)
-    } else if (b.paid_by === myId) {
-      myContribution = billTotalById.get(b.id) || 0
-    }
-    if (myContribution <= 0) continue
-    const key = monthKey(b.created_at)
-    monthly[key] = (monthly[key] || 0) + myContribution
-  }
-  for (const s of snapshots) {
-    for (const [key, value] of Object.entries(monthlyFromDaily(s.daily_totals))) {
-      monthly[key] = (monthly[key] || 0) + value
-    }
-  }
-  const monthlyRows = Object.entries(monthly).sort(([a], [b]) => (a > b ? -1 : 1))
-  const maxMonthly = Math.max(1, ...monthlyRows.map(([, v]) => v))
-
-  const activeGroupRows = groups.map((g) => {
-    const myId = myParticipantByGroup.get(g.id)
-    const groupBills = bills.filter((b) => b.group_id === g.id)
-    const groupBillIds = new Set(groupBills.map((b) => b.id))
-    const groupItems = items.filter((it) => groupBillIds.has(it.bill_id))
-    const groupItemIds = new Set(groupItems.map((it) => it.id))
-    const groupShares = itemShares.filter((s) => groupItemIds.has(s.item_id))
-    const totals = computeSpendingTotals({ bills: groupBills, items: groupItems, itemShares: groupShares })[myId] || {
-      paid: 0,
-      consumed: 0,
-    }
-    return { id: g.id, name: g.name, left: false, ...totals }
-  })
-
-  const departedGroupRows = snapshots
-    .map((s) => {
-      const t = sumDailyInRange(s.daily_totals, start, end)
-      return {
-        id: s.group_id,
-        snapshotId: s.id,
-        name: s.group_name,
-        left: true,
-        balance: Number(s.balance),
-        balanceSettled: s.balance_settled,
-        ...t,
+  const monthlyRows = useMemo(() => {
+    const monthly = {}
+    const billTotalById = totalsByBill(items)
+    for (const b of bills) {
+      // Only counts bills *you* fronted — has to match what a departed
+      // group's snapshot can supply below (just your own portion, by design),
+      // or the chart would silently mix "everyone's spending" with "just my
+      // spending" depending on whether a group happens to still be live.
+      // On a multi-payer bill, "you fronted" means your own entry in
+      // b.payers, not the bill's paid_by (which is null once a bill has any
+      // payers rows at all).
+      const myId = myParticipantByGroup.get(b.group_id)
+      let myContribution = 0
+      if (b.payers && b.payers.length > 0) {
+        const mine = b.payers.find((p) => p.member_id === myId)
+        if (mine) myContribution = Number(mine.amount)
+      } else if (b.paid_by === myId) {
+        myContribution = billTotalById.get(b.id) || 0
       }
-    })
-    .filter((g) => granularity === 'all' || g.paid > 0 || g.consumed > 0)
-
-  const byGroup = [...activeGroupRows, ...departedGroupRows]
-
-  // Rather than a separate merged computation across every group at once
-  // (which can't work now — "my ID" differs per group, so there's no
-  // single key to look up in a pooled result), the top summary is just the
-  // sum of the already-correct, per-group rows above.
-  const myTotals = byGroup.reduce(
-    (acc, g) => ({ paid: acc.paid + g.paid, consumed: acc.consumed + g.consumed }),
-    { paid: 0, consumed: 0 }
-  )
-  myTotals.paid = Math.round(myTotals.paid * 100) / 100
-  myTotals.consumed = Math.round(myTotals.consumed * 100) / 100
-
-  // Same paid/consumed aggregation as byGroup/myTotals above (live groups'
-  // computeSpendingTotals plus departed groups' sumDailyInRange), just for
-  // an arbitrary range with no per-group rows kept around — only used below
-  // to get the *previous* period's totals to compare the current ones
-  // against, so there's nothing here that needs its own table.
-  function computeMyPaidConsumedForRange(rangeStart, rangeEnd) {
-    const filtered = filterByDateRange(rawBills, rawItems, rawShares, rangeStart, rangeEnd)
-    let paid = 0
-    let consumed = 0
-    for (const g of groups) {
-      const myId = myParticipantByGroup.get(g.id)
-      const groupBills = filtered.bills.filter((b) => b.group_id === g.id)
-      const groupBillIds = new Set(groupBills.map((b) => b.id))
-      const groupItems = filtered.items.filter((it) => groupBillIds.has(it.bill_id))
-      const groupItemIds = new Set(groupItems.map((it) => it.id))
-      const groupShares = filtered.itemShares.filter((s) => groupItemIds.has(s.item_id))
-      const totals = computeSpendingTotals({ bills: groupBills, items: groupItems, itemShares: groupShares })[myId]
-      paid += totals?.paid || 0
-      consumed += totals?.consumed || 0
+      if (myContribution <= 0) continue
+      const key = monthKey(b.created_at)
+      monthly[key] = (monthly[key] || 0) + myContribution
     }
     for (const s of snapshots) {
-      const t = sumDailyInRange(s.daily_totals, rangeStart, rangeEnd)
-      paid += t.paid
-      consumed += t.consumed
+      for (const [key, value] of Object.entries(monthlyFromDaily(s.daily_totals))) {
+        monthly[key] = (monthly[key] || 0) + value
+      }
     }
-    return { paid: Math.round(paid * 100) / 100, consumed: Math.round(consumed * 100) / 100 }
-  }
+    return Object.entries(monthly).sort(([a], [b]) => (a > b ? -1 : 1))
+  }, [bills, items, snapshots, myParticipantByGroup])
+  const maxMonthly = Math.max(1, ...monthlyRows.map(([, v]) => v))
 
-  // Category spend for whatever period is currently selected (independent
-  // of the fixed-to-this-month threshold spend computed above) — always
-  // shown, same as GroupStats' own "By category" section, whether or not
-  // there's a previous period to compare against. Includes departed
-  // groups' snapshots, same as the threshold spend above.
-  const currentCategorySpend = mergeCategorySpend(
-    computeMyCategorySpend({ bills, items, itemShares, myParticipantIds, categoryNameById }),
-    snapshotCategorySpendForRange(start, end)
-  )
+  const { byGroup, myTotals } = useMemo(() => {
+    const activeGroupRows = groups.map((g) => {
+      const myId = myParticipantByGroup.get(g.id)
+      const totals = myGroupTotals(g.id, myId, { bills, items, itemShares }) || { paid: 0, consumed: 0 }
+      return { id: g.id, name: g.name, left: false, ...totals }
+    })
+
+    const departedGroupRows = snapshots
+      .map((s) => {
+        const t = sumDailyInRange(s.daily_totals, start, end)
+        return {
+          id: s.group_id,
+          snapshotId: s.id,
+          name: s.group_name,
+          left: true,
+          balance: Number(s.balance),
+          balanceSettled: s.balance_settled,
+          ...t,
+        }
+      })
+      .filter((g) => granularity === 'all' || g.paid > 0 || g.consumed > 0)
+
+    const rows = [...activeGroupRows, ...departedGroupRows]
+
+    // Rather than a separate merged computation across every group at once
+    // (which can't work now — "my ID" differs per group, so there's no
+    // single key to look up in a pooled result), the top summary is just the
+    // sum of the already-correct, per-group rows above.
+    const totals = rows.reduce(
+      (acc, g) => ({ paid: acc.paid + g.paid, consumed: acc.consumed + g.consumed }),
+      { paid: 0, consumed: 0 }
+    )
+    totals.paid = Math.round(totals.paid * 100) / 100
+    totals.consumed = Math.round(totals.consumed * 100) / 100
+    return { byGroup: rows, myTotals: totals }
+  }, [groups, myParticipantByGroup, bills, items, itemShares, snapshots, start, end, granularity])
 
   // "Previous period" only means something for week/month/year — there's no
   // period before "all time" to compare against, same reasoning as
   // GroupStats.
   const canCompare = granularity !== 'all'
-  let paidComparison = null
-  let consumedComparison = null
-  let previousCategorySpend = {}
-  if (canCompare) {
-    const previousRange = getPeriodRange(granularity, offset - 1)
-    const previousTotals = computeMyPaidConsumedForRange(previousRange.start, previousRange.end)
-    paidComparison = comparePeriods(myTotals.paid, previousTotals.paid)
-    consumedComparison = comparePeriods(myTotals.consumed, previousTotals.consumed)
 
-    const previousFiltered = filterByDateRange(rawBills, rawItems, rawShares, previousRange.start, previousRange.end)
-    previousCategorySpend = mergeCategorySpend(
-      computeMyCategorySpend({
-        bills: previousFiltered.bills,
-        items: previousFiltered.items,
-        itemShares: previousFiltered.itemShares,
-        myParticipantIds,
-        categoryNameById,
-      }),
-      snapshotCategorySpendForRange(previousRange.start, previousRange.end)
+  const { paidComparison, consumedComparison, categoryRows } = useMemo(() => {
+    // A departed group's category spend for a given range, combined across
+    // every snapshot — a snapshot recorded before category tracking existed
+    // simply has no `categories` key on any of its days and contributes
+    // nothing here (see sumCategoryDailyInRange), so this stays correct for
+    // a mix of old and new snapshots without any special-casing.
+    function snapshotCategorySpendForRange(rangeStart, rangeEnd) {
+      return snapshots.reduce(
+        (acc, s) => mergeCategorySpend(acc, sumCategoryDailyInRange(s.daily_totals, rangeStart, rangeEnd)),
+        {}
+      )
+    }
+
+    // Same paid/consumed aggregation as byGroup/myTotals above (live groups'
+    // computeSpendingTotals plus departed groups' sumDailyInRange), just for
+    // an arbitrary range with no per-group rows kept around — only used
+    // to get the *previous* period's totals to compare the current ones
+    // against, so there's nothing here that needs its own table.
+    function computeMyPaidConsumedForRange(filtered, rangeStart, rangeEnd) {
+      let paid = 0
+      let consumed = 0
+      for (const g of groups) {
+        const totals = myGroupTotals(g.id, myParticipantByGroup.get(g.id), filtered)
+        paid += totals?.paid || 0
+        consumed += totals?.consumed || 0
+      }
+      for (const s of snapshots) {
+        const t = sumDailyInRange(s.daily_totals, rangeStart, rangeEnd)
+        paid += t.paid
+        consumed += t.consumed
+      }
+      return { paid: Math.round(paid * 100) / 100, consumed: Math.round(consumed * 100) / 100 }
+    }
+
+    // Category spend for whatever period is currently selected (independent
+    // of the fixed-to-this-month threshold spend computed above) — always
+    // shown, same as GroupStats' own "By category" section, whether or not
+    // there's a previous period to compare against. Includes departed
+    // groups' snapshots, same as the threshold spend above.
+    const currentCategorySpend = mergeCategorySpend(
+      computeMyCategorySpend({ bills, items, itemShares, myParticipantIds, categoryNameById }),
+      snapshotCategorySpendForRange(start, end)
     )
-  }
 
-  const categoryRows = Object.entries(currentCategorySpend)
-    .map(([key, { name, amount }]) => ({
-      key,
-      name,
-      color: categoryColor(categoryColorByKey.get(key)),
-      amount,
-      comparison: canCompare ? comparePeriods(amount, previousCategorySpend[key]?.amount || 0) : null,
-    }))
-    .sort((a, b) => b.amount - a.amount)
+    let paidCmp = null
+    let consumedCmp = null
+    let previousCategorySpend = {}
+    if (canCompare) {
+      const previousRange = getPeriodRange(granularity, offset - 1)
+      const previousFiltered = filterByDateRange(rawBills, rawItems, rawShares, previousRange.start, previousRange.end)
+      const previousTotals = computeMyPaidConsumedForRange(previousFiltered, previousRange.start, previousRange.end)
+      paidCmp = comparePeriods(myTotals.paid, previousTotals.paid)
+      consumedCmp = comparePeriods(myTotals.consumed, previousTotals.consumed)
+
+      previousCategorySpend = mergeCategorySpend(
+        computeMyCategorySpend({
+          bills: previousFiltered.bills,
+          items: previousFiltered.items,
+          itemShares: previousFiltered.itemShares,
+          myParticipantIds,
+          categoryNameById,
+        }),
+        snapshotCategorySpendForRange(previousRange.start, previousRange.end)
+      )
+    }
+
+    const rows = Object.entries(currentCategorySpend)
+      .map(([key, { name, amount }]) => ({
+        key,
+        name,
+        color: categoryColor(categoryColorByKey.get(key)),
+        amount,
+        comparison: canCompare ? comparePeriods(amount, previousCategorySpend[key]?.amount || 0) : null,
+      }))
+      .sort((a, b) => b.amount - a.amount)
+    return { paidComparison: paidCmp, consumedComparison: consumedCmp, categoryRows: rows }
+  }, [
+    bills,
+    items,
+    itemShares,
+    myParticipantIds,
+    categoryNameById,
+    categoryColorByKey,
+    snapshots,
+    start,
+    end,
+    canCompare,
+    granularity,
+    offset,
+    rawBills,
+    rawItems,
+    rawShares,
+    groups,
+    myParticipantByGroup,
+    myTotals,
+  ])
   const maxCategoryAmount = Math.max(1, ...categoryRows.map((c) => c.amount))
 
   // Feeds both the "Share as text" and "Download as PDF" recap options

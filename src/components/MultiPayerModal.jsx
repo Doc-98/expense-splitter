@@ -1,17 +1,7 @@
 import { useState } from 'react'
 import { parseNumber } from '../lib/parseNumber'
+import { validatePayerDraft } from '../lib/payerDraft'
 import { useCurrency } from '../context/CurrencyContext'
-
-// Pulled out from the component so it's testable without a browser/React —
-// this is the one bit of actual logic in an otherwise plain form.
-export function validatePayerDraft(draft, billTotal) {
-  const enteredTotal = Object.values(draft).reduce((sum, v) => sum + (parseNumber(v) || 0), 0)
-  const roundedEntered = Math.round(enteredTotal * 100) / 100
-  const roundedBillTotal = Math.round(Number(billTotal) * 100) / 100
-  const hasAnyPayer = Object.keys(draft).length > 0
-  const sumsMatch = Math.abs(roundedEntered - roundedBillTotal) < 0.01
-  return { roundedEntered, roundedBillTotal, hasAnyPayer, sumsMatch, isValid: hasAnyPayer && sumsMatch }
-}
 
 // Everything here is draft state, local to this component — nothing is
 // written to the database until Confirm is clicked and passes validation.

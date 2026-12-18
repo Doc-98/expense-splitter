@@ -1,10 +1,11 @@
 import { getReceiptSettings } from '../../receiptSettings'
 import { buildExtractionPrompt, extractJsonItems } from '../extractionPrompt'
 import { mediaKindFor, base64ToText } from '../mediaKind'
-import { describeProviderError, describeNetworkError } from '../../aiProviderError'
+import { callClaude, DEFAULT_MODELS } from '../../aiClients'
 
-const DEFAULT_MODEL = 'claude-sonnet-5'
-const ANTHROPIC_VERSION = '2023-06-01'
+// Room for a long receipt's item list as JSON: 2000 truncated a busy
+// supermarket receipt partway through, which then failed to parse at all.
+const MAX_TOKENS = 4096
 
 // Claude attaches an image or a PDF the same way — a content block ahead
 // of the prompt text, source.media_type carrying the actual file type.
@@ -20,49 +21,18 @@ function buildAttachmentBlock(imageBase64, mediaType, kind) {
   }
 }
 
-async function callClaude(imageBase64, mediaType, apiKey, model, categoryNames) {
+async function parseWithClaude(imageBase64, mediaType, apiKey, model, categoryNames) {
   const kind = mediaKindFor(mediaType)
-  let response
-  try {
-    response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': ANTHROPIC_VERSION,
-        // Anthropic's explicit opt-in for calling their API directly from a
-        // browser — without this, the request is rejected before it even
-        // reaches the model. Fine here specifically because it's the user's
-        // own key, entered by them, used only from their own browser — not a
-        // shared secret serving every visitor of a deployed app.
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 2000,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              buildAttachmentBlock(imageBase64, mediaType, kind),
-              { type: 'text', text: buildExtractionPrompt(categoryNames, kind) },
-            ],
-          },
-        ],
-      }),
-    })
-  } catch {
-    throw new Error(describeNetworkError('Claude'))
-  }
-
-  if (!response.ok) {
-    const errText = await response.text()
-    throw new Error(describeProviderError('Claude', response.status, errText))
-  }
-
-  const data = await response.json()
-  const textBlock = data.content?.find((block) => block.type === 'text')
-  return extractJsonItems(textBlock?.text, categoryNames)
+  const text = await callClaude({
+    apiKey,
+    model,
+    maxTokens: MAX_TOKENS,
+    content: [
+      buildAttachmentBlock(imageBase64, mediaType, kind),
+      { type: 'text', text: buildExtractionPrompt(categoryNames, kind) },
+    ],
+  })
+  return extractJsonItems(text, categoryNames)
 }
 
 export const claudeStrategy = {
@@ -77,6 +47,6 @@ export const claudeStrategy = {
     if (!claudeApiKey) {
       throw new Error('No Claude API key saved yet — add one in Scan settings.')
     }
-    return callClaude(imageBase64, mediaType, claudeApiKey, claudeModel || DEFAULT_MODEL, categoryNames)
+    return parseWithClaude(imageBase64, mediaType, claudeApiKey, claudeModel || DEFAULT_MODELS.claude, categoryNames)
   },
 }

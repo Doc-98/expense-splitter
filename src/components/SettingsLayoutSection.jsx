@@ -9,7 +9,7 @@ import {
   NET_BALANCE_STYLE_OPTIONS,
   ITEM_CATEGORY_DISPLAY_OPTIONS,
 } from '../lib/groupViewPreferences'
-import { GRANULARITIES, granularityLabel } from './TimeRangeSelector'
+import { GRANULARITIES, granularityLabel } from '../lib/granularity'
 import { DEFAULT_CATEGORIES } from '../lib/categories'
 import { categoryColor } from '../lib/categoryPalette'
 import { getColorBlindPalette, setColorBlindPalette } from '../lib/colorBlindPalette'
