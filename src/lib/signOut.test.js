@@ -1,61 +1,116 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-
-const { mockSignOut } = vi.hoisted(() => ({ mockSignOut: vi.fn() }))
-vi.mock('../supabaseClient', () => ({ supabase: { auth: { signOut: mockSignOut } } }))
-
+import { createLruCache, clearAllLruCaches } from './lruCache'
 import { signOutAndClearCaches } from './signOut'
-import { createLruCache } from './lruCache'
-import { budgetsCache } from './budgetsCache'
-import { settingsGroupsCache } from './settingsGroupsCache'
+import { groupViewCache } from './groupViewCache'
+import { groupStatsCache } from './groupStatsCache'
+import { accountStatsCache } from './accountStatsCache'
+import { groupsListCache, GROUPS_LIST_CACHE_KEY } from './groupsListCache'
+import { avatarIconCache, ACCOUNT_AVATAR_ICON_CACHE_KEY } from './avatarIconCache'
+import { budgetsCache, BUDGETS_CACHE_KEY } from './budgetsCache'
+import { settingsGroupsCache, SETTINGS_GROUPS_CACHE_KEY } from './settingsGroupsCache'
 import { groupCategoriesCache } from './groupCategoriesCache'
 import { groupRosterCache } from './groupRosterCache'
 import { groupSubscriptionsCache } from './groupSubscriptionsCache'
 import { groupFilterStateCache } from './groupFilterState'
-import { groupViewCache } from './groupViewCache'
-import { groupStatsCache } from './groupStatsCache'
-import { accountStatsCache } from './accountStatsCache'
-import { groupsListCache } from './groupsListCache'
-import { avatarIconCache } from './avatarIconCache'
+import { getCachedPersonalGroupId, setCachedPersonalGroupId } from './personalGroupCache'
+
+const { mockSignOut } = vi.hoisted(() => ({
+  mockSignOut: vi.fn(),
+}))
+
+vi.mock('../supabaseClient', () => ({
+  supabase: {
+    auth: {
+      signOut: mockSignOut,
+    },
+  },
+}))
+
+beforeEach(() => {
+  mockSignOut.mockReset().mockResolvedValue({ error: null })
+  clearAllLruCaches()
+  sessionStorage.clear()
+})
 
 describe('signOutAndClearCaches', () => {
-  beforeEach(() => {
-    mockSignOut.mockReset().mockResolvedValue({ error: null })
-    sessionStorage.clear()
-  })
+  it('clears every known cache, future caches, sessionStorage mirrors, and personalGroupId on sign-out', async () => {
+    const futureCache = createLruCache(2, 'spesa-cache-future-feature')
 
-  it('clears every LRU cache, including ones created after this module loaded', async () => {
-    const caches = [
-      budgetsCache,
-      settingsGroupsCache,
-      groupCategoriesCache,
-      groupRosterCache,
-      groupSubscriptionsCache,
-      groupFilterStateCache,
-      groupViewCache,
-      groupStatsCache,
-      accountStatsCache,
-      groupsListCache,
-      avatarIconCache,
-      createLruCache(3),
+    // Populate every cache in the app (both previously cleared and previously missed)
+    groupViewCache.set('g1', { group: { name: 'Trip' } })
+    groupStatsCache.set('g1', { rawBills: [{ id: 'b1' }] })
+    accountStatsCache.set('u1', { total: 100 })
+    groupsListCache.set(GROUPS_LIST_CACHE_KEY, [{ id: 'g1' }])
+    avatarIconCache.set(ACCOUNT_AVATAR_ICON_CACHE_KEY, 'cat')
+    budgetsCache.set(BUDGETS_CACHE_KEY, { budgets: [{ category: 'Food', limit: 200 }] })
+    settingsGroupsCache.set(SETTINGS_GROUPS_CACHE_KEY, [{ id: 'g1', name: 'Trip' }])
+    groupCategoriesCache.set('g1', [{ id: 'c1', name: 'Food' }])
+    groupRosterCache.set('g1', { members: [{ id: 'm1', name: 'Alice' }] })
+    groupSubscriptionsCache.set('g1', { templates: [{ id: 's1' }] })
+    groupFilterStateCache.set('g1', { searchQuery: 'pizza', searchOpen: true })
+    futureCache.set('mine', { privateData: true })
+    setCachedPersonalGroupId('personal-group-user-1')
+
+    const storageKeys = [
+      'spesa-cache-budgets',
+      'spesa-cache-settings-groups',
+      'spesa-cache-group-categories-tab',
+      'spesa-cache-group-roster',
+      'spesa-cache-group-subscriptions-tab',
+      'spesa-cache-group-view',
+      'spesa-cache-group-stats',
+      'spesa-cache-account-stats',
+      'spesa-cache-groups-list',
+      'spesa-cache-avatar-icon',
+      'spesa-cache-future-feature',
     ]
-    caches.forEach((c, i) => c.set('mine', { i }))
+    for (const key of storageKeys) {
+      sessionStorage.setItem(key, JSON.stringify({ seeded: true }))
+    }
+
     await signOutAndClearCaches()
-    for (const c of caches) expect(c.get('mine')).toBeUndefined()
+
     expect(mockSignOut).toHaveBeenCalledTimes(1)
+
+    // In-memory checks
+    expect(groupViewCache.get('g1')).toBeUndefined()
+    expect(groupStatsCache.get('g1')).toBeUndefined()
+    expect(accountStatsCache.get('u1')).toBeUndefined()
+    expect(groupsListCache.get(GROUPS_LIST_CACHE_KEY)).toBeUndefined()
+    expect(avatarIconCache.get(ACCOUNT_AVATAR_ICON_CACHE_KEY)).toBeUndefined()
+    expect(budgetsCache.get(BUDGETS_CACHE_KEY)).toBeUndefined()
+    expect(settingsGroupsCache.get(SETTINGS_GROUPS_CACHE_KEY)).toBeUndefined()
+    expect(groupCategoriesCache.get('g1')).toBeUndefined()
+    expect(groupRosterCache.get('g1')).toBeUndefined()
+    expect(groupSubscriptionsCache.get('g1')).toBeUndefined()
+    expect(groupFilterStateCache.get('g1')).toBeUndefined()
+    expect(futureCache.get('mine')).toBeUndefined()
+    expect(getCachedPersonalGroupId()).toBeNull()
+
+    // sessionStorage mirror checks: every registered cache's storage key must be removed
+    for (const key of storageKeys) {
+      expect(sessionStorage.getItem(key)).toBeNull()
+    }
   })
 
-  it("removes persisted caches whose module hasn't been loaded yet", async () => {
+  it('clears caches before/despite supabase.auth.signOut returning an error', async () => {
+    mockSignOut.mockResolvedValueOnce({ error: { message: 'Network unreachable' } })
+    budgetsCache.set(BUDGETS_CACHE_KEY, { budgets: [{ id: 'b1' }] })
+    settingsGroupsCache.set(SETTINGS_GROUPS_CACHE_KEY, [{ id: 'g1' }])
+    setCachedPersonalGroupId('personal-1')
+
+    await expect(signOutAndClearCaches()).rejects.toThrow('Network unreachable')
+
+    expect(budgetsCache.get(BUDGETS_CACHE_KEY)).toBeUndefined()
+    expect(settingsGroupsCache.get(SETTINGS_GROUPS_CACHE_KEY)).toBeUndefined()
+    expect(getCachedPersonalGroupId()).toBeNull()
+  })
+
+  it("removes a persisted cache whose module hasn't loaded yet, and leaves other keys alone", async () => {
     sessionStorage.setItem('spesa-cache-not-loaded-yet', JSON.stringify([['mine', { secret: 1 }]]))
     sessionStorage.setItem('unrelated', 'keep')
     await signOutAndClearCaches()
     expect(sessionStorage.getItem('spesa-cache-not-loaded-yet')).toBeNull()
     expect(sessionStorage.getItem('unrelated')).toBe('keep')
-  })
-
-  it('still throws when Supabase sign-out fails, after clearing', async () => {
-    groupViewCache.set('g', 1)
-    mockSignOut.mockResolvedValue({ error: new Error('offline') })
-    await expect(signOutAndClearCaches()).rejects.toThrow('offline')
-    expect(groupViewCache.get('g')).toBeUndefined()
   })
 })

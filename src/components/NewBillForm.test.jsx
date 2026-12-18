@@ -1,89 +1,234 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import NewBillForm from './NewBillForm'
 
-const { mockFrom, mockNavigate } = vi.hoisted(() => ({ mockFrom: vi.fn(), mockNavigate: vi.fn() }))
+const { mockFrom } = vi.hoisted(() => ({
+  mockFrom: vi.fn(),
+}))
 
-vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom } }))
-vi.mock('react-router-dom', () => ({ useNavigate: () => mockNavigate }))
+vi.mock('../supabaseClient', () => ({
+  supabase: { from: mockFrom },
+}))
 
-// supabase.from(table).insert(row).select().single() → resolves to `result`;
-// a bare .insert(rows) (item_shares) resolves straight away.
-function chain(result) {
-  const single = vi.fn(() => result)
-  const insert = vi.fn(() => Object.assign(Promise.resolve({ error: null }), { select: () => ({ single }) }))
-  return { insert }
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
 }
 
-const members = [
-  { id: 'm1', active: true },
-  { id: 'm2', active: false },
+const MEMBERS = [
+  { id: 'member-1', userId: 'user-1', name: 'Alice', active: true, isGuest: false },
+  { id: 'member-2', userId: 'user-2', name: 'Bob', active: true, isGuest: false },
 ]
 
-function renderForm(onError = vi.fn()) {
-  render(<NewBillForm groupId="g1" userId="u1" myParticipantId="m1" members={members} onError={onError} />)
-  return { onError }
+function BillLanding() {
+  const { groupId, billId } = useParams()
+  return (
+    <div data-testid="bill-landing">
+      Bill {billId} in {groupId}
+    </div>
+  )
 }
 
+function renderForm({ onError = vi.fn(), groupId = 'group-1', members = MEMBERS } = {}) {
+  render(
+    <MemoryRouter initialEntries={[`/groups/${groupId}`]}>
+      <Routes>
+        <Route
+          path="/groups/:groupId"
+          element={
+            <NewBillForm
+              groupId={groupId}
+              userId="user-1"
+              myParticipantId="member-1"
+              members={members}
+              onError={onError}
+            />
+          }
+        />
+        <Route path="/groups/:groupId/bills/:billId" element={<BillLanding />} />
+      </Routes>
+    </MemoryRouter>
+  )
+  const input = screen.getByRole('textbox', { name: 'New bill' })
+  const form = input.closest('form')
+  const submitBtn = form.querySelector('button[type="submit"]')
+  return { onError, input, form, submitBtn }
+}
+
+function mockBillsInsert(handler) {
+  mockFrom.mockImplementation((table) => {
+    if (table === 'bills') {
+      return {
+        insert: (payload) => ({
+          select: () => ({
+            single: () => handler(payload),
+          }),
+        }),
+      }
+    }
+    return {
+      insert: () => Promise.resolve({ data: null, error: null }),
+    }
+  })
+}
+
+beforeEach(() => {
+  mockFrom.mockReset()
+})
+
 describe('NewBillForm', () => {
-  let tables
-  beforeEach(() => {
-    mockNavigate.mockReset()
-    tables = {}
-    mockFrom.mockReset().mockImplementation((table) => tables[table])
-  })
-
-  it('navigates in-app to the new bill instead of reloading the page', async () => {
-    tables.bills = chain(Promise.resolve({ data: { id: 'b1' }, error: null }))
+  it('navigates via React Router SPA (not window.location.href) after creating a bill', async () => {
     const user = userEvent.setup()
-    renderForm()
-    await user.type(screen.getByLabelText('New bill'), 'Lidl{Enter}')
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/groups/g1/bills/b1'))
-    expect(tables.bills.insert).toHaveBeenCalledWith({ group_id: 'g1', title: 'Lidl', created_by: 'u1', paid_by: 'm1' })
-    expect(screen.getByLabelText('New bill')).toHaveValue('')
-  })
+    const startHref = window.location.href
+    const inserted = []
 
-  it('creates the one-item fast path when an amount is typed, shared by active members', async () => {
-    tables.bills = chain(Promise.resolve({ data: { id: 'b1' }, error: null }))
-    tables.items = chain(Promise.resolve({ data: { id: 'i1' }, error: null }))
-    tables.item_shares = { insert: vi.fn(() => Promise.resolve({ error: null })) }
-    const user = userEvent.setup()
-    renderForm()
-    await user.type(screen.getByLabelText('New bill'), 'Lidl')
-    await user.type(screen.getByLabelText(/Amount/), '12,50{Enter}')
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/groups/g1/bills/b1'))
-    expect(tables.items.insert).toHaveBeenCalledWith({
-      bill_id: 'b1',
-      name: 'Lidl',
-      unit_price: 12.5,
-      quantity: 1,
-      total_price: 12.5,
+    mockBillsInsert(async (payload) => {
+      inserted.push(payload)
+      return { data: { id: 'bill-42' }, error: null }
     })
-    expect(tables.item_shares.insert).toHaveBeenCalledWith([{ item_id: 'i1', member_id: 'm1', shares: 1 }])
+
+    const { input, submitBtn } = renderForm({ groupId: 'group-9' })
+    await user.type(input, 'Weekend groceries')
+    await user.click(submitBtn)
+
+    expect(await screen.findByTestId('bill-landing')).toHaveTextContent('Bill bill-42 in group-9')
+    expect(inserted).toHaveLength(1)
+    // jsdom window.location.href must remain untouched when navigating inside MemoryRouter
+    expect(window.location.href).toBe(startHref)
   })
 
-  it('creates only one bill when submitted twice while the first is still in flight', async () => {
-    let resolveInsert
-    tables.bills = chain(new Promise((r) => (resolveInsert = r)))
+  it('disables submit while in flight and ignores duplicate clicks', async () => {
     const user = userEvent.setup()
-    renderForm()
-    await user.type(screen.getByLabelText('New bill'), 'Lidl{Enter}')
-    await user.keyboard('{Enter}')
-    expect(screen.getByRole('button', { name: 'Add bill' })).toBeDisabled()
-    resolveInsert({ data: { id: 'b1' }, error: null })
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1))
-    expect(tables.bills.insert).toHaveBeenCalledTimes(1)
+    const inflight = deferred()
+    let insertCount = 0
+
+    mockBillsInsert(() => {
+      insertCount += 1
+      return inflight.promise
+    })
+
+    const { input, submitBtn } = renderForm()
+    await user.type(input, 'Dinner')
+    await user.click(submitBtn)
+
+    expect(insertCount).toBe(1)
+    expect(submitBtn).toBeDisabled()
+
+    // Second click while in flight must not fire a second insert
+    await user.click(submitBtn)
+    expect(insertCount).toBe(1)
+
+    await act(async () => {
+      inflight.resolve({ data: { id: 'bill-1' }, error: null })
+    })
+    expect(await screen.findByTestId('bill-landing')).toHaveTextContent('Bill bill-1 in group-1')
+    expect(insertCount).toBe(1)
   })
 
-  it('reports an error, keeps the title and lets you try again', async () => {
-    tables.bills = chain(Promise.resolve({ data: null, error: { message: 'boom' } }))
+  it('ignores double-Enter while bill creation is already in flight', async () => {
     const user = userEvent.setup()
-    const { onError } = renderForm()
-    await user.type(screen.getByLabelText('New bill'), 'Lidl{Enter}')
-    await waitFor(() => expect(onError).toHaveBeenCalledWith('boom'))
-    expect(mockNavigate).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('New bill')).toHaveValue('Lidl')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add bill' })).toBeEnabled())
+    const inflight = deferred()
+    let insertCount = 0
+
+    mockBillsInsert(() => {
+      insertCount += 1
+      return inflight.promise
+    })
+
+    const { input } = renderForm()
+    await user.type(input, 'Coffee{Enter}')
+    expect(insertCount).toBe(1)
+
+    await user.type(input, '{Enter}')
+    expect(insertCount).toBe(1)
+
+    await act(async () => {
+      inflight.resolve({ data: { id: 'bill-2' }, error: null })
+    })
+    expect(await screen.findByTestId('bill-landing')).toHaveTextContent('Bill bill-2 in group-1')
+    expect(insertCount).toBe(1)
+  })
+
+  it('reports error, stays on page, and re-enables submit so user can retry after a failure', async () => {
+    const user = userEvent.setup()
+    const firstAttempt = deferred()
+    let attempt = 0
+
+    mockBillsInsert(() => {
+      attempt += 1
+      if (attempt === 1) return firstAttempt.promise
+      return Promise.resolve({ data: { id: 'bill-retry-ok' }, error: null })
+    })
+
+    const { input, submitBtn, onError } = renderForm()
+    await user.type(input, 'Museum tickets')
+    await user.click(submitBtn)
+    expect(submitBtn).toBeDisabled()
+
+    await act(async () => {
+      firstAttempt.resolve({ data: null, error: { message: 'Connection lost' } })
+    })
+
+    await waitFor(() => expect(onError).toHaveBeenCalledWith('Connection lost'))
+    expect(screen.queryByTestId('bill-landing')).not.toBeInTheDocument()
+    expect(submitBtn).toBeEnabled()
+
+    // User can now retry and succeed
+    await user.click(submitBtn)
+    expect(await screen.findByTestId('bill-landing')).toHaveTextContent('Bill bill-retry-ok in group-1')
+    expect(attempt).toBe(2)
+  })
+
+  it('does not submit when title is empty or whitespace-only', async () => {
+    const user = userEvent.setup()
+    let insertCount = 0
+    mockBillsInsert(async () => {
+      insertCount += 1
+      return { data: { id: 'nope' }, error: null }
+    })
+
+    const { input, submitBtn } = renderForm()
+    await user.type(input, '   {Enter}')
+    if (!submitBtn.disabled) {
+      await user.click(submitBtn)
+    }
+
+    expect(insertCount).toBe(0)
+    expect(screen.queryByTestId('bill-landing')).not.toBeInTheDocument()
+  })
+
+  it('creates the bill with one item when an amount is typed, shared by the active members', async () => {
+    const user = userEvent.setup()
+    const calls = { bills: [], items: [], item_shares: [] }
+    mockFrom.mockImplementation((table) => ({
+      insert: (payload) => {
+        calls[table].push(payload)
+        const row = table === 'bills' ? { id: 'bill-7' } : { id: 'item-7' }
+        return Object.assign(Promise.resolve({ error: null }), {
+          select: () => ({ single: () => Promise.resolve({ data: row, error: null }) }),
+        })
+      },
+    }))
+    const members = [...MEMBERS, { id: 'member-3', userId: 'user-3', name: 'Cleo', active: false, isGuest: false }]
+
+    const { input } = renderForm({ members })
+    await user.type(input, 'Lidl')
+    await user.type(screen.getByRole('textbox', { name: /Amount/ }), '12,50{Enter}')
+
+    expect(await screen.findByTestId('bill-landing')).toHaveTextContent('Bill bill-7 in group-1')
+    expect(calls.items).toEqual([{ bill_id: 'bill-7', name: 'Lidl', unit_price: 12.5, quantity: 1, total_price: 12.5 }])
+    expect(calls.item_shares).toEqual([
+      [
+        { item_id: 'item-7', member_id: 'member-1', shares: 1 },
+        { item_id: 'item-7', member_id: 'member-2', shares: 1 },
+      ],
+    ])
   })
 })

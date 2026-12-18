@@ -20,7 +20,7 @@ function extractFunctionBody(sql, fnName) {
   return match ? match[1] : null
 }
 
-describe('Audit bugfixes migration & schema.sql contract (black-box)', () => {
+describe('member/subscription hardening migration & schema.sql', () => {
   const migrationRaw = fs.readFileSync(MIGRATION_PATH, 'utf8')
   const schemaRaw = fs.readFileSync(SCHEMA_PATH, 'utf8')
   const migrationCode = stripSqlComments(migrationRaw)
