@@ -23,8 +23,8 @@ the role definitions in [`.claude/agents/`](.claude/agents/). Read only the docu
   `supabase/schema.sql` change; never edit a published migration; RLS on every new table. Merged migrations apply to
   the live database automatically, so anything that deletes (`DROP`, `DELETE`, `TRUNCATE`) needs the user's explicit
   yes first. Never run SQL against the live project yourself.
-- **Before pushing:** `npx.cmd vitest run --reporter=dot` and `npx.cmd oxlint` green (use narrow test paths while
-  iterating; `--reporter=dot` keeps full-suite output compact).
+- **Before pushing:** `npm run check` (`oxlint`, `vitest run --reporter=dot`, `vite build`, plus design-system sync
+  check) green — use narrow test paths (`npx vitest run <files>`) while iterating.
 - **Release hygiene:** a user-visible change updates `WHATS_NEW` in `src/lib/appVersion.js` (this branch's changes
   only). A design-visible change (tokens, `src/styles/**`, component looks, icons, fonts) is mirrored in
   `docs/design-system/` in the same commit; tell the user so Claude can republish the design-system artifact.
