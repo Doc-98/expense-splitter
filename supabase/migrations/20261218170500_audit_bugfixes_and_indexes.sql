@@ -46,7 +46,9 @@ create or replace trigger guard_member_active_change
 -- money nobody owed. Now each occurrence is split between the template's
 -- members who are still active, and when none are, no bill is created
 -- (the due date still moves on, so the template doesn't pile up a backlog
--- that would all land at once if someone rejoined).
+-- that would all land at once if someone rejoined). And a subscription
+-- whose payer has left is paused rather than generated: each new bill
+-- would otherwise credit someone whose balance was frozen when they left.
 -- ----------------------------------------------------------------------------
 create or replace function public.generate_due_recurring_bills(target_group_id uuid default null)
 returns integer
@@ -72,6 +74,18 @@ begin
     order by id
     for update skip locked
   loop
+    -- A payer who has left the group would keep being credited for bills
+    -- after their balance was frozen on leaving, so the subscription is
+    -- paused instead (the same switch as Group Settings' Pause). Resuming
+    -- it without choosing a new payer just pauses it again here.
+    if t.paid_by is not null and not exists (
+      select 1 from group_members gm
+      where gm.id = t.paid_by and gm.group_id = t.group_id and gm.active
+    ) then
+      update recurring_bills set active = false where id = t.id;
+      continue;
+    end if;
+
     select coalesce(array_agg(distinct gm.id), '{}'::uuid[]) into split_ids
       from group_members gm
       where gm.group_id = t.group_id

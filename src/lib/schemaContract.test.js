@@ -80,6 +80,16 @@ describe('member/subscription hardening migration & schema.sql', () => {
         // Still advances next_due_date on recurring_bills
         expect(body).toMatch(/update\s+(?:public\.)?recurring_bills\s+set\s+next_due_date\b/i)
       })
+
+      it('pauses a subscription whose payer is no longer an active member of the group, instead of generating it', () => {
+        const body = extractFunctionBody(sql, 'generate_due_recurring_bills')
+        // Checks paid_by against an active member of the template's own group
+        expect(body).toMatch(/gm\.id\s*=\s*t\.paid_by[\s\S]*?gm\.group_id\s*=\s*t\.group_id[\s\S]*?gm\.active/i)
+        // ...and if not, switches the subscription off and skips it, before any bill is inserted
+        const pause = body.search(/update\s+recurring_bills\s+set\s+active\s*=\s*false\s+where\s+id\s*=\s*t\.id;\s*continue;/i)
+        expect(pause).toBeGreaterThan(-1)
+        expect(pause).toBeLessThan(body.search(/insert\s+into\s+bills/i))
+      })
     })
 
     describe(`${label}: 5 required indexes`, () => {

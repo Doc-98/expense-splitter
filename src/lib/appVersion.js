@@ -20,7 +20,7 @@ export const WHATS_NEW = [
   'A new bill opens straight away without reloading the app, and pressing Enter twice no longer creates it twice',
   "Switching groups no longer briefly shows the previous group's bills or balance",
   "The personal space's Share recap counts a bill's category for items that don't have one of their own",
-  'Subscriptions are only split between members still in the group, and skip an occurrence when nobody is left to share it',
+  'Subscriptions are only split between members still in the group, skip an occurrence when nobody is left to share it, and pause themselves when the person paying has left — pick a new payer and resume to catch up',
   'Signing out clears everything the app had kept from your account on that device',
   'A request that failed because your login had just expired now retries with the refreshed login instead of showing an error',
 ]
