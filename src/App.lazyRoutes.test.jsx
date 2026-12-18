@@ -138,7 +138,7 @@ describe('App — Suspense placement inside RequireAuth below AppHeader', () => 
   })
 })
 
-describe('Brief 2 build, lint & route-splitting contracts', () => {
+describe('Build, lint and route-splitting setup', () => {
   it('configures package.json lint script with --deny-warnings', () => {
     const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'))
     expect(pkg.scripts?.lint).toBe('oxlint --deny-warnings')

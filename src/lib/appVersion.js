@@ -16,8 +16,10 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  "Importing a bank statement now reads its details column (\"Dettagli\", \"Memo\", \"Notes\") and shows it on each transaction, along with your bank's own category",
-  "Category suggestions on an import use those details and your bank's category as hints, not as the answer, and each one says where it came from",
-  'A merchant you have filed under the same category before keeps that category on the next import',
-  "With an AI set up, an import no longer asks you to match your bank's category names first",
+  'The app opens faster: there is far less to download before the first screen, and pages you open less often load the first time you need them',
+  'Settle up now includes a debt of exactly one cent instead of dropping it',
+  "If a bill hits an error, only that bill shows it: the bill list beside it keeps working, and opening another bill clears it",
+  'Categorizing bills with AI now tells you when your API key, the model name or the rate limit is the problem, instead of quietly suggesting nothing',
+  'An AI request that takes too long now stops with a message instead of leaving you waiting',
+  'Scanning a long receipt with Claude no longer gets cut off partway, and AI answers with extra text around them are read correctly',
 ]
