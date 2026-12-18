@@ -1,6 +1,23 @@
 -- ============================================================================
 -- Spesa — database schema
 -- Run this in your Supabase project: SQL Editor -> New query -> paste -> Run.
+--
+-- Section index (search for the marker below instead of reading the whole file):
+--   "create table profiles"           — Tables (profiles, groups, group_members,
+--                                       categories, recurring_bills, bills, items,
+--                                       item_shares, bill_payers, payments,
+--                                       departure_snapshots, spending_thresholds,
+--                                       bank_import_drafts)
+--   "-- Row Level Security"           — RLS enable + policies on all tables
+--   "-- remove_group_member:"         — Member & group lifecycle RPCs (remove,
+--                                       transfer_admin, set_member_avatar,
+--                                       delete_guest_permanently, delete_all_group_bills,
+--                                       delete_group, create_group, personal group,
+--                                       join_group_by_code, claim_guest_profile)
+--   "-- get_group_balances:"          — Read RPCs (get_group_balances, get_group_bills)
+--   "-- Subscriptions (recurring_bills)" — pg_cron + generate_due_recurring_bills
+--   "-- API privileges."              — revoke/grant defaults & column-level UPDATEs
+--   "-- Realtime:"                    — Realtime publication table list
 -- ============================================================================
 
 create extension if not exists pgcrypto;

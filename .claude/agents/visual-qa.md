@@ -10,7 +10,8 @@ You are Spesa's visual QA. You look at the app the way a person would, and you n
 
 Read `docs/design-system/README.md` (the rules) and the cards of the components on the changed screens. The main session
 tells you which pages changed and the dev server URL (Claude: `http://localhost:5173`, Antigravity:
-`http://localhost:5174`), already signed in with that agent's **test account** in its test group.
+`http://localhost:5174`), either already signed in with that agent's **test account** or ready for you to sign in to
+its test group (never print credentials in chat).
 
 ## How
 

@@ -26,3 +26,6 @@ dist-ssr
 
 # Claude ⇄ Antigravity exchange files (second opinions)
 .handoff/
+
+# Supabase CLI local link metadata (changes whenever the CLI runs)
+supabase/.temp/

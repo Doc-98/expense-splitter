@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "check": "node scripts/check.mjs",
     "lint": "oxlint --deny-warnings",
     "preview": "vite preview",
     "test": "vitest run",
