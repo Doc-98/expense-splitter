@@ -111,6 +111,72 @@ function parseColumnMagnitude(cell) {
   return Number.isFinite(value) ? Math.abs(value) : NaN
 }
 
+// Bank exports write dates every which way, and `new Date(text)` only
+// reads some of them right: "05/03/2026" is 5 March to an Italian bank and
+// came out as May 3rd, "13/03/2026" didn't parse at all, and "31/02/2026"
+// quietly rolled over into March. These read the numeric shapes explicitly.
+const ISO_DATE_ONLY = /^(\d{4})-(\d{1,2})-(\d{1,2})$/
+const YEAR_FIRST_DATE = /^(\d{4})[/.](\d{1,2})[/.](\d{1,2})(?:[ T].*)?$/
+// A/B/YYYY with slashes, dashes or dots, optionally followed by a time
+// ("05/03/2026 10:22"), which is dropped: a bill is dated by its day.
+const NUMERIC_DATE = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?:[ T].*)?$/
+
+// A calendar date as UTC midnight — the same instant `new Date('YYYY-MM-DD')`
+// gives, so every input shape lands on the same day whatever the browser's
+// time zone (local midnight in Italy is 23:00 the day before in UTC, which
+// is where the old off-by-one came from). Null for a date that doesn't
+// exist (31/02, 00/05, month 13).
+function utcCalendarDate(year, month, day) {
+  if (month < 1 || month > 12 || day < 1) return null
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
+  return date
+}
+
+// Which way round a column of A/B/YYYY dates is, decided once for the whole
+// column rather than per row (a statement never mixes the two): any first
+// number over 12 means day-first, else any second number over 12 means
+// month-first, and a column where every date could be either is read
+// day-first — the European/Italian default, and what DD.MM.YYYY always is.
+export function detectDateOrder(cells) {
+  let monthFirstSeen = false
+  for (const cell of cells) {
+    if (cell instanceof Date || cell == null) continue
+    const match = NUMERIC_DATE.exec(String(cell).trim())
+    if (!match) continue
+    if (Number(match[1]) > 12) return 'dmy'
+    if (Number(match[2]) > 12) monthFirstSeen = true
+  }
+  return monthFirstSeen ? 'mdy' : 'dmy'
+}
+
+// One date cell → a Date, or null when it isn't a real date. `order` comes
+// from detectDateOrder over the same column.
+export function parseStatementDate(cell, order = 'dmy') {
+  if (cell instanceof Date) return Number.isNaN(cell.getTime()) ? null : cell
+  if (cell == null) return null
+  const text = String(cell).trim()
+  if (!text) return null
+
+  let match = ISO_DATE_ONLY.exec(text) || YEAR_FIRST_DATE.exec(text)
+  if (match) return utcCalendarDate(Number(match[1]), Number(match[2]), Number(match[3]))
+
+  match = NUMERIC_DATE.exec(text)
+  if (match) {
+    const [a, b] = [Number(match[1]), Number(match[2])]
+    const year = match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3])
+    return order === 'mdy' ? utcCalendarDate(year, a, b) : utcCalendarDate(year, b, a)
+  }
+
+  // Anything else — a full ISO timestamp, or a written-out month ("5 Mar
+  // 2026") — is left to the browser. A timestamp keeps its exact instant;
+  // a date-only one is pinned to its calendar day like the shapes above.
+  const parsed = new Date(text)
+  if (Number.isNaN(parsed.getTime())) return null
+  if (/\d{1,2}:\d{2}/.test(text)) return parsed
+  return utcCalendarDate(parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate())
+}
+
 // The alias-matching pass alone — split out from buildTransactionsFromRows
 // so bankStatementTabular.js can run it once, hand the same result to an
 // AI double-check alongside a few sample rows, and only fall back to
@@ -185,6 +251,7 @@ export function buildTransactionsFromColumns(dataRows, columns) {
   const detailsIdx = columns.detailsIdx ?? -1
   const warnings = []
   const transactions = []
+  const dateOrder = detectDateOrder(dataRows.map((row) => row[dateIdx]))
 
   for (const row of dataRows) {
     const detailsText = detailsIdx !== -1 ? cellToString(row[detailsIdx]).replace(/\s+/g, ' ') : ''
@@ -193,9 +260,8 @@ export function buildTransactionsFromColumns(dataRows, columns) {
     if (!description) continue
     const details = detailsText && detailsText.toLowerCase() !== description.toLowerCase() ? detailsText : null
 
-    const dateCell = row[dateIdx]
-    const parsedDate = dateCell instanceof Date ? dateCell : new Date(dateCell)
-    if (Number.isNaN(parsedDate.getTime())) {
+    const parsedDate = parseStatementDate(row[dateIdx], dateOrder)
+    if (!parsedDate) {
       warnings.push(`Skipped "${description}" — couldn't read a valid date.`)
       continue
     }

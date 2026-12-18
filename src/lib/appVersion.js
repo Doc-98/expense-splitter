@@ -16,10 +16,11 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'The app opens faster: there is far less to download before the first screen, and pages you open less often load the first time you need them',
-  'Settle up now includes a debt of exactly one cent instead of dropping it',
-  "If a bill hits an error, only that bill shows it: the bill list beside it keeps working, and opening another bill clears it",
-  'Categorizing bills with AI now tells you when your API key, the model name or the rate limit is the problem, instead of quietly suggesting nothing',
-  'An AI request that takes too long now stops with a message instead of leaving you waiting',
-  'Scanning a long receipt with Claude no longer gets cut off partway, and AI answers with extra text around them are read correctly',
+  'Bank statements with dates written day-first (05/03/2026, 05.03.2026) import on the right day, and a date that does not exist is skipped with a warning instead of moving to another month',
+  'A new bill opens straight away without reloading the app, and pressing Enter twice no longer creates it twice',
+  "Switching groups no longer briefly shows the previous group's bills or balance",
+  "The personal space's Share recap counts a bill's category for items that don't have one of their own",
+  'Subscriptions are only split between members still in the group, and skip an occurrence when nobody is left to share it',
+  'Signing out clears everything the app had kept from your account on that device',
+  'A request that failed because your login had just expired now retries with the refreshed login instead of showing an error',
 ]

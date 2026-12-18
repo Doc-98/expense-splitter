@@ -28,7 +28,7 @@ export function createAuthRetryFetch({ fetchImpl = fetch, refreshSession, isAuth
 
     // Never retry the auth server's own requests — a failed refresh
     // retrying itself is exactly how this loops forever.
-    const url = typeof input === 'string' ? input : input.url
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     if (isAuth(url)) return response
 
     if (!refreshInFlight) {
@@ -36,9 +36,22 @@ export function createAuthRetryFetch({ fetchImpl = fetch, refreshSession, isAuth
         refreshInFlight = null
       })
     }
-    const { error: refreshError } = await refreshInFlight
-    if (refreshError) return response
+    const { data, error: refreshError } = (await refreshInFlight) || {}
+    const accessToken = data?.session?.access_token
+    if (refreshError || !accessToken) return response
 
-    return fetchImpl(input, init)
+    // The replay has to carry the *new* token: supabase-js baked the old
+    // one into this request's Authorization header before calling fetch,
+    // so replaying `init` untouched just sends the rejected token again.
+    const headers = new Headers(input instanceof Request ? input.headers : undefined)
+    if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value))
+    headers.set('Authorization', `Bearer ${accessToken}`)
+
+    // A Request body can only be read once, so replaying a Request input
+    // needs its URL plus everything else from a clone, not the original.
+    if (input instanceof Request) {
+      return fetchImpl(new Request(input.clone(), { ...init, headers }))
+    }
+    return fetchImpl(input, { ...init, headers })
   }
 }

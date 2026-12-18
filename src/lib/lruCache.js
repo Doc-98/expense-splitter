@@ -64,6 +64,32 @@ function replaceMapsAndSets(_key, value) {
   return value
 }
 
+// Every cache this module has ever created, so sign-out can clear all of
+// them without a hand-kept list that a new cache quietly falls off of (six
+// of the twelve were missing from signOut.js's list before this existed).
+const registry = new Set()
+
+// Every persisted cache's storageKey shares this prefix. Sign-out also
+// sweeps sessionStorage for it, so a cache whose module hasn't been
+// imported yet in this tab (route-level code splitting can leave some
+// unloaded) still can't hand the previous account's persisted blob to the
+// next one once it does load.
+export const PERSISTED_CACHE_KEY_PREFIX = 'spesa-cache-'
+
+export function clearAllLruCaches() {
+  for (const cache of registry) cache.clear()
+  try {
+    const stale = []
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i)
+      if (key && key.startsWith(PERSISTED_CACHE_KEY_PREFIX)) stale.push(key)
+    }
+    for (const key of stale) sessionStorage.removeItem(key)
+  } catch {
+    // Storage unavailable — nothing persisted to clear.
+  }
+}
+
 export function createLruCache(maxEntries = 5, storageKey = null) {
   const map = new Map()
   let persistTimer = null
@@ -104,7 +130,7 @@ export function createLruCache(maxEntries = 5, storageKey = null) {
     persistTimer = setTimeout(persistNow, PERSIST_DEBOUNCE_MS)
   }
 
-  return {
+  const cache = {
     get(key) {
       if (!map.has(key)) return undefined
       const value = map.get(key)
@@ -139,4 +165,6 @@ export function createLruCache(maxEntries = 5, storageKey = null) {
       }
     },
   }
+  registry.add(cache)
+  return cache
 }

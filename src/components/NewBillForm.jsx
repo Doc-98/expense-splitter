@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { parseAmount } from '../lib/parseNumber'
 import { ArrowRightIcon } from './icons'
@@ -19,11 +20,27 @@ import { ArrowRightIcon } from './icons'
 export default function NewBillForm({ groupId, userId, myParticipantId, members, onError, inputRef }) {
   const [title, setTitle] = useState('')
   const [amountText, setAmountText] = useState('')
+  // A ref as well as state: two Enter presses can land in the same tick,
+  // before a re-render has disabled the button, and each would otherwise
+  // insert its own bill.
+  const submittingRef = useRef(false)
+  const [submitting, setSubmitting] = useState(false)
+  const navigate = useNavigate()
 
   async function createBill(e) {
     e.preventDefault()
-    if (!title.trim()) return
-    const trimmed = title.trim()
+    if (!title.trim() || submittingRef.current) return
+    submittingRef.current = true
+    setSubmitting(true)
+    try {
+      await insertBill(title.trim())
+    } finally {
+      submittingRef.current = false
+      setSubmitting(false)
+    }
+  }
+
+  async function insertBill(trimmed) {
     const { data, error: createError } = await supabase
       .from('bills')
       .insert({
@@ -77,7 +94,9 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
     }
     setTitle('')
     setAmountText('')
-    window.location.href = `/groups/${groupId}/bills/${data.id}`
+    // In-app navigation, not a full page load: a reload would unmount the
+    // desktop split view and throw away every in-memory cache with it.
+    navigate(`/groups/${groupId}/bills/${data.id}`)
   }
 
   return (
@@ -99,7 +118,7 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
         className="add-bill-amount-input"
         aria-label="Amount (optional — leave blank to itemize)"
       />
-      <button type="submit" className="row-submit-btn" disabled={!title.trim()} aria-label="Add bill">
+      <button type="submit" className="row-submit-btn" disabled={!title.trim() || submitting} aria-label="Add bill">
         <ArrowRightIcon size={16} />
       </button>
     </form>

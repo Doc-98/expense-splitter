@@ -8,6 +8,8 @@ import {
   findHeaderRowIndex,
   buildTransactionsFromColumns,
   buildTransactionsFromRows,
+  detectDateOrder,
+  parseStatementDate,
 } from './bankStatementRows'
 
 describe('cellToString', () => {
@@ -238,5 +240,69 @@ describe('buildTransactionsFromRows (heuristic-only, no AI)', () => {
   it('reports "looks empty" for a file with fewer than 2 rows', () => {
     expect(buildTransactionsFromRows([]).warnings[0]).toMatch(/looks empty/)
     expect(buildTransactionsFromRows([['Date', 'Description', 'Amount']]).warnings[0]).toMatch(/looks empty/)
+  })
+})
+
+describe('statement dates', () => {
+  const utc = (y, m, d) => new Date(Date.UTC(y, m - 1, d)).toISOString()
+  const columns = { dateIdx: 0, descIdx: 1, amountIdx: 2, debitIdx: -1, creditIdx: -1 }
+  const datesOf = (cells) =>
+    buildTransactionsFromColumns(
+      cells.map((c, i) => [c, `Row ${i}`, '-1']),
+      columns
+    ).transactions.map((t) => t.date)
+
+  it('reads an all-ambiguous DD/MM/YYYY column day-first (Italian default)', () => {
+    expect(datesOf(['05/03/2026', '06/03/2026'])).toEqual([utc(2026, 3, 5), utc(2026, 3, 6)])
+  })
+
+  it('reads the whole column day-first when any day is over 12', () => {
+    expect(datesOf(['05/03/2026', '13/03/2026'])).toEqual([utc(2026, 3, 5), utc(2026, 3, 13)])
+  })
+
+  it('reads the whole column month-first when any second number is over 12', () => {
+    expect(datesOf(['03/05/2026', '03/13/2026'])).toEqual([utc(2026, 3, 5), utc(2026, 3, 13)])
+  })
+
+  it('reads dashes, dots, two-digit years and a trailing time', () => {
+    expect(datesOf(['05-03-2026', '05.03.2026', '05/03/26', '05/03/2026 10:22'])).toEqual(
+      Array(4).fill(utc(2026, 3, 5))
+    )
+  })
+
+  it('keeps ISO dates on their calendar day, and timestamps exact', () => {
+    expect(datesOf(['2026-03-05', '2026/03/05', '2026-03-05T10:15:00Z'])).toEqual([
+      utc(2026, 3, 5),
+      utc(2026, 3, 5),
+      '2026-03-05T10:15:00.000Z',
+    ])
+  })
+
+  it('takes a Date cell (Excel) as it is', () => {
+    const d = new Date(Date.UTC(2026, 2, 5))
+    expect(datesOf([d])).toEqual([d.toISOString()])
+  })
+
+  it('rejects dates that do not exist instead of rolling them over', () => {
+    const { transactions, warnings } = buildTransactionsFromColumns(
+      [
+        ['31/02/2026', 'Bad day', '-1'],
+        ['15/13/2026', 'Bad month', '-1'],
+        ['00/03/2026', 'Zero day', '-1'],
+      ],
+      columns
+    )
+    expect(transactions).toEqual([])
+    expect(warnings).toHaveLength(3)
+  })
+
+  it('detectDateOrder / parseStatementDate directly', () => {
+    expect(detectDateOrder(['01/02/2026', '12/11/2026'])).toBe('dmy')
+    expect(detectDateOrder(['01/25/2026'])).toBe('mdy')
+    expect(detectDateOrder(['25/01/2026', '01/25/2026'])).toBe('dmy')
+    expect(parseStatementDate('29/02/2028').toISOString()).toBe(utc(2028, 2, 29))
+    expect(parseStatementDate('29/02/2026')).toBeNull()
+    expect(parseStatementDate('')).toBeNull()
+    expect(parseStatementDate(null)).toBeNull()
   })
 })

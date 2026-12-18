@@ -25,6 +25,29 @@ describe('buildPersonalSpaceRecap', () => {
     })
   })
 
+  it("files an item with no category of its own under its bill's category", () => {
+    const categories = [
+      { id: 'c-food', name: 'Food' },
+      { id: 'c-home', name: 'Home' },
+    ]
+    const bills = [
+      {
+        category_id: 'c-food',
+        items: [
+          { total_price: 10, category_id: null },
+          { total_price: 5, category_id: 'c-home' },
+        ],
+      },
+      { category_id: null, items: [{ total_price: 2, category_id: null }] },
+    ]
+    const recap = buildPersonalSpaceRecap({ name: 'Me' }, bills, categories)
+    expect(recap.categoryRows).toEqual([
+      { key: 'Food', name: 'Food', amount: 10 },
+      { key: 'Home', name: 'Home', amount: 5 },
+      { key: 'Uncategorized', name: 'Uncategorized', amount: 2 },
+    ])
+  })
+
   it('copes with bills not loaded yet', () => {
     expect(buildPersonalSpaceRecap({ name: 'Me' }, null, [])).toEqual({
       groupName: 'Me',
