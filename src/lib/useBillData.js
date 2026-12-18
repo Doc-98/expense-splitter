@@ -39,13 +39,23 @@ export function useBillData({ groupId, billId }) {
   const buyerWritesPendingRef = useRef(new Map())
   // Which realtime events concern this bill — see realtimeRelevance.js.
   const relevanceRef = useRef(createRealtimeRelevance())
+  // The bill (and group) the async work in flight belongs to — null between
+  // bills and after unmount. Every loader checks it after its await, so a
+  // slow response for the bill you just left never lands on the next one.
+  const activeKeyRef = useRef(null)
+  const isCurrent = useCallback((key) => activeKeyRef.current === key, [])
+  // The bill the state above was last loaded for (survives the effect's
+  // cleanup, unlike activeKeyRef).
+  const loadedKeyRef = useRef(null)
 
   const loadItems = useCallback(async () => {
+    const key = `${groupId}:${billId}`
     const { data, error: loadError } = await supabase
       .from('items')
       .select('*, item_shares(member_id, shares)')
       .eq('bill_id', billId)
       .order('created_at', { ascending: true })
+    if (!isCurrent(key)) return
     if (loadError) {
       // Leaves the currently-shown items alone rather than blanking the
       // whole receipt to "no items yet" on a transient network failure —
@@ -71,17 +81,19 @@ export function useBillData({ groupId, billId }) {
     )
     setItemsStatus('ready')
     relevanceRef.current.learn([{ id: billId, items: data || [] }])
-  }, [billId])
+  }, [groupId, billId, isCurrent])
 
   const loadBill = useCallback(async () => {
     // Used for realtime updates only — the note being typed lives in
     // BillDetails and only takes the bill's note when a bill first loads,
     // so a bill_payers change from elsewhere never clobbers it.
+    const key = `${groupId}:${billId}`
     const { data: billData, error: loadError } = await supabase
       .from('bills')
       .select('*, bill_payers(member_id, amount)')
       .eq('id', billId)
       .single()
+    if (!isCurrent(key)) return
     if (loadError) {
       // This fires from the bills-table realtime subscription below, so a
       // 0-row result specifically means the bill was just deleted — by you
@@ -99,12 +111,15 @@ export function useBillData({ groupId, billId }) {
     }
     setBill(billData)
     setBillPayers(billData?.bill_payers || [])
-  }, [billId, groupId, navigate])
+  }, [billId, groupId, navigate, isCurrent])
 
   // See coalescedRunner.js — realtime handlers schedule(), this page's own
   // writes call refreshItems().
-  const itemsRunner = useCoalescedRunner(loadItems)
-  const billRunner = useCoalescedRunner(loadBill)
+  // One pair of runners per bill (see useCoalescedRunner's resetKey), so a
+  // load still in flight for the previous bill can't hold this one's up.
+  const runnerKey = `${groupId}:${billId}`
+  const itemsRunner = useCoalescedRunner(loadItems, undefined, runnerKey)
+  const billRunner = useCoalescedRunner(loadBill, undefined, runnerKey)
   const refreshItems = itemsRunner.now
 
   // Catches whatever realtime didn't deliver — see realtimeResync.js.
@@ -115,6 +130,26 @@ export function useBillData({ groupId, billId }) {
   useResync(resyncBill)
 
   useEffect(() => {
+    const key = `${groupId}:${billId}`
+    activeKeyRef.current = key
+    // A different bill: drop the previous one's rows rather than showing
+    // them under this bill's title until the new load lands. Only on an
+    // actual change of bill — this effect also re-runs when `navigate`
+    // changes identity (React Router hands out a new one per location).
+    if (loadedKeyRef.current !== null && loadedKeyRef.current !== key) {
+      setBill(null)
+      setBillPayers([])
+      setItems([])
+      setItemsStatus('loading')
+      // A different group too: its members and categories don't belong
+      // here either (and `group` decides whether payer rows show at all).
+      if (!loadedKeyRef.current.startsWith(`${groupId}:`)) {
+        setGroup(null)
+        setAllMembers([])
+        setCategories([])
+      }
+    }
+    loadedKeyRef.current = key
     async function loadBillAndMembers() {
       setError(null)
       try {
@@ -137,6 +172,7 @@ export function useBillData({ groupId, billId }) {
           fetchCategories(groupId),
           supabase.from('groups').select('is_personal').eq('id', groupId).single(),
         ])
+        if (!isCurrent(key)) return
         // A bill (or, far more rarely, the group itself) that's already
         // gone by the time this page loads — a stale link, a delete that
         // landed just before this one opened it, someone else in the group
@@ -161,7 +197,7 @@ export function useBillData({ groupId, billId }) {
         setCategories(categoriesData)
         setGroup(groupResult.data)
       } catch (err) {
-        setError(loadErrorMessage(err))
+        if (isCurrent(key)) setError(loadErrorMessage(err))
       }
     }
     loadBillAndMembers()
@@ -192,8 +228,11 @@ export function useBillData({ groupId, billId }) {
       )
       .subscribe(resyncOnRejoin(resyncBill))
 
-    return () => supabase.removeChannel(channel)
-  }, [billId, groupId, navigate, itemsRunner, billRunner, resyncBill])
+    return () => {
+      activeKeyRef.current = null
+      supabase.removeChannel(channel)
+    }
+  }, [billId, groupId, navigate, itemsRunner, billRunner, resyncBill, isCurrent])
 
   return {
     group,

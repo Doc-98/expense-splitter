@@ -145,7 +145,15 @@ export default function GroupSubscriptionsSection() {
   // hides that whole section). Category isn't checked separately: its
   // select always holds a value (blank = "Uncategorized", a deliberate
   // choice, not a placeholder), so it's already satisfied no matter what.
-  const canSubmit = Boolean(title.trim()) && parseNumber(amount) > 0 && (isPersonal || splitMemberIds.length > 0)
+  const canSubmit =
+    Boolean(title.trim()) && parseNumber(amount) > 0 && (isPersonal || (splitMemberIds.length > 0 && Boolean(paidBy)))
+
+  // `members` only holds people still in the group, so a payer missing from
+  // it has left. The database pauses such a subscription the next time it
+  // comes due (see generate_due_recurring_bills in supabase/schema.sql), so
+  // the list says why, and resuming asks for a new payer first. Not judged
+  // until the roster has loaded.
+  const payerLeft = (t) => !isPersonal && members.length > 0 && Boolean(t.paid_by) && !members.some((m) => m.id === t.paid_by)
 
   function resetToBlank() {
     setTitle('')
@@ -160,7 +168,9 @@ export default function GroupSubscriptionsSection() {
     setTitle(template.title)
     setAmount(String(template.amount))
     setCategoryId(template.category_id || '')
-    setPaidBy(template.paid_by || '')
+    // A payer who has left isn't in the dropdown; leave it empty so a new
+    // one has to be picked, rather than silently saving the old one again.
+    setPaidBy(members.some((m) => m.id === template.paid_by) ? template.paid_by : '')
     setSplitMemberIds(template.split_member_ids || [])
     setError(null)
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -210,6 +220,12 @@ export default function GroupSubscriptionsSection() {
   }
 
   async function togglePause(template) {
+    if (!template.active && payerLeft(template)) {
+      // It would only pause again: whoever pays has to change first.
+      startEdit(template)
+      setError(`${template.title} was paused because the person paying for it left the group. Choose who pays now, save, then resume it.`)
+      return
+    }
     setError(null)
     try {
       await setRecurringBillActive(supabase, template.id, !template.active)
@@ -278,9 +294,13 @@ export default function GroupSubscriptionsSection() {
                   <span className="muted">
                     {' '}
                     — {format(t.amount)}
-                    {!isPersonal && <> · paid by {nameOf(t.paid_by)}</>} · {FREQUENCY_LABELS[t.frequency]} · next{' '}
-                    {new Date(`${t.next_due_date}T00:00:00`).toLocaleDateString()}
+                    {!isPersonal && <> · paid by {payerLeft(t) ? 'someone who has left' : nameOf(t.paid_by)}</>} ·{' '}
+                    {FREQUENCY_LABELS[t.frequency]} · next {new Date(`${t.next_due_date}T00:00:00`).toLocaleDateString()}
                     {!t.active && ' · paused'}
+                    {payerLeft(t) &&
+                      (t.active
+                        ? ' · its payer has left the group, so it will pause when it’s next due. Choose a new payer to keep it going.'
+                        : ' because its payer left the group. Choose a new payer, then resume.')}
                   </span>
                 </span>
                 {categoryNameOf(t.category_id) && (
@@ -320,6 +340,11 @@ export default function GroupSubscriptionsSection() {
             <label className="muted">
               Paid by
               <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
+                {!paidBy && (
+                  <option value="" disabled>
+                    Choose who pays
+                  </option>
+                )}
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
