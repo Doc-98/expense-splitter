@@ -1508,10 +1508,11 @@ references "a person" points at `group_members.id`, so a guest works exactly
 like a real account for splitting, fronting, and settling up. Removing one
 just flips `active` off — restorable any time. **Deleting one permanently**
 is admin-only and blocked server-side unless they're off every bill,
-payment, and subscription first, checked table-by-table rather than
-relying on a blocking foreign key — `item_shares` in particular cascades on
-delete, and would otherwise silently drop their share off someone else's
-item with no error.
+payment, and subscription first, checked table-by-table in
+`delete_guest_permanently()` and backed by non-cascading foreign keys
+(`ON DELETE NO ACTION` on `item_shares.member_id` as well as `bills.paid_by`,
+`bill_payers.member_id`, and `payments`), so deleting a member can never
+silently drop their share off someone else's item.
 
 **Claiming a guest profile** — "Get claim link" on a guest generates a
 one-time link sent directly to that person (not posted where the group can
@@ -1551,6 +1552,9 @@ resumes using live data, snapshot included.
 Roughly in likely order, nothing promised on a timeline — a personal
 project, built as time and interest allow.
 
+- Database hardening pass — same-group foreign-key guards, atomic RPCs for
+  multi-payer edits and bulk imports, moving internal helper functions out
+  of `public`, and group-scoped Realtime updates at scale
 - Credits in the About section
 - Category-totals math moved into a Postgres function too, the way group
   balances and bill history already were, if a genuinely large group ever
@@ -1600,8 +1604,9 @@ project, built as time and interest allow.
 
 ## Security notes
 
-- Every table has row-level security scoped to "members of the same group"
-  — see the policies at the bottom of `schema.sql`.
+- Every table has row-level security scoped explicitly `to authenticated` for
+  "members of the same group" (and table DML is revoked from `anon`) — see
+  the policies in `schema.sql`.
 - Each person's own Gemini/Claude API key (if they use one) lives only in
   their browser's local storage, entered once in Scan settings — sent
   directly from their browser to that provider, never through Supabase,
