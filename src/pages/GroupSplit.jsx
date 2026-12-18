@@ -1,6 +1,7 @@
 import { Outlet, useMatch } from 'react-router-dom'
 import GroupView from './GroupView'
 import EmptyState from '../components/EmptyState'
+import ErrorBoundary from '../components/ErrorBoundary'
 import { ReceiptIcon } from '../components/icons'
 import { useMediaQuery } from '../lib/useMediaQuery'
 
@@ -39,8 +40,13 @@ export default function GroupSplit() {
         {activeBillId ? (
           // Keyed by bill, so switching bills starts the bill page fresh
           // (its own drafts and open rows) exactly as navigating between
-          // two separate bill pages always has.
-          <Outlet key={activeBillId} />
+          // two separate bill pages always has. Its own error boundary, so
+          // a bill that crashes while rendering only takes down this pane —
+          // the bill list beside it keeps working, and picking another
+          // bill (a new resetKey) clears the error.
+          <ErrorBoundary resetKey={activeBillId}>
+            <Outlet key={activeBillId} />
+          </ErrorBoundary>
         ) : (
           <div className="page">
             <EmptyState icon={ReceiptIcon} title="No bill open">

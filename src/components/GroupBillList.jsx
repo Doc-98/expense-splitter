@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { billTotal } from '../lib/billFilters'
@@ -112,6 +112,15 @@ export default function GroupBillList({
     refreshBills([billId])
   }
 
+  // id -> position in the flat, keyboard-navigable list, built once per
+  // list rather than a findIndex per row (which made rendering the whole
+  // list O(N²) — noticeable on a group with a long history).
+  const flatIndexById = useMemo(() => {
+    const map = new Map()
+    visibleBills.forEach((b, i) => map.set(b.id, i))
+    return map
+  }, [visibleBills])
+
   function renderBill(bill) {
     const billLabel = (
       <span className="card-list-item-main">
@@ -148,7 +157,7 @@ export default function GroupBillList({
           ))}
       </span>
     )
-    const flatIndex = visibleBills.findIndex((b) => b.id === bill.id)
+    const flatIndex = flatIndexById.get(bill.id) ?? -1
     const isFocused = billNav.active && !selectMode && flatIndex === billNav.focusedIndex
 
     let content
