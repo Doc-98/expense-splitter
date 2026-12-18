@@ -189,6 +189,36 @@ describe('ImportBankStatement', () => {
       expect(screen.getByText(/AI couldn’t tell/)).toBeInTheDocument()
     })
 
+    it('says why no categories were suggested when the AI settings are the problem', async () => {
+      const { AiProviderError } = await vi.importActual('../lib/aiClients')
+      mockClassifyEntries.mockRejectedValue(
+        new AiProviderError('Claude rejected your API key. Double-check it in Scan settings.', {
+          provider: 'Claude',
+          status: 401,
+        })
+      )
+      await pasteStatement()
+
+      expect(await screen.findByText(/Claude rejected your API key/)).toBeInTheDocument()
+      expect(screen.getByText(/pick them by hand as you go/)).toBeInTheDocument()
+      // Non-blocking: the review carries on as usual.
+      expect(screen.getByText('Pagamento Pos')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+    })
+
+    it('stays quiet about a one-off AI failure', async () => {
+      const { AiProviderError } = await vi.importActual('../lib/aiClients')
+      mockClassifyEntries.mockRejectedValue(
+        new AiProviderError('Claude is overloaded right now.', { provider: 'Claude', status: 503 })
+      )
+      await pasteStatement()
+
+      expect(await screen.findByText('Pagamento Pos')).toBeInTheDocument()
+      await waitFor(() => expect(mockClassifyEntries).toHaveBeenCalled())
+      expect(screen.queryByText(/overloaded/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/pick them by hand/)).not.toBeInTheDocument()
+    })
+
     it('uses the category a merchant was always filed under before, without asking the AI about it', async () => {
       mockFetchAllRows.mockResolvedValue([
         { title: 'Coop Centro', created_at: '2026-06-02', category_id: 'cat-groceries', items: [{ total_price: 12 }] },

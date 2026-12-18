@@ -18,6 +18,7 @@ import {
 import { isColumnDetectionAvailable } from '../lib/bankStatementColumns'
 import { findDuplicateIndexes, findCrossGroupMatches } from '../lib/bankStatementDetection'
 import { classifyEntries, classifyEntryKey, resolveClassifyStrategy } from '../lib/billCategorization'
+import { isFatalAiError } from '../lib/aiClients'
 import { fetchDraft, createDraft, updateDraftReview, deleteDraft } from '../lib/bankImportDrafts'
 import { getBankCategoryMappings, saveBankCategoryMappings } from '../lib/bankCategoryMappings'
 import { applySuggestions, initialReviewEntry, needsSuggestion, resolveCategoryHints } from '../lib/bankStatementReview'
@@ -85,6 +86,7 @@ export default function ImportBankStatement() {
   const [committing, setCommitting] = useState(false) // true while a Back/Next's own insert-or-update round trip is in flight
   const [categorizing, setCategorizing] = useState(null) // { done, total } | null, only while the AI category pass runs
   const [parseNotices, setParseNotices] = useState([]) // non-fatal notices from parsing itself, e.g. an AI column-detection disagreement
+  const [categorizeNotice, setCategorizeNotice] = useState(null) // why the AI category pass stopped, when it's a settings problem (see runCategorySuggestions)
   const [result, setResult] = useState(null) // { billCount, skippedCount } | null
   // Unlike the PDF path (needs AI by design) and category suggestions
   // (already opt-in via whether an AI service is configured at all), the
@@ -344,6 +346,7 @@ Date,Description,Amount,Category`
       classifierEntry(tx, tx.categoryHint ? categoryNameById.get(hintCategoryMap.get(tx.categoryHint.toLowerCase())) : null)
     const keyOf = (tx) => classifyEntryKey(entryFor(tx))
 
+    setCategorizeNotice(null)
     try {
       const categoryNames = categories.map((c) => c.name)
       const hint = getReceiptSettings().categorizeHint
@@ -363,12 +366,19 @@ Date,Description,Amount,Category`
         })
         return next
       })
-    } catch {
+    } catch (err) {
       // A failed AI pass just leaves every row's category exactly where
       // it started — the bank's own category where there is one, otherwise
       // "Uncategorized," pickable by hand — same as having no AI
-      // configured at all. Not worth surfacing as a page-level error over
-      // what's otherwise a successful import.
+      // configured at all. Not worth a page-level error over what's
+      // otherwise a successful import. The one exception: a failure that
+      // will repeat on every import until Scan settings change (a rejected
+      // key, an unknown model, a rate limit — isFatalAiError) gets a quiet
+      // notice above the card, or the suggestions would just never appear
+      // with no hint why.
+      if (isFatalAiError(err)) {
+        setCategorizeNotice(`${err.message} No categories were suggested this time — pick them by hand as you go.`)
+      }
     } finally {
       setCategorizing(null)
     }
@@ -519,6 +529,7 @@ Date,Description,Amount,Category`
     setError(null)
     setResult(null)
     setParseNotices([])
+    setCategorizeNotice(null)
     const lowerName = file.name.toLowerCase()
     const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf')
     const isCsv = file.type === 'text/csv' || lowerName.endsWith('.csv')
@@ -594,6 +605,7 @@ Date,Description,Amount,Category`
     setError(null)
     setResult(null)
     setParseNotices([])
+    setCategorizeNotice(null)
     setStep('parsing')
 
     try {
@@ -995,6 +1007,7 @@ Date,Description,Amount,Category`
               {notice}
             </p>
           ))}
+          {categorizeNotice && <p className="status-error">{categorizeNotice}</p>}
           <p className="muted">
             Transaction {currentPosition + 1} of {totalReviewable} ({reviewedCount} reviewed)
           </p>

@@ -115,7 +115,9 @@ export function parseSplitwiseCsv(text) {
 
     const parsedDate = new Date(row[dateIdx])
     const date = Number.isNaN(parsedDate.getTime()) ? null : parsedDate.toISOString()
-    const category = categoryIdx !== -1 ? row[categoryIdx]?.trim() : ''
+    // A row cut short before the Category column (a trailing-comma-trimmed
+    // export, say) has no category — same as an empty cell, not a crash.
+    const category = (categoryIdx !== -1 && row[categoryIdx]?.trim()) || ''
 
     if (category.toLowerCase() === 'payment') {
       const positive = Object.entries(netByPerson).filter(([, net]) => net > 0.001)

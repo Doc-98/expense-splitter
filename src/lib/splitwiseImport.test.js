@@ -65,6 +65,14 @@ describe('parseSplitwiseCsv - expenses', () => {
     expect(out.expenses[0].shares).toEqual({ Alice: 5, Bob: 5 })
   })
 
+  it('treats a row cut short before the Category column as uncategorized instead of crashing', () => {
+    // Category last, so a row can carry a cost and shares yet stop before it.
+    const out = parseSplitwiseCsv('Date,Description,Cost,Alice,Bob,Category\n2026-03-05,X,10,5,-5')
+    expect(out.expenses).toHaveLength(1)
+    expect(out.expenses[0].category).toBe('')
+    expect(out.expenses[0].shares).toEqual({ Alice: 5, Bob: 5 })
+  })
+
   it('stores a null date for an unparseable date', () => {
     const out = parseSplitwiseCsv(csv('not a date,X,General,10,EUR,5,-5,0'))
     expect(out.expenses[0].date).toBeNull()
