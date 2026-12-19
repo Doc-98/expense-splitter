@@ -1605,8 +1605,14 @@ project, built as time and interest allow.
 ## Security notes
 
 - Every table has row-level security scoped explicitly `to authenticated` for
-  "members of the same group" (and table DML is revoked from `anon`) — see
-  the policies in `schema.sql`.
+  "members of the same group" (and table DML is revoked from `anon`; note
+  that `alter default privileges` only covers tables created by migrations,
+  not tables created directly in the Supabase dashboard) — see the policies
+  in `schema.sql`.
+- Deleting an `auth.users` row nulls `created_by` audit columns, but fails
+  loudly with a foreign-key error if the account still has bill, share, or
+  payment history (so shares are never silently dropped); any future
+  self-serve account deletion will need an explicit anonymise/transfer step.
 - Each person's own Gemini/Claude API key (if they use one) lives only in
   their browser's local storage, entered once in Scan settings — sent
   directly from their browser to that provider, never through Supabase,

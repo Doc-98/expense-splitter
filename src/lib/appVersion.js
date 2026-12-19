@@ -16,6 +16,5 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Importing a bank statement now tells you when your API key, the model name or the rate limit stopped the AI from suggesting categories, instead of quietly suggesting nothing',
-  'Importing from Splitwise no longer fails on a file where a row stops before its Category column',
+  'Deleting a group that has multi-payer bills now works cleanly instead of failing on a database constraint',
 ]

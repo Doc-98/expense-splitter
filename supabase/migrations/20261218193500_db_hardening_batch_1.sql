@@ -24,7 +24,10 @@
 --      - `item_shares.member_id` -> ON DELETE NO ACTION (removing CASCADE so
 --        deleting a member can never silently drop their shares and inflate
 --        groupmates' balances, while still allowing `delete_group()` to
---        cascade both tables in one statement).
+--        cascade both tables in one step).
+--      - Admin checks across all admin-gated RPCs use `IS DISTINCT FROM` so a
+--        NULL `groups.admin_id` (now reachable via ON DELETE SET NULL) never
+--        lets a non-admin pass `caller <> current_admin_id`.
 --      - Index `groups(admin_id)` for `groups_admin_id_fkey`.
 -- ============================================================================
 
@@ -406,6 +409,202 @@ alter table public.item_shares drop constraint if exists item_shares_member_id_f
 alter table public.item_shares add constraint item_shares_member_id_fkey
   foreign key (member_id) references public.group_members(id) on delete no action;
 
+create or replace function public.remove_group_member(
+  target_group_id uuid,
+  target_user_id uuid,
+  group_name text,
+  snapshot_balance numeric,
+  snapshot_daily jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller_participant_id uuid;
+  target_participant_id uuid;
+  current_admin_id uuid;
+  next_admin_id uuid;
+  frozen_balance numeric;
+begin
+  select id into caller_participant_id from group_members
+    where group_id = target_group_id and user_id = auth.uid() and active = true;
+
+  if caller_participant_id is null then
+    raise exception 'Not authorized to remove members from this group';
+  end if;
+
+  select id into target_participant_id from group_members
+    where group_id = target_group_id and user_id = target_user_id;
+
+  if target_participant_id is null then
+    raise exception 'That person is not a member of this group';
+  end if;
+
+  select admin_id into current_admin_id from groups where id = target_group_id;
+
+  if caller_participant_id <> target_participant_id and caller_participant_id is distinct from current_admin_id then
+    raise exception 'Only the group admin can remove other members';
+  end if;
+
+  select b.balance into frozen_balance
+    from public.get_group_balances(target_group_id) b
+    where b.member_id = target_participant_id;
+
+  update group_members
+  set active = false
+  where group_id = target_group_id and user_id = target_user_id;
+
+  if target_participant_id = current_admin_id then
+    select id into next_admin_id from group_members
+      where group_id = target_group_id
+        and active = true
+        and user_id is not null
+        and id <> target_participant_id
+      order by joined_at asc
+      limit 1;
+
+    update groups set admin_id = next_admin_id where id = target_group_id;
+  end if;
+
+  insert into departure_snapshots (group_id, user_id, group_name, left_at, balance, daily_totals)
+  values (target_group_id, target_user_id, group_name, now(), coalesce(frozen_balance, 0), snapshot_daily)
+  on conflict (group_id, user_id) do update
+    set group_name = excluded.group_name,
+        left_at = excluded.left_at,
+        balance = excluded.balance,
+        daily_totals = excluded.daily_totals,
+        balance_settled = false;
+end;
+$$;
+
+revoke execute on function public.remove_group_member(uuid, uuid, text, numeric, jsonb) from public, anon;
+grant execute on function public.remove_group_member(uuid, uuid, text, numeric, jsonb) to authenticated;
+
+create or replace function public.transfer_admin(target_group_id uuid, new_admin_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller_participant_id uuid;
+  current_admin_id uuid;
+begin
+  select id into caller_participant_id from group_members
+    where group_id = target_group_id and user_id = auth.uid() and active = true;
+
+  select admin_id into current_admin_id from groups where id = target_group_id;
+
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
+    raise exception 'Only the current admin can transfer this role';
+  end if;
+
+  if not exists (
+    select 1 from group_members
+    where id = new_admin_id and group_id = target_group_id and active = true and user_id is not null
+  ) then
+    raise exception 'That person is not an active member of this group';
+  end if;
+
+  update groups set admin_id = new_admin_id where id = target_group_id;
+end;
+$$;
+
+revoke execute on function public.transfer_admin(uuid, uuid) from public, anon;
+grant execute on function public.transfer_admin(uuid, uuid) to authenticated;
+
+create or replace function public.delete_guest_permanently(target_member_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target_group_id uuid;
+  target_user_id uuid;
+  target_active boolean;
+  caller_participant_id uuid;
+  current_admin_id uuid;
+  has_history boolean;
+begin
+  select group_id, user_id, active into target_group_id, target_user_id, target_active
+    from group_members where id = target_member_id;
+
+  if target_group_id is null then
+    raise exception 'Guest not found';
+  end if;
+
+  if target_user_id is not null then
+    raise exception 'Only guests can be permanently deleted';
+  end if;
+
+  if target_active then
+    raise exception 'Remove this guest before deleting them permanently';
+  end if;
+
+  select id into caller_participant_id from group_members
+    where group_id = target_group_id and user_id = auth.uid() and active = true;
+
+  select admin_id into current_admin_id from groups where id = target_group_id;
+
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
+    raise exception 'Only the group admin can permanently delete a guest';
+  end if;
+
+  select
+    exists(select 1 from bills where paid_by = target_member_id)
+    or exists(select 1 from bill_payers where member_id = target_member_id)
+    or exists(select 1 from item_shares where member_id = target_member_id)
+    or exists(select 1 from payments where from_member = target_member_id or to_member = target_member_id)
+    or exists(
+      select 1 from recurring_bills
+      where paid_by = target_member_id or target_member_id = any(split_member_ids)
+    )
+  into has_history;
+
+  if has_history then
+    raise exception 'This guest is still on at least one bill, payment, or recurring template — remove them from those first';
+  end if;
+
+  delete from group_members where id = target_member_id;
+end;
+$$;
+
+revoke execute on function public.delete_guest_permanently(uuid) from public, anon;
+grant execute on function public.delete_guest_permanently(uuid) to authenticated;
+
+create or replace function public.delete_all_group_bills(target_group_id uuid, delete_payments boolean default false)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller_participant_id uuid;
+  current_admin_id uuid;
+begin
+  select id into caller_participant_id from group_members
+    where group_id = target_group_id and user_id = auth.uid() and active = true;
+
+  select admin_id into current_admin_id from groups where id = target_group_id;
+
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
+    raise exception 'Only the group admin can delete every bill in a group';
+  end if;
+
+  delete from bills where group_id = target_group_id;
+
+  if delete_payments then
+    delete from payments where group_id = target_group_id;
+  end if;
+end;
+$$;
+
+revoke execute on function public.delete_all_group_bills(uuid, boolean) from public, anon;
+grant execute on function public.delete_all_group_bills(uuid, boolean) to authenticated;
+
 create or replace function public.delete_group(target_group_id uuid)
 returns void
 language plpgsql
@@ -423,7 +622,7 @@ begin
   select admin_id, is_personal into current_admin_id, target_is_personal
     from groups where id = target_group_id;
 
-  if caller_participant_id is null or caller_participant_id <> current_admin_id then
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the group admin can delete this group';
   end if;
 

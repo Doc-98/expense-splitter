@@ -221,6 +221,23 @@ describe('db hardening batch 1 migration & schema.sql', () => {
         expect(sql).not.toMatch(/member_id\s+uuid\s+not\s+null\s+references\s+(?:public\.)?group_members\s*\(\s*id\s*\)\s+on\s+delete\s+cascade/i)
         expect(sql).toMatch(/on\s+delete\s+no\s+action/i)
       })
+
+      it('uses IS DISTINCT FROM in every admin-gated RPC so NULL admin_id rejects non-admins', () => {
+        for (const fn of [
+          'remove_group_member',
+          'transfer_admin',
+          'delete_guest_permanently',
+          'delete_all_group_bills',
+          'delete_group',
+        ]) {
+          const body = extractFunctionBody(sql, fn)
+          expect(body, `${fn} missing in ${label}`).not.toBeNull()
+          expect(body, `${fn} uses <> against current_admin_id`).not.toMatch(/caller_participant_id\s*<>\s*current_admin_id/i)
+          expect(body, `${fn} missing IS DISTINCT FROM current_admin_id`).toMatch(
+            /caller_participant_id\s+is\s+distinct\s+from\s+current_admin_id/i
+          )
+        }
+      })
     })
   }
 })

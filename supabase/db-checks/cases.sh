@@ -248,3 +248,28 @@ select public.delete_group('$G');" "select 'groups_left=' || count(*) from group
 expect "delete_group still cascades cleanly with NO ACTION on item_shares.member_id and bill_payers.member_id" "$out" "groups_left=0"
 reject "  ...without an error" "$out" "ERROR"
 
+echo "== db hardening batch 1: NULL admin_id rejects non-admins across admin RPCs"
+out=$(as_postgres "update groups set admin_id = null where id = '$G';
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \\g /dev/null
+savepoint s1; select public.delete_group('$G'); rollback to savepoint s1;
+savepoint s2; select public.delete_all_group_bills('$G', false); rollback to savepoint s2;
+savepoint s3; select public.transfer_admin('$G', '$MB'); rollback to savepoint s3;
+savepoint s4; select public.remove_group_member('$G', '$A', 'Trip', 0, '{}'::jsonb); rollback to savepoint s4;
+reset role;
+update group_members set active = false where id = '$GUEST';
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \\g /dev/null
+savepoint s5; select public.delete_guest_permanently('$GUEST'); rollback to savepoint s5;
+select public.remove_group_member('$G', '$B', 'Trip', 0, '{}'::jsonb);
+reset role;
+select 'group_still_here=' || count(*) from groups where id = '$G';
+select 'bob_left=' || (not active) from group_members where id = '$MB';")
+expect "NULL admin_id blocks delete_group" "$out" "Only the group admin can delete this group"
+expect "NULL admin_id blocks delete_all_group_bills" "$out" "Only the group admin can delete every bill in a group"
+expect "NULL admin_id blocks transfer_admin" "$out" "Only the current admin can transfer this role"
+expect "NULL admin_id blocks remove_group_member on others" "$out" "Only the group admin can remove other members"
+expect "NULL admin_id blocks delete_guest_permanently" "$out" "Only the group admin can permanently delete a guest"
+expect "  ...group survives and member can still leave themselves" "$out" "group_still_here=1"
+expect "  ...self-leave succeeded" "$out" "bob_left=t"
+

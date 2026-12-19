@@ -774,7 +774,7 @@ begin
 
   select admin_id into current_admin_id from groups where id = target_group_id;
 
-  if caller_participant_id <> target_participant_id and caller_participant_id <> current_admin_id then
+  if caller_participant_id <> target_participant_id and caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the group admin can remove other members';
   end if;
 
@@ -830,7 +830,7 @@ begin
 
   select admin_id into current_admin_id from groups where id = target_group_id;
 
-  if caller_participant_id is null or caller_participant_id <> current_admin_id then
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the current admin can transfer this role';
   end if;
 
@@ -954,7 +954,7 @@ begin
 
   select admin_id into current_admin_id from groups where id = target_group_id;
 
-  if caller_participant_id is null or caller_participant_id <> current_admin_id then
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the group admin can permanently delete a guest';
   end if;
 
@@ -1015,7 +1015,7 @@ begin
 
   select admin_id into current_admin_id from groups where id = target_group_id;
 
-  if caller_participant_id is null or caller_participant_id <> current_admin_id then
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the group admin can delete every bill in a group';
   end if;
 
@@ -1061,7 +1061,7 @@ begin
   select admin_id, is_personal into current_admin_id, target_is_personal
     from groups where id = target_group_id;
 
-  if caller_participant_id is null or caller_participant_id <> current_admin_id then
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the group admin can delete this group';
   end if;
 
