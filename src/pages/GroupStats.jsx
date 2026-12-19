@@ -336,7 +336,7 @@ export default function GroupStats() {
                   <div className="stats-bar-track">
                     <div
                       className="stats-bar-fill"
-                      style={{ width: `${(c.amount / maxCategoryAmount) * 100}%`, background: c.color }}
+                      style={{ width: `${Math.max(0, (c.amount / maxCategoryAmount) * 100)}%`, background: c.color }}
                     />
                   </div>
                   <span className="mono stats-bar-value">{format(c.amount)}</span>
@@ -356,7 +356,7 @@ export default function GroupStats() {
               <div key={key} className="stats-bar-row">
                 <span className="stats-bar-label">{monthLabel(key)}</span>
                 <div className="stats-bar-track">
-                  <div className="stats-bar-fill" style={{ width: `${(value / maxMonthly) * 100}%` }} />
+                  <div className="stats-bar-fill" style={{ width: `${Math.max(0, (value / maxMonthly) * 100)}%` }} />
                 </div>
                 <span className="mono stats-bar-value">{format(value)}</span>
               </div>

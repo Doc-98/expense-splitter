@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   accountStatsForRange,
@@ -9,6 +11,9 @@ import {
   overallBalance,
   restrictAccountPayloadToGroup,
 } from './statsPayload'
+import { computeSpendingTotals } from './settlement'
+import { computeCategoryTotals } from './categoryStats'
+import { roundCents } from './money'
 
 // The brief's worked example (B5), hand-built as the RPCs return it for
 // tz Europe/Rome. Members: A, B, Gi (guest), C (left).
@@ -520,5 +525,59 @@ describe('restrictAccountPayloadToGroup', () => {
       groceries: { name: 'Groceries', amount: 2.83 },
       uncategorized: { name: 'Uncategorized', amount: 10 },
     })
+  })
+})
+
+describe('golden fixture page-maths parity (stats-parity.expected.json)', () => {
+  const fixtureDir = path.resolve(process.cwd(), 'supabase/db-checks/fixtures')
+  const fixture = JSON.parse(fs.readFileSync(path.join(fixtureDir, 'stats-parity.json'), 'utf8'))
+  const golden = JSON.parse(fs.readFileSync(path.join(fixtureDir, 'stats-parity.expected.json'), 'utf8'))
+
+  it('groupStatsForRange on UTC golden payloads matches legacy settlement/category maths on single-day-fractional groups', () => {
+    const payersByBill = new Map()
+    for (const p of fixture.bill_payers) {
+      const list = payersByBill.get(p.bill_id) || []
+      list.push(p)
+      payersByBill.set(p.bill_id, list)
+    }
+
+    for (const groupSlug of ['flat', 'me', 'mix', 'busy']) {
+      const caseDef = fixture.cases.find((c) => c.name === `group_stats:${groupSlug}:utc`)
+      const groupId = caseDef?.args?.target_group_id
+      const payload = golden[`group_stats:${groupSlug}:utc`]
+      expect(payload, `missing golden for ${groupSlug}`).toBeTruthy()
+
+      const bills = fixture.bills
+        .filter((b) => b.group_id === groupId)
+        .map((b) => ({ ...b, payers: payersByBill.get(b.id) || [] }))
+      const billIds = new Set(bills.map((b) => b.id))
+      const items = fixture.items.filter((i) => billIds.has(i.bill_id))
+      const itemIds = new Set(items.map((i) => i.id))
+      const shares = fixture.item_shares
+        .filter((s) => itemIds.has(s.item_id))
+        .map((s) => ({ item_id: s.item_id, user_id: s.member_id, shares: s.shares }))
+
+      const fromPayload = groupStatsForRange(payload, ALL)
+      const legacyTotals = computeSpendingTotals({ bills, items, itemShares: shares })
+      const legacyCategories = computeCategoryTotals({ bills, items })
+
+      expect(fromPayload.billCount, `${groupSlug} billCount`).toBe(bills.length)
+      expect(fromPayload.categories, `${groupSlug} categories`).toEqual(legacyCategories)
+      for (const [memberId, expected] of Object.entries(legacyTotals)) {
+        expect(fromPayload.members[memberId]?.paid, `${groupSlug}:${memberId} paid`).toBe(expected.paid)
+      }
+    }
+  })
+
+  it('overallBalance on golden account payloads matches direct sum of live + unsettled departed balances across every fixture user', () => {
+    for (const userKey of ['a', 'b', 'c', 'd', 'e', 'f']) {
+      const payload = golden[`account_stats:${userKey}:utc`]
+      expect(payload, `missing golden for user ${userKey}`).toBeTruthy()
+      const liveSum = payload.groups.reduce((sum, g) => sum + g.balance / 100, 0)
+      const departedSum = payload.departed
+        .filter((d) => !d.balance_settled)
+        .reduce((sum, d) => sum + d.balance / 100, 0)
+      expect(overallBalance(payload), `user ${userKey}`).toBe(roundCents(liveSum + departedSum) / 100)
+    }
   })
 })
