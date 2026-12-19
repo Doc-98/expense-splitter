@@ -16,6 +16,8 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Importing a bank statement now tells you when your API key, the model name or the rate limit stopped the AI from suggesting categories, instead of quietly suggesting nothing',
-  'Importing from Splitwise no longer fails on a file where a row stops before its Category column',
+  'The header now says Spesa, like the rest of the app',
+  'Settings and Group Settings remember which section you were on when you refresh, and links such as "Settings → Budgets" on Your Stats now take you straight there',
+  'The back arrow on Settings, the Guide, About and Scan settings takes you home when you opened the page directly from a link or a refresh',
+  'On iPhone and iPad, Safari shows how to install Spesa: tap Share, then Add to Home Screen. You can dismiss the tip',
 ]

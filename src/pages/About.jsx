@@ -1,14 +1,14 @@
-import { useNavigate } from 'react-router-dom'
+import { useSafeBack } from '../lib/useSafeBack'
 import AboutSection from '../components/AboutSection'
 import BackButton from '../components/BackButton'
 
 export default function About() {
-  const navigate = useNavigate()
+  const goBack = useSafeBack('/')
 
   return (
     <div className="page">
       <header className="page-header">
-        <BackButton onClick={() => navigate(-1)} />
+        <BackButton onClick={goBack} />
         <h1>About</h1>
       </header>
 

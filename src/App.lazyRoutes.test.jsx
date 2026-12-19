@@ -114,7 +114,7 @@ describe('App — Suspense placement inside RequireAuth below AppHeader', () => 
 
     // Header must already be visible even while the lazy secondary route is suspended.
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: /Expense Splitter/i })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: /Spesa/i })).toBeInTheDocument()
     })
     expect(screen.queryByTestId('about-page-loaded')).not.toBeInTheDocument()
 
@@ -124,7 +124,7 @@ describe('App — Suspense placement inside RequireAuth below AppHeader', () => 
     })
 
     expect(await screen.findByTestId('about-page-loaded')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Expense Splitter/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Spesa/i })).toBeInTheDocument()
   })
 
   it('redirects signed-out users from a protected secondary route to the eager Login route without AppHeader', async () => {
@@ -134,7 +134,7 @@ describe('App — Suspense placement inside RequireAuth below AppHeader', () => 
     render(<App />)
 
     expect(await screen.findByTestId('login-page')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Expense Splitter/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Spesa/i })).not.toBeInTheDocument()
   })
 })
 

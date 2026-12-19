@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { IOS_HINT_DISMISSED_KEY, readIosHintEnvironment, shouldShowIosHint } from '../lib/iosInstallHint'
 
 const SEEN_KEY = 'spesa-install-prompt-seen'
 
@@ -16,12 +17,13 @@ function isStandalone() {
 //
 // Safari (iOS and macOS) never fires this event at all — there's no
 // programmatic install prompt there, only the manual Share sheet → "Add to
-// Home Screen" path — so this banner simply never appears for anyone on
-// Safari. Not worth a separate hand-rolled set of instructions for now;
-// revisit if enough of this app's users turn out to be on iOS specifically.
+// Home Screen" path. So on iPhone/iPad Safari (see iosInstallHint.js) the
+// same banner shows instructions for that path instead of an Install button,
+// with its own dismissal key.
 export default function InstallPrompt() {
   const [deferredEvent, setDeferredEvent] = useState(null)
   const [dismissed, setDismissed] = useState(false)
+  const [iosHint, setIosHint] = useState(() => shouldShowIosHint(readIosHintEnvironment()))
 
   useEffect(() => {
     if (isStandalone()) return
@@ -73,6 +75,32 @@ export default function InstallPrompt() {
   function dismiss() {
     markSeen()
     setDismissed(true)
+  }
+
+  function dismissIosHint() {
+    try {
+      localStorage.setItem(IOS_HINT_DISMISSED_KEY, '1')
+    } catch {
+      // Worst case it shows again next visit.
+    }
+    setIosHint(false)
+  }
+
+  if (iosHint) {
+    return (
+      <div className="install-banner">
+        <span className="install-banner-mark" aria-hidden="true">
+          S
+        </span>
+        <span className="install-banner-text">
+          <strong>Add Spesa to your home screen</strong>
+          <span className="muted">Tap Share in Safari, then &ldquo;Add to Home Screen&rdquo;.</span>
+        </span>
+        <button type="button" className="install-banner-dismiss" onClick={dismissIosHint} aria-label="Dismiss">
+          ×
+        </button>
+      </div>
+    )
   }
 
   if (!deferredEvent || dismissed) return null

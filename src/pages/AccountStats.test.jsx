@@ -7,11 +7,15 @@ import { accountStatsCache } from '../lib/accountStatsCache'
 // Your Stats across two groups plus one group already left: the overall
 // balance comes from each group's server-computed balance plus the unsettled
 // frozen one, and bills come from get_group_bills, one call per group.
-const { mockFrom, mockRpc } = vi.hoisted(() => ({ mockFrom: vi.fn(), mockRpc: vi.fn() }))
+const { mockFrom, mockRpc, mockFetchThresholds } = vi.hoisted(() => ({
+  mockFrom: vi.fn(),
+  mockRpc: vi.fn(),
+  mockFetchThresholds: vi.fn(),
+}))
 
 vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom, rpc: mockRpc } }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-me' } }) }))
-vi.mock('../lib/thresholds', () => ({ fetchThresholds: () => Promise.resolve([]) }))
+vi.mock('../lib/thresholds', () => ({ fetchThresholds: mockFetchThresholds }))
 vi.mock('react-router-dom', () => ({
   Link: ({ to, children, ...props }) => (
     <a href={to} {...props}>
@@ -80,6 +84,7 @@ beforeEach(() => {
     if (fn === 'get_group_bills') return { data: [], error: null }
     throw new Error(`unexpected rpc: ${fn}`)
   })
+  mockFetchThresholds.mockReset().mockResolvedValue([])
   accountStatsCache.clear()
   localStorage.clear()
 })
@@ -99,6 +104,13 @@ describe('Your Stats', () => {
     expect(screen.queryByText('No stats yet')).not.toBeInTheDocument()
     expect(await screen.findByText('+€12.25', { selector: '.stats-summary-value' })).toBeInTheDocument()
     expect(screen.queryByText('Loading your stats…')).not.toBeInTheDocument()
+  })
+
+  it('links the Settings references to their own Settings sections', async () => {
+    mockFetchThresholds.mockResolvedValue([{ id: 't1', category_name: 'Food', amount: '100' }])
+    renderPage()
+    expect(await screen.findByRole('link', { name: 'Settings → Budgets' })).toHaveAttribute('href', '/settings?section=budgets')
+    expect(screen.getByRole('link', { name: 'Settings → Layout' })).toHaveAttribute('href', '/settings?section=layout')
   })
 
   it('shows the empty state, with a way to the groups list, when there is really nothing', async () => {
