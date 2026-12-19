@@ -195,3 +195,25 @@ describe('computeDailyTotalsForGroup', () => {
     })
   })
 })
+
+describe('half-cent rounding (half away from zero, like Postgres round(x, 2))', () => {
+  it('rounds a personal category share and a daily group total the same way on both signs', () => {
+    const bills = [{ id: 'b1', category_id: null, created_at: '2026-05-02T12:00:00Z' }]
+    const shares = [
+      { item_id: 'i1', user_id: 'a', shares: 1 },
+      { item_id: 'i1', user_id: 'b', shares: 1 },
+    ]
+    const mine = (price) =>
+      computeMyCategorySpend({
+        bills,
+        items: [{ id: 'i1', bill_id: 'b1', total_price: price, category_id: null }],
+        itemShares: shares,
+        myParticipantIds: new Set(['a']),
+        categoryNameById: new Map(),
+      }).uncategorized.amount
+    expect(mine(2.01)).toBe(1.01)
+    expect(mine(-0.01)).toBe(-0.01)
+    const day = computeDailyTotalsForGroup({ bills, items: [{ id: 'i1', bill_id: 'b1', total_price: 1.005, category_id: null }] })
+    expect(Object.values(day)[0].total).toBe(1.01)
+  })
+})

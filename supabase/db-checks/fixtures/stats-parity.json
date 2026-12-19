@@ -1,0 +1,2934 @@
+{
+  "description": "Input for the SQL-vs-JS stats parity check. Tables are shaped like supabase/schema.sql; users are auth.users rows. Expected output: stats-parity.expected.json, written by src/lib/statsParity.test.js.",
+  "users": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000001",
+      "email": "stats-a@parity.test",
+      "aud": "authenticated",
+      "role": "authenticated"
+    },
+    {
+      "id": "f0000000-0000-4000-8000-000000000002",
+      "email": "stats-b@parity.test",
+      "aud": "authenticated",
+      "role": "authenticated"
+    },
+    {
+      "id": "f0000000-0000-4000-8000-000000000003",
+      "email": "stats-c@parity.test",
+      "aud": "authenticated",
+      "role": "authenticated"
+    },
+    {
+      "id": "f0000000-0000-4000-8000-000000000004",
+      "email": "stats-d@parity.test",
+      "aud": "authenticated",
+      "role": "authenticated"
+    },
+    {
+      "id": "f0000000-0000-4000-8000-000000000005",
+      "email": "stats-e@parity.test",
+      "aud": "authenticated",
+      "role": "authenticated"
+    },
+    {
+      "id": "f0000000-0000-4000-8000-000000000006",
+      "email": "stats-f@parity.test",
+      "aud": "authenticated",
+      "role": "authenticated"
+    }
+  ],
+  "groups": [
+    {
+      "id": "f1000000-0000-4000-8000-000000000001",
+      "name": "Flat",
+      "invite_code": "PARITY01",
+      "created_by": "f0000000-0000-4000-8000-000000000001",
+      "created_at": "2026-01-01T09:00:00Z",
+      "is_personal": false
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000002",
+      "name": "Me",
+      "invite_code": "PARITY02",
+      "created_by": "f0000000-0000-4000-8000-000000000001",
+      "created_at": "2026-01-01T09:00:00Z",
+      "is_personal": true
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000003",
+      "name": "Mix",
+      "invite_code": "PARITY03",
+      "created_by": "f0000000-0000-4000-8000-000000000001",
+      "created_at": "2026-01-01T09:00:00Z",
+      "is_personal": false
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000004",
+      "name": "Busy",
+      "invite_code": "PARITY04",
+      "created_by": "f0000000-0000-4000-8000-000000000001",
+      "created_at": "2026-01-01T09:00:00Z",
+      "is_personal": false
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000005",
+      "name": "Rounds",
+      "invite_code": "PARITY05",
+      "created_by": "f0000000-0000-4000-8000-000000000001",
+      "created_at": "2026-01-01T09:00:00Z",
+      "is_personal": false
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000006",
+      "name": "Clock",
+      "invite_code": "PARITY06",
+      "created_by": "f0000000-0000-4000-8000-000000000001",
+      "created_at": "2026-01-01T09:00:00Z",
+      "is_personal": false
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000007",
+      "name": "Return",
+      "invite_code": "PARITY07",
+      "created_by": "f0000000-0000-4000-8000-000000000004",
+      "created_at": "2026-01-01T09:00:00Z",
+      "is_personal": false
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000008",
+      "name": "Old trip",
+      "invite_code": "PARITY08",
+      "created_by": "f0000000-0000-4000-8000-000000000001",
+      "created_at": "2026-01-01T09:00:00Z",
+      "is_personal": false
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000009",
+      "name": "Gone",
+      "invite_code": "PARITY09",
+      "created_by": "f0000000-0000-4000-8000-000000000004",
+      "created_at": "2026-01-01T09:00:00Z",
+      "is_personal": false
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000010",
+      "name": "Elsewhere",
+      "invite_code": "PARITY10",
+      "created_by": "f0000000-0000-4000-8000-000000000005",
+      "created_at": "2026-01-01T09:00:00Z",
+      "is_personal": false
+    }
+  ],
+  "group_members": [
+    {
+      "id": "f2000000-0000-4000-8000-000000000001",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "user_id": "f0000000-0000-4000-8000-000000000001",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000002",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "user_id": "f0000000-0000-4000-8000-000000000002",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000003",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "user_id": null,
+      "display_name": "Gi",
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000004",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "user_id": "f0000000-0000-4000-8000-000000000003",
+      "display_name": null,
+      "active": false,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000005",
+      "group_id": "f1000000-0000-4000-8000-000000000002",
+      "user_id": "f0000000-0000-4000-8000-000000000001",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000010",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "user_id": "f0000000-0000-4000-8000-000000000001",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000011",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "user_id": "f0000000-0000-4000-8000-000000000002",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000012",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "user_id": null,
+      "display_name": "Mg",
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000013",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "user_id": "f0000000-0000-4000-8000-000000000004",
+      "display_name": null,
+      "active": false,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000020",
+      "group_id": "f1000000-0000-4000-8000-000000000004",
+      "user_id": "f0000000-0000-4000-8000-000000000001",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000021",
+      "group_id": "f1000000-0000-4000-8000-000000000004",
+      "user_id": "f0000000-0000-4000-8000-000000000002",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000030",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "user_id": "f0000000-0000-4000-8000-000000000001",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000031",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "user_id": "f0000000-0000-4000-8000-000000000002",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000032",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "user_id": "f0000000-0000-4000-8000-000000000004",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000040",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "user_id": "f0000000-0000-4000-8000-000000000001",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000041",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "user_id": "f0000000-0000-4000-8000-000000000002",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000050",
+      "group_id": "f1000000-0000-4000-8000-000000000007",
+      "user_id": "f0000000-0000-4000-8000-000000000004",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000051",
+      "group_id": "f1000000-0000-4000-8000-000000000007",
+      "user_id": "f0000000-0000-4000-8000-000000000002",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000060",
+      "group_id": "f1000000-0000-4000-8000-000000000008",
+      "user_id": "f0000000-0000-4000-8000-000000000001",
+      "display_name": null,
+      "active": false,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000061",
+      "group_id": "f1000000-0000-4000-8000-000000000008",
+      "user_id": "f0000000-0000-4000-8000-000000000002",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000062",
+      "group_id": "f1000000-0000-4000-8000-000000000008",
+      "user_id": "f0000000-0000-4000-8000-000000000004",
+      "display_name": null,
+      "active": false,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000070",
+      "group_id": "f1000000-0000-4000-8000-000000000009",
+      "user_id": "f0000000-0000-4000-8000-000000000004",
+      "display_name": null,
+      "active": false,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000071",
+      "group_id": "f1000000-0000-4000-8000-000000000009",
+      "user_id": "f0000000-0000-4000-8000-000000000002",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000080",
+      "group_id": "f1000000-0000-4000-8000-000000000010",
+      "user_id": "f0000000-0000-4000-8000-000000000005",
+      "display_name": null,
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000081",
+      "group_id": "f1000000-0000-4000-8000-000000000010",
+      "user_id": null,
+      "display_name": "Ex",
+      "active": true,
+      "claim_token": null,
+      "created_by": null,
+      "joined_at": "2026-01-01T09:00:00Z"
+    }
+  ],
+  "categories": [
+    {
+      "id": "f3000000-0000-4000-8000-000000000001",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "name": "Groceries",
+      "color": "teal",
+      "created_at": "2026-01-02T10:00:00Z"
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000002",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "name": "Household",
+      "color": "amber",
+      "created_at": "2026-01-02T10:01:00Z"
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000003",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "name": "Rent",
+      "color": "indigo",
+      "created_at": "2026-01-02T10:02:00Z"
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000004",
+      "group_id": "f1000000-0000-4000-8000-000000000002",
+      "name": "groceries",
+      "color": "green",
+      "created_at": "2026-01-05T10:00:00Z"
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000005",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "name": "Food",
+      "color": "rose",
+      "created_at": "2026-01-06T10:00:00Z"
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000006",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "name": " Fun ",
+      "color": null,
+      "created_at": "2026-01-06T10:01:00Z"
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000007",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "name": "GROCERIES",
+      "color": "orange",
+      "created_at": "2026-01-06T10:02:00Z"
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000008",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "name": "Treats",
+      "color": "pink",
+      "created_at": "2026-01-07T10:00:00Z"
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000009",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "name": "treats",
+      "color": "purple",
+      "created_at": "2026-01-07T10:00:00Z"
+    }
+  ],
+  "bills": [
+    {
+      "id": "f4000000-0000-4000-8000-000000000001",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "title": "Supermarket",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000001",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000001",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-01-31T23:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000002",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "title": "Dinner",
+      "note": null,
+      "paid_by": null,
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-02-01T19:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000003",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "title": "Empty",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000003",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-02-10T10:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000004",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "title": "Rent",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000002",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000003",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-02-28T23:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000005",
+      "group_id": "f1000000-0000-4000-8000-000000000002",
+      "title": "Coffee",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000005",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000004",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-02-01T08:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000010",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "title": "Weights",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000010",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000005",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-04-01T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000011",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "title": "Both payers",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000010",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-04-02T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000012",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "title": "Refund",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000011",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000005",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-04-03T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000013",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "title": "No shares",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000010",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-04-04T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000014",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "title": "Itemless",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000011",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-04-05T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000015",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "title": "Nobody paid",
+      "note": null,
+      "paid_by": null,
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000005",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-04-06T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000016",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "title": "Deleted category",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000010",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-04-07T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000017",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "title": "Guest and leaver",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000012",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000006",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-04-08T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000018",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "title": "Third spelling",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000011",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000007",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-04-09T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000030",
+      "group_id": "f1000000-0000-4000-8000-000000000004",
+      "title": "T1",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000020",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-04T10:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000031",
+      "group_id": "f1000000-0000-4000-8000-000000000004",
+      "title": "T2",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000021",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-04T10:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000032",
+      "group_id": "f1000000-0000-4000-8000-000000000004",
+      "title": "T3",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000020",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-04T11:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000033",
+      "group_id": "f1000000-0000-4000-8000-000000000004",
+      "title": "T4",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000021",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-04T11:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000034",
+      "group_id": "f1000000-0000-4000-8000-000000000004",
+      "title": "T5",
+      "note": null,
+      "paid_by": null,
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-04T09:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000035",
+      "group_id": "f1000000-0000-4000-8000-000000000004",
+      "title": "T6",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000020",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-04T08:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000036",
+      "group_id": "f1000000-0000-4000-8000-000000000004",
+      "title": "T7",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000021",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-04T07:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000037",
+      "group_id": "f1000000-0000-4000-8000-000000000004",
+      "title": "Next day",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000020",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-05T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000040",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "title": "Thirds",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000030",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-01T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000041",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "title": "Half cent up",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000030",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000008",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-02T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000042",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "title": "Half cent down",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000031",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-03T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000043",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "title": "Many small items",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000032",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000044",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "title": "Half cents per category",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000030",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-05T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000045",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "title": "Thirds again",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000031",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-05-06T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000050",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2025-12-31T23:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000040",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2025-12-31T23:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000051",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-01-31T23:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000041",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-01-31T23:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000052",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-02-28T23:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000040",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-02-28T23:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000053",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-03-01T07:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000041",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-03-01T07:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000054",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-03-08T07:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000040",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-03-08T07:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000055",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-03-08T10:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000041",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-03-08T10:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000056",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-03-28T23:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000040",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-03-28T23:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000057",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-03-29T00:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000041",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-03-29T00:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000058",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-03-29T01:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000040",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-03-29T01:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000059",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-10-24T22:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000041",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-10-24T22:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000060",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-10-25T00:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000040",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-10-25T00:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000061",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-10-25T01:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000041",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-10-25T01:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000062",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-10-25T22:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000040",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-10-25T22:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000063",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-10-25T23:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000041",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-10-25T23:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000064",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-11-01T08:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000040",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-11-01T08:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000065",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-11-01T09:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000041",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-11-01T09:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000066",
+      "group_id": "f1000000-0000-4000-8000-000000000006",
+      "title": "At 2026-12-31T23:30:00Z",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000040",
+      "default_buyer_ids": null,
+      "category_id": "f3000000-0000-4000-8000-000000000009",
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-12-31T23:30:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000070",
+      "group_id": "f1000000-0000-4000-8000-000000000007",
+      "title": "Back again",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000050",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-06-01T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000071",
+      "group_id": "f1000000-0000-4000-8000-000000000007",
+      "title": "Still here",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000051",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-06-02T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000080",
+      "group_id": "f1000000-0000-4000-8000-000000000008",
+      "title": "Tapas",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000060",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-02-03T12:00:00Z"
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000090",
+      "group_id": "f1000000-0000-4000-8000-000000000010",
+      "title": "Lunch",
+      "note": null,
+      "paid_by": "f2000000-0000-4000-8000-000000000080",
+      "default_buyer_ids": null,
+      "category_id": null,
+      "created_by": null,
+      "settled": false,
+      "created_at": "2026-02-01T12:00:00Z"
+    }
+  ],
+  "items": [
+    {
+      "id": "f5000000-0000-4000-8000-000000000001",
+      "bill_id": "f4000000-0000-4000-8000-000000000001",
+      "name": "Pasta and sauce",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-01-31T23:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000002",
+      "bill_id": "f4000000-0000-4000-8000-000000000001",
+      "name": "Coupon",
+      "unit_price": -1,
+      "quantity": 1,
+      "total_price": -1,
+      "category_id": null,
+      "created_at": "2026-01-31T23:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000003",
+      "bill_id": "f4000000-0000-4000-8000-000000000001",
+      "name": "Cleaning spray",
+      "unit_price": 6,
+      "quantity": 1,
+      "total_price": 6,
+      "category_id": "f3000000-0000-4000-8000-000000000002",
+      "created_at": "2026-01-31T23:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000004",
+      "bill_id": "f4000000-0000-4000-8000-000000000002",
+      "name": "Dinner",
+      "unit_price": 30,
+      "quantity": 1,
+      "total_price": 30,
+      "category_id": null,
+      "created_at": "2026-02-01T19:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000005",
+      "bill_id": "f4000000-0000-4000-8000-000000000004",
+      "name": "February rent",
+      "unit_price": 900,
+      "quantity": 1,
+      "total_price": 900,
+      "category_id": null,
+      "created_at": "2026-02-28T23:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000006",
+      "bill_id": "f4000000-0000-4000-8000-000000000005",
+      "name": "Flat white",
+      "unit_price": 2.5,
+      "quantity": 1,
+      "total_price": 2.5,
+      "category_id": null,
+      "created_at": "2026-02-01T08:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000007",
+      "bill_id": "f4000000-0000-4000-8000-000000000010",
+      "name": "2:1 split",
+      "unit_price": 12,
+      "quantity": 1,
+      "total_price": 12,
+      "category_id": null,
+      "created_at": "2026-04-01T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000008",
+      "bill_id": "f4000000-0000-4000-8000-000000000010",
+      "name": "0.5:1.5 split, own category",
+      "unit_price": 5,
+      "quantity": 1,
+      "total_price": 5,
+      "category_id": "f3000000-0000-4000-8000-000000000006",
+      "created_at": "2026-04-01T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000009",
+      "bill_id": "f4000000-0000-4000-8000-000000000011",
+      "name": "Thirds",
+      "unit_price": 20,
+      "quantity": 1,
+      "total_price": 20,
+      "category_id": null,
+      "created_at": "2026-04-02T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000010",
+      "bill_id": "f4000000-0000-4000-8000-000000000012",
+      "name": "Returned goods",
+      "unit_price": -8,
+      "quantity": 1,
+      "total_price": -8,
+      "category_id": null,
+      "created_at": "2026-04-03T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000011",
+      "bill_id": "f4000000-0000-4000-8000-000000000013",
+      "name": "Nobody owns this",
+      "unit_price": 9,
+      "quantity": 1,
+      "total_price": 9,
+      "category_id": "f3000000-0000-4000-8000-000000000006",
+      "created_at": "2026-04-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000012",
+      "bill_id": "f4000000-0000-4000-8000-000000000013",
+      "name": "Shared",
+      "unit_price": 3,
+      "quantity": 1,
+      "total_price": 3,
+      "category_id": null,
+      "created_at": "2026-04-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000013",
+      "bill_id": "f4000000-0000-4000-8000-000000000015",
+      "name": "Fallback to bill category",
+      "unit_price": 4.5,
+      "quantity": 1,
+      "total_price": 4.5,
+      "category_id": null,
+      "created_at": "2026-04-06T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000014",
+      "bill_id": "f4000000-0000-4000-8000-000000000016",
+      "name": "Category was deleted",
+      "unit_price": 6,
+      "quantity": 1,
+      "total_price": 6,
+      "category_id": null,
+      "created_at": "2026-04-07T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000015",
+      "bill_id": "f4000000-0000-4000-8000-000000000017",
+      "name": "Four ways",
+      "unit_price": 30,
+      "quantity": 1,
+      "total_price": 30,
+      "category_id": null,
+      "created_at": "2026-04-08T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000016",
+      "bill_id": "f4000000-0000-4000-8000-000000000018",
+      "name": "Groceries again",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-04-09T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000017",
+      "bill_id": "f4000000-0000-4000-8000-000000000030",
+      "name": "Item",
+      "unit_price": 20,
+      "quantity": 1,
+      "total_price": 20,
+      "category_id": null,
+      "created_at": "2026-05-04T10:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000018",
+      "bill_id": "f4000000-0000-4000-8000-000000000031",
+      "name": "Item",
+      "unit_price": 20,
+      "quantity": 1,
+      "total_price": 20,
+      "category_id": null,
+      "created_at": "2026-05-04T10:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000019",
+      "bill_id": "f4000000-0000-4000-8000-000000000032",
+      "name": "Item",
+      "unit_price": 20,
+      "quantity": 1,
+      "total_price": 20,
+      "category_id": null,
+      "created_at": "2026-05-04T11:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000020",
+      "bill_id": "f4000000-0000-4000-8000-000000000033",
+      "name": "Item",
+      "unit_price": 20,
+      "quantity": 1,
+      "total_price": 20,
+      "category_id": null,
+      "created_at": "2026-05-04T11:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000021",
+      "bill_id": "f4000000-0000-4000-8000-000000000034",
+      "name": "Item",
+      "unit_price": 50,
+      "quantity": 1,
+      "total_price": 50,
+      "category_id": null,
+      "created_at": "2026-05-04T09:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000022",
+      "bill_id": "f4000000-0000-4000-8000-000000000035",
+      "name": "Item",
+      "unit_price": 5,
+      "quantity": 1,
+      "total_price": 5,
+      "category_id": null,
+      "created_at": "2026-05-04T08:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000023",
+      "bill_id": "f4000000-0000-4000-8000-000000000036",
+      "name": "Item",
+      "unit_price": 0.5,
+      "quantity": 1,
+      "total_price": 0.5,
+      "category_id": null,
+      "created_at": "2026-05-04T07:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000024",
+      "bill_id": "f4000000-0000-4000-8000-000000000037",
+      "name": "Item",
+      "unit_price": 8,
+      "quantity": 1,
+      "total_price": 8,
+      "category_id": null,
+      "created_at": "2026-05-05T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000025",
+      "bill_id": "f4000000-0000-4000-8000-000000000040",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-05-01T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000026",
+      "bill_id": "f4000000-0000-4000-8000-000000000041",
+      "name": "Item",
+      "unit_price": 2.01,
+      "quantity": 1,
+      "total_price": 2.01,
+      "category_id": null,
+      "created_at": "2026-05-02T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000027",
+      "bill_id": "f4000000-0000-4000-8000-000000000042",
+      "name": "Item",
+      "unit_price": -0.01,
+      "quantity": 1,
+      "total_price": -0.01,
+      "category_id": null,
+      "created_at": "2026-05-03T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000028",
+      "bill_id": "f4000000-0000-4000-8000-000000000043",
+      "name": "Item",
+      "unit_price": 0.1,
+      "quantity": 1,
+      "total_price": 0.1,
+      "category_id": "f3000000-0000-4000-8000-000000000008",
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000029",
+      "bill_id": "f4000000-0000-4000-8000-000000000043",
+      "name": "Item",
+      "unit_price": 0.1,
+      "quantity": 1,
+      "total_price": 0.1,
+      "category_id": "f3000000-0000-4000-8000-000000000008",
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000030",
+      "bill_id": "f4000000-0000-4000-8000-000000000043",
+      "name": "Item",
+      "unit_price": 0.1,
+      "quantity": 1,
+      "total_price": 0.1,
+      "category_id": "f3000000-0000-4000-8000-000000000008",
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000031",
+      "bill_id": "f4000000-0000-4000-8000-000000000043",
+      "name": "Item",
+      "unit_price": 0.1,
+      "quantity": 1,
+      "total_price": 0.1,
+      "category_id": "f3000000-0000-4000-8000-000000000008",
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000032",
+      "bill_id": "f4000000-0000-4000-8000-000000000043",
+      "name": "Item",
+      "unit_price": 0.1,
+      "quantity": 1,
+      "total_price": 0.1,
+      "category_id": "f3000000-0000-4000-8000-000000000008",
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000033",
+      "bill_id": "f4000000-0000-4000-8000-000000000043",
+      "name": "Item",
+      "unit_price": 0.1,
+      "quantity": 1,
+      "total_price": 0.1,
+      "category_id": "f3000000-0000-4000-8000-000000000008",
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000034",
+      "bill_id": "f4000000-0000-4000-8000-000000000043",
+      "name": "Item",
+      "unit_price": 0.1,
+      "quantity": 1,
+      "total_price": 0.1,
+      "category_id": "f3000000-0000-4000-8000-000000000008",
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000035",
+      "bill_id": "f4000000-0000-4000-8000-000000000043",
+      "name": "Item",
+      "unit_price": 0.07,
+      "quantity": 1,
+      "total_price": 0.07,
+      "category_id": null,
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000036",
+      "bill_id": "f4000000-0000-4000-8000-000000000043",
+      "name": "Item",
+      "unit_price": 0.07,
+      "quantity": 1,
+      "total_price": 0.07,
+      "category_id": null,
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000037",
+      "bill_id": "f4000000-0000-4000-8000-000000000043",
+      "name": "Item",
+      "unit_price": 0.07,
+      "quantity": 1,
+      "total_price": 0.07,
+      "category_id": null,
+      "created_at": "2026-05-04T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000038",
+      "bill_id": "f4000000-0000-4000-8000-000000000044",
+      "name": "Item",
+      "unit_price": 0.01,
+      "quantity": 1,
+      "total_price": 0.01,
+      "category_id": "f3000000-0000-4000-8000-000000000008",
+      "created_at": "2026-05-05T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000039",
+      "bill_id": "f4000000-0000-4000-8000-000000000044",
+      "name": "Item",
+      "unit_price": 0.01,
+      "quantity": 1,
+      "total_price": 0.01,
+      "category_id": null,
+      "created_at": "2026-05-05T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000040",
+      "bill_id": "f4000000-0000-4000-8000-000000000045",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-05-06T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000041",
+      "bill_id": "f4000000-0000-4000-8000-000000000050",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2025-12-31T23:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000042",
+      "bill_id": "f4000000-0000-4000-8000-000000000051",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-01-31T23:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000043",
+      "bill_id": "f4000000-0000-4000-8000-000000000052",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-02-28T23:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000044",
+      "bill_id": "f4000000-0000-4000-8000-000000000053",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-03-01T07:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000045",
+      "bill_id": "f4000000-0000-4000-8000-000000000054",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-03-08T07:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000046",
+      "bill_id": "f4000000-0000-4000-8000-000000000055",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-03-08T10:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000047",
+      "bill_id": "f4000000-0000-4000-8000-000000000056",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-03-28T23:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000048",
+      "bill_id": "f4000000-0000-4000-8000-000000000057",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-03-29T00:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000049",
+      "bill_id": "f4000000-0000-4000-8000-000000000058",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-03-29T01:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000050",
+      "bill_id": "f4000000-0000-4000-8000-000000000059",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-10-24T22:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000051",
+      "bill_id": "f4000000-0000-4000-8000-000000000060",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-10-25T00:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000052",
+      "bill_id": "f4000000-0000-4000-8000-000000000061",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-10-25T01:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000053",
+      "bill_id": "f4000000-0000-4000-8000-000000000062",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-10-25T22:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000054",
+      "bill_id": "f4000000-0000-4000-8000-000000000063",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-10-25T23:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000055",
+      "bill_id": "f4000000-0000-4000-8000-000000000064",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-11-01T08:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000056",
+      "bill_id": "f4000000-0000-4000-8000-000000000065",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-11-01T09:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000057",
+      "bill_id": "f4000000-0000-4000-8000-000000000066",
+      "name": "Item",
+      "unit_price": 10,
+      "quantity": 1,
+      "total_price": 10,
+      "category_id": null,
+      "created_at": "2026-12-31T23:30:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000058",
+      "bill_id": "f4000000-0000-4000-8000-000000000070",
+      "name": "Item",
+      "unit_price": 20,
+      "quantity": 1,
+      "total_price": 20,
+      "category_id": null,
+      "created_at": "2026-06-01T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000059",
+      "bill_id": "f4000000-0000-4000-8000-000000000071",
+      "name": "Item",
+      "unit_price": 9,
+      "quantity": 1,
+      "total_price": 9,
+      "category_id": null,
+      "created_at": "2026-06-02T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000060",
+      "bill_id": "f4000000-0000-4000-8000-000000000080",
+      "name": "Item",
+      "unit_price": 25,
+      "quantity": 1,
+      "total_price": 25,
+      "category_id": null,
+      "created_at": "2026-02-03T12:00:00Z"
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000061",
+      "bill_id": "f4000000-0000-4000-8000-000000000090",
+      "name": "Item",
+      "unit_price": 40,
+      "quantity": 1,
+      "total_price": 40,
+      "category_id": null,
+      "created_at": "2026-02-01T12:00:00Z"
+    }
+  ],
+  "item_shares": [
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000001",
+      "member_id": "f2000000-0000-4000-8000-000000000001",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000001",
+      "member_id": "f2000000-0000-4000-8000-000000000002",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000001",
+      "member_id": "f2000000-0000-4000-8000-000000000003",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000002",
+      "member_id": "f2000000-0000-4000-8000-000000000001",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000002",
+      "member_id": "f2000000-0000-4000-8000-000000000002",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000003",
+      "member_id": "f2000000-0000-4000-8000-000000000002",
+      "shares": 2
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000003",
+      "member_id": "f2000000-0000-4000-8000-000000000003",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000004",
+      "member_id": "f2000000-0000-4000-8000-000000000001",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000004",
+      "member_id": "f2000000-0000-4000-8000-000000000002",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000004",
+      "member_id": "f2000000-0000-4000-8000-000000000004",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000005",
+      "member_id": "f2000000-0000-4000-8000-000000000001",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000005",
+      "member_id": "f2000000-0000-4000-8000-000000000002",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000006",
+      "member_id": "f2000000-0000-4000-8000-000000000005",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000007",
+      "member_id": "f2000000-0000-4000-8000-000000000010",
+      "shares": 2
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000007",
+      "member_id": "f2000000-0000-4000-8000-000000000011",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000008",
+      "member_id": "f2000000-0000-4000-8000-000000000010",
+      "shares": 0.5
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000008",
+      "member_id": "f2000000-0000-4000-8000-000000000011",
+      "shares": 1.5
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000009",
+      "member_id": "f2000000-0000-4000-8000-000000000010",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000009",
+      "member_id": "f2000000-0000-4000-8000-000000000011",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000009",
+      "member_id": "f2000000-0000-4000-8000-000000000012",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000010",
+      "member_id": "f2000000-0000-4000-8000-000000000010",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000010",
+      "member_id": "f2000000-0000-4000-8000-000000000011",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000012",
+      "member_id": "f2000000-0000-4000-8000-000000000010",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000012",
+      "member_id": "f2000000-0000-4000-8000-000000000012",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000013",
+      "member_id": "f2000000-0000-4000-8000-000000000010",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000013",
+      "member_id": "f2000000-0000-4000-8000-000000000011",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000014",
+      "member_id": "f2000000-0000-4000-8000-000000000010",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000014",
+      "member_id": "f2000000-0000-4000-8000-000000000011",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000015",
+      "member_id": "f2000000-0000-4000-8000-000000000010",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000015",
+      "member_id": "f2000000-0000-4000-8000-000000000011",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000015",
+      "member_id": "f2000000-0000-4000-8000-000000000012",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000015",
+      "member_id": "f2000000-0000-4000-8000-000000000013",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000016",
+      "member_id": "f2000000-0000-4000-8000-000000000010",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000016",
+      "member_id": "f2000000-0000-4000-8000-000000000011",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000017",
+      "member_id": "f2000000-0000-4000-8000-000000000020",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000017",
+      "member_id": "f2000000-0000-4000-8000-000000000021",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000018",
+      "member_id": "f2000000-0000-4000-8000-000000000020",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000018",
+      "member_id": "f2000000-0000-4000-8000-000000000021",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000019",
+      "member_id": "f2000000-0000-4000-8000-000000000020",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000019",
+      "member_id": "f2000000-0000-4000-8000-000000000021",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000020",
+      "member_id": "f2000000-0000-4000-8000-000000000020",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000020",
+      "member_id": "f2000000-0000-4000-8000-000000000021",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000021",
+      "member_id": "f2000000-0000-4000-8000-000000000020",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000021",
+      "member_id": "f2000000-0000-4000-8000-000000000021",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000022",
+      "member_id": "f2000000-0000-4000-8000-000000000020",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000022",
+      "member_id": "f2000000-0000-4000-8000-000000000021",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000023",
+      "member_id": "f2000000-0000-4000-8000-000000000020",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000023",
+      "member_id": "f2000000-0000-4000-8000-000000000021",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000024",
+      "member_id": "f2000000-0000-4000-8000-000000000020",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000024",
+      "member_id": "f2000000-0000-4000-8000-000000000021",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000025",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000025",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000025",
+      "member_id": "f2000000-0000-4000-8000-000000000032",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000026",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000026",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000027",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000027",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000028",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000028",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000028",
+      "member_id": "f2000000-0000-4000-8000-000000000032",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000029",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000029",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000029",
+      "member_id": "f2000000-0000-4000-8000-000000000032",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000030",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000030",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000030",
+      "member_id": "f2000000-0000-4000-8000-000000000032",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000031",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000031",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000031",
+      "member_id": "f2000000-0000-4000-8000-000000000032",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000032",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000032",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000032",
+      "member_id": "f2000000-0000-4000-8000-000000000032",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000033",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000033",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000033",
+      "member_id": "f2000000-0000-4000-8000-000000000032",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000034",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000034",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000034",
+      "member_id": "f2000000-0000-4000-8000-000000000032",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000035",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000035",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 2
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000036",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000036",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 2
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000037",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000037",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 2
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000038",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000038",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000039",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000039",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000040",
+      "member_id": "f2000000-0000-4000-8000-000000000030",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000040",
+      "member_id": "f2000000-0000-4000-8000-000000000031",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000040",
+      "member_id": "f2000000-0000-4000-8000-000000000032",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000041",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000041",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000042",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000042",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000043",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000043",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000044",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000044",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000045",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000045",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000046",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000046",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000047",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000047",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000048",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000048",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000049",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000049",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000050",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000050",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000051",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000051",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000052",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000052",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000053",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000053",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000054",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000054",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000055",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000055",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000056",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000056",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000057",
+      "member_id": "f2000000-0000-4000-8000-000000000040",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000057",
+      "member_id": "f2000000-0000-4000-8000-000000000041",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000058",
+      "member_id": "f2000000-0000-4000-8000-000000000050",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000058",
+      "member_id": "f2000000-0000-4000-8000-000000000051",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000059",
+      "member_id": "f2000000-0000-4000-8000-000000000050",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000059",
+      "member_id": "f2000000-0000-4000-8000-000000000051",
+      "shares": 2
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000060",
+      "member_id": "f2000000-0000-4000-8000-000000000060",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000060",
+      "member_id": "f2000000-0000-4000-8000-000000000061",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000060",
+      "member_id": "f2000000-0000-4000-8000-000000000062",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000061",
+      "member_id": "f2000000-0000-4000-8000-000000000080",
+      "shares": 1
+    },
+    {
+      "item_id": "f5000000-0000-4000-8000-000000000061",
+      "member_id": "f2000000-0000-4000-8000-000000000081",
+      "shares": 1
+    }
+  ],
+  "bill_payers": [
+    {
+      "bill_id": "f4000000-0000-4000-8000-000000000002",
+      "member_id": "f2000000-0000-4000-8000-000000000001",
+      "amount": 20
+    },
+    {
+      "bill_id": "f4000000-0000-4000-8000-000000000002",
+      "member_id": "f2000000-0000-4000-8000-000000000002",
+      "amount": 10
+    },
+    {
+      "bill_id": "f4000000-0000-4000-8000-000000000011",
+      "member_id": "f2000000-0000-4000-8000-000000000011",
+      "amount": 12
+    },
+    {
+      "bill_id": "f4000000-0000-4000-8000-000000000011",
+      "member_id": "f2000000-0000-4000-8000-000000000012",
+      "amount": 8
+    },
+    {
+      "bill_id": "f4000000-0000-4000-8000-000000000034",
+      "member_id": "f2000000-0000-4000-8000-000000000021",
+      "amount": 20
+    },
+    {
+      "bill_id": "f4000000-0000-4000-8000-000000000034",
+      "member_id": "f2000000-0000-4000-8000-000000000020",
+      "amount": 30
+    }
+  ],
+  "payments": [
+    {
+      "id": "f7000000-0000-4000-8000-000000000001",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "from_member": "f2000000-0000-4000-8000-000000000001",
+      "to_member": "f2000000-0000-4000-8000-000000000002",
+      "amount": 50,
+      "created_by": null,
+      "created_at": "2026-02-05T12:00:00Z"
+    },
+    {
+      "id": "f7000000-0000-4000-8000-000000000002",
+      "group_id": "f1000000-0000-4000-8000-000000000003",
+      "from_member": "f2000000-0000-4000-8000-000000000011",
+      "to_member": "f2000000-0000-4000-8000-000000000010",
+      "amount": 10,
+      "created_by": null,
+      "created_at": "2026-04-10T12:00:00Z"
+    },
+    {
+      "id": "f7000000-0000-4000-8000-000000000003",
+      "group_id": "f1000000-0000-4000-8000-000000000005",
+      "from_member": "f2000000-0000-4000-8000-000000000031",
+      "to_member": "f2000000-0000-4000-8000-000000000030",
+      "amount": 3,
+      "created_by": null,
+      "created_at": "2026-05-07T12:00:00Z"
+    }
+  ],
+  "departure_snapshots": [
+    {
+      "id": "f6000000-0000-4000-8000-000000000001",
+      "group_id": "f1000000-0000-4000-8000-000000000008",
+      "user_id": "f0000000-0000-4000-8000-000000000001",
+      "group_name": "Old trip",
+      "left_at": "2026-02-20T10:00:00Z",
+      "balance": -12.3,
+      "balance_settled": false,
+      "daily_totals": {
+        "2026-01-15": {
+          "paid": 0,
+          "consumed": 4
+        },
+        "2026-02-03": {
+          "paid": 12.5,
+          "consumed": 6.25,
+          "categories": {
+            "Groceries ": 6.25
+          }
+        }
+      },
+      "created_at": "2026-02-20T10:00:00Z"
+    },
+    {
+      "id": "f6000000-0000-4000-8000-000000000002",
+      "group_id": "f1000000-0000-4000-8000-000000000009",
+      "user_id": "f0000000-0000-4000-8000-000000000004",
+      "group_name": "Gone",
+      "left_at": "2026-03-10T10:00:00Z",
+      "balance": 0,
+      "balance_settled": true,
+      "daily_totals": {
+        "2026-03-02": {
+          "paid": 5,
+          "consumed": 2.5,
+          "categories": {
+            " dining": 2.5
+          }
+        }
+      },
+      "created_at": "2026-03-10T10:00:00Z"
+    },
+    {
+      "id": "f6000000-0000-4000-8000-000000000003",
+      "group_id": "f1000000-0000-4000-8000-000000000008",
+      "user_id": "f0000000-0000-4000-8000-000000000004",
+      "group_name": "Old trip",
+      "left_at": "2026-02-25T10:00:00Z",
+      "balance": 3.45,
+      "balance_settled": false,
+      "daily_totals": {
+        "2026-02-02": {
+          "paid": 0,
+          "consumed": 1.25,
+          "categories": {
+            "groceries": 1.25
+          }
+        },
+        "2026-02-03": {
+          "paid": 8.33,
+          "consumed": 8.33,
+          "categories": {
+            "Groceries": 3.33,
+            " groceries ": 2.5,
+            "Dining": 2.5
+          }
+        }
+      },
+      "created_at": "2026-02-25T10:00:00Z"
+    },
+    {
+      "id": "f6000000-0000-4000-8000-000000000004",
+      "group_id": "f1000000-0000-4000-8000-000000000007",
+      "user_id": "f0000000-0000-4000-8000-000000000004",
+      "group_name": "Return",
+      "left_at": "2026-03-01T10:00:00Z",
+      "balance": 5,
+      "balance_settled": false,
+      "daily_totals": {
+        "2026-02-10": {
+          "paid": 7,
+          "consumed": 7,
+          "categories": {
+            "Stale": 7
+          }
+        }
+      },
+      "created_at": "2026-03-01T10:00:00Z"
+    },
+    {
+      "id": "f6000000-0000-4000-8000-000000000005",
+      "group_id": "f1000000-0000-4000-8000-000000000001",
+      "user_id": "f0000000-0000-4000-8000-000000000003",
+      "group_name": "Flat",
+      "left_at": "2026-02-12T10:00:00Z",
+      "balance": 7.5,
+      "balance_settled": true,
+      "daily_totals": {
+        "2026-02-01": {
+          "paid": 0,
+          "consumed": 10
+        }
+      },
+      "created_at": "2026-02-12T10:00:00Z"
+    }
+  ],
+  "cases": [
+    {
+      "name": "group_stats:flat:rome",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000001",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:flat:la",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000001",
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "group_stats:flat:utc",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000001",
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "group_stats:me:rome",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000002",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:me:la",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000002",
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "group_stats:me:utc",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000002",
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "group_stats:mix:rome",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000003",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:mix:la",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000003",
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "group_stats:mix:utc",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000003",
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "group_stats:busy:rome",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000004",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:busy:la",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000004",
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "group_stats:busy:utc",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000004",
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "group_stats:rounds:rome",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000005",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:rounds:la",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000005",
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "group_stats:rounds:utc",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000005",
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "group_stats:clock:rome",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000006",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:clock:la",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000006",
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "group_stats:clock:utc",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000006",
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "group_stats:return:rome",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000004",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000007",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:return:la",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000004",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000007",
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "group_stats:return:utc",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000004",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000007",
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "group_stats:old-trip:rome",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000002",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000008",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:old-trip:la",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000002",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000008",
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "group_stats:old-trip:utc",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000002",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000008",
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "group_stats:gone:rome",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000002",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000009",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:gone:la",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000002",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000009",
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "group_stats:gone:utc",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000002",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000009",
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "group_stats:elsewhere:rome",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000005",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000010",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:elsewhere:la",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000005",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000010",
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "group_stats:elsewhere:utc",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000005",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000010",
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "group_stats:flat:inactive-caller",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000003",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000001",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:flat:non-member",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000005",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000001",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:old-trip:left-member",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000004",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000008",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "group_stats:nonexistent",
+      "fn": "get_group_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "target_group_id": "f1000000-0000-4000-8000-000000000999",
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "account_stats:a:rome",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "account_stats:a:la",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "account_stats:a:utc",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000001",
+      "args": {
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "account_stats:b:rome",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000002",
+      "args": {
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "account_stats:b:la",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000002",
+      "args": {
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "account_stats:b:utc",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000002",
+      "args": {
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "account_stats:c:rome",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000003",
+      "args": {
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "account_stats:c:la",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000003",
+      "args": {
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "account_stats:c:utc",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000003",
+      "args": {
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "account_stats:d:rome",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000004",
+      "args": {
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "account_stats:d:la",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000004",
+      "args": {
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "account_stats:d:utc",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000004",
+      "args": {
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "account_stats:e:rome",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000005",
+      "args": {
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "account_stats:e:la",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000005",
+      "args": {
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "account_stats:e:utc",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000005",
+      "args": {
+        "time_zone": "UTC"
+      }
+    },
+    {
+      "name": "account_stats:f:rome",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000006",
+      "args": {
+        "time_zone": "Europe/Rome"
+      }
+    },
+    {
+      "name": "account_stats:f:la",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000006",
+      "args": {
+        "time_zone": "America/Los_Angeles"
+      }
+    },
+    {
+      "name": "account_stats:f:utc",
+      "fn": "get_account_stats",
+      "as_user": "f0000000-0000-4000-8000-000000000006",
+      "args": {
+        "time_zone": "UTC"
+      }
+    }
+  ]
+}

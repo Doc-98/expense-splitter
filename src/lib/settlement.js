@@ -9,6 +9,11 @@
 // - A person's net balance = (money they fronted) - (their share of costs).
 //   Positive = they're owed money. Negative = they owe money.
 
+import { round2 as roundShare } from './money'
+
+// computeBalances keeps this plain Math.round rule, unchanged; the per-person
+// spending figures below use the half-away-from-zero rule (money.js) the
+// stats RPCs share.
 function round2(n) {
   return Math.round(n * 100) / 100
 }
@@ -115,8 +120,8 @@ export function computeSpendingTotals({ bills, items, itemShares }) {
   }
 
   for (const userId of Object.keys(totals)) {
-    totals[userId].paid = round2(totals[userId].paid)
-    totals[userId].consumed = round2(totals[userId].consumed)
+    totals[userId].paid = roundShare(totals[userId].paid)
+    totals[userId].consumed = roundShare(totals[userId].consumed)
   }
 
   return totals
@@ -187,10 +192,10 @@ export function computeDailyTotalsForUser(userId, { bills, items, itemShares, ca
   }
 
   for (const key of Object.keys(daily)) {
-    daily[key].paid = round2(daily[key].paid)
-    daily[key].consumed = round2(daily[key].consumed)
+    daily[key].paid = roundShare(daily[key].paid)
+    daily[key].consumed = roundShare(daily[key].consumed)
     for (const categoryName of Object.keys(daily[key].categories)) {
-      daily[key].categories[categoryName] = round2(daily[key].categories[categoryName])
+      daily[key].categories[categoryName] = roundShare(daily[key].categories[categoryName])
     }
   }
 

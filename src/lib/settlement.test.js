@@ -431,3 +431,25 @@ describe('simplifyDebts — odd-cent splits, multi-payer, guests, payments & inv
     expect(input).toEqual(snapshot)
   })
 })
+
+describe('half-cent rounding of shares (half away from zero, like Postgres round(x, 2))', () => {
+  const bills = [{ id: 'b1', paid_by: 'a', created_at: '2026-05-02T12:00:00Z' }]
+  const shares = [
+    { item_id: 'i1', user_id: 'a', shares: 1 },
+    { item_id: 'i1', user_id: 'b', shares: 1 },
+  ]
+
+  it('rounds a positive exact half cent up in spending totals and daily totals', () => {
+    const items = [{ id: 'i1', bill_id: 'b1', total_price: 2.01 }]
+    expect(computeSpendingTotals({ bills, items, itemShares: shares }).b.consumed).toBe(1.01)
+    const daily = computeDailyTotalsForUser('b', { bills, items, itemShares: shares })
+    expect(Object.values(daily)[0].consumed).toBe(1.01)
+  })
+
+  it('rounds a negative exact half cent away from zero', () => {
+    const items = [{ id: 'i1', bill_id: 'b1', total_price: -0.01 }]
+    expect(computeSpendingTotals({ bills, items, itemShares: shares }).b.consumed).toBe(-0.01)
+    const daily = computeDailyTotalsForUser('b', { bills, items, itemShares: shares })
+    expect(Object.values(daily)[0].consumed).toBe(-0.01)
+  })
+})

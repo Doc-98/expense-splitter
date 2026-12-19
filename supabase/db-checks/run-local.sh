@@ -62,6 +62,25 @@ case $MODE in
 esac
 load < "$HERE/seed.sql" || exit 1
 
+# Stats parity fixture + golden (see docs/brief/stats-rpcs.md "Parity tests"):
+# loaded only when present; cases.sh skips its parity section otherwise.
+FIXTURE=${STATS_FIXTURE_FILE:-$HERE/fixtures/stats-parity.json}
+GOLDEN=${STATS_GOLDEN_FILE:-$HERE/fixtures/stats-parity.expected.json}
+STATS_FIXTURE=0
+if [ -f "$FIXTURE" ]; then
+  echo "== loading stats parity fixture"
+  {
+    printf 'create temp table _fx(j jsonb);\ninsert into _fx values ($fx$'
+    cat "$FIXTURE"
+    printf '$fx$::jsonb);\ncreate temp table _gold(j jsonb);\ninsert into _gold values ($fx$'
+    if [ -f "$GOLDEN" ]; then cat "$GOLDEN"; else printf '{}'; fi
+    printf '$fx$::jsonb);\n'
+    cat "$HERE/load-fixture.sql"
+  } | load || exit 1
+  STATS_FIXTURE=1
+  [ -f "$GOLDEN" ] || echo "   (no stats-parity.expected.json yet: cases will report missing golden)"
+fi
+
 pass=0
 fail=0
 
