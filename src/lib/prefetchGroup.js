@@ -16,9 +16,8 @@ import { groupViewCache } from './groupViewCache'
 // visit already gets from groupViewCache, just run proactively instead of
 // waiting for a click.
 //
-// Bills are windowed to the same "this year + last year" recent window
-// GroupStats.jsx uses for its own fast first paint (getStatsWindowStart),
-// not this group's full history — which could be thousands of rows for an
+// Bills are windowed to a "this year + last year" recent window
+// (getStatsWindowStart), not this group's full history — which could be thousands of rows for an
 // old, heavily-imported group, and isn't worth spending part of the
 // app-boot warm-up on. GroupView.jsx always re-fetches for real on mount
 // regardless of this cache, so an older bill missing from this prefetched

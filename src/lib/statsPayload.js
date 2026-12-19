@@ -154,7 +154,46 @@ export function overallBalance(payload) {
   return toEuros(cents)
 }
 
-// Drop-in for budgets.js's makeSpendForRange: range -> { [key]: { name, amount } }.
+// The category spend for any range: range -> { [key]: { name, amount } }.
 export function makeSpendForRangeFromPayload(payload) {
   return (range) => categorySpend(payload, range)
+}
+
+const centsMapToEuros = (cents) => Object.fromEntries(Object.entries(cents).map(([key, c]) => [key, toEuros(c)]))
+
+// Day-keyed euro maps in the { 'YYYY-MM-DD': { total, categories } } shape
+// timeSeries.js's buildSeries() reads (the Graphs pages). Sums stay in
+// integer cents per day and are divided by 100 once at the end; buildSeries
+// rounds whatever it adds up across days.
+function dailyMapFromDays(days) {
+  const cents = {}
+  for (const { day, total, categories } of days) {
+    const bucket = (cents[day] ||= { total: 0, categories: {} })
+    bucket.total += total
+    for (const [key, c] of Object.entries(categories || {})) bucket.categories[key] = (bucket.categories[key] || 0) + c
+  }
+  return Object.fromEntries(
+    Object.entries(cents).map(([day, b]) => [day, { total: toEuros(b.total), categories: centsMapToEuros(b.categories) }])
+  )
+}
+
+// A group's own spend per day, categories by id ('uncategorized' for none).
+export function dailyMapFromGroupPayload(payload) {
+  return dailyMapFromDays(payload?.days || [])
+}
+
+// The caller's own share (consumed) per day, summed over every live group
+// plus every departed group's days; categories by the payload's lowercased
+// name key. With `groupId`, only that live group's days.
+export function dailyMapFromAccountPayload(payload, { groupId = null } = {}) {
+  const asDays = (days) => days.map((d) => ({ day: d.day, total: d.consumed, categories: d.categories }))
+  if (groupId) return dailyMapFromDays(asDays((payload?.days || []).filter((d) => d.group_id === groupId)))
+  const departed = (payload?.departed || []).flatMap((dep) => dep.days || [])
+  return dailyMapFromDays(asDays([...(payload?.days || []), ...departed]))
+}
+
+// The account payload reduced to one live group's days (no departed groups),
+// for the "spent in this group" half of a group's budgets.
+export function restrictAccountPayloadToGroup(payload, groupId) {
+  return { ...payload, days: (payload?.days || []).filter((d) => d.group_id === groupId), departed: [] }
 }

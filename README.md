@@ -970,9 +970,9 @@ navigation](#keyboard-navigation).
   totals per calendar day in your device's time zone, so every period on the
   picker — and the Budgets section's own week/month history — is just a sum
   of days on the phone, with no second request and no "still loading your
-  history" step. The Graphs pages still load bills directly: this year plus
-  last year up front, the rest in the background (a group's Graphs paint
-  straight from what the group page already loaded, `groupStatsCache`).
+  history" step. The Graphs pages and a group's "Your budgets" section read
+  the same per-day data (shared in memory, so going from Stats to Graphs
+  doesn't fetch again).
 
 All of the above persist in `localStorage`, same mechanism as currency and
 dark mode — they won't follow you to a different device.

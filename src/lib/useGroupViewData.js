@@ -5,8 +5,6 @@ import { fetchAllGroupMembers } from './members'
 import { fetchCategories } from './categories'
 import { loadErrorMessage } from './loadErrorMessage'
 import { groupViewCache } from './groupViewCache'
-import { groupStatsCache } from './groupStatsCache'
-import { groupStatsSnapshotFromGroupView } from './groupStatsSnapshot'
 import { isNotFoundError } from './notFound'
 import { useCoalescedRunner } from './coalescedRunner'
 import { createRealtimeRelevance } from './realtimeRelevance'
@@ -398,12 +396,6 @@ export function useGroupViewData(groupId) {
     if (!group || !bills || !historyComplete) return
     // Never file one group's data under another's id (see stateGroupId).
     if (stateGroupId !== groupId || group.id !== groupId) return
-    // Stats (and Graphs) read the very same complete data, so they're
-    // filled from here too — opening them from this page is instant, with
-    // no loading of their own (see groupStatsSnapshot.js).
-    if (allMembers.length) {
-      groupStatsCache.set(groupId, groupStatsSnapshotFromGroupView({ group, allMembers, categories, bills }))
-    }
     groupViewCache.set(groupId, {
       group,
       allMembers,

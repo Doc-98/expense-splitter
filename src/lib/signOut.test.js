@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLruCache, clearAllLruCaches } from './lruCache'
 import { signOutAndClearCaches } from './signOut'
 import { groupViewCache } from './groupViewCache'
-import { groupStatsCache } from './groupStatsCache'
 import { accountStatsPayloadCache, groupStatsPayloadCache } from './statsPayloadCache'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from './groupsListCache'
 import { avatarIconCache, ACCOUNT_AVATAR_ICON_CACHE_KEY } from './avatarIconCache'
@@ -38,7 +37,6 @@ describe('signOutAndClearCaches', () => {
 
     // Populate every cache in the app (both previously cleared and previously missed)
     groupViewCache.set('g1', { group: { name: 'Trip' } })
-    groupStatsCache.set('g1', { rawBills: [{ id: 'b1' }] })
     accountStatsPayloadCache.set('u1|UTC', { payload: { days: [] } })
     groupStatsPayloadCache.set('g1|UTC', { payload: { days: [] } })
     groupsListCache.set(GROUPS_LIST_CACHE_KEY, [{ id: 'g1' }])
@@ -76,7 +74,6 @@ describe('signOutAndClearCaches', () => {
 
     // In-memory checks
     expect(groupViewCache.get('g1')).toBeUndefined()
-    expect(groupStatsCache.get('g1')).toBeUndefined()
     expect(accountStatsPayloadCache.get('u1|UTC')).toBeUndefined()
     expect(groupStatsPayloadCache.get('g1|UTC')).toBeUndefined()
     expect(groupsListCache.get(GROUPS_LIST_CACHE_KEY)).toBeUndefined()

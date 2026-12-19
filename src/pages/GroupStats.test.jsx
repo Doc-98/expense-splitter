@@ -4,19 +4,17 @@ import userEvent from '@testing-library/user-event'
 import GroupStats from './GroupStats'
 import GroupGraphs from './GroupGraphs'
 import { CurrencyProvider } from '../context/CurrencyProvider'
-import { groupStatsCache } from '../lib/groupStatsCache'
 import { groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { deviceTimeZone } from '../lib/statsApi'
-import { groupStatsSnapshotFromGroupView } from '../lib/groupStatsSnapshot'
 import { setStatsPreferences } from '../lib/statsPreferences'
 
-// Group Stats loads one get_group_stats payload (per-day aggregates in
-// cents) and paints from groupStatsPayloadCache while it revalidates. Group
-// Graphs still paints from groupStatsCache (which the group page fills — see
-// groupStatsSnapshot.js) and refreshes through get_group_bills. Bill titles
-// are found as Stats' "Biggest bills" links (the printable recap repeats
-// them as plain text).
-const { mockFrom, mockRpc, mockNavigate, mockFetchAllGroupMembers } = vi.hoisted(() => ({
+// Group Stats and Group Graphs each load one get_group_stats payload
+// (per-day aggregates in cents) and paint from groupStatsPayloadCache while
+// they revalidate; neither ever asks for the bill lists. Bill titles are
+// found as Stats' "Biggest bills" links (the printable recap repeats them as
+// plain text).
+const { mockFrom, mockRpc, mockNavigate, mockFetchAllGroupMembers, mockFetchCategories } = vi.hoisted(() => ({
+  mockFetchCategories: vi.fn(),
   mockFrom: vi.fn(),
   mockRpc: vi.fn(),
   mockNavigate: vi.fn(),
@@ -25,7 +23,7 @@ const { mockFrom, mockRpc, mockNavigate, mockFetchAllGroupMembers } = vi.hoisted
 
 vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom, rpc: mockRpc } }))
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
-vi.mock('../lib/categories', () => ({ fetchCategories: () => Promise.resolve([]) }))
+vi.mock('../lib/categories', () => ({ fetchCategories: mockFetchCategories }))
 // Loads its own data and has its own suite (GroupBudgetsSection.test.jsx);
 // here it only matters where the page puts it.
 vi.mock('../components/GroupBudgetsSection', () => ({
@@ -47,34 +45,6 @@ const MEMBERS = [
 ]
 const GROUP = { id: 'group-1', name: 'Beach Trip', is_personal: false, admin_id: 'member-alice' }
 
-function makeBill(id, title, createdAt, price) {
-  return {
-    id,
-    group_id: 'group-1',
-    title,
-    created_at: createdAt,
-    paid_by: 'member-alice',
-    category_id: null,
-    items: [
-      {
-        id: `${id}-item`,
-        total_price: price,
-        category_id: null,
-        item_shares: [
-          { member_id: 'member-alice', shares: 1 },
-          { member_id: 'member-bob', shares: 1 },
-        ],
-      },
-    ],
-    bill_payers: [],
-  }
-}
-
-// One bill this month, one from years ago — outside the recent window a
-// first visit fetches before the rest of the history.
-const RECENT = makeBill('bill-recent', 'Groceries', new Date().toISOString(), '40.00')
-const OLD = makeBill('bill-old', 'Old ski trip', '2019-02-01T10:00:00+00:00', '300.00')
-let serverBills
 let serverStats
 
 // What get_group_stats returns (integer cents): Feb 2026 has two bills
@@ -118,23 +88,16 @@ function statsRequests() {
   return mockRpc.mock.calls.filter(([fn]) => fn === 'get_group_stats').map(([, args]) => args)
 }
 
-function billRequests() {
-  return mockRpc.mock.calls.filter(([fn]) => fn === 'get_group_bills').map(([, args]) => args)
-}
-
 beforeEach(() => {
   if (!document.getElementById('print-root')) {
     const printRoot = document.createElement('div')
     printRoot.id = 'print-root'
     document.body.appendChild(printRoot)
   }
-  serverBills = [RECENT, OLD]
   serverStats = makeStatsPayload()
-  mockRpc.mockReset().mockImplementation(async (fn, args) => {
+  mockRpc.mockReset().mockImplementation(async (fn) => {
     if (fn === 'get_group_stats') return { data: serverStats, error: null }
-    if (fn !== 'get_group_bills') throw new Error(`unexpected rpc: ${fn}`)
-    const since = args.since ? new Date(args.since) : null
-    return { data: serverBills.filter((b) => !since || new Date(b.created_at) >= since), error: null }
+    throw new Error(`unexpected rpc: ${fn}`)
   })
   mockFrom.mockReset().mockImplementation((table) => {
     if (table !== 'groups') throw new Error(`unexpected table: ${table}`)
@@ -142,16 +105,11 @@ beforeEach(() => {
   })
   mockFetchAllGroupMembers.mockReset().mockResolvedValue(MEMBERS)
   mockNavigate.mockReset()
-  groupStatsCache.clear()
+  mockFetchCategories.mockReset().mockResolvedValue([])
   groupStatsPayloadCache.clear()
   localStorage.clear()
   setStatsPreferences({ defaultGranularity: 'all' })
 })
-
-// What the group page leaves in the cache once its bill list has loaded.
-function fillCacheLikeTheGroupPage(bills = [RECENT, OLD]) {
-  groupStatsCache.set('group-1', groupStatsSnapshotFromGroupView({ group: GROUP, allMembers: MEMBERS, categories: [], bills }))
-}
 
 function fillStatsCache(payload = serverStats) {
   groupStatsPayloadCache.set(statsCacheKey('group-1', deviceTimeZone()), {
@@ -309,25 +267,97 @@ describe('Group Stats', () => {
 })
 
 describe('Group Graphs', () => {
-  it("skips its loading state when the group page has already filled the cache", () => {
-    fillCacheLikeTheGroupPage()
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 1, 15, 12) }))
+  afterEach(() => vi.useRealTimers())
+
+  it('skips its loading state when Group Stats has already filled the cache', () => {
+    fillStatsCache()
     renderPage(GroupGraphs)
     expect(screen.queryByText('Loading graphs…')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Graphs — Beach Trip' })).toBeInTheDocument()
+    expect(document.querySelector('.graphs-period-total')).toHaveTextContent('€945.00')
   })
 
-  it('refreshes the complete list in one request', async () => {
-    fillCacheLikeTheGroupPage()
+  it('refreshes with one get_group_stats call and never asks for the bill lists', async () => {
+    fillStatsCache()
     renderPage(GroupGraphs)
-    await waitFor(() => expect(billRequests()).toHaveLength(1))
-    expect(billRequests()[0]).toEqual({ target_group_id: 'group-1' })
+    await waitFor(() => expect(statsRequests()).toHaveLength(1))
+    expect(statsRequests()[0]).toEqual({ target_group_id: 'group-1', time_zone: deviceTimeZone() })
+    expect(mockRpc.mock.calls.map(([fn]) => fn)).toEqual(['get_group_stats'])
   })
 
-  it('with nothing cached, shows its loading state and then the charts', async () => {
+  it('picks up changes made since the cache was filled and keeps the shared cache entry whole', async () => {
+    fillStatsCache()
+    serverStats = makeStatsPayload()
+    serverStats.days[1].total = 100000
+    renderPage(GroupGraphs)
+    await waitFor(() => expect(document.querySelector('.graphs-period-total')).toHaveTextContent('€1045.00'))
+    const entry = groupStatsPayloadCache.get(statsCacheKey('group-1', deviceTimeZone()))
+    expect(entry.payload.days[1].total).toBe(100000)
+    expect(entry.members).toEqual(MEMBERS)
+  })
+
+  it('with nothing cached, shows its loading state and then the charts, with no history notice', async () => {
     renderPage(GroupGraphs)
     expect(screen.getByText('Loading graphs…')).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Graphs — Beach Trip' })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('Loading graphs…')).not.toBeInTheDocument())
-    await waitFor(() => expect(billRequests()).toHaveLength(2))
+    expect(screen.queryByText(/full history/)).not.toBeInTheDocument()
+    expect(statsRequests()).toHaveLength(1)
+  })
+
+  describe('by category', () => {
+    beforeEach(() => {
+      mockFetchCategories.mockResolvedValue([{ id: 'cat-food', name: 'Food', color: '#534195' }])
+      serverStats = makeStatsPayload()
+      serverStats.days[0].categories = { 'cat-food': 3000, uncategorized: 1500 }
+    })
+    const total = () => document.querySelector('.graphs-period-total')
+
+    it('names the pie slices from the categories, and Uncategorized for the rest', async () => {
+      renderPage(GroupGraphs)
+      await waitFor(() => expect(total()).toHaveTextContent('€945.00 total'))
+      expect(screen.getAllByRole('button', { name: /^Food: €30\.00/ }).length).toBeGreaterThan(0)
+      expect(screen.getAllByRole('button', { name: /^Uncategorized: €915\.00/ }).length).toBeGreaterThan(0)
+    })
+
+    it('filters the line by category and by Uncategorized', async () => {
+      const user = userEvent.setup({ delay: null, advanceTimers: () => {} })
+      renderPage(GroupGraphs)
+      await waitFor(() => expect(total()).toHaveTextContent('€945.00'))
+      await user.selectOptions(screen.getByLabelText('Category'), 'cat-food')
+      expect(total()).toHaveTextContent('€30.00 Food spent this period')
+      await user.selectOptions(screen.getByLabelText('Category'), 'uncategorized')
+      expect(total()).toHaveTextContent('€915.00 Uncategorized spent this period')
+    })
+  })
+
+  it('sums cents per day before converting, so two €3.33 days make €6.66', async () => {
+    serverStats = { ...makeStatsPayload(), days: [
+      { day: '2026-02-01', bill_count: 1, total: 333, categories: {}, members: {}, top_bills: [] },
+      { day: '2026-02-02', bill_count: 1, total: 333, categories: {}, members: {}, top_bills: [] },
+    ] }
+    renderPage(GroupGraphs)
+    await waitFor(() => expect(document.querySelector('.graphs-period-total')).toHaveTextContent('€6.66 total'))
+  })
+
+  it('does not use a payload cached for another time zone', () => {
+    groupStatsPayloadCache.set(statsCacheKey('group-1', 'Not/AZone'), { payload: serverStats, members: MEMBERS, categories: [], groupName: 'x' })
+    renderPage(GroupGraphs)
+    expect(screen.getByText('Loading graphs…')).toBeInTheDocument()
+  })
+
+  it('goes home with a notice when the group is gone (null payload)', async () => {
+    serverStats = null
+    renderPage(GroupGraphs)
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith('/', { state: { notice: 'This group is no longer available.' } })
+    )
+  })
+
+  it('shows a load error', async () => {
+    mockRpc.mockImplementation(async () => ({ data: null, error: { message: 'boom' } }))
+    renderPage(GroupGraphs)
+    expect(await screen.findByText(/boom/)).toBeInTheDocument()
   })
 })

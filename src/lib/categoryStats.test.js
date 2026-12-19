@@ -3,7 +3,6 @@ import { describe, it, expect } from 'vitest'
 import {
   computeCategoryTotals,
   computeMyCategorySpend,
-  mergeCategorySpend,
   computeDailyTotalsForGroup,
 } from './categoryStats'
 
@@ -139,25 +138,6 @@ describe('computeMyCategorySpend', () => {
       categoryNameById,
     })
     expect(out.fun.amount).toBe(10)
-  })
-})
-
-describe('mergeCategorySpend', () => {
-  it('sums shared keys keeping the first name, and carries over unique ones', () => {
-    const first = { food: { name: 'Food', amount: 10.1 } }
-    const second = { food: { name: 'FOOD', amount: 0.2 }, fun: { name: 'Fun', amount: 3 } }
-    expect(mergeCategorySpend(first, second)).toEqual({
-      food: { name: 'Food', amount: 10.3 },
-      fun: { name: 'Fun', amount: 3 },
-    })
-  })
-
-  it('does not mutate its inputs', () => {
-    const first = { a: { name: 'A', amount: 1 } }
-    const second = { a: { name: 'A', amount: 2 } }
-    mergeCategorySpend(first, second)
-    expect(first.a.amount).toBe(1)
-    expect(second.a.amount).toBe(2)
   })
 })
 

@@ -4,7 +4,6 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { useGroupViewData } from './useGroupViewData'
 import { groupViewCache } from './groupViewCache'
-import { groupStatsCache } from './groupStatsCache'
 
 const {
   mockFrom,
@@ -151,7 +150,6 @@ function setupDefaultHandlers() {
 beforeEach(() => {
   setupDefaultHandlers()
   groupViewCache.clear()
-  groupStatsCache.clear()
   sessionStorage.clear()
 
   mockFrom.mockReset().mockImplementation((table) => {
@@ -214,7 +212,6 @@ describe('useGroupViewData — group-switch reset & cache isolation', () => {
     expect(result.current.weekTotal).toBeGreaterThan(0)
     expect(result.current.monthTotal).toBeGreaterThan(0)
     expect(groupViewCache.get('group-a')?.group?.id).toBe('group-a')
-    expect(groupStatsCache.get('group-a')?.groupName).toBe('Alpine Trip')
 
     // Switch to Group B (cache miss, all Group B fetches still pending)
     rerender({ gid: 'group-b' })
@@ -229,9 +226,8 @@ describe('useGroupViewData — group-switch reset & cache isolation', () => {
     expect(result.current.monthTotal).toBe(0)
     expect(result.current.historyComplete).toBe(false)
 
-    // Neither groupViewCache nor groupStatsCache may be poisoned with Group A under Group B's key
+    // groupViewCache may not be poisoned with Group A under Group B's key
     expect(groupViewCache.get('group-b')).toBeUndefined()
-    expect(groupStatsCache.get('group-b')).toBeUndefined()
 
     // Now resolve Group B
     await act(async () => {
@@ -250,8 +246,6 @@ describe('useGroupViewData — group-switch reset & cache isolation', () => {
 
     expect(groupViewCache.get('group-b')?.group?.id).toBe('group-b')
     expect(groupViewCache.get('group-b')?.bills?.[0]?.id).toBe('bill-b1')
-    expect(groupStatsCache.get('group-b')?.groupName).toBe('Beach House')
-    expect(groupStatsCache.get('group-b')?.rawBills?.[0]?.id).toBe('bill-b1')
     // Group A cache remains intact and uncorrupted
     expect(groupViewCache.get('group-a')?.group?.id).toBe('group-a')
   })
@@ -302,7 +296,6 @@ describe('useGroupViewData — group-switch reset & cache isolation', () => {
     expect(result.current.bills?.map((b) => b.id)).toEqual(['bill-b1'])
     expect(result.current.error).toBeNull()
     expect(groupViewCache.get('group-b')?.group?.id).toBe('group-b')
-    expect(groupStatsCache.get('group-b')?.groupName).toBe('Beach House')
   })
 
   it('ignores stale Group A group/members/categories responses even when bills are not held pending', async () => {
@@ -366,7 +359,6 @@ describe('useGroupViewData — group-switch reset & cache isolation', () => {
     })
 
     expect(groupViewCache.get('group-a')).toBeUndefined()
-    expect(groupStatsCache.get('group-a')).toBeUndefined()
   })
 })
 
