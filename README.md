@@ -953,6 +953,15 @@ have any budgets, and only fetches the current week or month.
 `src/lib/budgets.js` holds the maths both pages share;
 `src/components/BudgetBars.jsx` draws the bars on both.
 
+Shared **group budgets** are separate from personal budgets (`group_budgets`
+table + `groups.group_budgets_enabled`, off by default). In **Group settings →
+Budgets** (`?section=budgets`), the group admin can turn shared group budgets
+on and set monthly/weekly category limits (enforced in Postgres RLS via
+`is_group_admin()` and `set_group_budgets_enabled()`). When enabled, every
+active member sees **Group budgets** and their progress against the **group's
+total spending** (all members combined) on **Group Stats**
+(`src/components/SharedGroupBudgetsSection.jsx`, `src/lib/groupBudgets.js`).
+
 ## Period-over-period comparison
 
 Group Stats and Your Stats both compare whatever period you're viewing
