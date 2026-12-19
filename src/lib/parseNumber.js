@@ -25,6 +25,15 @@ export function parseAmount(value) {
   return evaluateExpression(value)
 }
 
+// The `pattern` for every money input that goes through parseAmount: just
+// the characters it can read (digits, either decimal separator, spaces,
+// + - * / and parentheses), so the browser's own validation never blocks
+// an amount parseAmount would accept. Browsers compile `pattern` with the
+// regex `v` flag, where a bare - / ( or ) inside [...] makes the whole
+// pattern invalid and silently ignored, hence the escapes. The "-" also
+// gets iOS to add a minus key to its decimal pad.
+export const AMOUNT_INPUT_PATTERN = String.raw`[\-+*\/0-9.,\(\) ]*`
+
 // + - * / with standard precedence, unary +/-, and parentheses — nothing
 // else. Hand-rolled recursive-descent rather than eval()/Function(): this
 // is free-typed input, and a small real parser that only ever recognizes

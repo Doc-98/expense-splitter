@@ -11,7 +11,7 @@ import { groupFilterStateCache } from './groupFilterState'
 // groupFilterStateCache, so opening a bill and coming back finds it as it
 // was. `isConfirming` pauses the Escape handlers while a confirm sheet is
 // up, same as the page's own.
-export function useBillFilters({ groupId, bills, historyComplete, stickyFilters, isConfirming }) {
+export function useBillFilters({ groupId, bills, stickyFilters, isConfirming }) {
   // Only actually consulted when stickyFilters is on (see the state
   // declarations below and the write-back effect further down) —
   // groupFilterStateCache.js has the full reasoning for why this is
@@ -55,18 +55,26 @@ export function useBillFilters({ groupId, bills, historyComplete, stickyFilters,
   useEscapeKey(() => setFiltersOpen(false), filtersOpen && !isConfirming)
   const [selectedTagIds, setSelectedTagIds] = useState(cachedFilters?.selectedTagIds ?? new Set())
   const [tagMatchMode, setTagMatchMode] = useState(cachedFilters?.tagMatchMode ?? 'any')
-  // null until initialized from real data (see the effect below) — the
-  // slider has nothing to show until there's at least one bill to derive
-  // bounds from. Once set, a new pricier bill coming in later doesn't
-  // silently widen a range someone already narrowed on purpose. A
-  // restored non-null value from cachedFilters skips that initialization
-  // the same way an already-set one does — see that effect's own guard.
-  const [priceRange, setPriceRange] = useState(cachedFilters?.priceRange ?? null)
+  // [min, max] the bills' totals must fall within. The upper end is
+  // Infinity while it's left at the slider's far right: "no upper limit",
+  // not "the priciest bill when the page loaded". A number captured at
+  // load went stale as soon as a bill's total grew past it (a bill created
+  // at 0, then given its first item), which hid that bill behind "No bills
+  // match these filters" with nothing visibly filtered. A number is only
+  // stored once someone actually drags the top end down (setPriceMax), so
+  // a range narrowed on purpose still isn't widened by a pricier bill.
+  const [priceRange, setPriceRange] = useState(cachedFilters?.priceRange ?? [0, Infinity])
 
   const priceBounds =
     bills && bills.length > 0 ? { min: 0, max: Math.max(1, Math.ceil(Math.max(...bills.map(billTotal)))) } : null
+  // What the slider shows, kept inside the current bounds: the open upper
+  // end sits at the far right, and a stored end beyond a bound that has
+  // since shrunk (the priciest bill deleted) sits on that bound.
+  const priceSliderRange = priceBounds
+    ? [Math.min(priceRange[0], priceBounds.max), Math.min(priceRange[1], priceBounds.max)]
+    : null
   const priceFilterActive = Boolean(
-    priceBounds && priceRange && (priceRange[0] > priceBounds.min || priceRange[1] < priceBounds.max)
+    priceSliderRange && (priceSliderRange[0] > priceBounds.min || priceSliderRange[1] < priceBounds.max)
   )
   const filtersActive = selectedTagIds.size > 0 || priceFilterActive
   // Search/tags/price all apply before pagination — Pagination and the
@@ -77,8 +85,8 @@ export function useBillFilters({ groupId, bills, historyComplete, stickyFilters,
         query: searchQuery,
         tagIds: selectedTagIds,
         tagMode: tagMatchMode,
-        minPrice: priceRange ? priceRange[0] : null,
-        maxPrice: priceRange ? priceRange[1] : null,
+        minPrice: priceRange[0],
+        maxPrice: priceRange[1],
       })
     : []
 
@@ -120,20 +128,15 @@ export function useBillFilters({ groupId, bills, historyComplete, stickyFilters,
     })
   }, [stickyFilters, groupId, searchQuery, searchOpen, filtersOpen, selectedTagIds, tagMatchMode, priceRange])
 
-  // Initializes the price slider from real data exactly once bills first
-  // load — see the priceRange state comment above for why a later reload
-  // (a new, pricier bill coming in) deliberately doesn't touch it again.
-  // Gated on historyComplete, not just `bills` being non-empty: bills can
-  // already be non-empty from the first-paint windowed preview (see
-  // useGroupViewData.js), and initializing the slider's max off of just
-  // that would silently exclude a pricier bill outside the window from
-  // ever showing up in a price-filtered search, forever, even once the
-  // real backfill lands — this waits for the real, complete picture
-  // instead, same reasoning as settlement.
-  useEffect(() => {
-    if (priceRange !== null || !bills || bills.length === 0 || !historyComplete) return
-    setPriceRange([0, Math.max(1, Math.ceil(Math.max(...bills.map(billTotal))))])
-  }, [bills, priceRange, historyComplete])
+  function setPriceMin(value) {
+    setPriceRange(([, hi]) => [value, hi])
+  }
+
+  // Dragged all the way right means no upper limit again (see priceRange).
+  function setPriceMax(value) {
+    const openEnded = priceBounds && value >= priceBounds.max
+    setPriceRange(([lo]) => [lo, openEnded ? Infinity : value])
+  }
 
   function toggleTag(tagId) {
     setSelectedTagIds((prev) => {
@@ -148,7 +151,7 @@ export function useBillFilters({ groupId, bills, historyComplete, stickyFilters,
     setSearchQuery('')
     setSelectedTagIds(new Set())
     setTagMatchMode('any')
-    if (priceBounds) setPriceRange([priceBounds.min, priceBounds.max])
+    setPriceRange([0, Infinity])
   }
 
   return {
@@ -165,7 +168,9 @@ export function useBillFilters({ groupId, bills, historyComplete, stickyFilters,
     setTagMatchMode,
     priceBounds,
     priceRange,
-    setPriceRange,
+    priceSliderRange,
+    setPriceMin,
+    setPriceMax,
     filtersActive,
     filteredBills,
     clearFilters,

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { parseNumber, parseAmount } from '../lib/parseNumber'
+import { parseNumber, parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 import { ArrowRightIcon } from './icons'
 
 // The bill page's add-item row: name, price and quantity, built for fast
@@ -75,7 +75,7 @@ export default function AddItemForm({ nameRef, onAdd }) {
         // silently blocking the submit before it ever reaches that
         // parsing. A stricter pattern here would just be two different
         // definitions of "valid" to keep in sync for no real benefit.
-        pattern="[-+*/0-9.,() ]*"
+        pattern={AMOUNT_INPUT_PATTERN}
         value={newItem.price}
         onChange={(e) => setNewItem((v) => ({ ...v, price: e.target.value }))}
       />

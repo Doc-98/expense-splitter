@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
-import { parseAmount } from '../lib/parseNumber'
+import { parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 import { ArrowRightIcon } from './icons'
 
 // The group page's "New bill" row. One form, not a choice between two
@@ -113,7 +113,7 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
         onChange={(e) => setAmountText(e.target.value)}
         placeholder="Amount"
         inputMode="decimal"
-        pattern="[-+*/0-9.,() ]*"
+        pattern={AMOUNT_INPUT_PATTERN}
         disabled={!title.trim()}
         className="add-bill-amount-input"
         aria-label="Amount (optional — leave blank to itemize)"

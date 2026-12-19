@@ -69,7 +69,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
     reloadAll,
     refreshBills,
   } = useGroupViewData(groupId)
-  const filters = useBillFilters({ groupId, bills, historyComplete, stickyFilters, isConfirming })
+  const filters = useBillFilters({ groupId, bills, stickyFilters, isConfirming })
   const { searchQuery, searchOpen, setSearchOpen, filtersActive, filteredBills, clearFilters } = filters
 
   // The empty state's "Add a bill" just moves you to the New bill field.

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useCurrency } from '../context/CurrencyContext'
-import { parseNumber, parseAmount } from '../lib/parseNumber'
+import { parseNumber, parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 import BuyerPicker from './BuyerPicker'
 import InlineEditable from './InlineEditable'
 import { ChevronIcon, TrashIcon } from './icons'
@@ -140,7 +140,7 @@ export default function ItemRow({
                   className="item-editable mono"
                   inputClassName="item-editable-input item-money-input"
                   inputMode="decimal"
-                  pattern="[-+*/0-9.,() ]*"
+                  pattern={AMOUNT_INPUT_PATTERN}
                   value={String(item.unit_price)}
                   display={format(item.unit_price)}
                   onSave={saveUnitPrice}
@@ -166,7 +166,7 @@ export default function ItemRow({
                 className="item-editable mono"
                 inputClassName="item-editable-input item-money-input"
                 inputMode="decimal"
-                pattern="[-+*/0-9.,() ]*"
+                pattern={AMOUNT_INPUT_PATTERN}
                 value={String(item.total_price)}
                 display={format(item.total_price)}
                 onSave={saveTotalPrice}
