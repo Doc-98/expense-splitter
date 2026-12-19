@@ -180,4 +180,56 @@ describe('Your Stats', () => {
     renderPage()
     expect(await screen.findByText(/Couldn't load your stats/)).toBeInTheDocument()
   })
+
+  it('hides a left group with nothing in the period, and lists it again for all time', async () => {
+    serverPayload = {
+      ...PAYLOAD,
+      departed: [
+        ...PAYLOAD.departed,
+        {
+          snapshot_id: 'snap-2',
+          group_id: 'summer',
+          group_name: 'Summer 2025',
+          left_at: '2025-09-01T10:00:00+00:00',
+          balance: 0,
+          balance_settled: true,
+          days: [{ day: '2025-08-10', paid: 5000, consumed: 2500, categories: {} }],
+        },
+      ],
+    }
+    renderPage()
+    expect(await summaryValue('€50.00')).toBeInTheDocument()
+    expect(screen.queryByText(/Summer 2025/)).not.toBeInTheDocument()
+    expect(screen.getAllByText(/Old trip/).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'All time' }))
+    expect((await screen.findAllByText(/Summer 2025/)).length).toBeGreaterThan(0)
+  })
+
+  it('re-sums on a period switch without another get_account_stats call, and keeps the overall balance', async () => {
+    renderPage()
+    expect(await summaryValue('€50.00')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'All time' }))
+    // 12.83 + 2.50 + 450.00 + 4.00 + 6.25
+    expect(await summaryValue('€475.58')).toBeInTheDocument()
+    expect(screen.getByText(/390\.13/, { selector: '.stats-summary-value' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Month' }))
+    expect(await summaryValue('€21.58')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Year' }))
+    expect(await summaryValue('€475.58')).toBeInTheDocument()
+    expect(statsRequests()).toHaveLength(1)
+  })
+
+  it('updates the overall balance once a left group is marked settled', async () => {
+    mockRpc.mockReset()
+    mockRpc
+      .mockResolvedValueOnce({ data: PAYLOAD, error: null })
+      .mockResolvedValueOnce({ data: { ...PAYLOAD, departed: [{ ...PAYLOAD.departed[0], balance_settled: true }] }, error: null })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark settled' }))
+    expect(await summaryValue(/377\.83/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mark settled' })).not.toBeInTheDocument()
+  })
 })

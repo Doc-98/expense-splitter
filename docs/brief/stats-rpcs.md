@@ -221,7 +221,7 @@ Uncategorized €10.00; By group Flat €35.00/€12.83, Me €2.50/€2.50, Old
 unsettled"; overall balance −€390.13. As Uc (inactive in Flat): Flat is not in `groups` and contributes nothing unless
 Uc has a snapshot.
 
-## Behaviour that changes (owner to confirm, see Open questions)
+## Behaviour that changes (owner-confirmed, see Open questions)
 
 1. A period figure that contains fractional portions on **two or more days** is now the sum of per-day cent-rounded
    values, not one rounding at the end: e.g. €10.00 split 3 ways on 1 Feb and again on 2 Feb gives your share
@@ -373,9 +373,9 @@ over, and pastes both summaries in the PR.
 - `WHATS_NEW` updated; README "Time period controls"/"Personal spending" and "How the data model works" mention the
   two RPCs and per-day bucketing; #74 updated (claims `schema.sql`, `WHATS_NEW`).
 
-## Open questions (owner decides before implementation)
+## Open questions (decided)
 
-Status: built on the recommended answer to each question below, pending the owner's confirmation.
+Status: **decided** — the owner accepted the recommended answer to all seven ([#77](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7858156218)).
 
 1. **Half-cent rounding.** SQL rounds half away from zero; today's JS `round2` is float-dependent (€2.01 / 2 → €1.00,
    −€0.01 / 2 → €0.00). Identical numbers need one rule on both sides. Recommended: half away from zero, and switch

@@ -241,3 +241,95 @@ describe('db hardening batch 1 migration & schema.sql', () => {
     })
   }
 })
+
+describe('stats RPCs migration & schema.sql', () => {
+  const migrationsDir = path.join(ROOT, 'supabase', 'migrations')
+  const statsFiles = fs.readdirSync(migrationsDir).filter((f) => /^\d{14}_stats_rpcs\.sql$/.test(f))
+  const fixtureDir = path.join(ROOT, 'supabase', 'db-checks', 'fixtures')
+
+  // The whole statement (signature, attributes and body), unlike extractFunctionBody.
+  function extractFunctionBlock(sql, fnName) {
+    const re = new RegExp(`create\\s+(?:or\\s+replace\\s+)?function\\s+public\\.${fnName}\\s*\\([\\s\\S]*?\\$\\$[\\s\\S]*?\\$\\$[^;]*;`, 'i')
+    const match = sql.match(re)
+    return match ? match[0] : null
+  }
+
+  it('adds exactly one *_stats_rpcs.sql migration, newer than the audit migration', () => {
+    expect(statsFiles).toHaveLength(1)
+    expect(statsFiles[0].slice(0, 14) > '20261218170500').toBe(true)
+  })
+
+  const migrationCode = stripSqlComments(fs.readFileSync(path.join(migrationsDir, statsFiles[0]), 'utf8'))
+  const schemaCode = stripSqlComments(fs.readFileSync(SCHEMA_PATH, 'utf8'))
+
+  it('is purely additive: no DROP, CREATE TABLE, ALTER TABLE, CREATE POLICY or CREATE INDEX', () => {
+    expect(migrationCode).not.toMatch(/\bdrop\b/i)
+    expect(migrationCode).not.toMatch(/\bcreate\s+table\b/i)
+    expect(migrationCode).not.toMatch(/\balter\s+table\b/i)
+    expect(migrationCode).not.toMatch(/\bcreate\s+policy\b/i)
+    expect(migrationCode).not.toMatch(/\bcreate\s+(?:unique\s+)?index\b/i)
+  })
+
+  for (const [label, sql] of [
+    ['migration', migrationCode],
+    ['schema.sql', schemaCode],
+  ]) {
+    it(`${label} defines get_group_stats and get_account_stats with the security attributes and guards`, () => {
+      const common = [/\breturns\s+jsonb\b/i, /\blanguage\s+plpgsql\b/i, /\bstable\b/i, /\bsecurity\s+definer\b/i, /\bset\s+search_path\s*=\s*'?public'?\b/i, /22023/]
+
+      const groupFn = extractFunctionBlock(sql, 'get_group_stats')
+      expect(groupFn, `${label}: get_group_stats missing`).not.toBeNull()
+      expect(groupFn).toMatch(/get_group_stats\s*\(\s*target_group_id\s+uuid\s*,\s*time_zone\s+text\s*\)/i)
+      expect(groupFn).toMatch(/is_group_member\s*\(\s*target_group_id\s*\)/i)
+      expect(groupFn).toMatch(/\breturn\s+null\b/i)
+      for (const re of common) expect(groupFn).toMatch(re)
+
+      const accountFn = extractFunctionBlock(sql, 'get_account_stats')
+      expect(accountFn, `${label}: get_account_stats missing`).not.toBeNull()
+      expect(accountFn).toMatch(/get_account_stats\s*\(\s*time_zone\s+text\s*\)/i)
+      expect(accountFn).toMatch(/auth\.uid\s*\(\s*\)/i)
+      expect(accountFn).toMatch(/42501/)
+      for (const re of common) expect(accountFn).toMatch(re)
+    })
+  }
+
+  it('revokes execute from public and anon and grants it to authenticated on both RPCs', () => {
+    for (const sig of ['public\\.get_group_stats\\s*\\(\\s*uuid\\s*,\\s*text\\s*\\)', 'public\\.get_account_stats\\s*\\(\\s*text\\s*\\)']) {
+      const revoked = (migrationCode.match(new RegExp(`revoke\\s+(?:all|execute)\\s+on\\s+function\\s+${sig}\\s+from\\s+[^;]*;`, 'gi')) || []).join(' ')
+      expect(revoked).toMatch(/\bpublic\b/i)
+      expect(revoked).toMatch(/\banon\b/i)
+      expect(migrationCode).toMatch(new RegExp(`grant\\s+execute\\s+on\\s+function\\s+${sig}\\s+to\\s+[^;]*\\bauthenticated\\b[^;]*;`, 'i'))
+    }
+  })
+
+  it('has parity fixtures covering both RPCs and three zones, with whole-cent golden payloads', () => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(fixtureDir, 'stats-parity.json'), 'utf8'))
+    const golden = JSON.parse(fs.readFileSync(path.join(fixtureDir, 'stats-parity.expected.json'), 'utf8'))
+    for (const table of ['users', 'groups', 'group_members', 'categories', 'bills', 'items', 'item_shares', 'bill_payers', 'payments', 'departure_snapshots']) {
+      expect(Array.isArray(fixture[table]), `fixture.${table}`).toBe(true)
+    }
+    const cents = []
+    const collect = (payload) => {
+      for (const d of payload.days ?? []) {
+        cents.push(d.total, d.bill_count, d.paid, d.consumed, ...Object.values(d.categories ?? {}))
+        for (const m of Object.values(d.members ?? {})) cents.push(m.paid, m.consumed)
+        for (const b of d.top_bills ?? []) cents.push(b.total)
+      }
+      for (const g of payload.groups ?? []) cents.push(g.balance)
+      for (const dep of payload.departed ?? []) {
+        cents.push(dep.balance)
+        collect(dep)
+      }
+    }
+    const fns = new Set()
+    const zones = new Set()
+    for (const c of fixture.cases) {
+      fns.add(c.fn)
+      if (c.args?.time_zone) zones.add(c.args.time_zone)
+      if (golden[c.name]) collect(golden[c.name])
+    }
+    expect([...fns].sort()).toEqual(['get_account_stats', 'get_group_stats'])
+    for (const zone of ['Europe/Rome', 'America/Los_Angeles', 'UTC']) expect(zones.has(zone)).toBe(true)
+    expect(cents.filter((v) => v !== undefined).every(Number.isInteger)).toBe(true)
+  })
+})

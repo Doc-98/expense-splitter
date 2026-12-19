@@ -102,6 +102,21 @@ describe('dayInRange', () => {
     expect(dayInRange('2026-02-02', week)).toBe(false)
     expect(dayInRange('2026-01-25', week)).toBe(false)
   })
+
+  it('handles leap-year, year and DST boundaries and an end-only bound', () => {
+    const feb2024 = { start: new Date(2024, 1, 1), end: new Date(2024, 2, 1) }
+    expect(dayInRange('2024-02-29', feb2024)).toBe(true)
+    expect(dayInRange('2024-03-01', feb2024)).toBe(false)
+    const year = { start: new Date(2026, 0, 1), end: new Date(2027, 0, 1) }
+    expect(dayInRange('2025-12-31', year)).toBe(false)
+    expect(dayInRange('2026-12-31', year)).toBe(true)
+    expect(dayInRange('2027-01-01', year)).toBe(false)
+    const dstWeek = { start: new Date(2026, 2, 23), end: new Date(2026, 2, 30) }
+    expect(dayInRange('2026-03-29', dstWeek)).toBe(true)
+    expect(dayInRange('2026-03-30', dstWeek)).toBe(false)
+    expect(dayInRange('2026-02-28', { start: null, end: new Date(2026, 2, 1) })).toBe(true)
+    expect(dayInRange('2026-03-01', { start: null, end: new Date(2026, 2, 1) })).toBe(false)
+  })
 })
 
 describe('groupStatsForRange (B5, Feb 2026)', () => {
@@ -141,6 +156,8 @@ describe('groupStatsForRange (B5, Feb 2026)', () => {
     expect(all.total).toBe(945)
     expect(all.billCount).toBe(4)
     expect(all.members.B).toEqual({ paid: 910, consumed: 466.83 })
+    expect(all.avgBill).toBe(236.25)
+    expect(all.biggestBills.map((b) => b.id)).toEqual(['rent', 'dinner', 'super', 'empty'])
   })
 
   it('compares against the previous period from the same payload', () => {
@@ -190,6 +207,60 @@ describe('groupStatsForRange (B5, Feb 2026)', () => {
   it('copes with a missing payload', () => {
     expect(groupStatsForRange(null, ALL).total).toBe(0)
   })
+
+  it('returns the empty shape for a null payload, no days, or a range with no days', () => {
+    const empty = { total: 0, billCount: 0, avgBill: 0, members: {}, categories: {}, monthly: [], biggestBills: [] }
+    expect(groupStatsForRange(null, ALL)).toEqual(empty)
+    expect(groupStatsForRange({ version: 1, time_zone: 'UTC', days: [] }, ALL)).toEqual(empty)
+    expect(groupStatsForRange(GROUP_PAYLOAD, { start: new Date(2025, 0, 1), end: new Date(2025, 1, 1) })).toEqual(empty)
+  })
+
+  it('sums integer cents without float drift or per-day rounding loss', () => {
+    const day = (d, cat, consumed) => ({
+      day: d,
+      bill_count: 1,
+      total: 1000,
+      categories: { groceries: cat },
+      members: { A: { paid: 1000, consumed } },
+      top_bills: [],
+    })
+    const res = groupStatsForRange({ days: [day('2026-02-01', 10, 333), day('2026-02-02', 20, 333)] }, FEB)
+    expect(res.categories.groceries).toBe(0.3)
+    expect(res.members.A.consumed).toBe(6.66)
+  })
+
+  it('keeps negative totals, net-zero categories and members with zero amounts', () => {
+    const payload = {
+      days: [
+        { day: '2026-02-01', bill_count: 1, total: 500, categories: { groceries: 500, household: 0 }, members: { A: { paid: 500, consumed: 500 } }, top_bills: [] },
+        { day: '2026-02-02', bill_count: 1, total: -800, categories: { groceries: -500, uncategorized: -300 }, members: { A: { paid: -800, consumed: -800 } }, top_bills: [] },
+        { day: '2026-02-03', bill_count: 1, total: 0, categories: {}, members: { B: { paid: 0, consumed: 0 } }, top_bills: [] },
+      ],
+    }
+    const res = groupStatsForRange(payload, FEB)
+    expect(res.total).toBe(-3)
+    expect(res.billCount).toBe(3)
+    expect(res.avgBill).toBe(-1)
+    expect(res.categories).toEqual({ groceries: 0, household: 0, uncategorized: -3 })
+    expect(res.members.B).toEqual({ paid: 0, consumed: 0 })
+  })
+
+  it('orders months newest first across years and sums several days in a month', () => {
+    const day = (d, total) => ({ day: d, bill_count: 1, total, categories: {}, members: {}, top_bills: [] })
+    const payload = { days: [day('2025-12-10', 1000), day('2026-01-05', 2000), day('2026-01-20', 550), day('2026-03-01', 300)] }
+    expect(groupStatsForRange(payload, ALL).monthly).toEqual([
+      ['2026-03', 3],
+      ['2026-01', 25.5],
+      ['2025-12', 10],
+    ])
+  })
+
+  it('does not mutate the payload', () => {
+    const snapshot = JSON.stringify(GROUP_PAYLOAD)
+    groupStatsForRange(GROUP_PAYLOAD, FEB)
+    groupStatsForRange(GROUP_PAYLOAD, ALL)
+    expect(JSON.stringify(GROUP_PAYLOAD)).toBe(snapshot)
+  })
 })
 
 describe('accountStatsForRange (B5, Feb 2026)', () => {
@@ -236,6 +307,79 @@ describe('accountStatsForRange (B5, Feb 2026)', () => {
     expect(jan.categories).toEqual({})
   })
 
+  it('keeps live groups at 0/0 and departed rows unfiltered in a month with only live spend', () => {
+    const mar = accountStatsForRange(ACCOUNT_PAYLOAD, { start: new Date(2026, 2, 1), end: new Date(2026, 3, 1) })
+    expect(mar.paid).toBe(0)
+    expect(mar.byGroup).toEqual([
+      { id: 'flat', name: 'Flat', left: false, paid: 0, consumed: 450 },
+      { id: 'me', name: 'Me', left: false, paid: 0, consumed: 0 },
+      { id: 'old', snapshotId: 'snap', name: 'Old trip', left: true, balance: -12.3, balanceSettled: false, paid: 0, consumed: 0 },
+    ])
+  })
+
+  it('scopes departed days to the selected range in the monthly buckets', () => {
+    const payload = structuredClone(ACCOUNT_PAYLOAD)
+    payload.departed[0].days.unshift({ day: '2025-11-10', paid: 4000, consumed: 2000, categories: { groceries: 2000 } })
+    const year = { start: new Date(2026, 0, 1), end: new Date(2027, 0, 1) }
+    expect(accountStatsForRange(payload, year).monthly.map(([m]) => m)).not.toContain('2025-11')
+    expect(accountStatsForRange(payload, ALL).monthly).toContainEqual(['2025-11', 40])
+  })
+
+  it('includes negative fronted amounts in the monthly buckets', () => {
+    const payload = {
+      groups: [{ id: 'flat', name: 'Flat', is_personal: false, member_id: 'A', balance: 0 }],
+      categories: [],
+      days: [
+        { day: '2026-01-10', group_id: 'flat', paid: -1500, consumed: -500, categories: {} },
+        { day: '2026-02-01', group_id: 'flat', paid: 2000, consumed: 1000, categories: {} },
+        { day: '2026-02-02', group_id: 'flat', paid: -500, consumed: -250, categories: {} },
+      ],
+      departed: [],
+    }
+    const res = accountStatsForRange(payload, { start: new Date(2026, 0, 1), end: new Date(2027, 0, 1) })
+    expect(res.paid).toBe(0)
+    expect(res.monthly).toEqual([
+      ['2026-02', 15],
+      ['2026-01', -15],
+    ])
+  })
+
+  it('returns the empty shape for an empty or null payload', () => {
+    const expected = { paid: 0, consumed: 0, byGroup: [], categories: {}, monthly: [] }
+    expect(accountStatsForRange({ groups: [], categories: [], days: [], departed: [] }, ALL)).toEqual(expected)
+    expect(accountStatsForRange(null, FEB)).toEqual(expected)
+  })
+
+  it('sums live and departed cents without float drift', () => {
+    const payload = {
+      groups: [{ id: 'flat', name: 'Flat', is_personal: false, member_id: 'A', balance: 0 }],
+      categories: [{ key: 'snacks', name: 'Snacks', color: 'amber' }],
+      days: [{ day: '2026-02-01', group_id: 'flat', paid: 10, consumed: 10, categories: { snacks: 10 } }],
+      departed: [
+        {
+          snapshot_id: 'snap',
+          group_id: 'old',
+          group_name: 'Old',
+          left_at: '2026-02-10T00:00:00Z',
+          balance: 0,
+          balance_settled: true,
+          days: [{ day: '2026-02-02', paid: 20, consumed: 20, categories: { snacks: 20 } }],
+        },
+      ],
+    }
+    const res = accountStatsForRange(payload, FEB)
+    expect(res.paid).toBe(0.3)
+    expect(res.consumed).toBe(0.3)
+    expect(res.categories.snacks.amount).toBe(0.3)
+  })
+
+  it('does not mutate the payload', () => {
+    const snapshot = JSON.stringify(ACCOUNT_PAYLOAD)
+    accountStatsForRange(ACCOUNT_PAYLOAD, FEB)
+    accountStatsForRange(ACCOUNT_PAYLOAD, ALL)
+    expect(JSON.stringify(ACCOUNT_PAYLOAD)).toBe(snapshot)
+  })
+
   it('buckets fronted by month, including departed groups, with no <= 0 skip', () => {
     const all = accountStatsForRange(ACCOUNT_PAYLOAD, ALL)
     expect(all.monthly).toEqual([
@@ -275,6 +419,29 @@ describe('overallBalance', () => {
   it('is zero for an empty payload', () => {
     expect(overallBalance({ groups: [], departed: [], days: [], categories: [] })).toBe(0)
   })
+
+  it('mixes positive and negative live and unsettled balances, skipping settled ones', () => {
+    const payload = {
+      groups: [
+        { id: 'a', balance: 1000 },
+        { id: 'b', balance: -250 },
+      ],
+      departed: [
+        { snapshot_id: 's1', balance: 99999, balance_settled: true },
+        { snapshot_id: 's2', balance: 510, balance_settled: false },
+        { snapshot_id: 's3', balance: -240, balance_settled: false },
+      ],
+    }
+    expect(overallBalance(payload)).toBe(10.2)
+  })
+
+  it('is zero for a null payload and sums cents without float drift', () => {
+    expect(overallBalance(null)).toBe(0)
+    expect(overallBalance({ groups: [], departed: [] })).toBe(0)
+    expect(
+      overallBalance({ groups: [{ id: 'a', balance: 10 }], departed: [{ snapshot_id: 's', balance: 20, balance_settled: false }] }),
+    ).toBe(0.3)
+  })
 })
 
 describe('makeSpendForRangeFromPayload', () => {
@@ -288,5 +455,20 @@ describe('makeSpendForRangeFromPayload', () => {
       groceries: { name: 'Groceries', amount: 6.25 },
     })
     expect(spend(ALL).rent).toEqual({ name: 'Rent', amount: 450 })
+  })
+
+  it('combines every month for all time and is empty for a month without categorised spend', () => {
+    const spend = makeSpendForRangeFromPayload(ACCOUNT_PAYLOAD)
+    expect(spend(ALL)).toEqual({
+      groceries: { name: 'Groceries', amount: 11.58 },
+      uncategorized: { name: 'Uncategorized', amount: 10 },
+      rent: { name: 'Rent', amount: 450 },
+    })
+    expect(spend(JAN)).toEqual({})
+  })
+
+  it('returns an empty object for a null or empty payload', () => {
+    expect(makeSpendForRangeFromPayload(null)(ALL)).toEqual({})
+    expect(makeSpendForRangeFromPayload({ groups: [], categories: [], days: [], departed: [] })(FEB)).toEqual({})
   })
 })

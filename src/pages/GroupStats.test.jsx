@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import GroupStats from './GroupStats'
 import GroupGraphs from './GroupGraphs'
 import { CurrencyProvider } from '../context/CurrencyProvider'
@@ -225,6 +226,56 @@ describe('Group Stats', () => {
       expect(within(row).getByText('€22.50')).toBeInTheDocument()
       // March's bill is outside February.
       expect(screen.queryByRole('link', { name: 'Rent' })).not.toBeInTheDocument()
+    })
+
+    it('switches between month, year and all time client-side, with no further get_group_stats call and no history notice', async () => {
+      const user = userEvent.setup({ delay: null, advanceTimers: () => {} })
+      renderPage(GroupStats)
+      expect(await screen.findByRole('link', { name: 'Dinner' })).toBeInTheDocument()
+      expect(screen.queryByText(/Still loading/)).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Year' }))
+      expect(await screen.findByRole('link', { name: 'Rent' })).toBeInTheDocument()
+      expect(within(document.querySelector('.stats-summary')).getByText('€945.00')).toBeInTheDocument()
+      expect(screen.queryByText(/Still loading/)).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'All time' }))
+      expect(within(document.querySelector('.stats-summary')).getByText('€945.00')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Month' }))
+      expect(within(document.querySelector('.stats-summary')).getByText('€45.00')).toBeInTheDocument()
+
+      expect(statsRequests()).toHaveLength(1)
+    })
+
+    it('marks guests and members who left in the by-person table', async () => {
+      mockFetchAllGroupMembers.mockResolvedValue([
+        ...MEMBERS,
+        { id: 'member-gi', userId: null, name: 'Gianna', avatarIcon: null, isGuest: true, active: true },
+        { id: 'member-c', userId: 'user-c', name: 'Carla', avatarIcon: null, isGuest: false, active: false },
+      ])
+      serverStats = makeStatsPayload()
+      serverStats.days[0].members['member-gi'] = { paid: 0, consumed: 533 }
+      serverStats.days[0].members['member-c'] = { paid: 0, consumed: 1000 }
+      renderPage(GroupStats)
+      const table = await waitFor(() => {
+        const t = document.querySelector('.stats-table')
+        expect(t).toBeInTheDocument()
+        return t
+      })
+      await waitFor(() => expect(within(table).getByText(/Gianna/).closest('tr')).toHaveTextContent(/guest/i))
+      expect(within(table).getByText(/Carla/).closest('tr')).toHaveTextContent(/left/i)
+    })
+
+    it('hides the by-person table for a personal group but keeps the biggest bills', async () => {
+      mockFrom.mockImplementation(() => ({
+        select: () => ({
+          eq: () => ({ single: () => Promise.resolve({ data: { ...GROUP, is_personal: true }, error: null }) }),
+        }),
+      }))
+      const { container } = renderPage(GroupStats)
+      expect(await screen.findByRole('link', { name: 'Dinner' })).toBeInTheDocument()
+      // The printable recap (in #print-root) is outside the rendered container.
+      await waitFor(() => expect(within(container).queryByRole('heading', { name: 'By person' })).not.toBeInTheDocument())
     })
   })
 
