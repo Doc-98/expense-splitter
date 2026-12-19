@@ -8,6 +8,7 @@ import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { fetchGroupStats, deviceTimeZone } from '../lib/statsApi'
 import { groupStatsForRange } from '../lib/statsPayload'
 import { groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
+import { useOnlineStatus } from '../lib/onlineStatus'
 import { getPeriodRange } from '../lib/timeRange'
 import { comparePeriods } from '../lib/periodComparison'
 import { getStatsPreferences } from '../lib/statsPreferences'
@@ -33,6 +34,7 @@ function monthLabel(key) {
 export default function GroupStats() {
   const { groupId } = useParams()
   const navigate = useNavigate()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
   // The payload's day buckets are cut in this zone (get_group_stats), and the
   // period picker below works in the same device-local time.
@@ -136,8 +138,15 @@ export default function GroupStats() {
       setPayload(cached.payload)
       setLoaded(true)
     }
+    if (!isOnline) {
+      if (!cached) {
+        setError("You're offline and this group's stats aren't saved on this device yet. Reconnect to load them.")
+        setLoaded(true)
+      }
+      return
+    }
     load()
-  }, [groupId, timeZone, load])
+  }, [groupId, timeZone, isOnline, load])
 
   // Derived from the payload and the selected period, memoized so a
   // re-render that changes neither (an error message, a share sheet

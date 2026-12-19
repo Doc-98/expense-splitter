@@ -9,6 +9,7 @@ import { groupRosterCache } from '../lib/groupRosterCache'
 import InviteMenu from './InviteMenu'
 import ConfirmSheet from './ConfirmSheet'
 import { useConfirm } from '../lib/useConfirm'
+import { useOnlineStatus } from '../lib/onlineStatus'
 import { useClickOutside } from '../lib/useClickOutside'
 import { useMemberAvatars } from '../lib/useMemberAvatars'
 import { MemberAvatarButton, MemberAvatarPanel } from './MemberAvatar'
@@ -70,6 +71,7 @@ function MemberMenu({ member, onChooseAvatar, onMakeAdmin, onRemove }) {
 export default function GroupMembersSection() {
   const { groupId } = useParams()
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const { confirm, sheetProps: confirmSheet } = useConfirm()
 
   // Seeded straight from groupRosterCache when there's anything there —
@@ -109,8 +111,9 @@ export default function GroupMembersSection() {
   }, [groupId])
 
   useEffect(() => {
+    if (!isOnline) return
     load()
-  }, [load])
+  }, [isOnline, load])
 
   async function makeAdmin(member) {
     const confirmed = await confirm({
@@ -161,7 +164,7 @@ export default function GroupMembersSection() {
   const formerRealMembers = members.filter((m) => !m.active && !m.isGuest)
 
   return (
-    <>
+    <fieldset disabled={!isOnline} style={{ border: 'none', padding: 0, margin: 0 }}>
       <div className="settings-section-title-row">
         <h2 className="settings-section-title">Members ({activeRealMembers.length})</h2>
         <InviteMenu inviteUrl={inviteCode ? `${window.location.origin}/join/${inviteCode}` : ''} groupName={name} />
@@ -230,6 +233,6 @@ export default function GroupMembersSection() {
 
       {error && <p className="status-error">{error}</p>}
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}
-    </>
+    </fieldset>
   )
 }

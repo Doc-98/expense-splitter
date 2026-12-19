@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useOnlineStatus } from '../lib/onlineStatus'
 import { addGuest, setGuestActive, renameGuest, requestClaimLink, deleteGuestPermanently } from '../lib/members'
 import { shareOrCopyText } from '../lib/shareText'
 import { fetchGroupRosterData } from '../lib/prefetchGroupSettings'
@@ -70,6 +71,7 @@ function GuestMenu({ guest, claimLinkReady, onOpen, onRename, onChooseAvatar, on
 export default function GroupGuestsSection() {
   const { groupId } = useParams()
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
 
   // Seeded straight from groupRosterCache, shared with
   // GroupMembersSection.jsx — see that file's own comment, and
@@ -116,8 +118,9 @@ export default function GroupGuestsSection() {
   }, [groupId])
 
   useEffect(() => {
+    if (!isOnline) return
     load()
-  }, [load])
+  }, [isOnline, load])
 
   async function submitAddGuest(e) {
     e.preventDefault()
@@ -224,7 +227,7 @@ export default function GroupGuestsSection() {
   const archivedGuests = members.filter((m) => !m.active && m.isGuest)
 
   return (
-    <>
+    <fieldset disabled={!isOnline} style={{ border: 'none', padding: 0, margin: 0 }}>
       <h2 className="settings-section-title">Guests ({activeGuests.length})</h2>
       <p className="muted">
         People without an account of their own — add anyone who's splitting a bill but doesn't want
@@ -359,6 +362,6 @@ export default function GroupGuestsSection() {
       )}
 
       {error && <p className="status-error">{error}</p>}
-    </>
+    </fieldset>
   )
 }

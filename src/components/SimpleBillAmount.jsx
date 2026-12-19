@@ -19,6 +19,7 @@ export default function SimpleBillAmount({
   onToggleBuyer,
   onOnlyBuyer,
   onAddAnother,
+  disabled = false,
 }) {
   const { format } = useCurrency()
   return (
@@ -34,6 +35,7 @@ export default function SimpleBillAmount({
           display={format(item.total_price)}
           onSave={onSaveAmount}
           ariaLabel="Bill amount"
+          disabled={disabled}
         />
         {showSplit && (
           <div className="amount-card-split">
@@ -44,6 +46,7 @@ export default function SimpleBillAmount({
               onToggle={onToggleBuyer}
               onOnly={onOnlyBuyer}
               avatarSize={avatarSize}
+              disabled={disabled}
             />
             {item.item_shares.length === 0 && (
               <p className="item-warning">No one's assigned yet — this bill won't be counted in the settle-up.</p>
@@ -51,7 +54,7 @@ export default function SimpleBillAmount({
           </div>
         )}
       </div>
-      <button type="button" className="ghost-row" onClick={onAddAnother}>
+      <button type="button" className="ghost-row" onClick={onAddAnother} disabled={disabled}>
         <PlusIcon size={16} />
         Add another item
       </button>

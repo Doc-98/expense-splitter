@@ -1,3 +1,5 @@
+import { getActiveOfflineUser, writeOfflineSnapshot } from './offlineDb'
+
 // A tiny in-memory LRU: at most maxEntries keys are kept, and the least
 // recently touched one (by either get or set) is evicted first. Backed by a
 // plain Map — insertion order doubles as recency order here, since both
@@ -68,6 +70,10 @@ function replaceMapsAndSets(_key, value) {
 // them without a hand-kept list that a new cache quietly falls off of (six
 // of the twelve were missing from signOut.js's list before this existed).
 const registry = new Set()
+// Persisted caches indexed by storageKey, plus entries hydrated from IndexedDB
+// for lazy-loaded routes whose cache module hasn't been imported yet.
+const persistedRegistry = new Map()
+const pendingHydration = new Map()
 
 // Every persisted cache's storageKey shares this prefix. Sign-out also
 // sweeps sessionStorage for it, so a cache whose module hasn't been
@@ -76,7 +82,26 @@ const registry = new Set()
 // next one once it does load.
 export const PERSISTED_CACHE_KEY_PREFIX = 'spesa-cache-'
 
+// Called by offlineHydration.js when restoring a user's IndexedDB snapshots on
+// cold PWA start. Populates the cache immediately if its module is already
+// loaded, or queues the entry so lazy-loaded caches pick it up on creation.
+export function hydratePersistedCacheEntry(storageKey, key, value) {
+  if (!storageKey || key == null) return
+  const existing = persistedRegistry.get(storageKey)
+  if (existing) {
+    existing.hydrateEntry(key, value)
+    return
+  }
+  let bucket = pendingHydration.get(storageKey)
+  if (!bucket) {
+    bucket = new Map()
+    pendingHydration.set(storageKey, bucket)
+  }
+  bucket.set(key, value)
+}
+
 export function clearAllLruCaches() {
+  pendingHydration.clear()
   for (const cache of registry) cache.clear()
   try {
     const stale = []
@@ -93,6 +118,7 @@ export function clearAllLruCaches() {
 export function createLruCache(maxEntries = 5, storageKey = null) {
   const map = new Map()
   let persistTimer = null
+  const pendingOfflineKeys = new Set()
 
   if (storageKey) {
     try {
@@ -105,10 +131,34 @@ export function createLruCache(maxEntries = 5, storageKey = null) {
       // Corrupt or blocked storage — start empty, same as any other fresh
       // tab. Never lets a bad persisted blob break the app.
     }
+    // Pull in any IndexedDB snapshots already hydrated before this lazy module
+    // loaded, without overwriting fresher entries already in sessionStorage.
+    const queued = pendingHydration.get(storageKey)
+    if (queued) {
+      for (const [key, value] of queued.entries()) {
+        if (!map.has(key)) {
+          map.set(key, value)
+          if (map.size > maxEntries) map.delete(map.keys().next().value)
+        }
+      }
+      pendingHydration.delete(storageKey)
+    }
   }
 
   function persistNow() {
     if (!storageKey) return
+    const userId = getActiveOfflineUser()
+    if (userId && pendingOfflineKeys.size > 0) {
+      const keysToWrite = Array.from(pendingOfflineKeys)
+      pendingOfflineKeys.clear()
+      for (const key of keysToWrite) {
+        if (map.has(key)) {
+          writeOfflineSnapshot(userId, storageKey, key, map.get(key))
+        }
+      }
+    } else {
+      pendingOfflineKeys.clear()
+    }
     try {
       const serialized = JSON.stringify(Array.from(map.entries()), replaceMapsAndSets)
       if (serialized.length > MAX_PERSIST_BYTES) {
@@ -144,7 +194,19 @@ export function createLruCache(maxEntries = 5, storageKey = null) {
       if (map.size > maxEntries) {
         map.delete(map.keys().next().value)
       }
-      schedulePersist()
+      if (storageKey) {
+        pendingOfflineKeys.add(key)
+        schedulePersist()
+      }
+    },
+    // Populates from IndexedDB hydration without scheduling a write-back to
+    // IndexedDB or overwriting a fresher value already in memory.
+    hydrateEntry(key, value) {
+      if (map.has(key)) return
+      map.set(key, value)
+      if (map.size > maxEntries) {
+        map.delete(map.keys().next().value)
+      }
     },
     // On sign-out (see AppHeader.jsx) — group/account ids aren't scoped to
     // a particular signed-in account, so on a shared device where a second
@@ -154,6 +216,7 @@ export function createLruCache(maxEntries = 5, storageKey = null) {
     // correct it.
     clear() {
       clearTimeout(persistTimer)
+      pendingOfflineKeys.clear()
       map.clear()
       if (storageKey) {
         try {
@@ -166,5 +229,6 @@ export function createLruCache(maxEntries = 5, storageKey = null) {
     },
   }
   registry.add(cache)
+  if (storageKey) persistedRegistry.set(storageKey, cache)
   return cache
 }

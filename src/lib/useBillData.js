@@ -8,6 +8,8 @@ import { loadErrorMessage } from './loadErrorMessage'
 import { useCoalescedRunner } from './coalescedRunner'
 import { createRealtimeRelevance } from './realtimeRelevance'
 import { useResync, resyncOnRejoin } from './realtimeResync'
+import { billViewCache } from './billViewCache'
+import { useOnlineStatus } from './onlineStatus'
 
 // Everything the bill page (BillView.jsx) shows that comes from the
 // database, and keeping it current: the bill with its payers, the group's
@@ -18,6 +20,7 @@ import { useResync, resyncOnRejoin } from './realtimeResync'
 // a reload never undoes an edit still on its way to the server.
 export function useBillData({ groupId, billId }) {
   const navigate = useNavigate()
+  const { isOnline } = useOnlineStatus()
 
   // Only ever needs the one flag — fetched once alongside the bill/members
   // below, never refetched, since a bill can't change which group it
@@ -124,19 +127,45 @@ export function useBillData({ groupId, billId }) {
 
   // Catches whatever realtime didn't deliver — see realtimeResync.js.
   const resyncBill = useCallback(() => {
+    if (!isOnline) return
     itemsRunner.schedule()
     billRunner.schedule()
-  }, [itemsRunner, billRunner])
+  }, [isOnline, itemsRunner, billRunner])
   useResync(resyncBill)
+
+  // Mirror visited bill snapshots to billViewCache (and IndexedDB via lruCache)
+  // so reopening a visited bill offline shows all its items and splits.
+  const [stateKey, setStateKey] = useState(null)
+  useEffect(() => {
+    const key = `${groupId}:${billId}`
+    if (!bill || !group || itemsStatus !== 'ready') return
+    if (stateKey !== key || bill.id !== billId) return
+    billViewCache.set(key, {
+      group,
+      bill,
+      billPayers,
+      allMembers,
+      categories,
+      items,
+    })
+  }, [groupId, billId, stateKey, group, bill, billPayers, allMembers, categories, items, itemsStatus])
 
   useEffect(() => {
     const key = `${groupId}:${billId}`
     activeKeyRef.current = key
-    // A different bill: drop the previous one's rows rather than showing
-    // them under this bill's title until the new load lands. Only on an
-    // actual change of bill — this effect also re-runs when `navigate`
-    // changes identity (React Router hands out a new one per location).
-    if (loadedKeyRef.current !== null && loadedKeyRef.current !== key) {
+    setStateKey(key)
+    const cached = billViewCache.get(key)
+    if (cached) {
+      setGroup(cached.group)
+      setBill(cached.bill)
+      setBillPayers(cached.billPayers || [])
+      setAllMembers(cached.allMembers || [])
+      setCategories(cached.categories || [])
+      setItems(cached.items || [])
+      setItemsStatus('ready')
+      setError(null)
+      relevanceRef.current.learn([{ id: billId, items: cached.items || [] }])
+    } else if (loadedKeyRef.current !== null && loadedKeyRef.current !== key) {
       setBill(null)
       setBillPayers([])
       setItems([])
@@ -150,6 +179,17 @@ export function useBillData({ groupId, billId }) {
       }
     }
     loadedKeyRef.current = key
+
+    if (!isOnline) {
+      if (!cached) {
+        setError("You're offline and this bill isn't saved on this device yet. Reconnect to load it.")
+        setItemsStatus('error')
+      }
+      return () => {
+        activeKeyRef.current = null
+      }
+    }
+
     async function loadBillAndMembers() {
       setError(null)
       try {
@@ -232,7 +272,7 @@ export function useBillData({ groupId, billId }) {
       activeKeyRef.current = null
       supabase.removeChannel(channel)
     }
-  }, [billId, groupId, navigate, itemsRunner, billRunner, resyncBill, isCurrent])
+  }, [billId, groupId, isOnline, navigate, itemsRunner, billRunner, resyncBill, isCurrent])
 
   return {
     group,

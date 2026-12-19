@@ -10,6 +10,7 @@ import { shareOrCopyText } from '../lib/shareText'
 import { useEscapeKey } from '../lib/useEscapeKey'
 import { useListKeyboardNav } from '../lib/useListKeyboardNav'
 import { useConfirm } from '../lib/useConfirm'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { useCurrency } from '../context/CurrencyContext'
 import { prefetchGroupSettings } from '../lib/prefetchGroupSettings'
 import { groupItemsByDate } from '../lib/dateGroups'
@@ -47,6 +48,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   const navigate = useNavigate()
   const location = useLocation()
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
   // Deleting bills asks through the app's own sheet; while it's up, Escape
   // only cancels it (the page's own Escape handlers pause).
@@ -162,6 +164,10 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   })
 
   async function deleteBill(bill) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const confirmed = await confirm({
       title: `Delete "${bill.title}"?`,
       body: 'This removes all its items too.',
@@ -194,6 +200,10 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   }
 
   async function deleteSelectedBills() {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const count = selectedIds.size
     if (count === 0) return
     // Selecting every bill in the group and deleting them is the same
@@ -239,6 +249,10 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   // Shared by both the per-bill menu's "Share" and the bulk select bar's
   // "Share" — see groupBillActions.js for why it fetches fresh.
   async function shareBills(billIds) {
+    if (!isOnline) {
+      setError("You're offline — reconnect to share full bill recaps from this list.")
+      return
+    }
     setError(null)
     try {
       const billsForRecap = await fetchBillsForRecap(supabase, billIds)
@@ -258,6 +272,10 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   }
 
   async function exportCsv() {
+    if (!isOnline) {
+      setError("You're offline — reconnect to export the full group CSV.")
+      return
+    }
     setError(null)
     try {
       await exportGroupCsv(supabase, { groupId, groupName: group?.name, members: allMembers })
@@ -341,7 +359,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
           className="icon-btn"
           aria-label="Settings"
           title="Settings"
-          onClick={() => prefetchGroupSettings(groupId)}
+          onClick={() => isOnline && prefetchGroupSettings(groupId)}
         >
           <SettingsIcon />
         </Link>
@@ -418,6 +436,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         <BulkSelectBar
           selectedCount={selectedIds.size}
           adminOnlyDelete={allBillsSelected && !isAdmin}
+          disabled={!isOnline}
           onShare={() => shareBills(Array.from(selectedIds))}
           onDelete={deleteSelectedBills}
           onCancel={toggleSelectMode}
@@ -435,12 +454,14 @@ export default function GroupView({ activeBillId = null, printable = true }) {
           icon={ReceiptIcon}
           title="No bills yet"
           action={
-            <button type="button" className="btn-primary" onClick={() => newBillInputRef.current?.focus()}>
-              Add a bill
-            </button>
+            isOnline ? (
+              <button type="button" className="btn-primary" onClick={() => newBillInputRef.current?.focus()}>
+                Add a bill
+              </button>
+            ) : null
           }
         >
-          Add the first one, then scan its receipt or type the items in.
+          {isOnline ? 'Add the first one, then scan its receipt or type the items in.' : "You're offline — reconnect to add bills."}
         </EmptyState>
       )}
       {bills && bills.length > 0 && filteredBills.length === 0 && (
@@ -475,6 +496,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         onDelete={deleteBill}
         setError={setError}
         refreshBills={refreshBills}
+        disabled={!isOnline}
       />
       <Pagination page={billsPage} setPage={setBillsPage} totalItems={filteredBills.length} pageSize={BILLS_PAGE_SIZE} />
 

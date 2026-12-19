@@ -12,6 +12,7 @@ import {
 } from '../lib/recurringBills'
 import { fetchGroupSubscriptionsData } from '../lib/prefetchGroupSettings'
 import { groupSubscriptionsCache } from '../lib/groupSubscriptionsCache'
+import { useOnlineStatus } from '../lib/onlineStatus'
 import { useCurrency } from '../context/CurrencyContext'
 import { parseNumber } from '../lib/parseNumber'
 import { categoryColor } from '../lib/categoryPalette'
@@ -73,6 +74,7 @@ function todayInputValue() {
 
 export default function GroupSubscriptionsSection() {
   const { groupId } = useParams()
+  const { isOnline } = useOnlineStatus()
   const { user } = useAuth()
   const { format } = useCurrency()
 
@@ -121,8 +123,9 @@ export default function GroupSubscriptionsSection() {
   }, [groupId])
 
   useEffect(() => {
+    if (!isOnline) return
     load()
-  }, [load])
+  }, [isOnline, load])
 
   useEffect(() => {
     // Default a brand new subscription to splitting with everyone
@@ -267,7 +270,7 @@ export default function GroupSubscriptionsSection() {
   const categoryNameOf = (id) => categories.find((c) => c.id === id)?.name
 
   return (
-    <>
+    <fieldset disabled={!isOnline} style={{ border: 'none', padding: 0, margin: 0 }}>
       <h2 className="settings-section-title">Subscriptions</h2>
       <p className="muted">
         A template for something that repeats — rent, a subscription, a utility bill. The next
@@ -437,6 +440,6 @@ export default function GroupSubscriptionsSection() {
           </div>
         </div>
       )}
-    </>
+    </fieldset>
   )
 }

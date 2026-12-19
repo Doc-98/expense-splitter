@@ -8,6 +8,7 @@ import { fetchBudgetsData } from '../lib/prefetchSettings'
 import { budgetsCache, BUDGETS_CACHE_KEY } from '../lib/budgetsCache'
 import { getStatsPreferences, setStatsPreferences } from '../lib/statsPreferences'
 import { BUDGET_PERIOD_OPTIONS, monthlyToDisplayAmount, displayToMonthlyAmount } from '../lib/budgetPeriod'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { LoadingState, SkeletonLines } from './Skeleton'
 
 const BUDGET_PERIOD_LABELS = { week: 'Week', month: 'Month' }
@@ -23,6 +24,7 @@ const BUDGET_PERIOD_LABELS = { week: 'Week', month: 'Month' }
 // database migration and a much wider rename for no visible benefit.
 export default function BudgetsSection() {
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
 
   // Seeded straight from budgetsCache when there's anything there — either
   // a prefetch fired the instant the account chip was clicked (see
@@ -67,8 +69,12 @@ export default function BudgetsSection() {
   }, [user.id])
 
   useEffect(() => {
+    if (!isOnline) {
+      setLoading(false)
+      return
+    }
     load()
-  }, [load])
+  }, [isOnline, load])
 
   function draftValue(name) {
     const key = name.toLowerCase()
@@ -87,6 +93,10 @@ export default function BudgetsSection() {
   }
 
   async function saveRow(name) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const key = name.toLowerCase()
     if (!(key in drafts)) return // untouched — nothing to save
     const raw = drafts[key]
@@ -150,6 +160,7 @@ export default function BudgetsSection() {
             onBlur={() => saveRow(cat.name)}
             placeholder="No budget"
             inputMode="decimal"
+            disabled={!isOnline}
           />
           {savedKey === key && <span className="muted note-saved">Saved</span>}
         </span>

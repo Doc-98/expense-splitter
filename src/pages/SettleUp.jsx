@@ -10,6 +10,7 @@ import { fetchGroupSettlement } from '../lib/groupBalances'
 import { isNotFoundError } from '../lib/notFound'
 import { useCoalescedRunner } from '../lib/coalescedRunner'
 import { useResync, resyncOnRejoin } from '../lib/realtimeResync'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import BackButton from '../components/BackButton'
 import { LoadingState, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
@@ -29,6 +30,7 @@ export default function SettleUp() {
   const { groupId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
 
   // Seeded from the same cache GroupView.jsx itself paints from on a
@@ -87,10 +89,20 @@ export default function SettleUp() {
 
   const loadRunner = useCoalescedRunner(load)
   // Catches whatever realtime didn't deliver — see realtimeResync.js.
-  const resync = useCallback(() => loadRunner.schedule(), [loadRunner])
+  const resync = useCallback(() => {
+    if (!isOnline) return
+    loadRunner.schedule()
+  }, [isOnline, loadRunner])
   useResync(resync)
 
   useEffect(() => {
+    if (!isOnline) {
+      if (!groupViewCache.get(groupId)) {
+        setError("You're offline and this group's balances aren't saved on this device yet. Reconnect to load them.")
+        setSettlement([])
+      }
+      return
+    }
     loadGroup()
     loadRunner.now()
 
@@ -113,7 +125,7 @@ export default function SettleUp() {
       .subscribe(resyncOnRejoin(resync))
 
     return () => supabase.removeChannel(channel)
-  }, [groupId, loadGroup, loadRunner, resync])
+  }, [groupId, isOnline, loadGroup, loadRunner, resync])
 
   // Recording a payment settles it the same way GroupView.jsx's own
   // Record-a-payment form does (a plain insert — the RLS policy is what
@@ -122,6 +134,10 @@ export default function SettleUp() {
   // as marking a debt paid always has been in this app, and undoing it is
   // one tap away in the group page's own Payment history.
   async function markPaid(fromMemberId, toMemberId, amount) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     setError(null)
     const { error: paymentError } = await supabase.from('payments').insert({
       group_id: groupId,
@@ -182,6 +198,7 @@ export default function SettleUp() {
                       <button
                         type="button"
                         className="btn-secondary mark-paid-btn"
+                        disabled={!isOnline}
                         onClick={() => markPaid(t.from, t.to, t.amount)}
                       >
                         Mark paid
@@ -211,6 +228,7 @@ export default function SettleUp() {
                       <button
                         type="button"
                         className="btn-secondary mark-paid-btn"
+                        disabled={!isOnline}
                         onClick={() => markPaid(t.from, t.to, t.amount)}
                       >
                         Mark paid

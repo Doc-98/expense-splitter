@@ -12,6 +12,8 @@ import { groupRosterCache } from './groupRosterCache'
 import { groupSubscriptionsCache } from './groupSubscriptionsCache'
 import { groupFilterStateCache } from './groupFilterState'
 import { getCachedPersonalGroupId, setCachedPersonalGroupId } from './personalGroupCache'
+import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
+import { readAllOfflineSnapshots, readOfflineSession, saveOfflineSession, writeOfflineSnapshot } from './offlineDb'
 
 const { mockSignOut } = vi.hoisted(() => ({
   mockSignOut: vi.fn(),
@@ -112,5 +114,37 @@ describe('signOutAndClearCaches', () => {
     await signOutAndClearCaches()
     expect(sessionStorage.getItem('spesa-cache-not-loaded-yet')).toBeNull()
     expect(sessionStorage.getItem('unrelated')).toBe('keep')
+  })
+
+  it('wipes all IndexedDB offline snapshots and offline session before calling signOut', async () => {
+    const originalIdb = globalThis.indexedDB
+    globalThis.indexedDB = createFakeIndexedDb()
+    try {
+      await writeOfflineSnapshot('user-1', 'spesa-cache-groups-list', 'all', [{ id: 'g1' }])
+      await saveOfflineSession({ id: 'user-1', email: 'u1@example.com' })
+
+      await signOutAndClearCaches()
+
+      expect(await readAllOfflineSnapshots('user-1')).toEqual([])
+      expect(await readOfflineSession()).toBeNull()
+    } finally {
+      globalThis.indexedDB = originalIdb
+    }
+  })
+
+  it('signs out locally and clears IndexedDB when offline', async () => {
+    const originalIdb = globalThis.indexedDB
+    const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+    globalThis.indexedDB = createFakeIndexedDb()
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false })
+    try {
+      await writeOfflineSnapshot('user-1', 'spesa-cache-groups-list', 'all', [{ id: 'g1' }])
+      await signOutAndClearCaches()
+      expect(mockSignOut).toHaveBeenCalledWith({ scope: 'local' })
+      expect(await readAllOfflineSnapshots('user-1')).toEqual([])
+    } finally {
+      globalThis.indexedDB = originalIdb
+      if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+    }
   })
 })

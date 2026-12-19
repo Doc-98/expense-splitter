@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import Pagination from '../components/Pagination'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { useListKeyboardNav } from '../lib/useListKeyboardNav'
 import { getCachedPersonalGroupId, setCachedPersonalGroupId } from '../lib/personalGroupCache'
 import { getRecentGroupIds } from '../lib/recentGroups'
@@ -17,6 +18,7 @@ const GROUPS_PAGE_SIZE = 10
 
 export default function Groups() {
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const navigate = useNavigate()
   const location = useLocation()
   // Seeded straight from groupsListCache when there's anything there — a
@@ -74,9 +76,13 @@ export default function Groups() {
   })
 
   useEffect(() => {
+    if (!isOnline) {
+      if (groups === null) setGroups([])
+      return
+    }
     loadGroups()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [isOnline])
 
   useEffect(() => {
     if (!groups) return
@@ -153,6 +159,10 @@ export default function Groups() {
       navigate(`/groups/${cachedId}`)
       return
     }
+    if (!isOnline) {
+      setError("Your personal space isn't saved on this device yet — reconnect to open it.")
+      return
+    }
     setOpeningPersonal(true)
     setError(null)
     const { data, error: rpcError } = await supabase.rpc('get_or_create_personal_group')
@@ -167,6 +177,10 @@ export default function Groups() {
 
   async function createGroup(e) {
     e.preventDefault()
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     if (!newGroupName.trim()) return
     setCreating(true)
     setError(null)
@@ -227,11 +241,13 @@ export default function Groups() {
           icon={GroupsNavIcon}
           title="No groups yet"
           action={
-            <button type="button" className="btn-primary" onClick={() => newGroupInputRef.current?.focus()}>
-              Create a group
-            </button>
+            isOnline ? (
+              <button type="button" className="btn-primary" onClick={() => newGroupInputRef.current?.focus()}>
+                Create a group
+              </button>
+            ) : null
           }
-          note="Got an invite link? Just open it."
+          note={isOnline ? 'Got an invite link? Just open it.' : "You're offline — reconnect to load or create groups."}
         >
           A group is anyone you share costs with: a trip, a flat, a dinner.
         </EmptyState>
@@ -259,10 +275,16 @@ export default function Groups() {
             ref={newGroupInputRef}
             value={newGroupName}
             onChange={(e) => setNewGroupName(e.target.value)}
-            placeholder="New group name (e.g. Flat 3B)"
+            placeholder={isOnline ? 'New group name (e.g. Flat 3B)' : 'Reconnect to create a new group'}
             aria-label="New group name"
+            disabled={!isOnline}
           />
-          <button type="submit" className="input-submit-btn" disabled={creating || !newGroupName.trim()} aria-label="Create group">
+          <button
+            type="submit"
+            className="input-submit-btn"
+            disabled={!isOnline || creating || !newGroupName.trim()}
+            aria-label="Create group"
+          >
             <ArrowRightIcon size={16} />
           </button>
         </div>

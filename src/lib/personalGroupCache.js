@@ -14,6 +14,10 @@
 // truth — get_or_create_personal_group() is exactly as cheap to fall back
 // to as a plain lookup whenever this is empty (a fresh session, or an
 // account that's never opened the tab before).
+import { getActiveOfflineUser, writeOfflineSnapshot } from './offlineDb'
+
+const OFFLINE_PERSONAL_GROUP_NS = 'spesa-cache-personal-group'
+
 let personalGroupId = null
 
 export function getCachedPersonalGroupId() {
@@ -22,6 +26,10 @@ export function getCachedPersonalGroupId() {
 
 export function setCachedPersonalGroupId(id) {
   personalGroupId = id
+  const userId = getActiveOfflineUser()
+  if (userId && id) {
+    writeOfflineSnapshot(userId, OFFLINE_PERSONAL_GROUP_NS, 'id', id)
+  }
 }
 
 // Called on sign-out (see AppHeader.jsx) — this is a bare module-level

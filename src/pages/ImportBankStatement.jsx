@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { fetchAllGroupMembers } from '../lib/members'
 import { fetchCategories } from '../lib/categories'
 import { fetchAllRows } from '../lib/fetchAllRows'
@@ -41,6 +42,7 @@ function fileToBase64(file) {
 export default function ImportBankStatement() {
   const { groupId } = useParams()
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
 
   // 'loading' -> 'landing' -> 'parsing' -> 'review' -> 'done', with
@@ -179,6 +181,10 @@ Date,Description,Amount,Category`
   const currentEntry = rawIndex != null ? review[rawIndex] : null
 
   useEffect(() => {
+    if (!isOnline) {
+      setStep('landing')
+      return
+    }
     let cancelled = false
     async function load() {
       try {
@@ -225,7 +231,7 @@ Date,Description,Amount,Category`
     return () => {
       cancelled = true
     }
-  }, [groupId, user.id])
+  }, [groupId, user.id, isOnline])
 
   // The personal group's own recent bills, in the same
   // { description, amount, date } shape bankStatementDetection.js expects
@@ -817,6 +823,18 @@ Date,Description,Amount,Category`
   }
 
   const reviewedCount = reviewableIndexes.filter((i) => review[i]?.reviewed).length
+
+  if (!isOnline) {
+    return (
+      <div className="page">
+        <header className="page-header">
+          <BackButton to={`/groups/${groupId}/settings`} />
+          <h1>Import bank statement</h1>
+        </header>
+        <p className="status-error">{OFFLINE_READ_ONLY_MESSAGE}</p>
+      </div>
+    )
+  }
 
   return (
     <div className="page">

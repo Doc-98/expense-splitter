@@ -154,3 +154,22 @@
   font-size: var(--text-md);
   margin-top: var(--space-sm);
 }
+
+.status-offline {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  color: var(--ink);
+  background: var(--surface-tint);
+  border: 1px solid var(--border-strong);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius);
+  font-size: var(--text-md);
+  line-height: 1.4;
+  margin-top: var(--space-sm);
+}
+.status-offline-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--ink-soft);
+}

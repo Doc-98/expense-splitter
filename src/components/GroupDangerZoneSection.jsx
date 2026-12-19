@@ -6,6 +6,8 @@ import { fetchGroupRole } from '../lib/groupRole'
 import { isNotFoundError } from '../lib/notFound'
 import { fetchCategories } from '../lib/categories'
 import { snapshotAndRemoveMember } from '../lib/leaveGroup'
+import { groupViewCache } from '../lib/groupViewCache'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import ConfirmSheet from './ConfirmSheet'
 import TypedConfirmSheet from './TypedConfirmSheet'
 
@@ -20,9 +22,20 @@ import TypedConfirmSheet from './TypedConfirmSheet'
 export default function GroupDangerZoneSection() {
   const { groupId } = useParams()
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const navigate = useNavigate()
 
-  const [role, setRole] = useState(null) // { name, isPersonal, isAdmin, myParticipantId } | null while loading
+  const [role, setRole] = useState(() => {
+    const cached = groupViewCache.get(groupId)
+    if (!cached?.group) return null
+    const me = (cached.allMembers || []).find((m) => m.userId === user.id)
+    return {
+      name: cached.group.name,
+      isPersonal: Boolean(cached.group.is_personal),
+      isAdmin: Boolean(me?.id && me.id === cached.group.admin_id),
+      myParticipantId: me?.id || null,
+    }
+  }) // { name, isPersonal, isAdmin, myParticipantId } | null while loading
   const [error, setError] = useState(null)
 
   const [confirmingLeave, setConfirmingLeave] = useState(false)
@@ -49,10 +62,15 @@ export default function GroupDangerZoneSection() {
   }, [groupId, user.id, navigate])
 
   useEffect(() => {
+    if (!isOnline) return
     loadRole()
-  }, [loadRole])
+  }, [isOnline, loadRole])
 
   async function leaveGroup() {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     if (!role || leaving) return
     setLeaving(true)
     setError(null)
@@ -83,6 +101,10 @@ export default function GroupDangerZoneSection() {
   // deletePaymentsToo is checked — otherwise this leaves them alone, same
   // as every other delete path in the app.
   async function deleteAllBills() {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     setDeletingAllBills(true)
     setError(null)
     const { error: deleteError } = await supabase.rpc('delete_all_group_bills', {
@@ -104,6 +126,10 @@ export default function GroupDangerZoneSection() {
   // server-side too, so this button's absence here is a UX convenience,
   // not the real boundary.
   async function deleteGroup() {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     setDeletingGroup(true)
     setError(null)
     const { error: deleteError } = await supabase.rpc('delete_group', { target_group_id: groupId })
@@ -127,7 +153,7 @@ export default function GroupDangerZoneSection() {
             Leaving means losing access to this group's bills and balance unless someone invites
             you back in. Your stats for it are kept, just frozen as of right now.
           </p>
-          <button type="button" className="btn-danger" onClick={() => setConfirmingLeave(true)}>
+          <button type="button" className="btn-danger" disabled={!isOnline} onClick={() => setConfirmingLeave(true)}>
             Leave group
           </button>
         </>
@@ -140,7 +166,7 @@ export default function GroupDangerZoneSection() {
         untouched either way. This can't be undone, and only the group admin can do it.
       </p>
       {role.isAdmin ? (
-        <button type="button" className="btn-danger" onClick={() => setConfirmingDeleteAll(true)}>
+        <button type="button" className="btn-danger" disabled={!isOnline} onClick={() => setConfirmingDeleteAll(true)}>
           Delete all bills
         </button>
       ) : (
@@ -156,7 +182,7 @@ export default function GroupDangerZoneSection() {
             do it.
           </p>
           {role.isAdmin ? (
-            <button type="button" className="btn-danger" onClick={() => setConfirmingDeleteGroup(true)}>
+            <button type="button" className="btn-danger" disabled={!isOnline} onClick={() => setConfirmingDeleteGroup(true)}>
               Delete group
             </button>
           ) : (

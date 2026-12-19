@@ -51,6 +51,7 @@ export default function InlineEditable({
   className,
   inputClassName,
   ariaLabel,
+  disabled = false,
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
@@ -63,6 +64,7 @@ export default function InlineEditable({
   }, [editing])
 
   function startEdit() {
+    if (disabled) return
     setDraft(value)
     setEditing(true)
   }
@@ -116,7 +118,7 @@ export default function InlineEditable({
   }
 
   return (
-    <button type="button" className={className} onClick={startEdit} aria-label={ariaLabel}>
+    <button type="button" className={className} onClick={startEdit} aria-label={ariaLabel} disabled={disabled}>
       {display}
     </button>
   )

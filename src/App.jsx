@@ -5,6 +5,7 @@ import { useAuth } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeProvider'
 import { CurrencyProvider } from './context/CurrencyProvider'
 import AppHeader from './components/AppHeader'
+import OfflineBanner from './components/OfflineBanner'
 import BootSplash from './components/BootSplash'
 import InstallPrompt from './components/InstallPrompt'
 import PwaUpdater from './components/PwaUpdater'
@@ -74,6 +75,7 @@ function RequireAuth({ children }) {
   return (
     <>
       <AppHeader />
+      <OfflineBanner />
       <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
     </>
   )

@@ -11,6 +11,9 @@ import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import { isNotFoundError } from '../lib/notFound'
 import { useCoalescedRunner } from '../lib/coalescedRunner'
 import { useResync, resyncOnRejoin } from '../lib/realtimeResync'
+import { groupViewCache } from '../lib/groupViewCache'
+import { groupHistoryCache } from '../lib/groupHistoryCache'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import BackButton from '../components/BackButton'
 import Pagination from '../components/Pagination'
 import { LoadingState, SkeletonRows } from '../components/Skeleton'
@@ -33,12 +36,15 @@ export default function History() {
   const { groupId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
   const { confirm, sheetProps: confirmSheet } = useConfirm()
 
-  const [group, setGroup] = useState(null)
-  const [allMembers, setAllMembers] = useState([])
-  const [payments, setPayments] = useState(null) // null = still loading
+  const cachedHistory = groupHistoryCache.get(groupId)
+  const cachedGroupView = groupViewCache.get(groupId)
+  const [group, setGroup] = useState(cachedHistory?.group ?? cachedGroupView?.group ?? null)
+  const [allMembers, setAllMembers] = useState(cachedHistory?.allMembers ?? cachedGroupView?.allMembers ?? [])
+  const [payments, setPayments] = useState(cachedHistory?.payments ?? null) // null = still loading
   const [page, setPage] = useState(0)
   const [error, setError] = useState(null)
 
@@ -86,12 +92,26 @@ export default function History() {
   const membersRunner = useCoalescedRunner(loadMembers)
   // Catches whatever realtime didn't deliver — see realtimeResync.js.
   const resync = useCallback(() => {
+    if (!isOnline) return
     paymentsRunner.schedule()
     membersRunner.schedule()
-  }, [paymentsRunner, membersRunner])
+  }, [isOnline, paymentsRunner, membersRunner])
   useResync(resync)
 
   useEffect(() => {
+    if (!group || payments === null) return
+    if (group.id !== groupId) return
+    groupHistoryCache.set(groupId, { group, allMembers, payments })
+  }, [groupId, group, allMembers, payments])
+
+  useEffect(() => {
+    if (!isOnline) {
+      if (!groupHistoryCache.get(groupId)) {
+        setError("You're offline and payment history isn't saved on this device yet. Reconnect to load it.")
+        setPayments([])
+      }
+      return
+    }
     loadGroup()
     membersRunner.now()
     paymentsRunner.now()
@@ -108,7 +128,7 @@ export default function History() {
       .subscribe(resyncOnRejoin(resync))
 
     return () => supabase.removeChannel(channel)
-  }, [groupId, loadGroup, membersRunner, paymentsRunner, resync])
+  }, [groupId, isOnline, loadGroup, membersRunner, paymentsRunner, resync])
 
   // Clamp same as the bill list's own — deleting enough payments off the
   // last page (or an Undo right at the boundary) can otherwise leave `page`
@@ -123,6 +143,10 @@ export default function History() {
   // had — the swipe-then-tap reveal is the "are you sure enough to even
   // reach for the button" step, not a replacement for actually asking.
   async function undoPayment(payment) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const confirmed = await confirm({
       title: 'Undo this payment?',
       body: 'It comes off the history, and balances go back to what they were before it.',
@@ -185,7 +209,7 @@ export default function History() {
                         : iReceived
                           ? nameOf(payment.from_member)
                           : `${nameOf(payment.from_member)} → ${nameOf(payment.to_member)}`
-                      const swipe = bindSwipe(payment.id, () => undoPayment(payment))
+                      const swipe = isOnline ? bindSwipe(payment.id, () => undoPayment(payment)) : { row: {}, deleteButton: { disabled: true } }
                       return (
                         <li key={payment.id} className="bill-list-item">
                           <div className="bill-row-outer">

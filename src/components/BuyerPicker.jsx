@@ -9,7 +9,7 @@ import { avatarSizeSpec } from '../lib/groupViewPreferences'
 // Shows every current member, plus anyone who has since left but is still
 // selected here — a former member's existing split stays visible on old
 // items, but they're never offered where they weren't already picked.
-export default function BuyerPicker({ members, selectedIds, onToggle, onOnly, avatarSize }) {
+export default function BuyerPicker({ members, selectedIds, onToggle, onOnly, avatarSize, disabled = false }) {
   const tap = useDoubleTap()
   const { iconPx, className: sizeClass } = avatarSizeSpec(avatarSize)
   const selected = new Set(selectedIds)
@@ -27,7 +27,8 @@ export default function BuyerPicker({ members, selectedIds, onToggle, onOnly, av
             title={label}
             aria-label={label}
             aria-pressed={selected.has(m.id)}
-            onClick={() => tap(m.id, () => onToggle(m.id), () => onOnly(m.id))}
+            disabled={disabled}
+            onClick={() => !disabled && tap(m.id, () => onToggle(m.id), () => onOnly(m.id))}
           >
             <AvatarGlyph iconId={m.avatarIcon} name={m.name} size={iconPx} />
           </button>

@@ -7,6 +7,7 @@ import { snapshotAndRemoveMember } from '../lib/leaveGroup'
 import { fetchSettingsGroupsRows } from '../lib/prefetchSettings'
 import { settingsGroupsCache, SETTINGS_GROUPS_CACHE_KEY } from '../lib/settingsGroupsCache'
 import { getGroupViewPreferences, setGroupViewPreferences } from '../lib/groupViewPreferences'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import ConfirmSheet from './ConfirmSheet'
 import { LoadingState, SkeletonRows } from './Skeleton'
 import EmptyState from './EmptyState'
@@ -17,7 +18,7 @@ import { GroupsNavIcon } from './icons'
 // .bill-menu-*'s under a name that isn't bill-specific). Kept as its own
 // tiny component rather than inlined in the list below so open/close state
 // and the outside-click handling don't have to be threaded through a loop.
-function GroupRowMenu({ onLeave }) {
+function GroupRowMenu({ onLeave, disabled = false }) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef(null)
   useClickOutside(wrapRef, () => setOpen(false), open)
@@ -32,6 +33,7 @@ function GroupRowMenu({ onLeave }) {
           <button
             type="button"
             className="dropdown-item dropdown-item-warn"
+            disabled={disabled}
             onClick={() => {
               setOpen(false)
               onLeave()
@@ -53,6 +55,7 @@ function GroupRowMenu({ onLeave }) {
 // opening that group first, not a replacement for it.
 export default function SettingsGroupsSection() {
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   // Seeded straight from settingsGroupsCache when there's anything there —
   // either from a prefetch fired the instant the account chip was clicked
   // (see prefetchSettings.js/AppHeader.jsx) or a previous visit this
@@ -71,6 +74,10 @@ export default function SettingsGroupsSection() {
   }
 
   useEffect(() => {
+    if (!isOnline) {
+      if (groups === null) setGroups([])
+      return
+    }
     let cancelled = false
 
     async function load() {
@@ -89,9 +96,15 @@ export default function SettingsGroupsSection() {
     return () => {
       cancelled = true
     }
-  }, [user.id])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.id, isOnline])
 
   async function confirmLeave() {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      setPendingLeave(null)
+      return
+    }
     if (!pendingLeave || leaving) return
     setLeaving(true)
     setError(null)
@@ -160,7 +173,7 @@ export default function SettingsGroupsSection() {
                   {g.memberCount} {g.memberCount === 1 ? 'member' : 'members'}
                 </span>
               </span>
-              <GroupRowMenu onLeave={() => setPendingLeave(g)} />
+              <GroupRowMenu onLeave={() => setPendingLeave(g)} disabled={!isOnline} />
             </li>
           ))}
         </ul>

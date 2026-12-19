@@ -7,7 +7,7 @@ import { ArrowRightIcon } from './icons'
 // item is added the name field is ready for the next one. `onAdd(name,
 // unitPrice, quantity)` resolves to whether it was added. `nameRef` lets
 // the page's empty state move you to the name field.
-export default function AddItemForm({ nameRef, onAdd }) {
+export default function AddItemForm({ nameRef, onAdd, disabled = false }) {
   const [newItem, setNewItem] = useState({ name: '', price: '', quantity: '1' })
   const qtyRef = useRef(null)
 
@@ -28,7 +28,7 @@ export default function AddItemForm({ nameRef, onAdd }) {
 
   async function addItem(e) {
     e.preventDefault()
-    if (!newItem.name.trim() || !priceValid) return
+    if (disabled || !newItem.name.trim() || !priceValid) return
     const quantity = parseNumber(newItem.quantity) || 1
     const added = await onAdd(newItem.name.trim(), parsedPrice(), quantity)
     if (!added) return
@@ -56,10 +56,11 @@ export default function AddItemForm({ nameRef, onAdd }) {
     <form onSubmit={addItem} className="add-item-form">
       <input
         ref={nameRef}
-        placeholder="Item"
+        placeholder={disabled ? 'Reconnect to add items' : 'Item'}
         value={newItem.name}
         onChange={(e) => setNewItem((v) => ({ ...v, name: e.target.value }))}
         onKeyDown={handleNameKeyDown}
+        disabled={disabled}
       />
       <input
         placeholder="Price"
@@ -78,6 +79,7 @@ export default function AddItemForm({ nameRef, onAdd }) {
         pattern={AMOUNT_INPUT_PATTERN}
         value={newItem.price}
         onChange={(e) => setNewItem((v) => ({ ...v, price: e.target.value }))}
+        disabled={disabled}
       />
       <input
         ref={qtyRef}
@@ -86,6 +88,7 @@ export default function AddItemForm({ nameRef, onAdd }) {
         value={newItem.quantity}
         onChange={(e) => setNewItem((v) => ({ ...v, quantity: e.target.value }))}
         onKeyDown={handleQtyKeyDown}
+        disabled={disabled}
       />
       {/* Same fading arrow-submit button Create group/Add bill/New
           category use, not the plain "Add" text button this used to be
@@ -100,7 +103,7 @@ export default function AddItemForm({ nameRef, onAdd }) {
       <button
         type="submit"
         className="row-submit-btn"
-        disabled={!newItem.name.trim() || !priceValid}
+        disabled={disabled || !newItem.name.trim() || !priceValid}
         aria-label="Add item"
       >
         <ArrowRightIcon size={16} />
