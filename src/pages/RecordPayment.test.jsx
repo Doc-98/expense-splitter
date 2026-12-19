@@ -103,6 +103,23 @@ describe('RecordPayment — dropdowns layout', () => {
     expect(whoPaidAliceOption).toBeDisabled()
   })
 
+  it('keeps Submit disabled for zero or negative amounts', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<RecordPayment />)
+    await screen.findByRole('link', { name: 'Beach Trip' })
+
+    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
+    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-bob')
+
+    const amountInput = screen.getByPlaceholderText('0.00')
+    await user.type(amountInput, '0')
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+
+    await user.clear(amountInput)
+    await user.type(amountInput, '-5')
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+  })
+
   it('records the payment with the right ids and amount, then navigates back to the group', async () => {
     const user = userEvent.setup({ delay: null })
     render(<RecordPayment />)

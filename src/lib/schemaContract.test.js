@@ -134,7 +134,7 @@ describe('member/subscription hardening migration & schema.sql', () => {
       it('creates group_members(claim_token) partial index', () => {
         expect(sql).toMatch(
           new RegExp(
-            `create\\s+index\\s+${ifNotExists}\\w+\\s+on\\s+(?:public\\.)?group_members\\s*\\(\\s*claim_token\\s*\\)\\s+where\\s+claim_token\\s+is\\s+not\\s+null\\b`,
+            `create\\s+(?:unique\\s+)?index\\s+${ifNotExists}\\w+\\s+on\\s+(?:public\\.)?group_members\\s*\\(\\s*claim_token\\s*\\)\\s+where\\s+claim_token\\s+is\\s+not\\s+null\\b`,
             'i'
           )
         )
@@ -151,4 +151,93 @@ describe('member/subscription hardening migration & schema.sql', () => {
       expect(schemaRaw).not.toMatch(/(?<![0-9_])add_indexes\.sql\b/i)
     })
   })
+})
+
+describe('db hardening batch 1 migration & schema.sql', () => {
+  const batch1Path = path.join(ROOT, 'supabase', 'migrations', '20261218193500_db_hardening_batch_1.sql')
+  const migrationCode = stripSqlComments(fs.readFileSync(batch1Path, 'utf8'))
+  const schemaCode = stripSqlComments(fs.readFileSync(SCHEMA_PATH, 'utf8'))
+
+  it('scopes every CREATE POLICY in schema.sql explicitly to authenticated', () => {
+    const policies = [...schemaCode.matchAll(/create\s+policy\s+"([^"]+)"\s+on\s+([a-z_]+)[\s\S]*?;/gi)]
+    expect(policies.length).toBeGreaterThanOrEqual(26)
+    const unscoped = policies.filter((m) => !/\bto\s+authenticated\b/i.test(m[0])).map((m) => `${m[2]}:${m[1]}`)
+    expect(unscoped).toEqual([])
+  })
+
+  for (const [label, sql] of [
+    ['migration', migrationCode],
+    ['schema.sql', schemaCode],
+  ]) {
+    describe(`${label}: privileges, uniqueness, CHECKs, and FK ON DELETE rules`, () => {
+      it('revokes public table privileges from anon', () => {
+        expect(sql).toMatch(/revoke\s+all\s+on\s+all\s+tables\s+in\s+schema\s+public\s+from\s+anon\s*;/i)
+        expect(sql).toMatch(/alter\s+default\s+privileges\s+in\s+schema\s+public\s+revoke\s+all\s+on\s+tables\s+from\s+anon\s*;/i)
+      })
+
+      it('enforces unique personal group per user and unique guest claim tokens', () => {
+        expect(sql).toMatch(
+          /create\s+unique\s+index\s+(?:if\s+not\s+exists\s+)?groups_one_personal_per_user_idx\s+on\s+(?:public\.)?groups\s*\(\s*created_by\s*\)\s+where\s+is_personal/i
+        )
+        expect(sql).toMatch(
+          /create\s+unique\s+index\s+(?:if\s+not\s+exists\s+)?group_members_claim_token_idx\s+on\s+(?:public\.)?group_members\s*\(\s*claim_token\s*\)\s+where\s+claim_token\s+is\s+not\s+null/i
+        )
+        expect(sql).toMatch(
+          /create\s+index\s+(?:if\s+not\s+exists\s+)?groups_admin_id_idx\s+on\s+(?:public\.)?groups\s*\(\s*admin_id\s*\)/i
+        )
+      })
+
+      it('guards user-acting SECURITY DEFINER RPCs against null auth.uid() and locks claim rows FOR UPDATE', () => {
+        for (const fn of ['create_group', 'get_or_create_personal_group', 'join_group_by_code', 'claim_guest_profile']) {
+          const body = extractFunctionBody(sql, fn)
+          expect(body, `${fn} missing in ${label}`).not.toBeNull()
+          expect(body, `${fn} missing null auth.uid() guard`).toMatch(/if\s+\w+\s+is\s+null\s+then\s+raise\s+exception/i)
+        }
+        const claimBody = extractFunctionBody(sql, 'claim_guest_profile')
+        expect(claimBody).toMatch(/\bfor\s+update\b/i)
+        const personalBody = extractFunctionBody(sql, 'get_or_create_personal_group')
+        expect(personalBody).toMatch(/exception\s+when\s+unique_violation\s+then/i)
+      })
+
+      it('defines all core CHECK constraints without restricting negative item/bill_payer amounts', () => {
+        for (const name of [
+          'payments_amount_positive',
+          'payments_distinct_members',
+          'item_shares_shares_positive',
+          'recurring_bills_amount_positive',
+          'recurring_bills_day_of_month_valid',
+          'profiles_display_name_not_blank',
+          'groups_name_not_blank',
+          'categories_name_not_blank',
+          'group_members_display_name_not_blank',
+        ]) {
+          expect(sql, `${name} missing in ${label}`).toMatch(new RegExp(`\\b${name}\\b`, 'i'))
+        }
+        expect(sql).not.toMatch(/unit_price\s*>=\s*0|total_price\s*>=\s*0/i)
+        expect(sql).not.toMatch(/bill_payers_amount_positive/i)
+      })
+
+      it('uses ON DELETE NO ACTION on item_shares.member_id', () => {
+        expect(sql).not.toMatch(/member_id\s+uuid\s+not\s+null\s+references\s+(?:public\.)?group_members\s*\(\s*id\s*\)\s+on\s+delete\s+cascade/i)
+        expect(sql).toMatch(/on\s+delete\s+no\s+action/i)
+      })
+
+      it('uses IS DISTINCT FROM in every admin-gated RPC so NULL admin_id rejects non-admins', () => {
+        for (const fn of [
+          'remove_group_member',
+          'transfer_admin',
+          'delete_guest_permanently',
+          'delete_all_group_bills',
+          'delete_group',
+        ]) {
+          const body = extractFunctionBody(sql, fn)
+          expect(body, `${fn} missing in ${label}`).not.toBeNull()
+          expect(body, `${fn} uses <> against current_admin_id`).not.toMatch(/caller_participant_id\s*<>\s*current_admin_id/i)
+          expect(body, `${fn} missing IS DISTINCT FROM current_admin_id`).toMatch(
+            /caller_participant_id\s+is\s+distinct\s+from\s+current_admin_id/i
+          )
+        }
+      })
+    })
+  }
 })

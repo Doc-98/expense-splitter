@@ -145,6 +145,131 @@ expect "  ...running again, due date past today" "$out" "active=true overdue=fal
 expect "  ...paid by the new payer" "$out" "paidby=true"
 
 echo "== indexes"
-out=$(as_postgres "select string_agg(indexname, ',' order by indexname) from pg_indexes where indexname in ('bills_recurring_bill_id_idx','recurring_bills_category_id_idx','recurring_bills_paid_by_idx','recurring_bills_next_due_date_idx','group_members_claim_token_idx');")
-expect "all 5 indexes exist" "$out" "bills_recurring_bill_id_idx,group_members_claim_token_idx,recurring_bills_category_id_idx,recurring_bills_next_due_date_idx,recurring_bills_paid_by_idx"
+out=$(as_postgres "select string_agg(indexname, ',' order by indexname) from pg_indexes where indexname in ('bills_recurring_bill_id_idx','recurring_bills_category_id_idx','recurring_bills_paid_by_idx','recurring_bills_next_due_date_idx','group_members_claim_token_idx','groups_one_personal_per_user_idx','groups_admin_id_idx');")
+expect "all 7 audit/hardening indexes exist" "$out" "bills_recurring_bill_id_idx,group_members_claim_token_idx,groups_admin_id_idx,groups_one_personal_per_user_idx,recurring_bills_category_id_idx,recurring_bills_next_due_date_idx,recurring_bills_paid_by_idx"
+
+echo "== db hardening batch 1: RLS TO authenticated & anon lock-out"
+out=$(as_postgres "select 'unscoped=' || count(*) from pg_policies where schemaname = 'public' and roles <> array['authenticated']::name[];")
+expect "every public RLS policy targets authenticated only" "$out" "unscoped=0"
+
+out=$(as_postgres "set local role anon; savepoint s; select count(*) from public.groups; rollback to savepoint s;")
+expect "anon cannot read public.groups" "$out" "permission denied"
+
+out=$(as_postgres "set local role anon; savepoint s; select count(*) from public.bills; rollback to savepoint s;")
+expect "anon cannot read public.bills" "$out" "permission denied"
+
+echo "== db hardening batch 1: uniqueness & null auth.uid() guards"
+out=$(as_user $A "select 'g1=' || (public.get_or_create_personal_group()).id; select 'g2=' || (public.get_or_create_personal_group()).id;" "")
+g1=$(grep -oE 'g1=[0-9a-f-]+' <<<"$out" | cut -d= -f2)
+g2=$(grep -oE 'g2=[0-9a-f-]+' <<<"$out" | cut -d= -f2)
+if [ -n "$g1" ] && [ "$g1" = "$g2" ]; then pass=$((pass+1)); echo "PASS  get_or_create_personal_group is idempotent"; else fail=$((fail+1)); echo "FAIL  get_or_create_personal_group is idempotent"; echo "      got: $out"; fi
+
+out=$(as_postgres "insert into groups (name, created_by, is_personal) values ('Personal', '$A', true);
+savepoint s; insert into groups (name, created_by, is_personal) values ('Personal 2', '$A', true); rollback to savepoint s;")
+expect "second personal group for same user is rejected by unique index" "$out" "duplicate key value violates unique constraint"
+
+out=$(as_postgres "savepoint s; insert into group_members (group_id, display_name, claim_token) values ('$G', 'Dup Guest', '30000000-0000-0000-0000-000000000099'); rollback to savepoint s;")
+expect "duplicate guest claim_token is rejected by unique index" "$out" "duplicate key value violates unique constraint"
+
+out=$(as_postgres "savepoint s; select public.create_group('NoAuth'); rollback to savepoint s;")
+expect "create_group rejects null auth.uid()" "$out" "Not authenticated"
+
+out=$(as_postgres "savepoint s; select public.get_or_create_personal_group(); rollback to savepoint s;")
+expect "get_or_create_personal_group rejects null auth.uid()" "$out" "Not authenticated"
+
+out=$(as_postgres "savepoint s; select public.join_group_by_code('TRIPCODE'); rollback to savepoint s;")
+expect "join_group_by_code rejects null auth.uid()" "$out" "Not authenticated"
+
+out=$(as_postgres "savepoint s; select public.claim_guest_profile('30000000-0000-0000-0000-000000000099'); rollback to savepoint s;")
+expect "claim_guest_profile rejects null auth.uid()" "$out" "Not authenticated"
+
+out=$(as_postgres "insert into auth.users (id, email, aud, role, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000ff', 'blankmeta@test.local', 'authenticated', 'authenticated', '{\"display_name\":\"   \"}'::jsonb);
+select 'name=' || display_name from public.profiles where id = '00000000-0000-0000-0000-0000000000ff';")
+expect "handle_new_user falls back when display_name metadata is blank" "$out" "name=blankmeta"
+reject "  ...without an error" "$out" "ERROR"
+
+echo "== db hardening batch 1: CHECK constraints (preserving negative item/payer amounts)"
+out=$(as_postgres "savepoint s; insert into payments (group_id, from_member, to_member, amount) values ('$G', '$MA', '$MB', 0); rollback to savepoint s;")
+expect "payments rejects amount <= 0" "$out" "payments_amount_positive"
+
+out=$(as_postgres "savepoint s; insert into payments (group_id, from_member, to_member, amount) values ('$G', '$MA', '$MA', 10); rollback to savepoint s;")
+expect "payments rejects paying yourself" "$out" "payments_distinct_members"
+
+out=$(as_postgres "with b as (insert into bills (group_id, title, paid_by) values ('$G', 'Lunch', '$MA') returning id),
+i as (insert into items (bill_id, name, unit_price, quantity, total_price) select id, 'Pasta', 12, 1, 12 from b returning id)
+insert into item_shares (item_id, member_id, shares) select id, '$MA', 0 from i;")
+expect "item_shares rejects shares <= 0" "$out" "item_shares_shares_positive"
+
+out=$(as_postgres "savepoint s; insert into recurring_bills (group_id, title, amount, paid_by, split_member_ids, frequency, day_of_month, next_due_date) values ('$G', 'Zero', 0, '$MA', array['$MA']::uuid[], 'monthly', 1, current_date); rollback to savepoint s;")
+expect "recurring_bills rejects amount <= 0" "$out" "recurring_bills_amount_positive"
+
+out=$(as_postgres "savepoint s; insert into recurring_bills (group_id, title, amount, paid_by, split_member_ids, frequency, day_of_month, next_due_date) values ('$G', 'BadDay', 10, '$MA', array['$MA']::uuid[], 'monthly', 32, current_date); rollback to savepoint s;")
+expect "recurring_bills rejects day_of_month outside 1..31" "$out" "recurring_bills_day_of_month_valid"
+
+out=$(as_postgres "savepoint s; insert into groups (name) values ('   '); rollback to savepoint s;")
+expect "groups rejects blank name" "$out" "groups_name_not_blank"
+
+out=$(as_postgres "savepoint s; insert into categories (group_id, name) values ('$G', '   '); rollback to savepoint s;")
+expect "categories rejects blank name" "$out" "categories_name_not_blank"
+
+out=$(as_postgres "savepoint s; insert into group_members (group_id, display_name) values ('$G', '   '); rollback to savepoint s;")
+expect "group_members rejects blank guest display_name" "$out" "group_members_display_name_not_blank"
+
+out=$(as_postgres "with b as (insert into bills (group_id, title, paid_by) values ('$G', 'Refund receipt', null) returning id),
+i as (insert into items (bill_id, name, unit_price, quantity, total_price) select id, 'Discount', -5.50, 1, -5.50 from b returning id),
+bp as (insert into bill_payers (bill_id, member_id, amount) select id, '$MA', -5.50 from b returning bill_id)
+select 'ok=' || count(*) from i, bp;")
+expect "negative item prices and bill_payers amounts remain allowed" "$out" "ok=1"
+reject "  ...without an error" "$out" "ERROR"
+
+echo "== db hardening batch 1: FK ON DELETE hygiene"
+out=$(as_postgres "insert into bills (id, group_id, title, paid_by, created_by) values ('50000000-0000-0000-0000-000000000001', '$G', 'Audit bill', '$MA', '$D');
+insert into payments (id, group_id, from_member, to_member, amount, created_by) values ('50000000-0000-0000-0000-000000000002', '$G', '$MA', '$MB', 5, '$D');
+delete from auth.users where id = '$D';
+select 'bill_cb=' || coalesce(created_by::text, 'null') from bills where id = '50000000-0000-0000-0000-000000000001';
+select 'pay_cb=' || coalesce(created_by::text, 'null') from payments where id = '50000000-0000-0000-0000-000000000002';")
+expect "deleting a user who created bills/payments sets created_by to null" "$out" "bill_cb=null"
+expect "  ...and on payments too" "$out" "pay_cb=null"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(as_postgres "with b as (insert into bills (group_id, title, paid_by) values ('$G', 'Shared', '$MA') returning id),
+i as (insert into items (bill_id, name, unit_price, quantity, total_price) select id, 'Pizza', 20, 1, 20 from b returning id)
+insert into item_shares (item_id, member_id, shares) select id, '$GUEST', 1 from i;
+savepoint s; delete from group_members where id = '$GUEST'; rollback to savepoint s;")
+expect "deleting a member referenced by item_shares is blocked (no silent cascade)" "$out" "item_shares_member_id_fkey"
+
+out=$(as_user $A "insert into bills (id, group_id, title, paid_by) values ('60000000-0000-0000-0000-000000000001', '$G', 'Full bill', null);
+insert into items (id, bill_id, name, unit_price, quantity, total_price) values ('60000000-0000-0000-0000-000000000002', '60000000-0000-0000-0000-000000000001', 'Item', 10, 1, 10);
+insert into item_shares (item_id, member_id, shares) values ('60000000-0000-0000-0000-000000000002', '$MB', 1);
+insert into bill_payers (bill_id, member_id, amount) values ('60000000-0000-0000-0000-000000000001', '$MA', 6), ('60000000-0000-0000-0000-000000000001', '$MB', 4);
+insert into payments (group_id, from_member, to_member, amount) values ('$G', '$MB', '$MA', 5);
+insert into recurring_bills (group_id, title, amount, paid_by, split_member_ids, frequency, day_of_month, next_due_date) values ('$G', 'Sub', 10, '$MA', array['$MA','$MB']::uuid[], 'monthly', 1, current_date);
+select public.delete_group('$G');" "select 'groups_left=' || count(*) from groups where id = '$G';")
+expect "delete_group still cascades cleanly with NO ACTION on item_shares.member_id and bill_payers.member_id" "$out" "groups_left=0"
+reject "  ...without an error" "$out" "ERROR"
+
+echo "== db hardening batch 1: NULL admin_id rejects non-admins across admin RPCs"
+out=$(as_postgres "update groups set admin_id = null where id = '$G';
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \\g /dev/null
+savepoint s1; select public.delete_group('$G'); rollback to savepoint s1;
+savepoint s2; select public.delete_all_group_bills('$G', false); rollback to savepoint s2;
+savepoint s3; select public.transfer_admin('$G', '$MB'); rollback to savepoint s3;
+savepoint s4; select public.remove_group_member('$G', '$A', 'Trip', 0, '{}'::jsonb); rollback to savepoint s4;
+reset role;
+update group_members set active = false where id = '$GUEST';
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \\g /dev/null
+savepoint s5; select public.delete_guest_permanently('$GUEST'); rollback to savepoint s5;
+select public.remove_group_member('$G', '$B', 'Trip', 0, '{}'::jsonb);
+reset role;
+select 'group_still_here=' || count(*) from groups where id = '$G';
+select 'bob_left=' || (not active) from group_members where id = '$MB';")
+expect "NULL admin_id blocks delete_group" "$out" "Only the group admin can delete this group"
+expect "NULL admin_id blocks delete_all_group_bills" "$out" "Only the group admin can delete every bill in a group"
+expect "NULL admin_id blocks transfer_admin" "$out" "Only the current admin can transfer this role"
+expect "NULL admin_id blocks remove_group_member on others" "$out" "Only the group admin can remove other members"
+expect "NULL admin_id blocks delete_guest_permanently" "$out" "Only the group admin can permanently delete a guest"
+expect "  ...group survives and member can still leave themselves" "$out" "group_still_here=1"
+expect "  ...self-leave succeeded" "$out" "bob_left=t"
 

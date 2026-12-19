@@ -101,7 +101,7 @@ export default function RecordPayment() {
   async function submit(e) {
     e.preventDefault()
     const amt = parseNumber(amount)
-    if (!from || !to || from === to || !amt || submitting) return
+    if (!from || !to || from === to || !(amt > 0) || submitting) return
     setSubmitting(true)
     setError(null)
     const { error: paymentError } = await supabase.from('payments').insert({
@@ -119,7 +119,7 @@ export default function RecordPayment() {
     navigate(`/groups/${groupId}`)
   }
 
-  const canSubmit = from && to && from !== to && parseNumber(amount) && !submitting
+  const canSubmit = from && to && from !== to && parseNumber(amount) > 0 && !submitting
 
   return (
     <div className="page">

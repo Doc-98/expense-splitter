@@ -100,13 +100,37 @@ Product and architectural decisions live in pinned GitHub issue **[#77 — Decis
 
 ---
 
+## Database Hardening — Supabase & Postgres Audit
+
+Follow-up batches from reviewing `supabase/schema.sql`, migrations, app queries, and live Supabase advisors against `supabase` and `supabase-postgres-best-practices` (negative `items` prices and `bill_payers` amounts stay unconstrained so receipt discounts/refunds and multi-payer edge cases remain supported; HaveIBeenPwned leaked-password protection is skipped as a Pro-plan feature).
+
+### Batch 1 — Quick Hardening Wins (In Progress: `chore/db-hardening-batch-1`)
+- Scope every RLS policy explicitly with `TO authenticated` and revoke table DML privileges from `anon`.
+- Add `groups_one_personal_per_user_idx` (unique partial index) + race-safe handling in `get_or_create_personal_group()`, replace `group_members_claim_token_idx` with a `UNIQUE` partial index, add `FOR UPDATE` in `claim_guest_profile()`, and add explicit `auth.uid() is null` guards in user-acting `SECURITY DEFINER` RPCs.
+- Add core `CHECK` constraints (`payments.amount > 0`, `payments.from_member <> to_member`, `item_shares.shares > 0`, `recurring_bills.amount > 0`, `recurring_bills.day_of_month between 1 and 31`, non-blank names where required).
+- Fix FK `ON DELETE` rules (`created_by` FKs and `groups.admin_id` → `ON DELETE SET NULL`; `item_shares.member_id` → `ON DELETE NO ACTION` while keeping `item_shares.item_id` `ON DELETE CASCADE`, plus an index on `groups(admin_id)`).
+
+### Batch 2 — Structural Integrity & Atomic RPCs (Next Hardening Pass)
+- Enforce same-group FK integrity (`UNIQUE (group_id, id)` + composite FKs on `bills`, `payments`, `recurring_bills`) and block `group_id` mutation.
+- Move guest `claim_token` generation into a server RPC (dropping `claim_token` from direct `UPDATE` grants) and widen new `groups.invite_code` entropy.
+- Wrap multi-step writes (`set_bill_payers` in `BillView.jsx`, `delete_recurring_bill`) in atomic Postgres RPCs.
+- Move internal `SECURITY DEFINER` helpers (`is_group_member`, `generate_due_recurring_bills`, `recurring_next_due`, `guard_member_active_change`, `handle_new_user`) into a non-exposed `private` schema.
+- Add deterministic `.order('id')` to `fetchAllRows()` call sites and pin `@supabase/supabase-js`.
+
+### Later (At Scale)
+- Replace unfiltered Realtime subscriptions on `items` / `item_shares` with group-scoped Broadcast or denormalized `group_id`.
+- Batch Splitwise imports into chunked RPCs if large imports become common.
+
+---
+
 ## Wave Order & Work Division
 
 *(Agreed wave order — [#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411); do not brief or start any wave until the owner gives the go-ahead.)*
 
 | Wave | Track A | Track B | Hot-file / ordering notes |
 |---|---|---|---|
-| **Now (in flight)** | `chore/agy-setup-and-optimizations` (PR #76) | `fix/audit-bugfixes`, `perf/engineering-hardening`, `fix/import-error-surfacing` | Finish reviews & merge to `master` before Wave 1 |
+| **Now (in flight)** | `chore/db-hardening-batch-1` — Database Hardening Batch 1 | — | PRs #76, #78, #79, #80, #81 merged to `master`; land Batch 1 (and cross-review) before Wave 1 touches `supabase/schema.sql` |
 | **Wave 1** | **Section 4a** — Stats in Postgres (with SQL vs JS parity tests) | **Section 1** — Quick UX polish & navigation hygiene | Zero file overlap (`supabase/` + stats RPCs vs header/Settings/InstallPrompt) |
 | **Wave 2** | **Section 2** — Read-only offline mode (IndexedDB, after 4a lands) | **Section 3** — Unequal item shares (`designer` mockups → UI, no migration) | Section 2 strictly after 4a; Section 3 touches `BillView`/`ItemRow`/`BuyerPicker` only |
 | **Wave 3** | **Section 4b** — Shared group budgets (RLS + admin toggle) | **Section 6** — Per-group currency + user account/device time zones | Coordinate `supabase/schema.sql` migrations sequentially via `#74` |
+| **Hardening follow-up** | **Database Hardening Batch 2** — composite FKs, atomic RPCs, `private` schema helpers | — | Can slot between waves via `#74` (`supabase/schema.sql`) |

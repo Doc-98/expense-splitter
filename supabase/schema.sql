@@ -28,7 +28,7 @@ create extension if not exists pgcrypto;
 -- ---------------------------------------------------------------------------
 create table profiles (
   id uuid primary key references auth.users(id) on delete cascade,
-  display_name text not null,
+  display_name text not null constraint profiles_display_name_not_blank check (char_length(btrim(display_name)) > 0),
   created_at timestamptz not null default now(),
   -- One of AVATAR_ICONS' ids (src/components/avatarIcons.jsx), e.g.
   -- 'bomb' — this account's default avatar across every group; null means
@@ -48,7 +48,11 @@ begin
   insert into public.profiles (id, display_name)
   values (
     new.id,
-    coalesce(new.raw_user_meta_data->>'display_name', split_part(new.email, '@', 1))
+    coalesce(
+      nullif(btrim(new.raw_user_meta_data->>'display_name'), ''),
+      nullif(btrim(split_part(new.email, '@', 1)), ''),
+      'Member'
+    )
   );
   return new;
 end;
@@ -64,9 +68,9 @@ create trigger on_auth_user_created
 -- ---------------------------------------------------------------------------
 create table groups (
   id uuid primary key default gen_random_uuid(),
-  name text not null,
+  name text not null constraint groups_name_not_blank check (char_length(btrim(name)) > 0),
   invite_code text unique not null default substr(replace(gen_random_uuid()::text, '-', ''), 1, 8),
-  created_by uuid references auth.users(id),
+  created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
   -- One per account, auto-created the first time someone opens the
   -- "Personal" tab (see get_or_create_personal_group() below) — a
@@ -109,10 +113,10 @@ create table group_members (
   id uuid primary key default gen_random_uuid(),
   group_id uuid not null references groups(id) on delete cascade,
   user_id uuid references auth.users(id) on delete cascade,
-  display_name text,
+  display_name text constraint group_members_display_name_not_blank check (display_name is null or char_length(btrim(display_name)) > 0),
   active boolean not null default true,
   claim_token uuid,
-  created_by uuid references auth.users(id),
+  created_by uuid references auth.users(id) on delete set null,
   joined_at timestamptz not null default now(),
   -- Per-group override of the account's default_avatar_icon (profiles,
   -- above), settable from Group Settings > General — null means "use my
@@ -136,7 +140,7 @@ create table group_members (
 -- themselves. See remove_group_member() and transfer_admin() below for how
 -- that's enforced, and how the role automatically passes to the
 -- longest-standing remaining member if the admin leaves.
-alter table groups add column admin_id uuid references group_members(id);
+alter table groups add column admin_id uuid references group_members(id) on delete set null;
 
 -- ---------------------------------------------------------------------------
 -- categories: a small, per-group list of spending categories (Groceries,
@@ -149,7 +153,7 @@ alter table groups add column admin_id uuid references group_members(id);
 create table categories (
   id uuid primary key default gen_random_uuid(),
   group_id uuid not null references groups(id) on delete cascade,
-  name text not null,
+  name text not null constraint categories_name_not_blank check (char_length(btrim(name)) > 0),
   color text,
   created_at timestamptz not null default now()
 );
@@ -180,15 +184,15 @@ create table recurring_bills (
   group_id uuid not null references groups(id) on delete cascade,
   title text not null,
   note text,
-  amount numeric(10,2) not null,
+  amount numeric(10,2) not null constraint recurring_bills_amount_positive check (amount > 0),
   category_id uuid references categories(id) on delete set null,
   paid_by uuid references group_members(id),
   split_member_ids uuid[],
   frequency text not null check (frequency in ('weekly', 'monthly', 'yearly')),
-  day_of_month integer,
+  day_of_month integer constraint recurring_bills_day_of_month_valid check (day_of_month is null or (day_of_month >= 1 and day_of_month <= 31)),
   next_due_date date not null,
   active boolean not null default true,
-  created_by uuid references auth.users(id),
+  created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now()
 );
 
@@ -214,7 +218,7 @@ create table bills (
   default_buyer_ids uuid[],
   category_id uuid references categories(id) on delete set null,
   recurring_bill_id uuid references recurring_bills(id) on delete set null,
-  created_by uuid references auth.users(id),
+  created_by uuid references auth.users(id) on delete set null,
   settled boolean not null default false,
   created_at timestamptz not null default now()
 );
@@ -244,8 +248,8 @@ create table items (
 -- ---------------------------------------------------------------------------
 create table item_shares (
   item_id uuid not null references items(id) on delete cascade,
-  member_id uuid not null references group_members(id) on delete cascade,
-  shares numeric(10,2) not null default 1,
+  member_id uuid not null references group_members(id) on delete no action,
+  shares numeric(10,2) not null default 1 constraint item_shares_shares_positive check (shares > 0),
   primary key (item_id, member_id)
 );
 
@@ -278,9 +282,10 @@ create table payments (
   group_id uuid not null references groups(id) on delete cascade,
   from_member uuid not null references group_members(id),
   to_member uuid not null references group_members(id),
-  amount numeric(10,2) not null,
-  created_by uuid references auth.users(id),
-  created_at timestamptz not null default now()
+  amount numeric(10,2) not null constraint payments_amount_positive check (amount > 0),
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  constraint payments_distinct_members check (from_member <> to_member)
 );
 
 -- ---------------------------------------------------------------------------
@@ -437,13 +442,17 @@ create index bills_category_id_idx on bills (category_id);
 create index items_category_id_idx on items (category_id);
 -- Subscriptions: a template's occurrences (counting or deleting them with
 -- it), the hourly job's "what's due" scan, and deleting a category or a
--- member a template points at. Plus opening a guest's claim link. See
--- 20261218170500_audit_bugfixes_and_indexes.sql.
+-- member a template points at. Plus unique guest claim links, one personal
+-- space per account, and groups.admin_id lookups. See
+-- 20261218170500_audit_bugfixes_and_indexes.sql and
+-- 20261218193500_db_hardening_batch_1.sql.
 create index bills_recurring_bill_id_idx on bills (recurring_bill_id) where recurring_bill_id is not null;
 create index recurring_bills_category_id_idx on recurring_bills (category_id) where category_id is not null;
 create index recurring_bills_paid_by_idx on recurring_bills (paid_by);
 create index recurring_bills_next_due_date_idx on recurring_bills (next_due_date) where active;
-create index group_members_claim_token_idx on group_members (claim_token) where claim_token is not null;
+create unique index group_members_claim_token_idx on group_members (claim_token) where claim_token is not null;
+create unique index groups_one_personal_per_user_idx on groups (created_by) where is_personal and created_by is not null;
+create index groups_admin_id_idx on groups (admin_id) where admin_id is not null;
 
 -- ============================================================================
 -- Row Level Security — every table is locked to "active [real-account]
@@ -497,7 +506,7 @@ $$;
 -- a removed person's name still resolves on old bills for the people who
 -- remain in the group.
 create policy "profiles are visible to groupmates" on profiles
-  for select using (
+  for select to authenticated using (
     id = (select auth.uid())
     or exists (
       select 1 from group_members gm1
@@ -507,13 +516,13 @@ create policy "profiles are visible to groupmates" on profiles
   );
 
 create policy "users can update their own profile" on profiles
-  for update using (id = (select auth.uid())) with check (id = (select auth.uid()));
+  for update to authenticated using (id = (select auth.uid())) with check (id = (select auth.uid()));
 
 -- groups: only visible to active members. Joining a new group happens
 -- through the join_group_by_code() function below (so the invite_code
 -- doesn't need to be publicly selectable).
 create policy "members can view their groups" on groups
-  for select using (
+  for select to authenticated using (
     exists (
       select 1 from group_members gm
       where gm.group_id = groups.id and gm.user_id = (select auth.uid()) and gm.active = true
@@ -527,7 +536,7 @@ create policy "members can view their groups" on groups
 -- UPDATE to `name` (admin_id, invite_code, is_personal only change through
 -- the admin-checked functions below).
 create policy "members can rename their group" on groups
-  for update using (public.is_group_member(id)) with check (public.is_group_member(id));
+  for update to authenticated using (public.is_group_member(id)) with check (public.is_group_member(id));
 
 -- group_members: see membership rows for groups you're (still) an active
 -- member of, or your own row regardless (so a removed person can still see
@@ -538,7 +547,7 @@ create policy "members can rename their group" on groups
 -- themselves, which would skip the invite code for any group whose id they
 -- knew.
 create policy "members can view group rosters" on group_members
-  for select using (
+  for select to authenticated using (
     user_id = (select auth.uid())
     or public.is_group_member(group_id)
   );
@@ -546,7 +555,7 @@ create policy "members can view group rosters" on group_members
 -- A guest row is never self-inserted (a guest never authenticates at all)
 -- — an active member adds one on the group's behalf instead.
 create policy "members can add guests to their group" on group_members
-  for insert with check (
+  for insert to authenticated with check (
     user_id is null
     and display_name is not null
     and public.is_group_member(group_id)
@@ -562,7 +571,7 @@ create policy "members can add guests to their group" on group_members
 -- every permissive policy on every row (see
 -- 20261018085615_member_update_policy_category_indexes.sql).
 create policy "members can update guests and their own membership" on group_members
-  for update
+  for update to authenticated
   using (
     public.is_group_member(group_id)
     and (user_id is null or user_id = (select auth.uid()))
@@ -604,13 +613,13 @@ create trigger guard_member_active_change
 -- is shared group configuration, not the "only the admin can remove a
 -- person" concern that real-member removal is specifically about.
 create policy "members can manage categories" on categories
-  for all using (public.is_group_member(group_id));
+  for all to authenticated using (public.is_group_member(group_id));
 
 -- recurring_bills: same reasoning as categories — shared group
 -- configuration any active member can set up or adjust, not a
 -- removing-a-person concern.
 create policy "members can manage recurring bills" on recurring_bills
-  for all using (public.is_group_member(group_id));
+  for all to authenticated using (public.is_group_member(group_id));
 
 -- bank_import_drafts: same single group-membership check as recurring
 -- bills — no separate "view" vs "manage" split needed, since unlike bills
@@ -618,7 +627,7 @@ create policy "members can manage recurring bills" on recurring_bills
 -- draft's own creator is necessarily the same active member reading and
 -- writing it.
 create policy "members can manage bank import drafts" on bank_import_drafts
-  for all using (public.is_group_member(group_id));
+  for all to authenticated using (public.is_group_member(group_id));
 
 -- bills / items / item_shares: gated on *active* group membership, walking
 -- the chain down. Untouched by guests existing — these checks are about
@@ -630,13 +639,13 @@ create policy "members can manage bank import drafts" on bank_import_drafts
 -- row-heavy, most-queried table in the app, so a query returning many
 -- bills for one group benefits from this the most, not least.
 create policy "members can view bills" on bills
-  for select using (public.is_group_member(bills.group_id));
+  for select to authenticated using (public.is_group_member(bills.group_id));
 create policy "members can create bills" on bills
-  for insert with check (public.is_group_member(bills.group_id));
+  for insert to authenticated with check (public.is_group_member(bills.group_id));
 create policy "members can update bills" on bills
-  for update using (public.is_group_member(bills.group_id));
+  for update to authenticated using (public.is_group_member(bills.group_id));
 create policy "members can delete bills" on bills
-  for delete using (public.is_group_member(bills.group_id));
+  for delete to authenticated using (public.is_group_member(bills.group_id));
 
 -- One "manage" (for all) policy each — it covers reads too, so there's no
 -- separate "view" policy evaluating the identical check a second time.
@@ -652,17 +661,17 @@ create policy "members can delete bills" on bills
 -- timeout); this version measures ~340ms for the exact same result set.
 -- Semantics are identical either way — same active-membership check.
 create policy "members can manage items" on items
-  for all using (
+  for all to authenticated using (
     public.is_group_member((select b.group_id from bills b where b.id = items.bill_id))
   );
 
 create policy "members can manage item shares" on item_shares
-  for all using (
+  for all to authenticated using (
     public.is_group_member((select b.group_id from items i join bills b on b.id = i.bill_id where i.id = item_shares.item_id))
   );
 
 create policy "members can manage bill payers" on bill_payers
-  for all using (
+  for all to authenticated using (
     public.is_group_member((select b.group_id from bills b where b.id = bill_payers.bill_id))
   );
 
@@ -670,13 +679,13 @@ create policy "members can manage bill payers" on bill_payers
 -- group — including ones involving a guest, since is_group_member() checks
 -- the *viewer*, never who the payment is between.
 create policy "members can view payments" on payments
-  for select using (public.is_group_member(group_id));
+  for select to authenticated using (public.is_group_member(group_id));
 
 create policy "members can record payments" on payments
-  for insert with check (public.is_group_member(group_id));
+  for insert to authenticated with check (public.is_group_member(group_id));
 
 create policy "members can delete payments" on payments
-  for delete using (public.is_group_member(group_id));
+  for delete to authenticated using (public.is_group_member(group_id));
 
 -- departure_snapshots: strictly personal — only ever visible to and
 -- editable by the person it belongs to. Writing a new snapshot happens
@@ -684,10 +693,10 @@ create policy "members can delete payments" on payments
 -- else needs to write it on their behalf); the "mark settled" toggle is a
 -- plain update the owner does themselves.
 create policy "users can view their own departure snapshots" on departure_snapshots
-  for select using (user_id = (select auth.uid()));
+  for select to authenticated using (user_id = (select auth.uid()));
 
 create policy "users can update their own departure snapshots" on departure_snapshots
-  for update using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+  for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 -- spending_thresholds: strictly personal, same as departure_snapshots —
 -- nobody but the owner ever reads or writes their own budget figures, and
@@ -695,16 +704,16 @@ create policy "users can update their own departure snapshots" on departure_snap
 -- behalf" case, so this is a plain full set of CRUD policies rather than
 -- select+update only.
 create policy "users can view their own thresholds" on spending_thresholds
-  for select using (user_id = (select auth.uid()));
+  for select to authenticated using (user_id = (select auth.uid()));
 
 create policy "users can add their own thresholds" on spending_thresholds
-  for insert with check (user_id = (select auth.uid()));
+  for insert to authenticated with check (user_id = (select auth.uid()));
 
 create policy "users can update their own thresholds" on spending_thresholds
-  for update using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+  for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 create policy "users can delete their own thresholds" on spending_thresholds
-  for delete using (user_id = (select auth.uid()));
+  for delete to authenticated using (user_id = (select auth.uid()));
 
 -- ============================================================================
 -- remove_group_member: deactivates a *real account's* membership AND writes
@@ -765,7 +774,7 @@ begin
 
   select admin_id into current_admin_id from groups where id = target_group_id;
 
-  if caller_participant_id <> target_participant_id and caller_participant_id <> current_admin_id then
+  if caller_participant_id <> target_participant_id and caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the group admin can remove other members';
   end if;
 
@@ -821,7 +830,7 @@ begin
 
   select admin_id into current_admin_id from groups where id = target_group_id;
 
-  if caller_participant_id is null or caller_participant_id <> current_admin_id then
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the current admin can transfer this role';
   end if;
 
@@ -945,7 +954,7 @@ begin
 
   select admin_id into current_admin_id from groups where id = target_group_id;
 
-  if caller_participant_id is null or caller_participant_id <> current_admin_id then
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the group admin can permanently delete a guest';
   end if;
 
@@ -1006,7 +1015,7 @@ begin
 
   select admin_id into current_admin_id from groups where id = target_group_id;
 
-  if caller_participant_id is null or caller_participant_id <> current_admin_id then
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the group admin can delete every bill in a group';
   end if;
 
@@ -1052,7 +1061,7 @@ begin
   select admin_id, is_personal into current_admin_id, target_is_personal
     from groups where id = target_group_id;
 
-  if caller_participant_id is null or caller_participant_id <> current_admin_id then
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the group admin can delete this group';
   end if;
 
@@ -1060,6 +1069,12 @@ begin
     raise exception 'Your personal space can''t be deleted this way';
   end if;
 
+  -- Clear member-referencing tables first so cascading group_members cannot
+  -- fail against 2-hop non-cascading FKs (item_shares.member_id,
+  -- bill_payers.member_id) or 1-hop member FKs.
+  delete from bills where group_id = target_group_id;
+  delete from payments where group_id = target_group_id;
+  delete from recurring_bills where group_id = target_group_id;
   delete from groups where id = target_group_id;
 end;
 $$;
@@ -1082,11 +1097,16 @@ security definer
 set search_path = public
 as $$
 declare
+  uid uuid := auth.uid();
   g groups;
   new_member_id uuid;
 begin
-  insert into groups (name, created_by) values (name, auth.uid()) returning * into g;
-  insert into group_members (group_id, user_id) values (g.id, auth.uid()) returning id into new_member_id;
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  insert into groups (name, created_by) values (name, uid) returning * into g;
+  insert into group_members (group_id, user_id) values (g.id, uid) returning id into new_member_id;
   update groups set admin_id = new_member_id where id = g.id;
   g.admin_id := new_member_id;
 
@@ -1109,10 +1129,9 @@ $$;
 -- setup step — idempotent, so the common case (already have one) is just a
 -- lookup. Mirrors create_group() above almost exactly (same starter
 -- categories, same admin bookkeeping), just scoped to is_personal = true and
--- keyed off the caller's account instead of a chosen name. Only ever
--- returns/creates a group where the caller is the (sole, active) member,
--- so there's no ambiguity even though "one per account" isn't a hard
--- database constraint.
+-- keyed off the caller's account instead of a chosen name. Backed by
+-- groups_one_personal_per_user_idx so concurrent first-opens never create
+-- duplicates.
 -- ============================================================================
 create function public.get_or_create_personal_group()
 returns groups
@@ -1121,14 +1140,19 @@ security definer
 set search_path = public
 as $$
 declare
+  uid uuid := auth.uid();
   g groups;
   new_member_id uuid;
 begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
   select gr.* into g
   from groups gr
   join group_members gm on gm.group_id = gr.id
   where gr.is_personal = true
-    and gm.user_id = auth.uid()
+    and gm.user_id = uid
     and gm.active = true
   limit 1;
 
@@ -1136,8 +1160,27 @@ begin
     return g;
   end if;
 
-  insert into groups (name, created_by, is_personal) values ('Personal', auth.uid(), true) returning * into g;
-  insert into group_members (group_id, user_id) values (g.id, auth.uid()) returning id into new_member_id;
+  begin
+    insert into groups (name, created_by, is_personal)
+    values ('Personal', uid, true)
+    returning * into g;
+  exception when unique_violation then
+    select gr.* into g
+    from groups gr
+    where gr.is_personal = true
+      and gr.created_by = uid
+    limit 1;
+
+    if g.id is not null then
+      insert into group_members (group_id, user_id, active)
+      values (g.id, uid, true)
+      on conflict (group_id, user_id) do update set active = true;
+      return g;
+    end if;
+    raise;
+  end;
+
+  insert into group_members (group_id, user_id) values (g.id, uid) returning id into new_member_id;
   update groups set admin_id = new_member_id where id = g.id;
   g.admin_id := new_member_id;
 
@@ -1168,9 +1211,14 @@ security definer
 set search_path = public
 as $$
 declare
+  uid uuid := auth.uid();
   g groups;
   participant_id uuid;
 begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
   select * into g from groups where invite_code = invite;
 
   if g.id is null then
@@ -1186,7 +1234,7 @@ begin
   end if;
 
   insert into group_members (group_id, user_id, active)
-  values (g.id, auth.uid(), true)
+  values (g.id, uid, true)
   on conflict (group_id, user_id) do update set active = true
   returning id into participant_id;
 
@@ -1241,10 +1289,18 @@ security definer
 set search_path = public
 as $$
 declare
+  uid uuid := auth.uid();
   target_member group_members;
   g groups;
 begin
-  select * into target_member from group_members where claim_token = token and user_id is null;
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  select * into target_member
+  from group_members
+  where claim_token = token and user_id is null
+  for update;
 
   if target_member.id is null then
     raise exception 'That claim link is invalid or has already been used.';
@@ -1252,13 +1308,13 @@ begin
 
   if exists (
     select 1 from group_members
-    where group_id = target_member.group_id and user_id = auth.uid()
+    where group_id = target_member.group_id and user_id = uid
   ) then
     raise exception 'You are already a member of this group.';
   end if;
 
   update group_members
-  set user_id = auth.uid(), display_name = null, claim_token = null, active = true
+  set user_id = uid, display_name = null, claim_token = null, active = true
   where id = target_member.id;
 
   select * into g from groups where id = target_member.group_id;
@@ -1581,6 +1637,9 @@ $$;
 
 alter default privileges in schema public revoke execute on functions from public;
 alter default privileges in schema public revoke execute on functions from anon;
+
+revoke all on all tables in schema public from anon;
+alter default privileges in schema public revoke all on tables from anon;
 
 revoke update on groups from anon, authenticated;
 grant update (name) on groups to authenticated;
