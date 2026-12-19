@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spesa — Section 3: Unequal Item Shares (3 Design Variants)</title>
+  <style>
+    /* Exact tokens from src/styles/tokens.css (AAA contrast in both themes) */
+    :root {
+      --bg: #FAF9F6;
+      --surface: #FFFFFF;
+      --surface-tint: #EDF3F0;
+      --ink: #1F2A24;
+      --ink-soft: #434E49;
+      --border: #AEBBB3;
+      --border-strong: #8F8463;
+      --accent: #2A6253;
+      --accent-dark: #225448;
+      --accent-light: #DCEDE6;
+      --negative: #961916;
+      --warn: #7B3702;
+      --warn-light: #F5E3DB;
+      --on-accent: #FFFFFF;
+      --on-warn: #FFFFFF;
+      --category-1: #534195;
+      --category-2: #C77510;
+      --font-display: 'Fraunces', Georgia, serif;
+      --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+      --space-xs: 6px;
+      --space-sm: 10px;
+      --space-md: 16px;
+      --space-lg: 24px;
+      --radius-xs: 4px;
+      --radius-sm: 8px;
+      --radius-md: 10px;
+      --radius: 12px;
+      --radius-xl: 20px;
+      --radius-pill: 999px;
+      --text-xs: 0.75rem;
+      --text-sm: 0.8125rem;
+      --text-md: 0.875rem;
+      --text-base: 0.9375rem;
+      --text-lg: 1rem;
+      --text-xl: 1.125rem;
+      --text-3xl: 1.375rem;
+      --shadow-tab: 0 1px 2px rgba(0, 0, 0, 0.08);
+      --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.08);
+      --scrim: rgba(0, 0, 0, 0.5);
+    }
+    [data-theme="dark"] {
+      --bg: #111C17;
+      --surface: #16231D;
+      --surface-tint: #18261F;
+      --ink: #EDEAE2;
+      --ink-soft: #ADBDB4;
+      --border: #435149;
+      --border-strong: #5A7E6C;
+      --accent: #4BB093;
+      --accent-dark: #8FDCC4;
+      --accent-light: #1B3129;
+      --negative: #FFA093;
+      --warn: #EBAB87;
+      --warn-light: #2F2019;
+      --on-accent: #0B1310;
+      --on-warn: #0B1310;
+      --category-1: #725EC2;
+      --category-2: #D47C10;
+      --shadow-tab: 0 1px 2px rgba(0, 0, 0, 0.5);
+      --shadow-popover: 0 6px 20px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: var(--text-base);
+      line-height: 1.45;
+    }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .muted { color: var(--ink-soft); font-size: var(--text-md); }
+
+    /* Toolbar */
+    .canvas-bar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: var(--space-sm) var(--space-md);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-sm);
+    }
+    .canvas-title {
+      font-family: var(--font-display);
+      font-size: var(--text-xl);
+      font-weight: 600;
+      margin: 0;
+    }
+    .canvas-controls { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+
+    /* Tabs / Buttons (44px touch targets) */
+    .tab-row {
+      display: inline-flex;
+      background: var(--surface-tint);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 3px;
+      gap: 3px;
+    }
+    .tab {
+      min-height: 38px;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-soft);
+      font: 500 var(--text-md)/1.2 var(--font-body);
+      cursor: pointer;
+    }
+    .tab.active {
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      border-color: var(--border);
+      box-shadow: var(--shadow-tab);
+    }
+    .btn-primary, .btn-secondary, .btn-link {
+      min-height: 44px;
+      border-radius: var(--radius);
+      font: 600 var(--text-base)/1.2 var(--font-body);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 0 var(--space-md);
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: var(--on-accent);
+      border: 1px solid var(--accent);
+    }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-secondary {
+      background: var(--accent-light);
+      color: var(--accent-dark);
+      border: 1px solid var(--accent);
+    }
+    .btn-link {
+      background: none;
+      border: none;
+      padding: 0 var(--space-xs);
+      color: var(--accent-dark);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      font-weight: 500;
+    }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Main grid */
+    .canvas {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: var(--space-lg) var(--space-md) 64px;
+      display: grid;
+      gap: var(--space-lg);
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      align-items: start;
+    }
+    .canvas.viewport-phone { grid-template-columns: repeat(auto-fit, minmax(390px, 390px)); justify-content: center; }
+    .canvas.viewport-desktop { grid-template-columns: 1fr; max-width: 680px; }
+
+    .variant-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: var(--space-md);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-md);
+    }
+    .variant-head h2 {
+      font-family: var(--font-display);
+      font-size: var(--text-xl);
+      font-weight: 600;
+      margin: 0 0 4px;
+    }
+    .variant-meta {
+      display: grid;
+      gap: 4px;
+      font-size: var(--text-sm);
+      color: var(--ink-soft);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--space-sm);
+    }
+
+    /* Spesa receipt & ItemRow primitives */
+    .receipt-tape {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: var(--space-sm);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-xs);
+    }
+    .item-row {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-tint);
+      overflow: hidden;
+    }
+    .item-row-head {
+      width: 100%;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      gap: var(--space-xs);
+      padding: var(--space-sm) var(--space-sm);
+      background: transparent;
+      border: none;
+      color: var(--ink);
+      text-align: left;
+      font: 500 var(--text-md)/1.3 var(--font-body);
+    }
+    .item-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .item-subline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--text-xs); color: var(--ink-soft); }
+    .cat-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+    .custom-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--accent);
+      background: var(--accent-light);
+      color: var(--accent-dark);
+      font-size: var(--text-xs);
+      font-weight: 600;
+    }
+    .item-dots { flex: 1; border-bottom: 1px dotted var(--border); min-width: 12px; }
+    .item-price { font-weight: 600; font-size: var(--text-md); }
+    .item-body {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: var(--space-sm);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-sm);
+    }
+    .item-body-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-sm);
+      flex-wrap: wrap;
+    }
+    .item-body-label { font-size: var(--text-sm); color: var(--ink-soft); }
+
+    /* Avatars (36px + 8px gap = 44px pitch) */
+    .avatar-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font: 600 var(--text-sm)/1 var(--font-body);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      position: relative;
+    }
+    .avatar::after { content: ''; position: absolute; inset: -4px; }
+    .avatar.active {
+      background: var(--accent);
+      color: var(--on-accent);
+      border-color: var(--accent);
+    }
+
+    /* Split amount inputs */
+    .money-input {
+      width: 96px;
+      min-height: 44px;
+      padding: 6px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--ink);
+      font: 500 var(--text-lg)/1.2 var(--font-mono);
+      text-align: right;
+    }
+    .split-list { display: flex; flex-direction: column; gap: var(--space-xs); }
+    .split-person-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-sm);
+      padding: 4px var(--space-xs);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-tint);
+    }
+    .split-person-id { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--text-md); font-weight: 500; }
+
+    /* Live remainder status */
+    .remainder {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-sm);
+      padding: var(--space-xs) var(--space-sm);
+      border-radius: var(--radius-sm);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-tint);
+      color: var(--ink);
+    }
+    .remainder.ok {
+      border-color: var(--accent);
+      background: var(--accent-light);
+      color: var(--accent-dark);
+    }
+    .remainder.err {
+      border-color: var(--warn);
+      background: var(--warn-light);
+      color: var(--warn);
+    }
+    .scale-note {
+      font-size: var(--text-xs);
+      color: var(--ink);
+      background: var(--surface-tint);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: var(--space-xs) var(--space-sm);
+    }
+
+    /* Variant B simulated sheet */
+    .sheet-preview {
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-xl) var(--radius-xl) var(--radius) var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-popover);
+      padding: var(--space-md);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-sm);
+    }
+    .sheet-title { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; margin: 0; }
+
+    /* Variant C chips grid */
+    .chip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-xs); }
+    .person-chip {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-tint);
+      padding: var(--space-xs) var(--space-sm);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-xs);
+    }
+    .person-chip .money-input { width: 78px; }
+
+    /* Recap & One-item card */
+    .recap-box {
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--space-sm);
+      white-space: pre-wrap;
+      color: var(--ink);
+    }
+    .amount-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: var(--space-md);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-sm);
+    }
+    .amount-headline { font-size: var(--text-3xl); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header class="canvas-bar">
+    <h1 class="canvas-title">Section 3 · Unequal Item Shares — 3 Design Variants</h1>
+    <div class="canvas-controls">
+      <div class="tab-row" role="group" aria-label="Theme">
+        <button type="button" class="tab active" id="theme-light">Light</button>
+        <button type="button" class="tab" id="theme-dark">Dark</button>
+      </div>
+      <div class="tab-row" role="group" aria-label="Viewport width">
+        <button type="button" class="tab active" id="vp-all">Side-by-side</button>
+        <button type="button" class="tab" id="vp-phone">Phone (390px)</button>
+        <button type="button" class="tab" id="vp-desktop">Desktop column</button>
+      </div>
+      <button type="button" class="btn-secondary" id="demo-price-btn">Simulate price edit: €20 → €25</button>
+    </div>
+  </header>
+
+  <main class="canvas" id="canvas">
+    <!-- VARIANT A -->
+    <section class="variant-card" aria-labelledby="va-title">
+      <div class="variant-head">
+        <h2 id="va-title">Variant A — Inline Amount Drawer</h2>
+        <p class="muted" style="margin:0">Segmented <strong>Equal | Exact</strong> toggle inside <code>ItemRow</code> &amp; <code>SimpleBillAmount</code> expands exact amount rows right beneath the avatars.</p>
+      </div>
+      <div class="variant-meta">
+        <span><strong>Good at:</strong> Zero modal jump; edits right beside item price; reuses <code>.tab-row</code>.</span>
+        <span><strong>Watch out:</strong> Expands vertical height inside an item row when splitting across 5+ people.</span>
+      </div>
+
+      <div class="receipt-tape">
+        <!-- Collapsed preview -->
+        <div class="item-row">
+          <div class="item-row-head">
+            <span class="item-row-main">
+              <span>House Wine</span>
+              <span class="item-subline">
+                <span><span class="cat-dot" style="background:var(--category-2)"></span>Eating out</span>
+                <span class="custom-badge">Custom split</span>
+              </span>
+            </span>
+            <span class="item-dots"></span>
+            <span class="item-price mono" data-total-label>€20.00</span>
+          </div>
+        </div>
+
+        <!-- Expanded preview -->
+        <div class="item-row">
+          <div class="item-row-head">
+            <span class="item-row-main">
+              <span>Shared Platter (expanded)</span>
+              <span class="item-subline"><span><span class="cat-dot" style="background:var(--category-2)"></span>Eating out</span></span>
+            </span>
+            <span class="item-dots"></span>
+            <span class="item-price mono" data-total-label>€20.00</span>
+          </div>
+          <div class="item-body">
+            <div class="item-body-row">
+              <span class="item-body-label">Split with</span>
+              <div class="tab-row" role="group" aria-label="Split mode">
+                <button type="button" class="tab">Equal</button>
+                <button type="button" class="tab active">Exact</button>
+              </div>
+            </div>
+            <div class="avatar-row" aria-label="Quick toggle members">
+              <button type="button" class="avatar active" title="Alice">A</button>
+              <button type="button" class="avatar active" title="Bob">B</button>
+              <button type="button" class="avatar" title="Clara">C</button>
+            </div>
+            <div class="split-list">
+              <div class="split-person-row">
+                <span class="split-person-id"><span class="avatar active" style="width:28px;height:28px">A</span> Alice</span>
+                <input class="money-input" type="text" inputmode="decimal" value="12.00" data-var="a" data-person="alice" aria-label="Alice share" />
+              </div>
+              <div class="split-person-row">
+                <span class="split-person-id"><span class="avatar active" style="width:28px;height:28px">B</span> Bob</span>
+                <input class="money-input" type="text" inputmode="decimal" value="8.00" data-var="a" data-person="bob" aria-label="Bob share" />
+              </div>
+            </div>
+            <div class="remainder ok" data-rem="a">
+              <span data-rem-text="a">✓ Matches €20.00</span>
+              <button type="button" class="btn-primary" data-save="a">Save split</button>
+            </div>
+            <div class="scale-note" data-scale-note style="display:none"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="recap-box" data-recap>Shared Platter — €20.00 (Alice €12.00, Bob €8.00)</div>
+    </section>
+
+    <!-- VARIANT B -->
+    <section class="variant-card" aria-labelledby="vb-title">
+      <div class="variant-head">
+        <h2 id="vb-title">Variant B — Bottom Sheet (like MultiPayerModal)</h2>
+        <p class="muted" style="margin:0"><code>ItemRow</code> stays compact with a <strong>Custom split…</strong> button that opens a dedicated bottom sheet mirroring <code>MultiPayerModal</code>.</p>
+      </div>
+      <div class="variant-meta">
+        <span><strong>Good at:</strong> Scales cleanly to 8+ group members on 390px phones; familiar pattern.</span>
+        <span><strong>Watch out:</strong> One extra tap to open/save when customizing several items in a row.</span>
+      </div>
+
+      <div class="receipt-tape">
+        <div class="item-row">
+          <div class="item-row-head">
+            <span class="item-row-main">
+              <span>Shared Platter</span>
+              <span class="item-subline">
+                <span><span class="cat-dot" style="background:var(--category-2)"></span>Eating out</span>
+                <span class="custom-badge">Alice €12 · Bob €8</span>
+              </span>
+            </span>
+            <span class="item-dots"></span>
+            <span class="item-price mono" data-total-label>€20.00</span>
+          </div>
+          <div class="item-body">
+            <div class="item-body-row">
+              <span class="item-body-label">Split with</span>
+              <div class="avatar-row">
+                <button type="button" class="avatar active">A</button>
+                <button type="button" class="avatar active">B</button>
+                <button type="button" class="avatar">C</button>
+              </div>
+            </div>
+            <div class="item-body-row">
+              <span class="muted" data-summary-b>Custom: Alice €12.00 · Bob €8.00</span>
+              <button type="button" class="btn-link">Custom split…</button>
+            </div>
+            <div class="scale-note" data-scale-note style="display:none"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom sheet preview -->
+      <div class="sheet-preview" role="region" aria-label="Custom split sheet preview">
+        <div class="item-body-row">
+          <h3 class="sheet-title">Custom split · Shared Platter</h3>
+          <span class="mono item-price" data-total-label>€20.00</span>
+        </div>
+        <div class="split-list">
+          <div class="split-person-row">
+            <span class="split-person-id"><input type="checkbox" checked aria-label="Include Alice" /> Alice</span>
+            <input class="money-input" type="text" inputmode="decimal" value="12.00" data-var="b" data-person="alice" aria-label="Alice amount" />
+          </div>
+          <div class="split-person-row">
+            <span class="split-person-id"><input type="checkbox" checked aria-label="Include Bob" /> Bob</span>
+            <input class="money-input" type="text" inputmode="decimal" value="8.00" data-var="b" data-person="bob" aria-label="Bob amount" />
+          </div>
+          <div class="split-person-row">
+            <span class="split-person-id"><input type="checkbox" aria-label="Include Clara" /> Clara</span>
+            <input class="money-input" type="text" inputmode="decimal" value="" placeholder="0.00" data-var="b" data-person="clara" aria-label="Clara amount" />
+          </div>
+        </div>
+        <div class="remainder ok" data-rem="b">
+          <span data-rem-text="b">✓ Matches €20.00</span>
+          <button type="button" class="btn-link" data-equal="b">Split equally</button>
+        </div>
+        <div style="display:flex;gap:var(--space-sm);justify-content:flex-end">
+          <button type="button" class="btn-secondary">Cancel</button>
+          <button type="button" class="btn-primary" data-save="b">Save split</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VARIANT C -->
+    <section class="variant-card" aria-labelledby="vc-title">
+      <div class="variant-head">
+        <h2 id="vc-title">Variant C — Compact Person Chips Under Avatars</h2>
+        <p class="muted" style="margin:0">One-item bill &amp; <code>ItemRow</code> keep avatars on top and show a wrapping grid of compact <strong>[Avatar] Name [€]</strong> chips below with one-tap remainder fill.</p>
+      </div>
+      <div class="variant-meta">
+        <span><strong>Good at:</strong> Fastest for 2–3 people (couples/roommates); visually links each amount to its avatar.</span>
+        <span><strong>Watch out:</strong> Tighter horizontal budget on 360px phones with long names or 4+ people.</span>
+      </div>
+
+      <!-- One-item SimpleBillAmount preview -->
+      <div class="amount-card">
+        <span class="item-body-label">One-item bill · Amount</span>
+        <span class="amount-headline mono" data-total-label>€20.00</span>
+        <div class="item-body-row">
+          <span class="item-body-label">Split with</span>
+          <button type="button" class="btn-link">Reset to equal</button>
+        </div>
+        <div class="avatar-row">
+          <button type="button" class="avatar active">A</button>
+          <button type="button" class="avatar active">B</button>
+          <button type="button" class="avatar">C</button>
+        </div>
+        <div class="chip-grid">
+          <div class="person-chip">
+            <span class="split-person-id"><span class="avatar active" style="width:26px;height:26px">A</span> Alice</span>
+            <input class="money-input" type="text" inputmode="decimal" value="12.00" data-var="c" data-person="alice" aria-label="Alice chip amount" />
+          </div>
+          <div class="person-chip">
+            <span class="split-person-id"><span class="avatar active" style="width:26px;height:26px">B</span> Bob</span>
+            <input class="money-input" type="text" inputmode="decimal" value="8.00" data-var="c" data-person="bob" aria-label="Bob chip amount" />
+          </div>
+        </div>
+        <div class="remainder ok" data-rem="c">
+          <span data-rem-text="c">✓ Matches €20.00</span>
+          <button type="button" class="btn-primary" data-save="c">Save</button>
+        </div>
+        <div class="scale-note" data-scale-note style="display:none"></div>
+      </div>
+
+      <div class="recap-box" data-recap>Shared Platter — €20.00 (Alice €12.00, Bob €8.00)</div>
+    </section>
+  </main>
+
+  <script>
+    let targetTotal = 20.0
+    const fmt = (n) => '€' + Number(n).toFixed(2)
+
+    function recompute(variant) {
+      const inputs = Array.from(document.querySelectorAll(`input[data-var="${variant}"]`))
+      const sum = inputs.reduce((acc, el) => {
+        const v = parseFloat(String(el.value).replace(',', '.'))
+        return acc + (Number.isFinite(v) && v > 0 ? Math.round(v * 100) : 0)
+      }, 0)
+      const targetCents = Math.round(targetTotal * 100)
+      const rem = targetCents - sum
+      const box = document.querySelector(`[data-rem="${variant}"]`)
+      const text = document.querySelector(`[data-rem-text="${variant}"]`)
+      const save = document.querySelector(`[data-save="${variant}"]`)
+      box.classList.remove('ok', 'err')
+      if (rem === 0 && sum > 0) {
+        box.classList.add('ok')
+        text.textContent = `✓ Matches ${fmt(targetTotal)}`
+        save.disabled = false
+      } else if (rem > 0) {
+        text.textContent = `${fmt(rem / 100)} left to assign`
+        save.disabled = true
+      } else {
+        box.classList.add('err')
+        text.textContent = `⚠ ${fmt(-rem / 100)} over`
+        save.disabled = true
+      }
+    }
+
+    document.querySelectorAll('input[data-var]').forEach((el) => {
+      el.addEventListener('input', () => recompute(el.dataset.var))
+    })
+
+    document.getElementById('theme-light').onclick = () => {
+      document.documentElement.removeAttribute('data-theme')
+      document.getElementById('theme-light').classList.add('active')
+      document.getElementById('theme-dark').classList.remove('active')
+    }
+    document.getElementById('theme-dark').onclick = () => {
+      document.documentElement.setAttribute('data-theme', 'dark')
+      document.getElementById('theme-dark').classList.add('active')
+      document.getElementById('theme-light').classList.remove('active')
+    }
+
+    const canvas = document.getElementById('canvas')
+    const vpBtns = ['vp-all', 'vp-phone', 'vp-desktop']
+    vpBtns.forEach((id) => {
+      document.getElementById(id).onclick = () => {
+        canvas.classList.remove('viewport-phone', 'viewport-desktop')
+        if (id === 'vp-phone') canvas.classList.add('viewport-phone')
+        if (id === 'vp-desktop') canvas.classList.add('viewport-desktop')
+        vpBtns.forEach((b) => document.getElementById(b).classList.toggle('active', b === id))
+      }
+    })
+
+    document.getElementById('demo-price-btn').onclick = (e) => {
+      const scaled = targetTotal === 20
+      targetTotal = scaled ? 25 : 20
+      const alice = scaled ? 15 : 12
+      const bob = scaled ? 10 : 8
+      e.target.textContent = scaled ? 'Reset price: €25 → €20' : 'Simulate price edit: €20 → €25'
+      document.querySelectorAll('[data-total-label]').forEach((el) => (el.textContent = fmt(targetTotal)))
+      document.querySelectorAll('input[data-person="alice"]').forEach((el) => (el.value = alice.toFixed(2)))
+      document.querySelectorAll('input[data-person="bob"]').forEach((el) => (el.value = bob.toFixed(2)))
+      document.querySelectorAll('[data-scale-note]').forEach((el) => {
+        el.style.display = scaled ? 'block' : 'none'
+        el.textContent = `Custom split adjusted proportionally to ${fmt(targetTotal)} (Alice ${fmt(alice)} · Bob ${fmt(bob)}).`
+      })
+      document.querySelectorAll('[data-recap]').forEach((el) => {
+        el.textContent = `Shared Platter — ${fmt(targetTotal)} (Alice ${fmt(alice)}, Bob ${fmt(bob)})`
+      })
+      const sumB = document.querySelector('[data-summary-b]')
+      if (sumB) sumB.textContent = `Custom: Alice ${fmt(alice)} · Bob ${fmt(bob)}`
+      ;['a', 'b', 'c'].forEach(recompute)
+    }
+  </script>
+</body>
+</html>
