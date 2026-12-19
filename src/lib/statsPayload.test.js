@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   accountStatsForRange,
+  dailyMapFromAccountPayload,
+  dailyMapFromGroupPayload,
   dayInRange,
   groupStatsForRange,
   makeSpendForRangeFromPayload,
   overallBalance,
+  restrictAccountPayloadToGroup,
 } from './statsPayload'
 
 // The brief's worked example (B5), hand-built as the RPCs return it for
@@ -470,5 +473,52 @@ describe('makeSpendForRangeFromPayload', () => {
   it('returns an empty object for a null or empty payload', () => {
     expect(makeSpendForRangeFromPayload(null)(ALL)).toEqual({})
     expect(makeSpendForRangeFromPayload({ groups: [], categories: [], days: [], departed: [] })(FEB)).toEqual({})
+  })
+})
+
+describe('dailyMapFromGroupPayload', () => {
+  it('turns each day into euros with its categories by id', () => {
+    expect(dailyMapFromGroupPayload(GROUP_PAYLOAD)).toEqual({
+      '2026-02-01': { total: 45, categories: { groceries: 9, household: 6, uncategorized: 30 } },
+      '2026-02-10': { total: 0, categories: {} },
+      '2026-03-01': { total: 900, categories: { rent: 900 } },
+    })
+  })
+
+  it('is empty for a null or empty payload', () => {
+    expect(dailyMapFromGroupPayload(null)).toEqual({})
+    expect(dailyMapFromGroupPayload({ days: [] })).toEqual({})
+  })
+})
+
+describe('dailyMapFromAccountPayload', () => {
+  it('sums my share over live groups per day and adds departed days', () => {
+    const daily = dailyMapFromAccountPayload(ACCOUNT_PAYLOAD)
+    expect(daily['2026-02-01']).toEqual({ total: 15.33, categories: { groceries: 5.33, uncategorized: 10 } })
+    expect(daily['2026-03-01']).toEqual({ total: 450, categories: { rent: 450 } })
+    expect(daily['2026-02-03']).toEqual({ total: 6.25, categories: { groceries: 6.25 } })
+    expect(daily['2026-01-15']).toEqual({ total: 4, categories: {} })
+  })
+
+  it('can be limited to one live group, leaving departed groups out', () => {
+    const daily = dailyMapFromAccountPayload(ACCOUNT_PAYLOAD, { groupId: 'me' })
+    expect(daily).toEqual({ '2026-02-01': { total: 2.5, categories: { groceries: 2.5 } } })
+  })
+
+  it('is empty for a null payload', () => {
+    expect(dailyMapFromAccountPayload(null)).toEqual({})
+    expect(dailyMapFromAccountPayload(null, { groupId: 'x' })).toEqual({})
+  })
+})
+
+describe('restrictAccountPayloadToGroup', () => {
+  it("keeps only that group's live days and drops departed groups", () => {
+    const here = restrictAccountPayloadToGroup(ACCOUNT_PAYLOAD, 'flat')
+    expect(here.departed).toEqual([])
+    expect(here.days.every((d) => d.group_id === 'flat')).toBe(true)
+    expect(makeSpendForRangeFromPayload(here)(FEB)).toEqual({
+      groceries: { name: 'Groceries', amount: 2.83 },
+      uncategorized: { name: 'Uncategorized', amount: 10 },
+    })
   })
 })

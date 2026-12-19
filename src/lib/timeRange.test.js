@@ -4,11 +4,7 @@ import {
   getPeriodRange,
   getMultiMonthRange,
   getStatsWindowStart,
-  isViewCovered,
   filterByDateRange,
-  sumDailyInRange,
-  sumCategoryDailyInRange,
-  monthlyFromDaily,
 } from './timeRange'
 
 const d = (y, m, day = 1, h = 0) => new Date(y, m - 1, day, h)
@@ -109,26 +105,6 @@ describe('getStatsWindowStart', () => {
   })
 })
 
-describe('isViewCovered', () => {
-  const windowStart = d(2025, 1, 1)
-
-  it('all is never covered', () => {
-    expect(isViewCovered('all', 0, windowStart)).toBe(false)
-  })
-
-  it('requires the previous period to be inside the window too', () => {
-    expect(isViewCovered('month', -13, windowStart)).toBe(true) // Feb 2025, prev Jan 2025
-    expect(isViewCovered('month', -14, windowStart)).toBe(false) // Jan 2025, prev Dec 2024
-    expect(isViewCovered('year', 0, windowStart)).toBe(true)
-    expect(isViewCovered('year', -1, windowStart)).toBe(false)
-  })
-
-  it('weeks are covered up to the window start', () => {
-    expect(isViewCovered('week', 0, windowStart)).toBe(true)
-    expect(isViewCovered('week', -70, windowStart)).toBe(false)
-  })
-})
-
 describe('filterByDateRange', () => {
   const bills = [
     { id: 'in-start', created_at: d(2026, 3, 1).toISOString() },
@@ -167,53 +143,3 @@ describe('filterByDateRange', () => {
   })
 })
 
-describe('sumDailyInRange', () => {
-  const daily = {
-    '2026-02-28': { paid: 5, consumed: 1 },
-    '2026-03-01': { paid: 10.1, consumed: 4 },
-    '2026-03-31': { paid: 0.2, consumed: 2 },
-    '2026-04-01': { paid: 100, consumed: 100 },
-  }
-
-  it('includes the start day and excludes the end day', () => {
-    expect(sumDailyInRange(daily, d(2026, 3, 1), d(2026, 4, 1))).toEqual({ paid: 10.3, consumed: 6 })
-  })
-
-  it('sums everything without bounds and tolerates missing data', () => {
-    expect(sumDailyInRange(daily, null, null)).toEqual({ paid: 115.3, consumed: 107 })
-    expect(sumDailyInRange(undefined, null, null)).toEqual({ paid: 0, consumed: 0 })
-  })
-})
-
-describe('sumCategoryDailyInRange', () => {
-  const daily = {
-    '2026-03-01': { categories: { 'Eating out': 10, ' groceries ': 5 } },
-    '2026-03-02': { categories: { 'eating out': 2.5 } },
-    '2026-04-01': { categories: { 'Eating out': 99 } },
-    '2026-03-03': {},
-  }
-
-  it('merges names case-insensitively keeping the first trimmed name, within range', () => {
-    expect(sumCategoryDailyInRange(daily, d(2026, 3, 1), d(2026, 4, 1))).toEqual({
-      'eating out': { name: 'Eating out', amount: 12.5 },
-      groceries: { name: 'groceries', amount: 5 },
-    })
-  })
-
-  it('returns an empty object for no data', () => {
-    expect(sumCategoryDailyInRange(null, null, null)).toEqual({})
-  })
-})
-
-describe('monthlyFromDaily', () => {
-  it('sums paid per YYYY-MM', () => {
-    expect(
-      monthlyFromDaily({
-        '2026-01-31': { paid: 1 },
-        '2026-01-01': { paid: 2 },
-        '2026-02-01': { paid: 4 },
-      })
-    ).toEqual({ '2026-01': 3, '2026-02': 4 })
-    expect(monthlyFromDaily(undefined)).toEqual({})
-  })
-})

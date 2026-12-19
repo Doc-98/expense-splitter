@@ -1,5 +1,3 @@
-import { computeMyCategorySpend, mergeCategorySpend } from './categoryStats'
-import { filterByDateRange, sumCategoryDailyInRange } from './timeRange'
 import { budgetComparisonRange, monthlyToDisplayAmount } from './budgetPeriod'
 
 // The budget maths both stats pages share: Your Stats' Budgets section
@@ -16,26 +14,6 @@ export const BUDGET_TRACK_RECORD_PERIODS = 6
 // How far back the Budgets section can step: a year of either, which stays
 // inside the history Your Stats loads first (this year and last year).
 export const BUDGET_HISTORY_MAX_STEPS = { week: 52, month: 12 }
-
-// A function from a date range to your spend per category name in it
-// ({ [lowercased name]: { name, amount } }, as computeMyCategorySpend
-// returns), over the bills/items/shares given plus any departure snapshots.
-export function makeSpendForRange({ bills, items, itemShares, myParticipantIds, categoryNameById, snapshots = [] }) {
-  return function spendForRange({ start, end }) {
-    const inRange = filterByDateRange(bills, items, itemShares, start, end)
-    const live = computeMyCategorySpend({
-      bills: inRange.bills,
-      items: inRange.items,
-      itemShares: inRange.itemShares,
-      myParticipantIds,
-      categoryNameById,
-    })
-    return snapshots.reduce(
-      (acc, s) => mergeCategorySpend(acc, sumCategoryDailyInRange(s.daily_totals, start, end)),
-      live
-    )
-  }
-}
 
 const keyOf = (threshold) => threshold.category_name.trim().toLowerCase()
 

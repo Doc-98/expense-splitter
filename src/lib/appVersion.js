@@ -16,6 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'A bill no longer disappears behind "No bills match these filters" once its total grows past what the amount filter saw when the page loaded',
-  'Amount fields check what you type again (browsers had quietly stopped): only numbers, decimal separators and + - * / ( ) are accepted',
+  'Graphs and a group\'s budgets now load in one step, like the stats pages, instead of downloading every bill first',
+  'Your Graphs lists categories from groups you\'ve left too, and shows "Uncategorized" with a capital U',
 ]

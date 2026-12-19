@@ -123,8 +123,8 @@ export default function GroupStats() {
   // from whatever this group's stats looked like last time this page was
   // open (if anything), then always fetch fresh anyway — a revisit is
   // never worse than today's plain reload, just sometimes faster to first
-  // paint. See statsPayloadCache.js/lruCache.js for why this is a plain
-  // in-memory, session-only cache rather than anything persisted. Depends
+  // paint. See statsPayloadCache.js/lruCache.js: an in-memory LRU
+  // mirrored to sessionStorage, so it survives a refresh but not the tab. Depends
   // only on [groupId, timeZone, load] so this fires once per group visit.
   useEffect(() => {
     const cached = groupStatsPayloadCache.get(statsCacheKey(groupId, timeZone))

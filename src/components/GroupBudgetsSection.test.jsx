@@ -2,78 +2,65 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import GroupBudgetsSection from './GroupBudgetsSection'
 import { CurrencyProvider } from '../context/CurrencyProvider'
+import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
+import { deviceTimeZone } from '../lib/statsApi'
 
-const { mockFrom, mockFetchThresholds, mockFetchBillsForGroups } = vi.hoisted(() => ({
-  mockFrom: vi.fn(),
+const { mockRpc, mockFetchThresholds, mockFetchCategories } = vi.hoisted(() => ({
+  mockRpc: vi.fn(),
   mockFetchThresholds: vi.fn(),
-  mockFetchBillsForGroups: vi.fn(),
+  mockFetchCategories: vi.fn(),
 }))
 
-vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom } }))
+vi.mock('../supabaseClient', () => ({ supabase: { rpc: mockRpc } }))
 vi.mock('../lib/thresholds', () => ({ fetchThresholds: mockFetchThresholds }))
-vi.mock('../lib/groupViewSnapshot', () => ({ fetchBillsForGroups: mockFetchBillsForGroups }))
+vi.mock('../lib/categories', () => ({ fetchCategories: mockFetchCategories }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-me' } }) }))
 
-// I'm in two groups (as a different member in each); both have a
-// Groceries tag, only the beach trip has Going out.
-const MEMBERSHIPS = [
-  { id: 'me-beach', group_id: 'beach' },
-  { id: 'me-flat', group_id: 'flat' },
-]
-const CATEGORIES = [
-  { id: 'beach-food', name: 'Groceries', color: '#534195', group_id: 'beach' },
-  { id: 'beach-fun', name: 'Going out', color: '#c77510', group_id: 'beach' },
-  { id: 'flat-food', name: 'groceries', color: '#534195', group_id: 'flat' },
+// I'm in two groups; both have a Groceries tag, only the beach trip has
+// Going out. get_account_stats returns my own share per (day, group) in cents.
+const BEACH_CATEGORIES = [
+  { id: 'beach-food', name: 'Groceries', color: '#534195' },
+  { id: 'beach-fun', name: 'Going out', color: '#c77510' },
 ]
 
-function bill(id, groupId, date, price, categoryId, sharers) {
+function makePayload(extra = {}) {
   return {
-    id,
-    group_id: groupId,
-    title: id,
-    created_at: new Date(`${date}T12:00:00`).toISOString(),
-    paid_by: sharers[0],
-    category_id: categoryId,
-    items: [
-      {
-        id: `${id}-item`,
-        total_price: price,
-        category_id: null,
-        item_shares: sharers.map((member_id) => ({ member_id, shares: 1 })),
-      },
+    version: 1,
+    time_zone: 'UTC',
+    groups: [
+      { id: 'beach', name: 'Beach', is_personal: false, member_id: 'me-beach', balance: 0 },
+      { id: 'flat', name: 'Flat', is_personal: false, member_id: 'me-flat', balance: 0 },
     ],
-    bill_payers: [],
+    categories: [
+      { key: 'going out', name: 'Going out', color: '#c77510' },
+      { key: 'groceries', name: 'Groceries', color: '#534195' },
+    ],
+    days: [
+      { day: '2026-10-03', group_id: 'beach', paid: 6000, consumed: 3000, categories: { groceries: 3000 } }, // my half: 30
+      { day: '2026-10-10', group_id: 'flat', paid: 9000, consumed: 9000, categories: { groceries: 9000 } }, // 90
+      { day: '2026-09-20', group_id: 'beach', paid: 5000, consumed: 5000, categories: { groceries: 5000 } }, // last month
+    ],
+    departed: [],
+    ...extra,
   }
 }
 
-let snapshots
-function chain(result) {
-  const query = {
-    select: () => query,
-    eq: () => query,
-    in: () => query,
-    then: (resolve, reject) => Promise.resolve(result).then(resolve, reject),
-  }
-  return query
-}
+let payload
+const statsCalls = () => mockRpc.mock.calls.filter(([fn]) => fn === 'get_account_stats')
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 9, 15, 12)) // Thursday 15 October 2026
-  snapshots = []
-  mockFrom.mockReset().mockImplementation((table) => {
-    if (table === 'group_members') return chain({ data: MEMBERSHIPS, error: null })
-    if (table === 'departure_snapshots') return chain({ data: snapshots, error: null })
-    if (table === 'categories') return chain({ data: CATEGORIES, error: null })
-    throw new Error(`unexpected table: ${table}`)
+  accountStatsPayloadCache.clear()
+  payload = makePayload()
+  mockRpc.mockReset().mockImplementation(async (fn) => {
+    if (fn !== 'get_account_stats') throw new Error(`unexpected rpc: ${fn}`)
+    return { data: payload, error: null }
   })
+  mockFetchCategories.mockReset().mockResolvedValue(BEACH_CATEGORIES)
   mockFetchThresholds.mockReset().mockResolvedValue([
     { category_name: 'Groceries', amount: 100 },
     { category_name: 'Transport', amount: 50 }, // no such tag in this group
-  ])
-  mockFetchBillsForGroups.mockReset().mockResolvedValue([
-    bill('beach-shop', 'beach', '2026-10-03', '60.00', 'beach-food', ['me-beach', 'friend']), // my half: 30
-    bill('flat-shop', 'flat', '2026-10-10', '90.00', 'flat-food', ['me-flat']), // 90
   ])
 })
 afterEach(() => vi.useRealTimers())
@@ -95,17 +82,96 @@ describe('GroupBudgetsSection', () => {
     expect(screen.getByText(/120/)).toBeInTheDocument()
     expect(screen.getByText(/30.* in this group/)).toBeInTheDocument()
     expect(screen.queryByText('Transport')).not.toBeInTheDocument()
-    // Only this month of bills is asked for.
-    expect(mockFetchBillsForGroups.mock.calls[0][1]).toEqual(['beach', 'flat'])
-    expect(mockFetchBillsForGroups.mock.calls[0][2].since).toEqual(new Date(2026, 9, 1))
+    // One payload call, never the bill lists.
+    expect(mockRpc.mock.calls.map(([fn]) => fn)).toEqual(['get_account_stats'])
+    expect(mockFetchCategories).toHaveBeenCalledWith('beach')
   })
 
   it('counts groups you have left too', async () => {
-    snapshots = [
-      { group_id: 'old', daily_totals: { '2026-10-05': { paid: 5, consumed: 5, categories: { Groceries: 5 } } } },
-    ]
+    payload = makePayload({
+      departed: [
+        {
+          snapshot_id: 's',
+          group_id: 'old',
+          group_name: 'Old',
+          balance: 0,
+          balance_settled: true,
+          days: [{ day: '2026-10-05', paid: 500, consumed: 500, categories: { groceries: 500 } }],
+        },
+      ],
+    })
     renderSection()
     expect(await screen.findByText(/125/)).toBeInTheDocument()
+    expect(screen.getByText(/30.* in this group/)).toBeInTheDocument()
+  })
+
+  it('paints from the payload Your Stats cached, then refreshes it', async () => {
+    accountStatsPayloadCache.set(statsCacheKey('user-me', deviceTimeZone()), {
+      payload: makePayload({ days: [{ day: '2026-10-03', group_id: 'beach', paid: 0, consumed: 1000, categories: { groceries: 1000 } }] }),
+      thresholds: [],
+    })
+    let release
+    mockRpc.mockImplementation(() => new Promise((resolve) => (release = () => resolve({ data: payload, error: null }))))
+    renderSection()
+    expect(await screen.findByText(/10\.00/, { selector: '.stats-bar-amount' })).toBeInTheDocument()
+    await vi.waitFor(() => expect(release).toBeDefined())
+    release()
+    expect(await screen.findByText(/30.* in this group/)).toBeInTheDocument()
+    expect(screen.getByText(/120/)).toBeInTheDocument()
+    expect(statsCalls()).toHaveLength(1)
+    // The shared entry keeps the thresholds Your Stats also reads.
+    expect(accountStatsPayloadCache.get(statsCacheKey('user-me', deviceTimeZone())).thresholds).toHaveLength(2)
+  })
+
+  it('keeps the budgets on screen when a refresh fails after a cached paint', async () => {
+    accountStatsPayloadCache.set(statsCacheKey('user-me', deviceTimeZone()), { payload: makePayload(), thresholds: [] })
+    mockRpc.mockImplementation(async () => ({ data: null, error: { message: 'boom' } }))
+    renderSection()
+    expect(await screen.findByText('Your budgets')).toBeInTheDocument()
+    await vi.waitFor(() => expect(statsCalls()).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.getByText('Your budgets')).toBeInTheDocument()
+    expect(screen.queryByText(/Couldn.t load your budgets/)).not.toBeInTheDocument()
+  })
+
+  it('clears the error once a later load succeeds', async () => {
+    mockRpc.mockImplementationOnce(async () => ({ data: null, error: { message: 'boom' } }))
+    const { rerender } = renderSection()
+    expect(await screen.findByText(/Couldn.t load your budgets/)).toBeInTheDocument()
+    rerender(
+      <CurrencyProvider>
+        <GroupBudgetsSection groupId="flat" budgetPeriod="month" />
+      </CurrencyProvider>
+    )
+    expect(await screen.findByText('Your budgets')).toBeInTheDocument()
+    expect(screen.queryByText(/Couldn.t load your budgets/)).not.toBeInTheDocument()
+  })
+
+  it('recomputes for a new budget period without another request', async () => {
+    const { rerender } = renderSection()
+    expect(await screen.findByText(/this month\b/)).toBeInTheDocument()
+    rerender(
+      <CurrencyProvider>
+        <GroupBudgetsSection groupId="beach" budgetPeriod="week" />
+      </CurrencyProvider>
+    )
+    expect(await screen.findByText(/this week/)).toBeInTheDocument()
+    expect(statsCalls()).toHaveLength(1)
+    expect(mockFetchThresholds).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows nothing when you are not in this group', async () => {
+    payload = makePayload({ groups: [{ id: 'flat', name: 'Flat', is_personal: false, member_id: 'me-flat', balance: 0 }] })
+    const { container } = renderSection()
+    await vi.waitFor(() => expect(statsCalls()).toHaveLength(1))
+    await vi.waitFor(() => expect(mockFetchCategories).toHaveBeenCalled())
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('shows a load error', async () => {
+    mockRpc.mockImplementation(async () => ({ data: null, error: { message: 'boom' } }))
+    renderSection()
+    expect(await screen.findByText(/Couldn.t load your budgets/)).toBeInTheDocument()
   })
 
   it('shows nothing, and loads nothing more, without any budgets', async () => {
@@ -114,6 +180,7 @@ describe('GroupBudgetsSection', () => {
     await vi.waitFor(() => expect(mockFetchThresholds).toHaveBeenCalled())
     await Promise.resolve()
     expect(container).toBeEmptyDOMElement()
-    expect(mockFrom).not.toHaveBeenCalled()
+    expect(mockRpc).not.toHaveBeenCalled()
+    expect(mockFetchCategories).not.toHaveBeenCalled()
   })
 })

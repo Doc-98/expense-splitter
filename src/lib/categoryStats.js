@@ -43,6 +43,10 @@ export function computeCategoryTotals({ bills, items }) {
 // categoryNameById resolves a category_id to its raw name — an item's
 // *effective* category is its own category_id if set, otherwise its bill's,
 // otherwise 'Uncategorized', same fallback rule as computeCategoryTotals.
+//
+// No page calls this any more (budgets and the stats pages read
+// get_account_stats' per-day totals); it stays as the JS reference that
+// statsParity.test.js checks the SQL against.
 export function computeMyCategorySpend({ bills, items, itemShares, myParticipantIds, categoryNameById }) {
   const billById = new Map(bills.map((b) => [b.id, b]))
   const sharesByItem = new Map()
@@ -81,35 +85,9 @@ export function computeMyCategorySpend({ bills, items, itemShares, myParticipant
   return totals
 }
 
-// Combines two { normalizedKey: { name, amount } } maps into one — the
-// shape both computeMyCategorySpend() (live groups) and
-// sumCategoryDailyInRange() (departed groups' snapshots, see
-// src/lib/timeRange.js) return, so a personal category total can include
-// both without either function needing to know the other exists. Where a
-// key exists in both, amounts are summed and the *first* map's name wins
-// (callers should pass live data first) — live data's current casing/color
-// lookup is preferable to a snapshot's frozen name when both are available,
-// but a snapshot-only category (one you left before you had any live
-// spending on it this period) still needs a name to display, hence falling
-// back to its own.
-export function mergeCategorySpend(first, second) {
-  const merged = {}
-  for (const [key, v] of Object.entries(first)) {
-    merged[key] = { name: v.name, amount: v.amount }
-  }
-  for (const [key, v] of Object.entries(second)) {
-    if (merged[key]) {
-      merged[key].amount = round2(merged[key].amount + v.amount)
-    } else {
-      merged[key] = { name: v.name, amount: v.amount }
-    }
-  }
-  return merged
-}
-
 // The whole-group counterpart of computeDailyTotalsForUser()
 // (settlement.js) — same "bucket by local calendar day" idea, feeding the
-// spending-graphs line/pie charts (src/pages/GroupGraphs.jsx), but with no
+// spending-graphs line/pie charts, but with no
 // notion of "mine": every item's full total_price counts, on whichever day
 // its bill falls, regardless of who paid or who it's split with. Bucketed
 // by category *id* rather than name (see computeCategoryTotals above) —
@@ -121,6 +99,10 @@ export function mergeCategorySpend(first, second) {
 // reimplementing the same "YYYY-MM-DD, local calendar" formatting a second
 // time — every other day-bucketed dataset in this app (this one included)
 // needs to agree on that exact format to line up when combined or compared.
+//
+// No page calls this any more (the stats and graphs pages read
+// get_group_stats' per-day totals); it stays as the JS reference that
+// statsParity.test.js checks the SQL against.
 export function computeDailyTotalsForGroup({ bills, items }) {
   const billById = new Map(bills.map((b) => [b.id, b]))
   const daily = {}

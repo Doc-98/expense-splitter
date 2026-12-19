@@ -1,79 +1,83 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { fetchThresholds } from '../lib/thresholds'
-import { fetchBillsForGroups } from '../lib/groupViewSnapshot'
-import { deriveBillsItemsShares } from '../lib/deriveBillData'
-import { mergeCategoriesByName } from '../lib/categories'
+import { fetchCategories } from '../lib/categories'
+import { fetchAccountStats, deviceTimeZone } from '../lib/statsApi'
+import { makeSpendForRangeFromPayload, restrictAccountPayloadToGroup } from '../lib/statsPayload'
+import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { categoryColor } from '../lib/categoryPalette'
 import { budgetComparisonRange } from '../lib/budgetPeriod'
-import { budgetRows, makeSpendForRange } from '../lib/budgets'
+import { budgetRows } from '../lib/budgets'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import BudgetBars from './BudgetBars'
+
+// Rows and "here" amounts from the get_account_stats payload, the very one
+// Your Stats uses: everywhere = every live group plus any left; here = just
+// this group's own days.
+function buildBudgets({ payload, thresholds, groupCategories, groupId, budgetPeriod }) {
+  if (!(payload?.groups || []).some((g) => g.id === groupId)) return null
+  const range = budgetComparisonRange(budgetPeriod)
+  const everywhere = makeSpendForRangeFromPayload(payload)(range)
+  const here = makeSpendForRangeFromPayload(restrictAccountPayloadToGroup(payload, groupId))(range)
+  const thisGroupsCategories = new Set(groupCategories.map((c) => c.name.trim().toLowerCase()))
+  const colorByKey = new Map((payload.categories || []).map((c) => [c.key, c.color]))
+  const rows = budgetRows(thresholds, everywhere, budgetPeriod)
+    .filter((row) => thisGroupsCategories.has(row.key))
+    .map((row) => ({ ...row, color: categoryColor(colorByKey.get(row.key)) }))
+  return { rows, hereByKey: Object.fromEntries(rows.map((row) => [row.key, here[row.key]?.amount || 0])) }
+}
 
 // "Your budgets" on a group's stats page: your personal budgets for the
 // categories this group has, measured exactly as Your Stats measures them
 // (your own share, this week or month, across every group and any you've
-// left), plus how much of that was spent in this group. Loads its own data,
-// and only when you have budgets at all, so the rest of the page never
-// waits on it; it only needs the current week or month of every group.
+// left), plus how much of that was spent in this group. Loads its own data
+// (get_account_stats, shared with Your Stats through the payload cache), and
+// only when you have budgets at all, so the rest of the page never waits on it.
 export default function GroupBudgetsSection({ groupId, budgetPeriod }) {
   const { user } = useAuth()
-  const [budgets, setBudgets] = useState(null) // { rows, hereByKey } once loaded
+  const [timeZone] = useState(deviceTimeZone)
+  // Everything the rows are computed from. The payload doesn't depend on the
+  // budget period, so toggling the period just recomputes below.
+  const [data, setData] = useState(null) // { payload, thresholds, groupCategories }
   const [error, setError] = useState(null)
 
   useEffect(() => {
     let cancelled = false
     async function load() {
       const thresholds = await fetchThresholds(user.id)
-      if (thresholds.length === 0) return null
-      const range = budgetComparisonRange(budgetPeriod)
+      if (thresholds.length === 0) return
+      const key = statsCacheKey(user.id, timeZone)
+      const cached = accountStatsPayloadCache.get(key)
+      const groupCategoriesPromise = fetchCategories(groupId)
+      const statsPromise = fetchAccountStats(supabase, timeZone)
+      const settled = Promise.all([groupCategoriesPromise, statsPromise])
+      settled.catch(() => {}) // surfaced below; this keeps the early await from leaving it unhandled
 
-      const [memberResult, snapshotResult] = await Promise.all([
-        supabase.from('group_members').select('id, group_id').eq('user_id', user.id).eq('active', true),
-        supabase.from('departure_snapshots').select('group_id, daily_totals').eq('user_id', user.id),
-      ])
-      if (memberResult.error) throw memberResult.error
-      if (snapshotResult.error) throw snapshotResult.error
-      const groupIds = memberResult.data.map((m) => m.group_id)
-      const myParticipantIds = new Set(memberResult.data.map((m) => m.id))
-      if (!groupIds.includes(groupId)) return null
-
-      const [categoriesResult, billsData] = await Promise.all([
-        supabase.from('categories').select('id, name, color, group_id').in('group_id', groupIds),
-        fetchBillsForGroups(supabase, groupIds, { since: range.start }),
-      ])
-      if (categoriesResult.error) throw categoriesResult.error
-      const categories = categoriesResult.data || []
-      const { list: bills, items, itemShares } = deriveBillsItemsShares(billsData)
-      const shared = { items, itemShares, myParticipantIds, categoryNameById: new Map(categories.map((c) => [c.id, c.name])) }
-
-      const everywhere = makeSpendForRange({
-        ...shared,
-        bills,
-        snapshots: (snapshotResult.data || []).filter((s) => !groupIds.includes(s.group_id)),
-      })(range)
-      const here = makeSpendForRange({ ...shared, bills: bills.filter((b) => b.group_id === groupId) })(range)
-
-      const thisGroupsCategories = new Set(
-        categories.filter((c) => c.group_id === groupId).map((c) => c.name.trim().toLowerCase())
-      )
-      const colorByKey = new Map(mergeCategoriesByName(categories).map((c) => [c.name.toLowerCase(), c.color]))
-      const rows = budgetRows(thresholds, everywhere, budgetPeriod)
-        .filter((row) => thisGroupsCategories.has(row.key))
-        .map((row) => ({ ...row, color: categoryColor(colorByKey.get(row.key)) }))
-      return { rows, hereByKey: Object.fromEntries(rows.map((row) => [row.key, here[row.key]?.amount || 0])) }
+      // Same cache-then-revalidate as Your Stats, which shares this payload.
+      if (cached) {
+        const groupCategories = await groupCategoriesPromise
+        if (!cancelled) setData({ payload: cached.payload, thresholds, groupCategories })
+      }
+      const [groupCategories, payload] = await settled
+      accountStatsPayloadCache.set(key, { payload, thresholds })
+      if (!cancelled) {
+        setData({ payload, thresholds, groupCategories })
+        setError(null)
+      }
     }
 
-    load()
-      .then((result) => !cancelled && setBudgets(result))
-      .catch((err) => !cancelled && setError(loadErrorMessage(err)))
+    setError(null)
+    load().catch((err) => !cancelled && setError(loadErrorMessage(err)))
     return () => {
       cancelled = true
     }
-  }, [groupId, user.id, budgetPeriod])
+  }, [groupId, user.id, timeZone])
 
-  if (error) return <p className="status-error">Couldn&rsquo;t load your budgets: {error}</p>
+  const budgets = useMemo(() => (data ? buildBudgets({ ...data, groupId, budgetPeriod }) : null), [data, groupId, budgetPeriod])
+
+  // A failed refresh keeps whatever budgets are already on screen.
+  if (error && !budgets) return <p className="status-error">Couldn&rsquo;t load your budgets: {error}</p>
   if (!budgets || budgets.rows.length === 0) return null
 
   return (

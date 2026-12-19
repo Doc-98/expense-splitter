@@ -1,26 +1,19 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { budgetRows, budgetTrackRecord, describeTrackRecord, makeSpendForRange } from './budgets'
-import { budgetComparisonRange } from './budgetPeriod'
+import { budgetRows, budgetTrackRecord, describeTrackRecord } from './budgets'
+import { makeSpendForRangeFromPayload } from './statsPayload'
 
-const ME = 'member-me'
-const FRIEND = 'member-friend'
-const categoryNameById = new Map([
-  ['cat-food', 'Groceries'],
-  ['cat-fun', 'Going out'],
-])
-
-// One bill per entry, with one item split between the given people.
-function dataset(entries) {
-  const bills = []
-  const items = []
-  const itemShares = []
-  entries.forEach(([date, price, categoryId, sharers], i) => {
-    bills.push({ id: `b${i}`, created_at: new Date(`${date}T12:00:00`).toISOString(), category_id: categoryId })
-    items.push({ id: `i${i}`, bill_id: `b${i}`, total_price: price, category_id: null })
-    for (const who of sharers) itemShares.push({ item_id: `i${i}`, user_id: who, shares: 1 })
-  })
-  return { bills, items, itemShares }
+// get_account_stats' own-share days (cents), one per entry: [day, cents, key].
+function payload(entries) {
+  return {
+    groups: [{ id: 'g' }],
+    categories: [
+      { key: 'groceries', name: 'Groceries', color: null },
+      { key: 'going out', name: 'Going out', color: null },
+    ],
+    days: entries.map(([day, cents, key]) => ({ day, group_id: 'g', paid: cents, consumed: cents, categories: { [key]: cents } })),
+    departed: [],
+  }
 }
 
 const thresholds = [
@@ -33,24 +26,6 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 9, 15, 12)) // Thursday 15 October 2026
 })
 afterEach(() => vi.useRealTimers())
-
-describe('makeSpendForRange', () => {
-  it('counts only your own share, only inside the range, plus departed groups', () => {
-    const spendForRange = makeSpendForRange({
-      ...dataset([
-        ['2026-10-02', 100, 'cat-food', [ME, FRIEND]], // my half: 50
-        ['2026-10-10', 30, 'cat-food', [ME]], // 30
-        ['2026-10-11', 40, 'cat-food', [FRIEND]], // not mine
-        ['2026-09-30', 500, 'cat-food', [ME]], // last month
-      ]),
-      myParticipantIds: new Set([ME]),
-      categoryNameById,
-      snapshots: [{ daily_totals: { '2026-10-05': { paid: 9, consumed: 9, categories: { Groceries: 9 } } } }],
-    })
-    expect(spendForRange(budgetComparisonRange('month')).groceries.amount).toBe(89)
-    expect(spendForRange(budgetComparisonRange('month', -1)).groceries.amount).toBe(500)
-  })
-})
 
 describe('budgetRows', () => {
   it('compares spend with each cap, in the period chosen, sorted by name', () => {
@@ -72,19 +47,17 @@ describe('budgetRows', () => {
 })
 
 describe('budgetTrackRecord', () => {
-  const spendForRange = makeSpendForRange({
-    ...dataset([
-      ['2026-10-03', 999, 'cat-food', [ME]], // this month: not part of the record
-      ['2026-09-12', 250, 'cat-food', [ME]], // over
-      ['2026-08-20', 150, 'cat-food', [ME]], // within
-      ['2026-07-04', 120, 'cat-food', [ME]],
-      ['2026-07-25', 120, 'cat-food', [ME]], // 240 in July: over
-      ['2026-03-10', 900, 'cat-food', [ME]], // seven months ago: outside the record
-      ['2026-06-01', 81, 'cat-fun', [ME]], // over the 80 cap
-    ]),
-    myParticipantIds: new Set([ME]),
-    categoryNameById,
-  })
+  const spendForRange = makeSpendForRangeFromPayload(
+    payload([
+      ['2026-10-03', 99900, 'groceries'], // this month: not part of the record
+      ['2026-09-12', 25000, 'groceries'], // over
+      ['2026-08-20', 15000, 'groceries'], // within
+      ['2026-07-04', 12000, 'groceries'],
+      ['2026-07-25', 12000, 'groceries'], // 240 in July: over
+      ['2026-03-10', 90000, 'groceries'], // seven months ago: outside the record
+      ['2026-06-01', 8100, 'going out'], // over the 80 cap
+    ])
+  )
 
   it('counts the past six months each budget went over, not this one', () => {
     expect(budgetTrackRecord(thresholds, spendForRange, 'month')).toEqual({ groceries: 2, 'going out': 1 })
