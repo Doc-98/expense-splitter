@@ -26,6 +26,14 @@ describe('icon button touch targets', () => {
     expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
   })
 
+  it('give the header\'s Spesa wordmark link a 44×44 ::after tap area', () => {
+    // 51×37 as drawn (the name over the version line): too short on its own.
+    expect(ruleFor('.app-header-brand')).toMatch(/position:\s*relative/)
+    const after = ruleFor('.app-header-brand::after')
+    expect(after).toMatch(/width:\s*max\(100%,\s*44px\)/)
+    expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
+  })
+
   it('space header icons far enough apart that their tap areas never overlap', () => {
     const gapVar = ruleFor('.page-header').match(/gap:\s*var\(--([\w-]+)\)/)?.[1]
     const gap = parseFloat(css.match(new RegExp(`--${gapVar}:\\s*([\\d.]+)px`))?.[1])
