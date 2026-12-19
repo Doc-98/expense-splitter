@@ -294,8 +294,10 @@ export default function AccountStats() {
         {budgetPeriod === 'week' ? 'Weeks run Monday–Sunday. ' : ''}Always your own share, for the{' '}
         {budgetUnit} picked here rather than the page&rsquo;s own period; past {budgetUnit}s are
         compared with each budget as it is today. Manage budgets, or
-        switch between weekly and monthly, from <strong>Settings → Budgets</strong>; where this
-        section sits on the page is set from <strong>Settings → Layout</strong>.
+        switch between weekly and monthly, from{' '}
+        <strong><Link to="/settings?section=budgets">Settings → Budgets</Link></strong>; where this
+        section sits on the page is set from{' '}
+        <strong><Link to="/settings?section=layout">Settings → Layout</Link></strong>.
       </p>
     </section>
   )

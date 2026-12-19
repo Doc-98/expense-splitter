@@ -129,3 +129,22 @@ describe('print styles', () => {
     expect(ratio, `${c} on white is ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(7)
   })
 })
+
+// Plain in-text links (a bare <a>, base.css): an AAA text colour checked
+// above, and an underline in every state so a link never relies on colour
+// alone — hover may thicken it but never take it away or change colour.
+describe('plain links', () => {
+  const link = top.find((r) => r.selector === 'a')
+  const hover = top.find((r) => r.selector === 'a:hover')
+
+  it('use a text token that meets AAA on every ground', () => {
+    const token = link?.body.match(/(?<![-\w])color:\s*var\(--([\w-]+)\)/)?.[1]
+    expect(TEXT).toContain(token)
+  })
+
+  it('stay underlined, hover included', () => {
+    expect(link.body).toMatch(/text-decoration:\s*underline/)
+    expect(hover?.body ?? '').not.toMatch(/text-decoration(-line)?:\s*none/)
+    expect(hover?.body ?? '').not.toMatch(/(?<![-\w])color:/)
+  })
+})

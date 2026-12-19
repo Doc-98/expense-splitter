@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useSectionParam } from '../lib/useSectionParam'
+import { useSafeBack } from '../lib/useSafeBack'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency, CURRENCIES } from '../context/CurrencyContext'
@@ -44,6 +45,8 @@ const SECTIONS = [
   { id: 'updates', label: 'Updates', Icon: UpdatesIcon },
   { id: 'about', label: 'About', Icon: AboutIcon },
 ]
+
+const SECTION_IDS = SECTIONS.map((s) => s.id)
 
 // Your name, avatar, and currency — dark mode and the per-device stats
 // preferences (default period, Budgets position) that used to live here
@@ -261,8 +264,9 @@ const CONTENT = {
 }
 
 export default function Settings() {
-  const navigate = useNavigate()
-  const [activeId, setActiveId] = useState('profile')
+  const goBack = useSafeBack('/')
+  // ?section=budgets (etc.) — see useSectionParam.js; unknown → Profile.
+  const [activeId, setActiveId] = useSectionParam(SECTION_IDS, 'profile')
   const [expanded, setExpanded] = useState(false)
   const [confirmingSignOut, setConfirmingSignOut] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
@@ -293,7 +297,7 @@ export default function Settings() {
   return (
     <div className="page settings-page">
       <header className="page-header">
-        <BackButton onClick={() => navigate(-1)} />
+        <BackButton onClick={goBack} />
         <button
           type="button"
           className={`icon-btn${expanded ? ' active-toggle' : ''}`}

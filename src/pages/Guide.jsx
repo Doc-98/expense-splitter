@@ -1,14 +1,14 @@
-import { useNavigate } from 'react-router-dom'
+import { useSafeBack } from '../lib/useSafeBack'
 import GuideSection from '../components/GuideSection'
 import BackButton from '../components/BackButton'
 
 export default function Guide() {
-  const navigate = useNavigate()
+  const goBack = useSafeBack('/')
 
   return (
     <div className="page">
       <header className="page-header">
-        <BackButton onClick={() => navigate(-1)} />
+        <BackButton onClick={goBack} />
         <h1>How to use Spesa</h1>
       </header>
 
