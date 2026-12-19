@@ -20,4 +20,6 @@ export const WHATS_NEW = [
   'Settings and Group Settings remember which section you were on when you refresh, and links such as "Settings → Budgets" on Your Stats now take you straight there',
   'The back arrow on Settings, the Guide, About and Scan settings takes you home when you opened the page directly from a link or a refresh',
   'On iPhone and iPad, Safari shows how to install Spesa: tap Share, then Add to Home Screen. You can dismiss the tip',
+  'Links in text, such as "Settings → Budgets" or a group\'s name on Your Stats, are now Spesa green and underlined instead of the browser\'s blue',
+  'The guide\'s pointers into Settings, such as "Settings → Scan", are now links that open that section',
 ]

@@ -1,0 +1,35 @@
+// @vitest-environment node
+// Header icon buttons (.icon-btn: back arrow, Search/Share/Stats/Settings)
+// draw a 32×32 box but take taps on a 44×44 area: an invisible ::after
+// centred on them (buttons.css "Touch targets"). getBoundingClientRect()
+// only sees the 32px box, so a layout check reads them as too small; this
+// guards the real rule instead. The header's gap has to leave room for two
+// neighbours' extra 6px each, or their tap areas would overlap.
+import { describe, it, expect } from 'vitest'
+import { readStylesheet } from '../testing/readStylesheet'
+
+const css = readStylesheet().replace(/\/\*[\s\S]*?\*\//g, '')
+
+function ruleFor(selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp(`(?:^|[},])\\s*(?:[^{}]*,\\s*)?${escaped}\\s*(?:,[^{}]*)?\\{([^}]*)\\}`, 'g')
+  return [...css.matchAll(re)].map((m) => m[1]).join(';')
+}
+
+describe('icon button touch targets', () => {
+  it('give .icon-btn a 44×44 ::after tap area', () => {
+    expect(ruleFor('.icon-btn')).toMatch(/position:\s*relative/)
+    const after = ruleFor('.icon-btn::after')
+    expect(after).toMatch(/content:\s*''/)
+    expect(after).toMatch(/position:\s*absolute/)
+    expect(after).toMatch(/width:\s*max\(100%,\s*44px\)/)
+    expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
+  })
+
+  it('space header icons far enough apart that their tap areas never overlap', () => {
+    const gapVar = ruleFor('.page-header').match(/gap:\s*var\(--([\w-]+)\)/)?.[1]
+    const gap = parseFloat(css.match(new RegExp(`--${gapVar}:\\s*([\\d.]+)px`))?.[1])
+    // 32px button (20px icon + 6px padding each side) → 6px of ::after past each edge.
+    expect(gap).toBeGreaterThanOrEqual(2 * ((44 - 32) / 2))
+  })
+})
