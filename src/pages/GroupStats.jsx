@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
+import { useAuth } from '../context/AuthContext'
 import { fetchAllGroupMembers } from '../lib/members'
 import { fetchCategories } from '../lib/categories'
+import { fetchGroupBudgets } from '../lib/groupBudgets'
 import { categoryColor } from '../lib/categoryPalette'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { fetchGroupStats, deviceTimeZone } from '../lib/statsApi'
@@ -15,6 +17,7 @@ import { formatGroupStatsRecap } from '../lib/recapText'
 import { useCurrency } from '../context/CurrencyContext'
 import TimeRangeSelector from '../components/TimeRangeSelector'
 import GroupBudgetsSection from '../components/GroupBudgetsSection'
+import SharedGroupBudgetsSection from '../components/SharedGroupBudgetsSection'
 import ComparisonBadge from '../components/ComparisonBadge'
 import ShareButton from '../components/ShareButton'
 import { PrintableGroupStatsRecap } from '../components/PrintableRecap'
@@ -33,6 +36,8 @@ function monthLabel(key) {
 export default function GroupStats() {
   const { groupId } = useParams()
   const navigate = useNavigate()
+  const auth = useAuth()
+  const user = auth?.user ?? null
   const { format } = useCurrency()
   // The payload's day buckets are cut in this zone (get_group_stats), and the
   // period picker below works in the same device-local time.
@@ -45,6 +50,9 @@ export default function GroupStats() {
   // titled "Stats" alone until this resolves.
   const [groupName, setGroupName] = useState('')
   const [isPersonal, setIsPersonal] = useState(false)
+  const [adminId, setAdminId] = useState(null)
+  const [groupBudgetsEnabled, setGroupBudgetsEnabled] = useState(false)
+  const [groupBudgets, setGroupBudgets] = useState([])
   const [members, setMembers] = useState([])
   const [categories, setCategories] = useState([])
   // The get_group_stats payload: per-day aggregates in integer cents. Every
@@ -84,7 +92,7 @@ export default function GroupStats() {
       const [membersData, categoriesData, groupResult, statsData] = await Promise.all([
         fetchAllGroupMembers(groupId),
         fetchCategories(groupId),
-        supabase.from('groups').select('name, is_personal').eq('id', groupId).single(),
+        supabase.from('groups').select('name, is_personal, admin_id, group_budgets_enabled').eq('id', groupId).single(),
         fetchGroupStats(supabase, groupId, timeZone),
       ])
       // Already gone (deleted elsewhere while this page was open, or no
@@ -98,10 +106,23 @@ export default function GroupStats() {
       if (groupResult.error) throw groupResult.error
       const nextName = groupResult.data?.name ?? ''
       const nextPersonal = groupResult.data?.is_personal ?? false
+      const nextAdminId = groupResult.data?.admin_id ?? null
+      const nextGroupBudgetsEnabled = !nextPersonal && Boolean(groupResult.data?.group_budgets_enabled)
+      let nextGroupBudgets = []
+      if (nextGroupBudgetsEnabled) {
+        try {
+          nextGroupBudgets = await fetchGroupBudgets(groupId)
+        } catch {
+          nextGroupBudgets = []
+        }
+      }
       setMembers(membersData)
       setCategories(categoriesData)
       setGroupName(nextName)
       setIsPersonal(nextPersonal)
+      setAdminId(nextAdminId)
+      setGroupBudgetsEnabled(nextGroupBudgetsEnabled)
+      setGroupBudgets(nextGroupBudgets)
       setPayload(statsData)
       groupStatsPayloadCache.set(statsCacheKey(groupId, timeZone), {
         payload: statsData,
@@ -109,6 +130,9 @@ export default function GroupStats() {
         categories: categoriesData,
         groupName: nextName,
         isPersonal: nextPersonal,
+        adminId: nextAdminId,
+        groupBudgetsEnabled: nextGroupBudgetsEnabled,
+        groupBudgets: nextGroupBudgets,
       })
       setError(null)
       setLoaded(true)
@@ -131,6 +155,9 @@ export default function GroupStats() {
     if (cached) {
       setGroupName(cached.groupName || '')
       setIsPersonal(cached.isPersonal || false)
+      setAdminId(cached.adminId ?? null)
+      setGroupBudgetsEnabled(Boolean(cached.groupBudgetsEnabled))
+      setGroupBudgets(cached.groupBudgets || [])
       setMembers(cached.members)
       setCategories(cached.categories)
       setPayload(cached.payload)
@@ -248,6 +275,16 @@ export default function GroupStats() {
       ) : (
         <>
         {thresholdsPosition === 'top' && budgetsSection}
+        {!isPersonal && groupBudgetsEnabled && groupBudgets.length > 0 && (
+          <SharedGroupBudgetsSection
+            groupId={groupId}
+            payload={payload}
+            categories={categories}
+            budgets={groupBudgets}
+            budgetPeriod={budgetPeriod}
+            isAdmin={Boolean(user?.id && members.some((m) => m.userId === user.id && m.id === adminId))}
+          />
+        )}
 
         <TimeRangeSelector
           granularity={granularity}

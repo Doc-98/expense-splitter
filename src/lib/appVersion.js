@@ -16,6 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Graphs and a group\'s budgets now load in one step, like the stats pages, instead of downloading every bill first',
-  'Your Graphs lists categories from groups you\'ve left too, and shows "Uncategorized" with a capital U',
+  'Shared group budgets: group admins can now turn on group-wide category budgets in Group settings → Budgets (off by default)',
+  'When shared group budgets are enabled, every member sees the group\'s total spending progress and 6-period track record on Group Stats, separate from personal budgets',
 ]

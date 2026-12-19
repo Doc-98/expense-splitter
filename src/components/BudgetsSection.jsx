@@ -71,7 +71,7 @@ export default function BudgetsSection() {
   }, [load])
 
   function draftValue(name) {
-    const key = name.toLowerCase()
+    const key = name.trim().toLowerCase()
     if (key in drafts) return drafts[key]
     const existing = thresholdByKey.get(key)
     // thresholdByKey always holds the raw monthly figure straight out of
@@ -83,11 +83,11 @@ export default function BudgetsSection() {
   }
 
   function updateDraft(name, value) {
-    setDrafts((d) => ({ ...d, [name.toLowerCase()]: value }))
+    setDrafts((d) => ({ ...d, [name.trim().toLowerCase()]: value }))
   }
 
   async function saveRow(name) {
-    const key = name.toLowerCase()
+    const key = name.trim().toLowerCase()
     if (!(key in drafts)) return // untouched — nothing to save
     const raw = drafts[key]
     setError(null)
@@ -136,7 +136,7 @@ export default function BudgetsSection() {
   }
 
   function renderRow(cat) {
-    const key = cat.name.toLowerCase()
+    const key = cat.name.trim().toLowerCase()
     return (
       <li key={key} className="member-list-item threshold-row">
         <span className="category-label">

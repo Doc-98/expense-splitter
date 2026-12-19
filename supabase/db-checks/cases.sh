@@ -13,6 +13,7 @@
 
 A=00000000-0000-0000-0000-00000000000a; B=00000000-0000-0000-0000-00000000000b
 CU=00000000-0000-0000-0000-00000000000c; D=00000000-0000-0000-0000-00000000000d
+E=00000000-0000-0000-0000-00000000000e
 G=10000000-0000-0000-0000-000000000001; G2=10000000-0000-0000-0000-000000000002
 MA=20000000-0000-0000-0000-00000000000a; MB=20000000-0000-0000-0000-00000000000b
 MC=20000000-0000-0000-0000-00000000000c; GUEST=20000000-0000-0000-0000-000000000099
@@ -382,3 +383,100 @@ where a.v is distinct from b.v order by 1 limit 12;")
     from dbcheck.cases order by ord")
   echo "   stats parity: $nmatch of $ncases cases match the golden file"
 fi
+
+echo "== shared group budgets (Section 4b)"
+CAT_G1=70000000-0000-0000-0000-000000000001
+CAT_G2=70000000-0000-0000-0000-000000000002
+gb_seed="reset role;
+insert into categories (id, group_id, name, color) values
+  ('$CAT_G1', '$G', 'Groceries', '#3B6E8C'),
+  ('$CAT_G2', '$G2', 'OtherGroupCat', '#8C5B3B');
+set local role authenticated;"
+
+out=$(as_user $A "select 'enabled=' || group_budgets_enabled::text from groups where id = '$G';" "")
+expect "group_budgets_enabled defaults to false on existing groups" "$out" "^enabled=false\$"
+
+out=$(as_user $A "select 'enabled=' || group_budgets_enabled::text from public.create_group('Brand New');" "")
+expect "group_budgets_enabled defaults to false on newly created groups" "$out" "^enabled=false\$"
+
+out=$(as_user $A "update groups set group_budgets_enabled = true where id = '$G';" "")
+expect "direct UPDATE of group_budgets_enabled is blocked by column privileges" "$out" "permission denied"
+
+out=$(as_user $A "select 'r=' || public.set_group_budgets_enabled('$G', true)::text;" "select 'col=' || group_budgets_enabled::text from groups where id = '$G';")
+expect "set_group_budgets_enabled: admin can turn budgets on" "$out" "^r=true\$"
+expect "  ...and persists on groups" "$out" "^col=true\$"
+
+out=$(as_user $B "select public.set_group_budgets_enabled('$G', true);" "")
+expect "set_group_budgets_enabled: non-admin member is rejected" "$out" "Only the group admin"
+out=$(as_user $CU "select public.set_group_budgets_enabled('$G', true);" "")
+expect "set_group_budgets_enabled: departed member is rejected" "$out" "Only the group admin"
+out=$(as_user $D "select public.set_group_budgets_enabled('$G', true);" "")
+expect "set_group_budgets_enabled: non-member is rejected" "$out" "Only the group admin"
+out=$(as_user $E "select public.set_group_budgets_enabled('$G', true);" "")
+expect "set_group_budgets_enabled: admin of another group is rejected" "$out" "Only the group admin"
+out=$(as_postgres "set local role anon; select public.set_group_budgets_enabled('$G', true);")
+expect "set_group_budgets_enabled: anon is permission denied" "$out" "permission denied"
+
+out=$(as_user $B "reset role; update groups set admin_id = null where id = '$G'; set local role authenticated; select public.set_group_budgets_enabled('$G', true);" "")
+expect "set_group_budgets_enabled: NULL admin_id rejects non-admin" "$out" "Only the group admin"
+
+out=$(as_user $A "do \$\$ declare pg uuid; begin select id into pg from public.get_or_create_personal_group(); perform public.set_group_budgets_enabled(pg, true); end \$\$;" "")
+expect "set_group_budgets_enabled: personal group is rejected" "$out" "Personal spaces use your own budgets"
+
+out=$(as_user $A "$gb_seed
+insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 250.00);
+update group_budgets set amount = 300.00 where group_id = '$G' and category_id = '$CAT_G1';
+select 'amt=' || amount::text from group_budgets where group_id = '$G';" "")
+expect "group_budgets RLS: admin can insert, update and select" "$out" "^amt=300.00\$"
+
+out=$(as_user $A "$gb_seed
+insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 250.00);
+delete from group_budgets where group_id = '$G' and category_id = '$CAT_G1';
+select 'n=' || count(*) from group_budgets where group_id = '$G';" "")
+expect "group_budgets RLS: admin can delete" "$out" "^n=0\$"
+
+out=$(as_user $A "$gb_seed
+insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 0);" "")
+expect "group_budgets CHECK rejects non-positive amount" "$out" "violates check constraint"
+
+out=$(as_user $A "$gb_seed
+insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G2', 100);" "")
+expect "group_budgets RLS rejects category_id from another group" "$out" "row-level security"
+
+out=$(as_user $B "$gb_seed
+reset role; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
+select 'off_count=' || count(*) from group_budgets where group_id = '$G';" "")
+expect "group_budgets RLS: non-admin sees 0 rows while budgets are disabled" "$out" "^off_count=0\$"
+
+out=$(as_user $B "$gb_seed
+reset role; update groups set group_budgets_enabled = true where id = '$G'; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
+select 'on_amt=' || amount::text from group_budgets where group_id = '$G';" "")
+expect "group_budgets RLS: non-admin member sees budgets once enabled" "$out" "^on_amt=200.00\$"
+
+out=$(as_user $B "$gb_seed
+reset role; update groups set group_budgets_enabled = true where id = '$G'; set local role authenticated;
+insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 150.00);" "")
+expect "group_budgets RLS: non-admin cannot insert" "$out" "row-level security"
+
+out=$(as_user $B "$gb_seed
+reset role; update groups set group_budgets_enabled = true where id = '$G'; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
+update group_budgets set amount = 999 where group_id = '$G';" "select 'after=' || amount::text from group_budgets where group_id = '$G';")
+expect "group_budgets RLS: non-admin cannot update" "$out" "^after=200.00\$"
+
+out=$(as_user $B "$gb_seed
+reset role; update groups set group_budgets_enabled = true where id = '$G'; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
+delete from group_budgets where group_id = '$G';" "select 'left=' || count(*) from group_budgets where group_id = '$G';")
+expect "group_budgets RLS: non-admin cannot delete" "$out" "^left=1\$"
+
+out=$(as_user $D "$gb_seed
+reset role; update groups set group_budgets_enabled = true where id = '$G'; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
+select 'nonmem=' || count(*) from group_budgets where group_id = '$G';" "")
+expect "group_budgets RLS: non-member sees 0 rows even when enabled" "$out" "^nonmem=0\$"
+
+out=$(as_user $CU "$gb_seed
+reset role; update groups set group_budgets_enabled = true where id = '$G'; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
+select 'leftmem=' || count(*) from group_budgets where group_id = '$G';" "")
+expect "group_budgets RLS: departed member sees 0 rows even when enabled" "$out" "^leftmem=0\$"
+
+out=$(as_postgres "set local role anon; select * from group_budgets;")
+expect "group_budgets: anon is permission denied" "$out" "permission denied"
