@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import InstallPrompt from './InstallPrompt'
@@ -13,6 +13,9 @@ const UA = {
   edgios: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 EdgiOS/123.0 Mobile/15E148 Safari/605.1.15',
   android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0 Mobile Safari/537.36',
 }
+
+const DESKTOP_CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
 
 function env({ ua, touch = 0, standalone, displayStandalone = false }) {
   Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true })
@@ -79,6 +82,26 @@ describe('InstallPrompt iOS hint', () => {
     expect(localStorage.getItem(IOS_HINT_DISMISSED_KEY)).toBe('1')
     unmount()
     render(<InstallPrompt />)
+    expect(banner()).not.toBeInTheDocument()
+  })
+
+  it('renders nothing on desktop Chrome until beforeinstallprompt fires', () => {
+    env({ ua: DESKTOP_CHROME_UA, touch: 0, standalone: false })
+    const { container } = render(<InstallPrompt />)
+    expect(banner()).not.toBeInTheDocument()
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('still handles beforeinstallprompt on non-iOS browsers without showing the iOS hint', async () => {
+    env({ ua: DESKTOP_CHROME_UA, touch: 0, standalone: false })
+    render(<InstallPrompt />)
+
+    const event = new Event('beforeinstallprompt', { cancelable: true })
+    event.prompt = vi.fn().mockResolvedValue(undefined)
+    event.userChoice = Promise.resolve({ outcome: 'dismissed' })
+    window.dispatchEvent(event)
+
+    expect(await screen.findByRole('button', { name: /install/i })).toBeInTheDocument()
     expect(banner()).not.toBeInTheDocument()
   })
 })

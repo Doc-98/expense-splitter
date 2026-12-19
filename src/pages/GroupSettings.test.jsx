@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom'
 import GroupSettings from './GroupSettings'
@@ -94,5 +94,12 @@ describe('GroupSettings ?section= sync', () => {
     expect(where()).toContain('section=data')
     await user.click(screen.getByRole('button', { name: 'history-back' }))
     expect(where()).toBe('/elsewhere')
+  })
+
+  it('falls back to General on a personal space when ?section=members is requested', async () => {
+    mockIsPersonal.value = true
+    renderAt([`${BASE}?section=members`])
+    await waitFor(() => expect(heading()).toHaveTextContent('General'))
+    expect(screen.queryByRole('button', { name: /^members$/i })).not.toBeInTheDocument()
   })
 })

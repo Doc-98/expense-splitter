@@ -1,4 +1,6 @@
 // @vitest-environment node
+// Plain-link styling: tokenized colour, underline, hover and focus-visible
+// in base.css, mirrored in the design-system bundle.
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -43,7 +45,7 @@ const bundlePathCandidates = [
 ]
 const bundlePath = bundlePathCandidates.find((p) => existsSync(p))
 
-describe('plain-link styling in src/styles/base.css (black-box spec)', () => {
+describe('plain-link styling in src/styles/base.css', () => {
   it('defines a tokenized plain-link rule using accent-dark and underline (no hardcoded hex colours)', () => {
     const anchorRules = findPlainAnchorRules(baseRules)
     expect(anchorRules.length, 'expected plain <a> rule in src/styles/base.css').toBeGreaterThan(0)
