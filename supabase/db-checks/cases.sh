@@ -273,3 +273,112 @@ expect "NULL admin_id blocks delete_guest_permanently" "$out" "Only the group ad
 expect "  ...group survives and member can still leave themselves" "$out" "group_still_here=1"
 expect "  ...self-leave succeeded" "$out" "bob_left=t"
 
+
+echo "== stats RPCs: behaviour"
+# Two bills in Trip (G), A fronts both: 30.00 split A:B 1:1 at 2026-03-01 23:30Z
+# (2026-03-02 in Rome, 2026-03-01 in Los Angeles/UTC), and a 10.00 one with
+# bill_payers rows (A 6.00 + B 4.00) split between A, B and Gina.
+SB1=50000000-0000-0000-0000-000000000001; SB2=50000000-0000-0000-0000-000000000002
+SI1=60000000-0000-0000-0000-000000000001; SI2=60000000-0000-0000-0000-000000000002
+stats_data="reset role;
+insert into bills (id, group_id, title, paid_by, created_at) values
+  ('$SB1', '$G', 'Groceries', '$MA', '2026-03-01T23:30:00Z'),
+  ('$SB2', '$G', 'Takeaway', null, '2026-03-05T10:00:00Z');
+insert into items (id, bill_id, name, total_price) values
+  ('$SI1', '$SB1', 'Stuff', 30.00), ('$SI2', '$SB2', 'Food', 10.00);
+insert into item_shares (item_id, member_id, shares) values
+  ('$SI1', '$MA', 1), ('$SI1', '$MB', 1), ('$SI2', '$MA', 1), ('$SI2', '$MB', 1), ('$SI2', '$GUEST', 1);
+insert into bill_payers (bill_id, member_id, amount) values ('$SB2', '$MA', 6.00), ('$SB2', '$MB', 4.00);
+set local role authenticated;"
+
+out=$(as_user $D "select 'r=' || coalesce(public.get_group_stats('$G', 'UTC')::text, 'NULL');" "")
+expect "get_group_stats: a non-member gets null" "$out" "^r=NULL\$"
+out=$(as_user $A "select 'r=' || coalesce(public.get_group_stats('10000000-0000-0000-0000-0000000000ff', 'UTC')::text, 'NULL');" "")
+expect "get_group_stats: an unknown group gets null" "$out" "^r=NULL\$"
+out=$(as_user $CU "select 'r=' || coalesce(public.get_group_stats('$G', 'UTC')::text, 'NULL');" "")
+expect "get_group_stats: a member who left gets null" "$out" "^r=NULL\$"
+
+out=$(as_postgres "set local role anon; select public.get_group_stats('$G', 'UTC');")
+expect "get_group_stats: signed out is permission denied" "$out" "permission denied"
+out=$(as_postgres "set local role anon; select public.get_account_stats('UTC');")
+expect "get_account_stats: signed out is permission denied" "$out" "permission denied"
+out=$(as_postgres "set local role authenticated;
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true) \\g /dev/null
+do \$\$ begin perform public.get_account_stats('UTC'); exception when others then raise notice 'sqlstate=%', sqlstate; end \$\$;")
+expect "get_account_stats: no user id is 42501" "$out" "sqlstate=42501"
+
+tz_state() { # sql expression
+  echo "do \$\$ begin perform $1; exception when others then raise notice 'sqlstate=%', sqlstate; end \$\$;"
+}
+out=$(as_user $A "$(tz_state "public.get_group_stats('$G', 'Mars/Olympus')")" "")
+expect "get_group_stats: unknown time zone is 22023" "$out" "sqlstate=22023"
+out=$(as_user $A "$(tz_state "public.get_group_stats('$G', null)")" "")
+expect "get_group_stats: null time zone is 22023" "$out" "sqlstate=22023"
+out=$(as_user $A "$(tz_state "public.get_group_stats('$G', '')")" "")
+expect "get_group_stats: empty time zone is 22023" "$out" "sqlstate=22023"
+out=$(as_user $A "$(tz_state "public.get_account_stats('Mars/Olympus')")" "")
+expect "get_account_stats: unknown time zone is 22023" "$out" "sqlstate=22023"
+out=$(as_user $A "$(tz_state "public.get_account_stats(null)")" "")
+expect "get_account_stats: null time zone is 22023" "$out" "sqlstate=22023"
+
+out=$(as_user $A "$stats_data
+select 'total=' || (d->>'total') || ' bills=' || (d->>'bill_count') || ' day=' || (d->>'day')
+from jsonb_array_elements(public.get_group_stats('$G', 'Europe/Rome')->'days') d order by d->>'day';" "")
+expect "get_group_stats: days follow the time zone (Rome)" "$out" "total=3000 bills=1 day=2026-03-02"
+out=$(as_user $A "$stats_data
+select 'day=' || (d->>'day') from jsonb_array_elements(public.get_group_stats('$G', 'America/Los_Angeles')->'days') d order by d->>'day';" "")
+expect "get_group_stats: ...and Los Angeles" "$out" "day=2026-03-01"
+out=$(as_user $B "$stats_data
+select 'members=' || (select string_agg(k || ':' || (m->k->>'paid') || '/' || (m->k->>'consumed'), ',' order by k)
+  from (select d->'members' as m from jsonb_array_elements(public.get_group_stats('$G', 'UTC')->'days') d where d->>'day' = '2026-03-05') x,
+       lateral jsonb_object_keys(x.m) k);" "")
+expect "get_group_stats: any member sees every member's figures (payers rows win, guest included)" "$out" "members=$MA:600/333,$MB:400/333,$GUEST:0/333\$"
+
+out=$(as_user $B "$stats_data
+select 'paid=' || (d->>'paid') || ' consumed=' || (d->>'consumed') from jsonb_array_elements(public.get_account_stats('UTC')->'days') d order by d->>'day';
+select 'balance=' || (public.get_account_stats('UTC')->'groups'->0->>'balance');
+select 'text=' || public.get_account_stats('UTC')::text;" "")
+expect "get_account_stats: B sees only their own paid/consumed" "$out" "paid=0 consumed=1500"
+expect "  ...and their own paid on the multi-payer bill" "$out" "paid=400 consumed=333"
+expect "  ...and their own balance" "$out" "balance=-1433"
+reject "  ...nothing of A's: no other member id" "$out" "$MA"
+reject "  ...nothing of A's: not the 30.00 bill" "$out" "3000"
+out=$(as_user $A "$stats_data
+select 'paid=' || (d->>'paid') || ' consumed=' || (d->>'consumed') from jsonb_array_elements(public.get_account_stats('UTC')->'days') d order by d->>'day';
+select 'balance=' || (public.get_account_stats('UTC')->'groups'->0->>'balance');" "")
+expect "get_account_stats: A sees their own figures" "$out" "paid=3000 consumed=1500"
+expect "  ...with the multi-payer credit" "$out" "paid=600 consumed=333"
+expect "  ...and their balance matches get_group_balances" "$out" "balance=1767"
+out=$(as_user $CU "$stats_data
+select 'r=' || (public.get_account_stats('UTC')->'groups')::text || (public.get_account_stats('UTC')->'days')::text;" "")
+expect "get_account_stats: someone who left sees nothing of that group" "$out" "^r=\[\]\[\]\$"
+
+echo "== stats parity"
+if [ "${STATS_FIXTURE:-0}" != 1 ]; then
+  echo "SKIP  no supabase/db-checks/fixtures/stats-parity.json yet"
+else
+  ncases=$(docker exec $C psql -U postgres -X -tAc "select count(*) from dbcheck.cases")
+  nmatch=0
+  while IFS=$'\t' read -r ord name uid call; do
+    [ -n "$ord" ] || continue
+    if [ -z "$uid" ] || [ -z "$call" ]; then
+      fail=$((fail+1)); echo "FAIL  stats parity: $name"; echo "      case has no resolvable as_user or fn"; continue
+    fi
+    out=$(as_user "$uid" "create temp table _r as select $call as r;" "
+select 'MATCH' where exists (select 1 from dbcheck.golden g join dbcheck.cases c using (name) where c.ord = $ord and g.payload = coalesce((select r from _r), 'null'::jsonb));
+select 'NOGOLDEN' where not exists (select 1 from dbcheck.golden g join dbcheck.cases c using (name) where c.ord = $ord);
+select 'DIFF ' || coalesce(a.path, b.path) || '  got=' || coalesce(a.v::text, '<absent>') || '  want=' || coalesce(b.v::text, '<absent>')
+from dbcheck.flat(coalesce((select r from _r), 'null'::jsonb)) a
+full join dbcheck.flat((select g.payload from dbcheck.golden g join dbcheck.cases c using (name) where c.ord = $ord)) b on a.path = b.path
+where a.v is distinct from b.v order by 1 limit 12;")
+    if grep -qx 'MATCH' <<<"$out"; then
+      pass=$((pass+1)); nmatch=$((nmatch+1)); echo "PASS  match=$name"
+    else
+      fail=$((fail+1)); echo "FAIL  stats parity: $name"; sed 's/^/      /' <<<"$out" | head -14
+    fi
+  done < <(docker exec $C psql -U postgres -X -tA -F $'\t' -c "select ord, name, as_user, case fn
+      when 'get_group_stats' then format('public.get_group_stats(%L::uuid, %L)', args->>'target_group_id', args->>'time_zone')
+      when 'get_account_stats' then format('public.get_account_stats(%L)', args->>'time_zone') end
+    from dbcheck.cases order by ord")
+  echo "   stats parity: $nmatch of $ncases cases match the golden file"
+fi

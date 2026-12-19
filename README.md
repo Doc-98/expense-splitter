@@ -409,6 +409,8 @@ never touches the `public` schema itself or Supabase's default permissions
 on it.
 
 ```sql
+drop function if exists public.get_group_stats cascade;
+drop function if exists public.get_account_stats cascade;
 drop function if exists public.get_group_bills cascade;
 drop function if exists public.get_group_balances cascade;
 drop function if exists public.remove_group_member cascade;
@@ -940,7 +942,7 @@ single-step buttons also respond to the ← / → arrow keys — see [Keyboard
 navigation](#keyboard-navigation).
 
 <details>
-<summary>Jump tiers, saved defaults, and background backfill</summary>
+<summary>Jump tiers, saved defaults, and where the numbers come from</summary>
 
 - **Year label in week view** — a week's own label ("Aug 17 – Aug 23") never
   showed which year; now shown on its own line above the range (both years,
@@ -958,12 +960,15 @@ navigation](#keyboard-navigation).
   page moves with it — or hidden altogether. One per-device choice for
   both Your Stats and each group's page, set from Settings → Layout, no
   obviously-correct default.
-- **Recent history loads first** — this year plus last year's bills load up
-  front for an instant render; the rest backfills in the background. A small
-  note shows if you page back (or check "All time") before that finishes.
-  A group's own Stats and Graphs skip even that when opened from the group
-  page: they paint straight from the history that page already loaded
-  (`groupStatsCache`), then refresh in the background.
+- **Stats come from the server, per day** — Group Stats and Your Stats make
+  one call each (`get_group_stats()` / `get_account_stats()`, see [How the
+  data model works](#how-the-data-model-works)) that returns integer-cent
+  totals per calendar day in your device's time zone, so every period on the
+  picker — and the Budgets section's own week/month history — is just a sum
+  of days on the phone, with no second request and no "still loading your
+  history" step. The Graphs pages still load bills directly: this year plus
+  last year up front, the rest in the background (a group's Graphs paint
+  straight from what the group page already loaded, `groupStatsCache`).
 
 All of the above persist in `localStorage`, same mechanism as currency and
 dark mode — they won't follow you to a different device.
@@ -1498,6 +1503,20 @@ own activity feed (`groupItemsByDate()` in `src/lib/dateGroups.js`).
 Settlement math lives entirely in `src/lib/settlement.js` — plain,
 dependency-free JS worth a read; it never special-cases a real account vs. a
 guest.
+
+The two stats pages don't run that maths on the phone any more: Postgres does,
+in `get_group_stats(group, time_zone)` (every member's fronted/share, the
+group total and categories, and each day's top 5 bills) and
+`get_account_stats(time_zone)` (only the caller's own figures per live group,
+their balance in each, and their departure snapshots), both returning compact
+per-day aggregates in integer cents that `src/lib/statsPayload.js` sums for the
+selected period. Each day's amount is rounded once, half a cent away from zero
+— the same rule `src/lib/money.js` applies on the JS side. Both versions of the
+maths are pinned to each other by a shared fixture: `statsParity.test.js`
+builds the expected payloads from the existing JS functions under three time
+zones, and `supabase/db-checks/run-local.sh` checks the RPCs return exactly
+those (`supabase/db-checks/fixtures/`; regenerate with
+`UPDATE_STATS_GOLDEN=1 npx vitest run src/lib/statsParity.test.js`).
 
 <details>
 <summary>Guests, claiming, multiple payers, admin permissions, leaving a group</summary>

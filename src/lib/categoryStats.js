@@ -1,4 +1,5 @@
 import { toDateInputValue } from './billDate'
+import { round2 } from './money'
 
 // Turns a set of bills/items into "how much was spent per category" — kept
 // separate from settlement.js entirely, since nothing here is about who
@@ -18,7 +19,7 @@ export function computeCategoryTotals({ bills, items }) {
   }
 
   for (const key of Object.keys(totals)) {
-    totals[key] = Math.round(totals[key] * 100) / 100
+    totals[key] = round2(totals[key])
   }
 
   return totals
@@ -74,7 +75,7 @@ export function computeMyCategorySpend({ bills, items, itemShares, myParticipant
   }
 
   for (const key of Object.keys(totals)) {
-    totals[key].amount = Math.round(totals[key].amount * 100) / 100
+    totals[key].amount = round2(totals[key].amount)
   }
 
   return totals
@@ -98,7 +99,7 @@ export function mergeCategorySpend(first, second) {
   }
   for (const [key, v] of Object.entries(second)) {
     if (merged[key]) {
-      merged[key].amount = Math.round((merged[key].amount + v.amount) * 100) / 100
+      merged[key].amount = round2(merged[key].amount + v.amount)
     } else {
       merged[key] = { name: v.name, amount: v.amount }
     }
@@ -137,9 +138,9 @@ export function computeDailyTotalsForGroup({ bills, items }) {
   }
 
   for (const key of Object.keys(daily)) {
-    daily[key].total = Math.round(daily[key].total * 100) / 100
+    daily[key].total = round2(daily[key].total)
     for (const categoryId of Object.keys(daily[key].categories)) {
-      daily[key].categories[categoryId] = Math.round(daily[key].categories[categoryId] * 100) / 100
+      daily[key].categories[categoryId] = round2(daily[key].categories[categoryId])
     }
   }
 

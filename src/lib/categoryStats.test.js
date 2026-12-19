@@ -195,3 +195,56 @@ describe('computeDailyTotalsForGroup', () => {
     })
   })
 })
+
+describe('half-cent rounding (half away from zero, like Postgres round(x, 2))', () => {
+  it('rounds a personal category share and a daily group total the same way on both signs', () => {
+    const bills = [{ id: 'b1', category_id: null, created_at: '2026-05-02T12:00:00Z' }]
+    const shares = [
+      { item_id: 'i1', user_id: 'a', shares: 1 },
+      { item_id: 'i1', user_id: 'b', shares: 1 },
+    ]
+    const mine = (price) =>
+      computeMyCategorySpend({
+        bills,
+        items: [{ id: 'i1', bill_id: 'b1', total_price: price, category_id: null }],
+        itemShares: shares,
+        myParticipantIds: new Set(['a']),
+        categoryNameById: new Map(),
+      }).uncategorized.amount
+    expect(mine(2.01)).toBe(1.01)
+    expect(mine(-0.01)).toBe(-0.01)
+    const day = computeDailyTotalsForGroup({ bills, items: [{ id: 'i1', bill_id: 'b1', total_price: 1.005, category_id: null }] })
+    expect(Object.values(day)[0].total).toBe(1.01)
+  })
+
+  it('rounds 0.01 split two ways to 0.01 and sums two same-day 10.00 three-way shares to 6.67', () => {
+    const bills = [
+      { id: 'b1', category_id: null, created_at: '2026-02-01T10:00:00Z' },
+      { id: 'b2', category_id: null, created_at: '2026-02-01T14:00:00Z' },
+    ]
+    const thirds = ['i1', 'i2'].flatMap((item_id) => ['a', 'b', 'c'].map((user_id) => ({ item_id, user_id, shares: 1 })))
+    const spend = (items, itemShares) =>
+      computeMyCategorySpend({
+        bills,
+        items,
+        itemShares,
+        myParticipantIds: new Set(['a']),
+        categoryNameById: new Map(),
+      }).uncategorized.amount
+    const halves = [
+      { item_id: 'i1', user_id: 'a', shares: 1 },
+      { item_id: 'i1', user_id: 'b', shares: 1 },
+    ]
+    expect(spend([{ id: 'i1', bill_id: 'b1', total_price: 0.01, category_id: null }], halves)).toBe(0.01)
+    expect(spend([{ id: 'i1', bill_id: 'b1', total_price: 10, category_id: null }], thirds)).toBe(3.33)
+    expect(
+      spend(
+        [
+          { id: 'i1', bill_id: 'b1', total_price: 10, category_id: null },
+          { id: 'i2', bill_id: 'b2', total_price: 10, category_id: null },
+        ],
+        thirds,
+      ),
+    ).toBe(6.67)
+  })
+})

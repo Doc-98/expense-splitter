@@ -3,7 +3,7 @@ import { createLruCache, clearAllLruCaches } from './lruCache'
 import { signOutAndClearCaches } from './signOut'
 import { groupViewCache } from './groupViewCache'
 import { groupStatsCache } from './groupStatsCache'
-import { accountStatsCache } from './accountStatsCache'
+import { accountStatsPayloadCache, groupStatsPayloadCache } from './statsPayloadCache'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from './groupsListCache'
 import { avatarIconCache, ACCOUNT_AVATAR_ICON_CACHE_KEY } from './avatarIconCache'
 import { budgetsCache, BUDGETS_CACHE_KEY } from './budgetsCache'
@@ -39,7 +39,8 @@ describe('signOutAndClearCaches', () => {
     // Populate every cache in the app (both previously cleared and previously missed)
     groupViewCache.set('g1', { group: { name: 'Trip' } })
     groupStatsCache.set('g1', { rawBills: [{ id: 'b1' }] })
-    accountStatsCache.set('u1', { total: 100 })
+    accountStatsPayloadCache.set('u1|UTC', { payload: { days: [] } })
+    groupStatsPayloadCache.set('g1|UTC', { payload: { days: [] } })
     groupsListCache.set(GROUPS_LIST_CACHE_KEY, [{ id: 'g1' }])
     avatarIconCache.set(ACCOUNT_AVATAR_ICON_CACHE_KEY, 'cat')
     budgetsCache.set(BUDGETS_CACHE_KEY, { budgets: [{ category: 'Food', limit: 200 }] })
@@ -59,7 +60,8 @@ describe('signOutAndClearCaches', () => {
       'spesa-cache-group-subscriptions-tab',
       'spesa-cache-group-view',
       'spesa-cache-group-stats',
-      'spesa-cache-account-stats',
+      'spesa-cache-stats-account',
+      'spesa-cache-stats-group',
       'spesa-cache-groups-list',
       'spesa-cache-avatar-icon',
       'spesa-cache-future-feature',
@@ -75,7 +77,8 @@ describe('signOutAndClearCaches', () => {
     // In-memory checks
     expect(groupViewCache.get('g1')).toBeUndefined()
     expect(groupStatsCache.get('g1')).toBeUndefined()
-    expect(accountStatsCache.get('u1')).toBeUndefined()
+    expect(accountStatsPayloadCache.get('u1|UTC')).toBeUndefined()
+    expect(groupStatsPayloadCache.get('g1|UTC')).toBeUndefined()
     expect(groupsListCache.get(GROUPS_LIST_CACHE_KEY)).toBeUndefined()
     expect(avatarIconCache.get(ACCOUNT_AVATAR_ICON_CACHE_KEY)).toBeUndefined()
     expect(budgetsCache.get(BUDGETS_CACHE_KEY)).toBeUndefined()

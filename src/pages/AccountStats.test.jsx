@@ -1,12 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import AccountStats from './AccountStats'
 import { CurrencyProvider } from '../context/CurrencyProvider'
-import { accountStatsCache } from '../lib/accountStatsCache'
+import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
+import { deviceTimeZone } from '../lib/statsApi'
+import { setStatsPreferences } from '../lib/statsPreferences'
 
-// Your Stats across two groups plus one group already left: the overall
-// balance comes from each group's server-computed balance plus the unsettled
-// frozen one, and bills come from get_group_bills, one call per group.
+// Your Stats loads one get_account_stats payload (my own per-day figures in
+// cents, departed groups' snapshots, category names, balances) and sums the
+// days inside the selected period. The figures below are the brief's worked
+// example (B5) for February 2026.
 const { mockFrom, mockRpc } = vi.hoisted(() => ({ mockFrom: vi.fn(), mockRpc: vi.fn() }))
 
 vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom, rpc: mockRpc } }))
@@ -31,38 +34,43 @@ function query(result) {
   return chain
 }
 
-const TABLES = {
-  group_members: {
-    data: [
-      { id: 'me-in-g1', group_id: 'g1' },
-      { id: 'me-in-g2', group_id: 'g2' },
-    ],
-    error: null,
-  },
-  departure_snapshots: {
-    data: [{ group_id: 'g-old', group_name: 'Old flat', balance: '-3.00', balance_settled: false, daily_totals: {} }],
-    error: null,
-  },
-  groups: {
-    data: [
-      { id: 'g1', name: 'Casa' },
-      { id: 'g2', name: 'Trip' },
-    ],
-    error: null,
-  },
-  categories: { data: [], error: null },
-}
-
-const BALANCES = {
-  g1: [
-    { member_id: 'me-in-g1', balance: '20.50' },
-    { member_id: 'someone', balance: '-20.50' },
+const PAYLOAD = {
+  version: 1,
+  time_zone: 'Europe/Rome',
+  groups: [
+    { id: 'flat', name: 'Flat', is_personal: false, member_id: 'me-in-flat', balance: -37783 },
+    { id: 'me', name: 'Me', is_personal: true, member_id: 'me-in-me', balance: 0 },
   ],
-  g2: [{ member_id: 'me-in-g2', balance: '-5.25' }],
+  categories: [
+    { key: 'groceries', name: 'Groceries', color: 'teal' },
+    { key: 'rent', name: 'Rent', color: 'blue' },
+    { key: 'uncategorized', name: 'Uncategorized', color: null },
+  ],
+  days: [
+    { day: '2026-02-01', group_id: 'flat', paid: 3500, consumed: 1283, categories: { groceries: 283, uncategorized: 1000 } },
+    { day: '2026-02-01', group_id: 'me', paid: 250, consumed: 250, categories: { groceries: 250 } },
+    { day: '2026-03-01', group_id: 'flat', paid: 0, consumed: 45000, categories: { rent: 45000 } },
+  ],
+  departed: [
+    {
+      snapshot_id: 'snap-1',
+      group_id: 'old',
+      group_name: 'Old trip',
+      left_at: '2026-02-20T10:00:00+00:00',
+      balance: -1230,
+      balance_settled: false,
+      days: [
+        { day: '2026-01-15', paid: 0, consumed: 400, categories: {} },
+        { day: '2026-02-03', paid: 1250, consumed: 625, categories: { groceries: 625 } },
+      ],
+    },
+  ],
 }
+const EMPTY_PAYLOAD = { version: 1, time_zone: 'UTC', groups: [], categories: [], days: [], departed: [] }
+let serverPayload
 
-function billRequests() {
-  return mockRpc.mock.calls.filter(([fn]) => fn === 'get_group_bills').map(([, args]) => args)
+function statsRequests() {
+  return mockRpc.mock.calls.filter(([fn]) => fn === 'get_account_stats').map(([, args]) => args)
 }
 
 beforeEach(() => {
@@ -71,18 +79,22 @@ beforeEach(() => {
     printRoot.id = 'print-root'
     document.body.appendChild(printRoot)
   }
+  serverPayload = PAYLOAD
   mockFrom.mockReset().mockImplementation((table) => {
-    if (!TABLES[table]) throw new Error(`unexpected table: ${table}`)
-    return query(TABLES[table])
+    if (table !== 'departure_snapshots') throw new Error(`unexpected table: ${table}`)
+    return query({ data: null, error: null })
   })
-  mockRpc.mockReset().mockImplementation(async (fn, args) => {
-    if (fn === 'get_group_balances') return { data: BALANCES[args.target_group_id], error: null }
-    if (fn === 'get_group_bills') return { data: [], error: null }
-    throw new Error(`unexpected rpc: ${fn}`)
+  mockRpc.mockReset().mockImplementation(async (fn) => {
+    if (fn !== 'get_account_stats') throw new Error(`unexpected rpc: ${fn}`)
+    return { data: serverPayload, error: null }
   })
-  accountStatsCache.clear()
+  accountStatsPayloadCache.clear()
   localStorage.clear()
+  setStatsPreferences({ defaultGranularity: 'month' })
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 1, 15, 12) })
 })
+
+afterEach(() => vi.useRealTimers())
 
 function renderPage() {
   return render(
@@ -92,74 +104,132 @@ function renderPage() {
   )
 }
 
+const summaryValue = (text) => screen.findByText(text, { selector: '.stats-summary-value' })
+
 describe('Your Stats', () => {
   it('shows a loading placeholder, never "No stats yet", while the first load is in flight', async () => {
     renderPage()
     expect(screen.getByText('Loading your stats…')).toBeInTheDocument()
     expect(screen.queryByText('No stats yet')).not.toBeInTheDocument()
-    expect(await screen.findByText('+€12.25', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(await summaryValue('€50.00')).toBeInTheDocument()
     expect(screen.queryByText('Loading your stats…')).not.toBeInTheDocument()
   })
 
   it('shows the empty state, with a way to the groups list, when there is really nothing', async () => {
-    TABLES.group_members = { data: [], error: null }
-    TABLES.departure_snapshots = { data: [], error: null }
-    try {
-      renderPage()
-      expect(await screen.findByText('No stats yet')).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'Go to your groups' })).toHaveAttribute('href', '/')
-    } finally {
-      TABLES.group_members = {
-        data: [
-          { id: 'me-in-g1', group_id: 'g1' },
-          { id: 'me-in-g2', group_id: 'g2' },
-        ],
-        error: null,
-      }
-      TABLES.departure_snapshots = {
-        data: [{ group_id: 'g-old', group_name: 'Old flat', balance: '-3.00', balance_settled: false, daily_totals: {} }],
-        error: null,
-      }
-    }
+    serverPayload = EMPTY_PAYLOAD
+    renderPage()
+    expect(await screen.findByText('No stats yet')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to your groups' })).toHaveAttribute('href', '/')
   })
 
-  it("shows the overall balance from each group's server balance plus unsettled balances from groups left", async () => {
+  it('sums the month from the payload: fronted, share, groups and categories', async () => {
     renderPage()
-    // 20.50 - 5.25 - 3.00
-    expect(await screen.findByText('+€12.25', { selector: '.stats-summary-value' })).toBeInTheDocument()
-    expect(mockRpc).toHaveBeenCalledWith('get_group_balances', { target_group_id: 'g1' })
-    expect(mockRpc).toHaveBeenCalledWith('get_group_balances', { target_group_id: 'g2' })
-    // No more downloading every payment to recompute it on the phone.
-    expect(mockFrom).not.toHaveBeenCalledWith('payments')
+    expect(await summaryValue('€50.00')).toBeInTheDocument()
+    expect(screen.getByText('€21.58', { selector: '.stats-summary-value' })).toBeInTheDocument()
+
+    const groups = within(document.querySelector('.stats-grid')).getByRole('heading', { name: 'By group' }).closest('section')
+    const rowOf = (name) => within(groups).getByText(name, { exact: false }).closest('tr')
+    expect(within(rowOf('Flat')).getByText('€35.00')).toBeInTheDocument()
+    expect(within(rowOf('Flat')).getByText('€12.83')).toBeInTheDocument()
+    expect(within(rowOf('Me')).getAllByText('€2.50')).toHaveLength(2)
+    expect(within(rowOf('Old trip (left)')).getByText('€12.50')).toBeInTheDocument()
+    expect(within(rowOf('Old trip (left)')).getByText('€6.25')).toBeInTheDocument()
+    expect(within(groups).getByText(/12\.30 left unsettled/)).toBeInTheDocument()
+
+    const categories = within(document.querySelector('.stats-grid')).getByRole('heading', { name: 'By category' }).closest('section')
+    expect(within(categories).getByText('Groceries').closest('.stats-bar-row')).toHaveTextContent('€11.58')
+    expect(within(categories).getByText('Uncategorized').closest('.stats-bar-row')).toHaveTextContent('€10.00')
+    // March's rent is outside February.
+    expect(within(categories).queryByText('Rent')).not.toBeInTheDocument()
   })
 
-  it("loads each group's bills through get_group_bills: a recent window, then the complete history", async () => {
+  it("shows the overall balance: each group's balance plus unsettled balances from groups left, whatever the period", async () => {
     renderPage()
-    await waitFor(() => expect(billRequests()).toHaveLength(4))
-    const [windowed, complete] = [billRequests().slice(0, 2), billRequests().slice(2)]
-    expect(windowed.map((a) => a.target_group_id).sort()).toEqual(['g1', 'g2'])
-    expect(windowed.every((a) => a.since)).toBe(true)
-    expect(complete).toEqual([{ target_group_id: 'g1' }, { target_group_id: 'g2' }])
+    // -377.83 - 12.30
+    expect(await summaryValue(/390\.13/)).toBeInTheDocument()
+    expect(screen.getByText(/390\.13/, { selector: '.stats-summary-value' })).toHaveClass('balance-negative')
+  })
+
+  it('loads everything through one get_account_stats call, never the bill lists or per-group balances', async () => {
+    renderPage()
+    expect(await summaryValue('€50.00')).toBeInTheDocument()
+    expect(statsRequests()).toEqual([{ time_zone: deviceTimeZone() }])
+    expect(mockRpc.mock.calls.map(([fn]) => fn)).toEqual(['get_account_stats'])
     expect(mockFrom).not.toHaveBeenCalledWith('bills')
+    expect(mockFrom).not.toHaveBeenCalledWith('group_members')
   })
 
-  it('fetches the complete history in one go when it was already complete last visit', async () => {
-    accountStatsCache.set('user-me', {
-      groups: TABLES.groups.data,
-      myParticipantByGroup: new Map(),
-      rawBills: [],
-      rawItems: [],
-      rawShares: [],
-      rawCategories: [],
-      thresholds: [],
-      snapshots: [],
-      overallBalance: 0,
-      historyStatus: 'complete',
-      historyWindowStart: new Date('2025-01-01').toISOString(),
-    })
+  it('shows the cached figures on its first render, then revalidates', async () => {
+    accountStatsPayloadCache.set(statsCacheKey('user-me', deviceTimeZone()), { payload: PAYLOAD, thresholds: [] })
     renderPage()
-    expect(await screen.findByText('+€12.25', { selector: '.stats-summary-value' })).toBeInTheDocument()
-    await waitFor(() => expect(billRequests()).toHaveLength(2))
-    expect(billRequests().every((a) => !a.since)).toBe(true)
+    // No await: painted from the cache before any request resolves.
+    expect(screen.getByText('€50.00', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(screen.queryByText('Loading your stats…')).not.toBeInTheDocument()
+    await waitFor(() => expect(statsRequests()).toHaveLength(1))
+  })
+
+  it('marks a left group settled, then reloads', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark settled' }))
+    expect(mockFrom).toHaveBeenCalledWith('departure_snapshots')
+    await waitFor(() => expect(statsRequests()).toHaveLength(2))
+  })
+
+  it('shows a load error instead of an empty page', async () => {
+    mockRpc.mockImplementation(async () => ({ data: null, error: { message: 'boom' } }))
+    renderPage()
+    expect(await screen.findByText(/Couldn't load your stats/)).toBeInTheDocument()
+  })
+
+  it('hides a left group with nothing in the period, and lists it again for all time', async () => {
+    serverPayload = {
+      ...PAYLOAD,
+      departed: [
+        ...PAYLOAD.departed,
+        {
+          snapshot_id: 'snap-2',
+          group_id: 'summer',
+          group_name: 'Summer 2025',
+          left_at: '2025-09-01T10:00:00+00:00',
+          balance: 0,
+          balance_settled: true,
+          days: [{ day: '2025-08-10', paid: 5000, consumed: 2500, categories: {} }],
+        },
+      ],
+    }
+    renderPage()
+    expect(await summaryValue('€50.00')).toBeInTheDocument()
+    expect(screen.queryByText(/Summer 2025/)).not.toBeInTheDocument()
+    expect(screen.getAllByText(/Old trip/).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'All time' }))
+    expect((await screen.findAllByText(/Summer 2025/)).length).toBeGreaterThan(0)
+  })
+
+  it('re-sums on a period switch without another get_account_stats call, and keeps the overall balance', async () => {
+    renderPage()
+    expect(await summaryValue('€50.00')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'All time' }))
+    // 12.83 + 2.50 + 450.00 + 4.00 + 6.25
+    expect(await summaryValue('€475.58')).toBeInTheDocument()
+    expect(screen.getByText(/390\.13/, { selector: '.stats-summary-value' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Month' }))
+    expect(await summaryValue('€21.58')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Year' }))
+    expect(await summaryValue('€475.58')).toBeInTheDocument()
+    expect(statsRequests()).toHaveLength(1)
+  })
+
+  it('updates the overall balance once a left group is marked settled', async () => {
+    mockRpc.mockReset()
+    mockRpc
+      .mockResolvedValueOnce({ data: PAYLOAD, error: null })
+      .mockResolvedValueOnce({ data: { ...PAYLOAD, departed: [{ ...PAYLOAD.departed[0], balance_settled: true }] }, error: null })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark settled' }))
+    expect(await summaryValue(/377\.83/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mark settled' })).not.toBeInTheDocument()
   })
 })

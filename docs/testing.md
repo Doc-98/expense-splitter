@@ -389,7 +389,10 @@ Three habits keep the whole suite at a few seconds: that per-file `node`
 environment where it fits, `userEvent.setup({ delay: null })` (no
 artificial pause between simulated keystrokes), and fake timers
 (`vi.useFakeTimers()`) instead of real waiting for anything time-based.
-The `vmThreads` pool in `vitest.config.js` measured fastest here.
+The `vmThreads` pool in `vitest.config.js` measured fastest here. The one
+exception is `src/lib/statsParity.test.js`, which runs in its own
+`tz-switching` project on the `forks` pool: it switches `process.env.TZ`
+per case (Rome, Los Angeles, UTC), which `vmThreads` workers ignore.
 
 For a component, colocate `YourComponent.test.jsx` next to
 `YourComponent.jsx`: `import { render, screen } from

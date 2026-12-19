@@ -431,3 +431,63 @@ describe('simplifyDebts — odd-cent splits, multi-payer, guests, payments & inv
     expect(input).toEqual(snapshot)
   })
 })
+
+describe('half-cent rounding of shares (half away from zero, like Postgres round(x, 2))', () => {
+  const bills = [{ id: 'b1', paid_by: 'a', created_at: '2026-05-02T12:00:00Z' }]
+  const shares = [
+    { item_id: 'i1', user_id: 'a', shares: 1 },
+    { item_id: 'i1', user_id: 'b', shares: 1 },
+  ]
+
+  it('rounds a positive exact half cent up in spending totals and daily totals', () => {
+    const items = [{ id: 'i1', bill_id: 'b1', total_price: 2.01 }]
+    expect(computeSpendingTotals({ bills, items, itemShares: shares }).b.consumed).toBe(1.01)
+    const daily = computeDailyTotalsForUser('b', { bills, items, itemShares: shares })
+    expect(Object.values(daily)[0].consumed).toBe(1.01)
+  })
+
+  it('rounds a negative exact half cent away from zero', () => {
+    const items = [{ id: 'i1', bill_id: 'b1', total_price: -0.01 }]
+    expect(computeSpendingTotals({ bills, items, itemShares: shares }).b.consumed).toBe(-0.01)
+    const daily = computeDailyTotalsForUser('b', { bills, items, itemShares: shares })
+    expect(Object.values(daily)[0].consumed).toBe(-0.01)
+  })
+
+  it('rounds 0.01 split two ways up to 0.01 and 10.00 split three ways to 3.33', () => {
+    const half = [{ id: 'i1', bill_id: 'b1', total_price: 0.01 }]
+    const totals = computeSpendingTotals({ bills, items: half, itemShares: shares })
+    expect(totals.a.consumed).toBe(0.01)
+    expect(totals.b.consumed).toBe(0.01)
+
+    const thirds = [
+      { item_id: 'i1', user_id: 'a', shares: 1 },
+      { item_id: 'i1', user_id: 'b', shares: 1 },
+      { item_id: 'i1', user_id: 'c', shares: 1 },
+    ]
+    const ten = [{ id: 'i1', bill_id: 'b1', total_price: 10 }]
+    const spent = computeSpendingTotals({ bills, items: ten, itemShares: thirds })
+    expect([spent.a.consumed, spent.b.consumed, spent.c.consumed]).toEqual([3.33, 3.33, 3.33])
+    expect(Object.values(computeDailyTotalsForUser('a', { bills, items: ten, itemShares: thirds }))[0].consumed).toBe(3.33)
+  })
+
+  it('sums unrounded portions within a day (6.67) but rounds each day on its own (3.33 + 3.33)', () => {
+    const items = [
+      { id: 'i1', bill_id: 'b1', total_price: 10 },
+      { id: 'i2', bill_id: 'b2', total_price: 10 },
+    ]
+    const thirds = ['i1', 'i2'].flatMap((item_id) => ['a', 'b', 'c'].map((user_id) => ({ item_id, user_id, shares: 1 })))
+    const sameDay = [
+      { id: 'b1', paid_by: 'a', created_at: '2026-02-01T10:00:00Z' },
+      { id: 'b2', paid_by: 'a', created_at: '2026-02-01T14:00:00Z' },
+    ]
+    expect(computeDailyTotalsForUser('a', { bills: sameDay, items, itemShares: thirds })['2026-02-01'].consumed).toBe(6.67)
+
+    const twoDays = [
+      { id: 'b1', paid_by: 'a', created_at: '2026-02-01T12:00:00Z' },
+      { id: 'b2', paid_by: 'a', created_at: '2026-02-02T12:00:00Z' },
+    ]
+    const daily = computeDailyTotalsForUser('a', { bills: twoDays, items, itemShares: thirds })
+    expect(daily['2026-02-01'].consumed).toBe(3.33)
+    expect(daily['2026-02-02'].consumed).toBe(3.33)
+  })
+})

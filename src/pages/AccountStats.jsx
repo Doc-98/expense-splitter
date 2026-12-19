@@ -3,36 +3,22 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
-import { computeSpendingTotals } from '../lib/settlement'
-import { computeMyCategorySpend, mergeCategorySpend } from '../lib/categoryStats'
-import { mergeCategoriesByName } from '../lib/categories'
 import { categoryColor } from '../lib/categoryPalette'
 import { fetchThresholds } from '../lib/thresholds'
-import { fetchBillsForGroups } from '../lib/groupViewSnapshot'
-import { fetchGroupBalances } from '../lib/groupBalances'
-import { toWindowStart } from '../lib/groupStatsSnapshot'
-import { overallBalanceFrom, totalsByBill } from '../lib/accountStatsMath'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
-import { accountStatsCache } from '../lib/accountStatsCache'
+import { fetchAccountStats, deviceTimeZone } from '../lib/statsApi'
+import { accountStatsForRange, overallBalance as overallBalanceFrom, makeSpendForRangeFromPayload } from '../lib/statsPayload'
+import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { getStatsPreferences } from '../lib/statsPreferences'
 import { budgetComparisonRange } from '../lib/budgetPeriod'
 import {
   budgetRows,
   budgetTrackRecord,
   describeTrackRecord,
-  makeSpendForRange,
   BUDGET_HISTORY_MAX_STEPS,
   BUDGET_TRACK_RECORD_PERIODS,
 } from '../lib/budgets'
-import {
-  getPeriodRange,
-  filterByDateRange,
-  sumDailyInRange,
-  sumCategoryDailyInRange,
-  monthlyFromDaily,
-  getStatsWindowStart,
-} from '../lib/timeRange'
-import { deriveBillsItemsShares } from '../lib/deriveBillData'
+import { getPeriodRange } from '../lib/timeRange'
 import { comparePeriods } from '../lib/periodComparison'
 import { formatAccountStatsRecap } from '../lib/recapText'
 import TimeRangeSelector from '../components/TimeRangeSelector'
@@ -45,46 +31,25 @@ import { StatsSkeleton } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import BudgetBars from '../components/BudgetBars'
 
-function monthKey(dateStr) {
-  const d = new Date(dateStr)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
-
 function monthLabel(key) {
   const [year, month] = key.split('-')
   const d = new Date(Number(year), Number(month) - 1, 1)
   return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
 }
 
-// Your own paid/consumed in one live group, out of an already date-filtered
-// set of bills/items/shares spanning every group — what both the "By group"
-// rows and the previous-period comparison need, per group.
-function myGroupTotals(groupId, myId, { bills, items, itemShares }) {
-  const groupBills = bills.filter((b) => b.group_id === groupId)
-  const groupBillIds = new Set(groupBills.map((b) => b.id))
-  const groupItems = items.filter((it) => groupBillIds.has(it.bill_id))
-  const groupItemIds = new Set(groupItems.map((it) => it.id))
-  const groupShares = itemShares.filter((s) => groupItemIds.has(s.item_id))
-  return computeSpendingTotals({ bills: groupBills, items: groupItems, itemShares: groupShares })[myId]
-}
-
 export default function AccountStats() {
   const { user } = useAuth()
   const { format } = useCurrency()
+  // The payload's day buckets are cut in this zone (get_account_stats), and
+  // the period pickers work in the same device-local time.
+  const [timeZone] = useState(deviceTimeZone)
 
-  const [groups, setGroups] = useState([]) // currently active groups: [{ id, name }]
-  // My own participant ID is a *different* group_members.id in every group
-  // now (bills/items/payments reference that, not the account ID directly)
-  // — so "which row is me" has to be looked up per group, not assumed to
-  // be a single constant the way user.id used to be.
-  const [myParticipantByGroup, setMyParticipantByGroup] = useState(new Map())
-  const [rawBills, setRawBills] = useState([]) // includes group_id
-  const [rawItems, setRawItems] = useState([])
-  const [rawShares, setRawShares] = useState([])
-  const [rawCategories, setRawCategories] = useState([]) // every category across all my active groups
+  // The get_account_stats payload: my own paid/consumed per (day, live
+  // group), departed groups' frozen days, category names/colours and
+  // balances, all in integer cents. Every figure below is a sum of the days
+  // inside the selected period.
+  const [payload, setPayload] = useState(null)
   const [thresholds, setThresholds] = useState([])
-  const [snapshots, setSnapshots] = useState([]) // departed groups' frozen records
-  const [overallBalance, setOverallBalance] = useState(0)
   // Read once on mount — the lazy useState initializer form, so this never
   // re-reads localStorage on a later render. Always applied with offset 0;
   // "default" is a granularity (week/month/year/all), never a specific
@@ -100,119 +65,27 @@ export default function AccountStats() {
   // -1 the one before, and so on (its own ‹ › arrows, not the page's).
   const [budgetOffset, setBudgetOffset] = useState(0)
   const [error, setError] = useState(null)
-  // 'loading' until the background backfill (see load() below) finishes,
-  // 'complete' once every one of my groups' full history is in rawBills,
-  // 'failed' if the backfill errored. The notice is gated on historyStatus
-  // alone, not on isViewCovered like GroupStats.jsx — this page mixes
-  // several groups' histories, and keeps the simpler rule.
-  const [historyStatus, setHistoryStatus] = useState('loading')
   // False until there's something real to show (the cache, the first
-  // fetch, or an error): before that, groups/snapshots are just their empty
-  // initial values, and the page would claim "No stats yet" to someone
-  // who has plenty. Shows a placeholder instead.
+  // fetch, or an error): before that, the payload is just its empty initial
+  // value, and the page would claim "No stats yet" to someone who has
+  // plenty. Shows a placeholder instead.
   const [loaded, setLoaded] = useState(false)
-  const [historyWindowStart, setHistoryWindowStart] = useState(null)
 
-  function applyRawBills(rawBillsData) {
-    const { list, items, itemShares } = deriveBillsItemsShares(rawBillsData)
-    setRawBills(
-      list.map((b) => ({
-        id: b.id,
-        group_id: b.group_id,
-        title: b.title,
-        created_at: b.created_at,
-        paid_by: b.paid_by,
-        category_id: b.category_id,
-        payers: b.payers,
-      }))
-    )
-    setRawItems(items)
-    setRawShares(itemShares)
-  }
-
-  // Bills come from get_group_bills (one call per group, in parallel), the
-  // group page's own fast call, in two phases like GroupStats.jsx: a
-  // "recent window" (this year plus last year — see getStatsWindowStart)
-  // up front so the page renders immediately with correct numbers for any
-  // of today's default views, then every group's complete history in the
-  // background. With complete history already cached from a previous
-  // visit, the complete lists are fetched in one go instead, so older
-  // periods never briefly drop out.
-  //
-  // The overall balance doesn't wait on any of that: it's each group's
-  // server-computed balance (get_group_balances, the same figure the group
-  // page shows) plus any unsettled balance frozen from a group left.
+  // One RPC (get_account_stats) returns everything: live groups' own
+  // figures per day, departed groups' snapshots, category names and each
+  // group's balance. Budgets' thresholds are scoped to the account and
+  // fetched alongside.
   const load = useCallback(async () => {
     setError(null)
     try {
-      const windowStart = getStatsWindowStart()
-      const hadCompleteHistory = accountStatsCache.get(user.id)?.historyStatus === 'complete'
-      if (!hadCompleteHistory) setHistoryWindowStart(windowStart)
-
-      // None of these three depend on each other — group_members only needs
-      // user.id, and thresholds/departure snapshots are scoped to the
-      // account, not to any particular group — so all three fire at once
-      // (everything below this needs groupIds, which only comes from the
-      // first of these).
-      const [memberResult, thresholdsData, snapshotResult] = await Promise.all([
-        supabase.from('group_members').select('id, group_id').eq('user_id', user.id).eq('active', true),
+      const [statsData, thresholdsData] = await Promise.all([
+        fetchAccountStats(supabase, timeZone),
         fetchThresholds(user.id),
-        supabase.from('departure_snapshots').select('*').eq('user_id', user.id),
       ])
-      if (memberResult.error) throw memberResult.error
-      if (snapshotResult.error) throw snapshotResult.error
-      const memberRows = memberResult.data
-
-      const groupIds = (memberRows || []).map((r) => r.group_id)
-      const participantByGroup = new Map((memberRows || []).map((r) => [r.group_id, r.id]))
-      setMyParticipantByGroup(participantByGroup)
+      setPayload(statsData)
       setThresholds(thresholdsData)
-
-      // Departed groups' frozen records — a group you're back in shouldn't
-      // also show a stale snapshot, live data already covers it fully.
-      const snapshotData = (snapshotResult.data || []).filter((s) => !groupIds.includes(s.group_id))
-      setSnapshots(snapshotData)
-
-      const [groupsResult, billsData, categoriesResult, balancesByGroup] = await Promise.all([
-        groupIds.length
-          ? supabase.from('groups').select('id, name').in('id', groupIds)
-          : Promise.resolve({ data: [], error: null }),
-        fetchBillsForGroups(supabase, groupIds, hadCompleteHistory ? {} : { since: windowStart }),
-        // For the "Budgets" section below — every category across every
-        // group I'm in (so same-named tags from different groups can be
-        // merged, see mergeCategoriesByName).
-        groupIds.length
-          ? supabase
-              .from('categories')
-              .select('id, name, color')
-              .in('group_id', groupIds)
-              .order('created_at', { ascending: true })
-          : Promise.resolve({ data: [], error: null }),
-        Promise.all(groupIds.map((groupId) => fetchGroupBalances(supabase, groupId))),
-      ])
-      if (groupsResult.error) throw groupsResult.error
-      if (categoriesResult.error) throw categoriesResult.error
-
-      setGroups(groupsResult.data || [])
-      applyRawBills(billsData)
-      setRawCategories(categoriesResult.data || [])
-      setOverallBalance(overallBalanceFrom(groupIds, participantByGroup, balancesByGroup, snapshotData))
+      accountStatsPayloadCache.set(statsCacheKey(user.id, timeZone), { payload: statsData, thresholds: thresholdsData })
       setLoaded(true)
-      if (hadCompleteHistory) {
-        setHistoryStatus('complete')
-        return
-      }
-
-      try {
-        applyRawBills(await fetchBillsForGroups(supabase, groupIds))
-        setHistoryStatus('complete')
-      } catch {
-        // The recent window above is still shown, correctly, for anything
-        // within it — this only means older history couldn't be reached, so
-        // the "still loading" notice below stays up rather than
-        // disappearing, but nothing already on screen is wrong.
-        setHistoryStatus('failed')
-      }
     } catch (err) {
       // Without this, a failure anywhere above (most likely: fetchThresholds
       // hitting a spending_thresholds table that doesn't exist yet on a
@@ -224,108 +97,46 @@ export default function AccountStats() {
     } finally {
       setLoaded(true)
     }
-  }, [user.id])
+  }, [user.id, timeZone])
 
   // Same cache-then-revalidate pattern as GroupView.jsx/GroupStats.jsx:
   // paint instantly from whatever Your Stats looked like last time this
   // page was open (if anything), then always fetch fresh anyway — a
   // revisit is never worse than today's plain reload, just sometimes
-  // faster to first paint. Depends only on [user.id, load] (not on the
-  // state it hydrates), so this fires once per account, not every time
-  // load() finishes populating that same state — the write-back effect
-  // just below stays in sync with it on every change instead.
+  // faster to first paint. Depends only on [user.id, timeZone, load], so
+  // this fires once per account.
   useEffect(() => {
-    const cached = accountStatsCache.get(user.id)
+    const cached = accountStatsPayloadCache.get(statsCacheKey(user.id, timeZone))
     if (cached) {
-      setGroups(cached.groups)
-      setMyParticipantByGroup(cached.myParticipantByGroup)
-      setRawBills(cached.rawBills)
-      setRawItems(cached.rawItems)
-      setRawShares(cached.rawShares)
-      setRawCategories(cached.rawCategories)
+      setPayload(cached.payload)
       setThresholds(cached.thresholds)
-      setSnapshots(cached.snapshots)
-      setOverallBalance(cached.overallBalance)
-      setHistoryStatus(cached.historyStatus)
-      setHistoryWindowStart(toWindowStart(cached.historyWindowStart))
       setLoaded(true)
     }
     load()
-  }, [user.id, load])
+  }, [user.id, timeZone, load])
 
-  useEffect(() => {
-    if (!groups.length && !snapshots.length) return
-    accountStatsCache.set(user.id, {
-      groups,
-      myParticipantByGroup,
-      rawBills,
-      rawItems,
-      rawShares,
-      rawCategories,
-      thresholds,
-      snapshots,
-      overallBalance,
-      historyStatus,
-      historyWindowStart,
-    })
-  }, [
-    user.id,
-    groups,
-    myParticipantByGroup,
-    rawBills,
-    rawItems,
-    rawShares,
-    rawCategories,
-    thresholds,
-    snapshots,
-    overallBalance,
-    historyStatus,
-    historyWindowStart,
-  ])
+  const groupCount = (payload?.groups || []).length
+  const departedCount = (payload?.departed || []).length
+  const overallBalance = useMemo(() => overallBalanceFrom(payload), [payload])
 
-  // Unlike GroupStats.jsx, not gated on isViewCovered for the selected
-  // period — overallBalance above is always on screen and always needs
-  // full history, so as long as that backfill hasn't finished, the notice
-  // stays up regardless of which period happens to be selected.
-  const historyIncomplete = historyStatus !== 'complete' && Boolean(historyWindowStart)
-
-  // Everything below is derived from the loaded data and the selected
-  // periods, and memoized in independent pieces: stepping the Budgets
-  // section's own arrows only recomputes the budget figures, stepping the
-  // page's period only the period figures, and a re-render that changes
-  // neither (an error message, a share sheet opening) recomputes nothing.
+  // Everything below is derived from the payload and the selected periods,
+  // and memoized in independent pieces: stepping the Budgets section's own
+  // arrows only recomputes the budget figures, stepping the page's period
+  // only the period figures, and a re-render that changes neither (an error
+  // message, a share sheet opening) recomputes nothing.
   const period = useMemo(() => getPeriodRange(granularity, offset), [granularity, offset])
-  const { start, end, label, yearLabel } = period
-  const { bills, items, itemShares } = useMemo(
-    () => filterByDateRange(rawBills, rawItems, rawShares, period.start, period.end),
-    [rawBills, rawItems, rawShares, period]
-  )
+  const { label, yearLabel } = period
 
-  const { myParticipantIds, categoryNameById, categoryColorByKey } = useMemo(
-    () => ({
-      myParticipantIds: new Set(myParticipantByGroup.values()),
-      categoryNameById: new Map(rawCategories.map((c) => [c.id, c.name])),
-      categoryColorByKey: new Map(mergeCategoriesByName(rawCategories).map((c) => [c.name.toLowerCase(), c.color])),
-    }),
-    [myParticipantByGroup, rawCategories]
+  const categoryColorByKey = useMemo(
+    () => new Map((payload?.categories || []).map((c) => [c.key, c.color])),
+    [payload]
   )
 
   // Budgets follow their own period, not the selector above: the week or
   // month Settings → Budgets has set (lib/budgetPeriod.js), the current one
   // unless the Budgets section's own arrows have stepped back. The track
   // record always looks at the weeks or months before the current one.
-  const spendForRange = useMemo(
-    () =>
-      makeSpendForRange({
-        bills: rawBills,
-        items: rawItems,
-        itemShares: rawShares,
-        myParticipantIds,
-        categoryNameById,
-        snapshots,
-      }),
-    [rawBills, rawItems, rawShares, myParticipantIds, categoryNameById, snapshots]
-  )
+  const spendForRange = useMemo(() => makeSpendForRangeFromPayload(payload), [payload])
   const budgetRange = useMemo(() => budgetComparisonRange(budgetPeriod, budgetOffset), [budgetPeriod, budgetOffset])
   const thresholdRows = useMemo(
     () =>
@@ -341,148 +152,44 @@ export default function AccountStats() {
   )
   const budgetUnit = budgetPeriod === 'week' ? 'week' : 'month'
 
-  const showMonthly = granularity === 'all' || granularity === 'year'
-  const monthlyRows = useMemo(() => {
-    const monthly = {}
-    const billTotalById = totalsByBill(items)
-    for (const b of bills) {
-      // Only counts bills *you* fronted — has to match what a departed
-      // group's snapshot can supply below (just your own portion, by design),
-      // or the chart would silently mix "everyone's spending" with "just my
-      // spending" depending on whether a group happens to still be live.
-      // On a multi-payer bill, "you fronted" means your own entry in
-      // b.payers, not the bill's paid_by (which is null once a bill has any
-      // payers rows at all).
-      const myId = myParticipantByGroup.get(b.group_id)
-      let myContribution = 0
-      if (b.payers && b.payers.length > 0) {
-        const mine = b.payers.find((p) => p.member_id === myId)
-        if (mine) myContribution = Number(mine.amount)
-      } else if (b.paid_by === myId) {
-        myContribution = billTotalById.get(b.id) || 0
-      }
-      if (myContribution <= 0) continue
-      const key = monthKey(b.created_at)
-      monthly[key] = (monthly[key] || 0) + myContribution
-    }
-    for (const s of snapshots) {
-      for (const [key, value] of Object.entries(monthlyFromDaily(s.daily_totals))) {
-        monthly[key] = (monthly[key] || 0) + value
-      }
-    }
-    return Object.entries(monthly).sort(([a], [b]) => (a > b ? -1 : 1))
-  }, [bills, items, snapshots, myParticipantByGroup])
-  const maxMonthly = Math.max(1, ...monthlyRows.map(([, v]) => v))
-
-  const { byGroup, myTotals } = useMemo(() => {
-    const activeGroupRows = groups.map((g) => {
-      const myId = myParticipantByGroup.get(g.id)
-      const totals = myGroupTotals(g.id, myId, { bills, items, itemShares }) || { paid: 0, consumed: 0 }
-      return { id: g.id, name: g.name, left: false, ...totals }
-    })
-
-    const departedGroupRows = snapshots
-      .map((s) => {
-        const t = sumDailyInRange(s.daily_totals, start, end)
-        return {
-          id: s.group_id,
-          snapshotId: s.id,
-          name: s.group_name,
-          left: true,
-          balance: Number(s.balance),
-          balanceSettled: s.balance_settled,
-          ...t,
-        }
-      })
-      .filter((g) => granularity === 'all' || g.paid > 0 || g.consumed > 0)
-
-    const rows = [...activeGroupRows, ...departedGroupRows]
-
-    // Rather than a separate merged computation across every group at once
-    // (which can't work now — "my ID" differs per group, so there's no
-    // single key to look up in a pooled result), the top summary is just the
-    // sum of the already-correct, per-group rows above.
-    const totals = rows.reduce(
-      (acc, g) => ({ paid: acc.paid + g.paid, consumed: acc.consumed + g.consumed }),
-      { paid: 0, consumed: 0 }
-    )
-    totals.paid = Math.round(totals.paid * 100) / 100
-    totals.consumed = Math.round(totals.consumed * 100) / 100
-    return { byGroup: rows, myTotals: totals }
-  }, [groups, myParticipantByGroup, bills, items, itemShares, snapshots, start, end, granularity])
+  const stats = useMemo(() => accountStatsForRange(payload, period), [payload, period])
+  const myTotals = { paid: stats.paid, consumed: stats.consumed }
 
   // "Previous period" only means something for week/month/year — there's no
   // period before "all time" to compare against, same reasoning as
   // GroupStats.
   const canCompare = granularity !== 'all'
 
+  const showMonthly = granularity === 'all' || granularity === 'year'
+  // "By month (fronted)": what you fronted, month by month — live and
+  // departed groups alike, so the chart never mixes "everyone's spending"
+  // with "just my spending" depending on whether a group is still live.
+  const monthlyRows = stats.monthly
+  const maxMonthly = Math.max(1, ...monthlyRows.map(([, v]) => v))
+
+  // A departed group's row only shows for "all time" or when it has
+  // something in the selected period.
+  const byGroup = useMemo(
+    () => stats.byGroup.filter((g) => !g.left || granularity === 'all' || g.paid > 0 || g.consumed > 0),
+    [stats, granularity]
+  )
+
   const { paidComparison, consumedComparison, categoryRows } = useMemo(() => {
-    // A departed group's category spend for a given range, combined across
-    // every snapshot — a snapshot recorded before category tracking existed
-    // simply has no `categories` key on any of its days and contributes
-    // nothing here (see sumCategoryDailyInRange), so this stays correct for
-    // a mix of old and new snapshots without any special-casing.
-    function snapshotCategorySpendForRange(rangeStart, rangeEnd) {
-      return snapshots.reduce(
-        (acc, s) => mergeCategorySpend(acc, sumCategoryDailyInRange(s.daily_totals, rangeStart, rangeEnd)),
-        {}
-      )
-    }
-
-    // Same paid/consumed aggregation as byGroup/myTotals above (live groups'
-    // computeSpendingTotals plus departed groups' sumDailyInRange), just for
-    // an arbitrary range with no per-group rows kept around — only used
-    // to get the *previous* period's totals to compare the current ones
-    // against, so there's nothing here that needs its own table.
-    function computeMyPaidConsumedForRange(filtered, rangeStart, rangeEnd) {
-      let paid = 0
-      let consumed = 0
-      for (const g of groups) {
-        const totals = myGroupTotals(g.id, myParticipantByGroup.get(g.id), filtered)
-        paid += totals?.paid || 0
-        consumed += totals?.consumed || 0
-      }
-      for (const s of snapshots) {
-        const t = sumDailyInRange(s.daily_totals, rangeStart, rangeEnd)
-        paid += t.paid
-        consumed += t.consumed
-      }
-      return { paid: Math.round(paid * 100) / 100, consumed: Math.round(consumed * 100) / 100 }
-    }
-
-    // Category spend for whatever period is currently selected (independent
-    // of the fixed-to-this-month threshold spend computed above) — always
-    // shown, same as GroupStats' own "By category" section, whether or not
-    // there's a previous period to compare against. Includes departed
-    // groups' snapshots, same as the threshold spend above.
-    const currentCategorySpend = mergeCategorySpend(
-      computeMyCategorySpend({ bills, items, itemShares, myParticipantIds, categoryNameById }),
-      snapshotCategorySpendForRange(start, end)
-    )
-
     let paidCmp = null
     let consumedCmp = null
     let previousCategorySpend = {}
     if (canCompare) {
-      const previousRange = getPeriodRange(granularity, offset - 1)
-      const previousFiltered = filterByDateRange(rawBills, rawItems, rawShares, previousRange.start, previousRange.end)
-      const previousTotals = computeMyPaidConsumedForRange(previousFiltered, previousRange.start, previousRange.end)
-      paidCmp = comparePeriods(myTotals.paid, previousTotals.paid)
-      consumedCmp = comparePeriods(myTotals.consumed, previousTotals.consumed)
-
-      previousCategorySpend = mergeCategorySpend(
-        computeMyCategorySpend({
-          bills: previousFiltered.bills,
-          items: previousFiltered.items,
-          itemShares: previousFiltered.itemShares,
-          myParticipantIds,
-          categoryNameById,
-        }),
-        snapshotCategorySpendForRange(previousRange.start, previousRange.end)
-      )
+      const previous = accountStatsForRange(payload, getPeriodRange(granularity, offset - 1))
+      paidCmp = comparePeriods(stats.paid, previous.paid)
+      consumedCmp = comparePeriods(stats.consumed, previous.consumed)
+      previousCategorySpend = previous.categories
     }
 
-    const rows = Object.entries(currentCategorySpend)
+    // Category spend for whatever period is currently selected — always
+    // shown, same as GroupStats' own "By category" section, whether or not
+    // there's a previous period to compare against. Includes departed
+    // groups' snapshots.
+    const rows = Object.entries(stats.categories)
       .map(([key, { name, amount }]) => ({
         key,
         name,
@@ -492,26 +199,7 @@ export default function AccountStats() {
       }))
       .sort((a, b) => b.amount - a.amount)
     return { paidComparison: paidCmp, consumedComparison: consumedCmp, categoryRows: rows }
-  }, [
-    bills,
-    items,
-    itemShares,
-    myParticipantIds,
-    categoryNameById,
-    categoryColorByKey,
-    snapshots,
-    start,
-    end,
-    canCompare,
-    granularity,
-    offset,
-    rawBills,
-    rawItems,
-    rawShares,
-    groups,
-    myParticipantByGroup,
-    myTotals,
-  ])
+  }, [stats, payload, canCompare, granularity, offset, categoryColorByKey])
   const maxCategoryAmount = Math.max(1, ...categoryRows.map((c) => c.amount))
 
   // Feeds both the "Share as text" and "Download as PDF" recap options
@@ -640,23 +328,16 @@ export default function AccountStats() {
         </Link>
       </header>
 
-      {/* Rendered above the groups.length check below, not inside it — a
-          failed load() leaves groups at its empty initial state, and that
+      {/* Rendered above the empty-state check below, not inside it — a
+          failed load() leaves the payload at its empty initial state, and that
           check alone would otherwise show "Join or create a group" instead
           of the actual error, which is exactly the kind of silently
           misleading result this is meant to prevent. */}
       {error && <p className="status-error">Couldn't load your stats: {error}</p>}
-      {historyIncomplete && (
-        <p className="muted">
-          {historyStatus === 'failed'
-            ? "Couldn't load your full history, so the numbers below may be incomplete — try refreshing."
-            : 'Still loading your full history — the numbers below may be incomplete until it finishes.'}
-        </p>
-      )}
 
       {!loaded ? (
         <StatsSkeleton label="Loading your stats…" />
-      ) : groups.length === 0 && snapshots.length === 0 ? (
+      ) : groupCount === 0 && departedCount === 0 ? (
         <EmptyState
           icon={PieChartIcon}
           title="No stats yet"

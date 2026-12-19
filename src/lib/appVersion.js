@@ -16,5 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Deleting a group that has multi-payer bills now works cleanly instead of failing on a database constraint',
+  'Your Stats and Group Stats load in one step, with every period ready at once instead of waiting for your full history',
+  'Half-cent splits now round the same way everywhere, so a shared €2.01 is €1.01 each, never €1.00',
 ]
