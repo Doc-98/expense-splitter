@@ -42,6 +42,24 @@ input, select, textarea { font-family: inherit; font-size: var(--text-lg); } /* 
 
 .mono { font-family: var(--font-mono); }
 
+/* Plain in-text links — a bare <a>/<Link> with no class of its own, such
+   as "Settings → Budgets" on Your Stats, a group's name in its table, or
+   the guide's pointers into Settings. Without this they showed the
+   browser's own blue. --accent-dark is the colour for accent text (7:1 on
+   every ground, both themes), and the underline stays in every state so a
+   link never relies on colour alone. Hover thickens the underline rather
+   than changing colour, so the contrast holds there too; keyboard focus
+   gets the shared ring below. Component links (.btn-*, .icon-btn,
+   .account-chip…) set their own colour and decoration in the components
+   layer, which beats this one. */
+a {
+  color: var(--accent-dark);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15em;
+}
+a:hover { text-decoration-thickness: 2px; }
+
 /* One keyboard focus ring for every control (buttons, links, chips, tabs,
    list rows…) rather than each browser's own default, which varies and
    can disappear against the accent green. :focus-visible only, so a tap

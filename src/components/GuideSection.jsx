@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   GroupsNavIcon,
   ReceiptIcon,
@@ -20,6 +21,19 @@ import EmptyState from './EmptyState'
 // UI the way a screenshot would the next time an icon changes.
 function Glyph({ Icon }) {
   return <Icon size={14} className="guide-glyph" />
+}
+
+// A pointer into one account Settings section ("Settings → Budgets") as a
+// link that opens it there (?section=, see useSectionParam.js) — works the
+// same from /guide and from the guide inside Settings itself. Group
+// Settings mentions stay plain text: the guide isn't tied to a group, so
+// there's no group page for them to open.
+function SettingsLink({ section, children }) {
+  return (
+    <strong>
+      <Link to={`/settings?section=${section}`}>{children}</Link>
+    </strong>
+  )
 }
 
 // A small, inert mockup of an item's "Split with" avatar row (see
@@ -142,7 +156,7 @@ const GROUPS = [
               </li>
               <li>
                 A <strong>PDF</strong>, read by whichever AI service you've set up in{' '}
-                <strong>Scan settings</strong>. Strip anything sensitive beyond the transactions
+                <SettingsLink section="scan">Settings → Scan</SettingsLink>. Strip anything sensitive beyond the transactions
                 themselves first — it's sent to that provider to be read.
               </li>
             </ul>
@@ -332,7 +346,7 @@ const GROUPS = [
               more than you fronted, <span className="balance-positive">"You lent …"</span> if you
               fronted more than your share, or "You are not involved" otherwise. This is just about
               that one bill, separate from your overall group balance further down the page. Turn
-              it off everywhere from <strong>Settings → Groups</strong> if you'd rather keep the
+              it off everywhere from <SettingsLink section="groups">Settings → Groups</SettingsLink> if you'd rather keep the
               list plainer.
             </p>
             <p>
@@ -347,7 +361,7 @@ const GROUPS = [
               more than one bill adds a running total) and <strong>Delete selected</strong>{' '}
               (confirms the count first). Selection carries across pages. Selecting literally
               every bill and deleting them needs the group admin, same as{' '}
-              <strong>Delete all bills</strong> in <strong>Group settings → Danger Zone</strong> —
+              <strong>Delete all bills</strong> in <strong>Group Settings → Danger Zone</strong> —
               anyone can delete a smaller subset.
             </p>
           </>
@@ -376,7 +390,7 @@ const GROUPS = [
             </ul>
             <p>
               Normally, opening a bill and coming back resets the search box and filters. Turn on{' '}
-              <strong>Sticky filters</strong> (<strong>Settings → Groups → Display</strong>) to
+              <strong>Sticky filters</strong> (<SettingsLink section="groups">Settings → Groups → Display</SettingsLink>) to
               keep them exactly as you left them instead — a real page refresh still clears them
               either way.
             </p>
@@ -405,11 +419,11 @@ const GROUPS = [
               </li>
               <li>
                 <strong>Google Gemini / Anthropic Claude</strong> — more accurate, reads a
-                text file too, needs your own API key (<strong>Settings → Scan</strong>).
+                text file too, needs your own API key (<SettingsLink section="scan">Settings → Scan</SettingsLink>).
               </li>
               <li>
                 <strong>A local Ollama model</strong> — private, runs on your own computer, images
-                only, also set up in Scan settings.
+                only, also set up in <SettingsLink section="scan">Settings → Scan</SettingsLink>.
               </li>
             </ul>
             <p>
@@ -600,7 +614,7 @@ const GROUPS = [
               Viewing by month adds a ‹‹/›› pair that jumps a full year; viewing by week adds two
               more pairs (a month-jump and a year-jump), since a year-jump alone still leaves a lot
               of clicking to land on one exact week. Every stats page opens on your saved default
-              period (<strong>Settings → Profile</strong>) — one shared default, not per page.
+              period (<SettingsLink section="profile">Settings → Profile</SettingsLink>) — one shared default, not per page.
             </p>
             <p>
               On a group with a lot of history, both pages load the last year or two first so they
@@ -617,7 +631,7 @@ const GROUPS = [
         body: (
           <>
             <p>
-              Set a weekly or monthly budget per category from <strong>Settings → Budgets</strong>{' '}
+              Set a weekly or monthly budget per category from <SettingsLink section="budgets">Settings → Budgets</SettingsLink>{' '}
               — a personal setting, tracking your own spending across every group you're in, not
               any one group's total. Switch between the two any time; your existing amounts adjust
               automatically rather than needing to be re-entered.
@@ -703,7 +717,7 @@ const GROUPS = [
           <>
             <p>
               Set up something that repeats — rent, a subscription, a utility bill — once, from{' '}
-              <strong>Group settings → Subscriptions</strong>: a fixed amount, one payer, a fixed
+              <strong>Group Settings → Subscriptions</strong>: a fixed amount, one payer, a fixed
               split, on a weekly/monthly/yearly schedule. Each occurrence lands as an ordinary bill
               the next time anyone opens the group on or after its due date — a group gone quiet
               for a while catches up on everything it missed, in order.
