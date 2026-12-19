@@ -2,6 +2,7 @@ import { useCurrency } from '../context/CurrencyContext'
 import InlineEditable from './InlineEditable'
 import BuyerPicker from './BuyerPicker'
 import { PlusIcon } from './icons'
+import { AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 
 // A one-item bill's plain view: the amount, who it's split with, and "Add
 // another item" to itemize it. No stored mode — the bill page shows this
@@ -28,7 +29,7 @@ export default function SimpleBillAmount({
           className="amount-card-value mono"
           inputClassName="amount-card-value-input mono"
           inputMode="decimal"
-          pattern="[-+*/0-9.,() ]*"
+          pattern={AMOUNT_INPUT_PATTERN}
           value={String(item.total_price)}
           display={format(item.total_price)}
           onSave={onSaveAmount}

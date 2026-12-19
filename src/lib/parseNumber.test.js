@@ -1,6 +1,8 @@
 // @vitest-environment node
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { parseNumber, parseAmount } from './parseNumber'
+import { parseNumber, parseAmount, AMOUNT_INPUT_PATTERN } from './parseNumber'
 
 describe('parseNumber', () => {
   it('parses a plain integer or decimal', () => {
@@ -84,5 +86,49 @@ describe('parseAmount', () => {
   it('still returns NaN for plain garbage', () => {
     expect(parseAmount('not a number')).toBeNaN()
     expect(parseAmount(null)).toBeNaN()
+  })
+})
+
+// Browsers compile an input's `pattern` as ^(?:pattern)$ with the `v` flag
+// and silently ignore one that doesn't compile, so the field goes
+// unvalidated. Under `v`, a bare - / ( ) and a few others inside [...] are
+// syntax errors.
+function compileAsBrowserPattern(pattern) {
+  return new RegExp(`^(?:${pattern})$`, 'v')
+}
+
+function sourceFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) return sourceFiles(path)
+    return /\.jsx?$/.test(entry.name) && !/\.test\.jsx?$/.test(entry.name) ? [path] : []
+  })
+}
+
+describe('input pattern attributes', () => {
+  it('AMOUNT_INPUT_PATTERN compiles with the v flag', () => {
+    expect(() => compileAsBrowserPattern(AMOUNT_INPUT_PATTERN)).not.toThrow()
+  })
+
+  it('AMOUNT_INPUT_PATTERN admits everything parseAmount reads', () => {
+    const re = compileAsBrowserPattern(AMOUNT_INPUT_PATTERN)
+    for (const value of ['', '12', '12.50', '2,30', '-4', '2,30-1,25', '3*4.5', '10/4', '(2+3) * 2', '1 + 1']) {
+      expect(re.test(value), value).toBe(true)
+      if (value) expect(Number.isNaN(parseAmount(value)), value).toBe(false)
+    }
+  })
+
+  it('AMOUNT_INPUT_PATTERN rejects letters and other symbols', () => {
+    const re = compileAsBrowserPattern(AMOUNT_INPUT_PATTERN)
+    for (const value of ['abc', '12€', '1e5', '2^3', '5%']) expect(re.test(value), value).toBe(false)
+  })
+
+  it('every literal pattern="..." in src compiles with the v flag', () => {
+    const literals = sourceFiles(resolve(process.cwd(), 'src')).flatMap((file) =>
+      [...readFileSync(file, 'utf8').matchAll(/\bpattern="([^"]*)"/g)].map((m) => [file, m[1]])
+    )
+    for (const [file, pattern] of literals) {
+      expect(() => compileAsBrowserPattern(pattern), `${file}: ${pattern}`).not.toThrow()
+    }
   })
 })

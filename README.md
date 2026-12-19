@@ -588,7 +588,11 @@ fields' `pattern` attribute is a permissive character allowlist for the same
 reason iOS's decimal keypad gets a minus key at all: any `pattern` containing
 "-" unlocks it, and — since fixing this — one wide enough to admit everything
 `parseAmount` accepts, not a stricter one that would just silently block
-submission of anything it doesn't recognize (comma-decimal prices included).
+submission of anything it doesn't recognize (comma-decimal prices included). It's one
+shared constant, `AMOUNT_INPUT_PATTERN` in `parseNumber.js`, with `- / ( )`
+escaped: browsers compile `pattern` with the regex `v` flag, where those are
+syntax errors inside `[...]` and an invalid pattern is silently ignored
+(`parseNumber.test.js` compiles every `pattern` in `src/` that way).
 
 ## Who splits a bill
 

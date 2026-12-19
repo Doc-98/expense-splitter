@@ -16,10 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'The header now says Spesa, like the rest of the app',
-  'Settings and Group Settings remember which section you were on when you refresh, and links such as "Settings → Budgets" on Your Stats now take you straight there',
-  'The back arrow on Settings, the Guide, About and Scan settings takes you home when you opened the page directly from a link or a refresh',
-  'On iPhone and iPad, Safari shows how to install Spesa: tap Share, then Add to Home Screen. You can dismiss the tip',
-  'Links in text, such as "Settings → Budgets" or a group\'s name on Your Stats, are now Spesa green and underlined instead of the browser\'s blue',
-  'The guide\'s pointers into Settings, such as "Settings → Scan", are now links that open that section',
+  'A bill no longer disappears behind "No bills match these filters" once its total grows past what the amount filter saw when the page loaded',
+  'Amount fields check what you type again (browsers had quietly stopped): only numbers, decimal separators and + - * / ( ) are accepted',
 ]

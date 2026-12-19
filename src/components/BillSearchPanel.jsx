@@ -18,8 +18,9 @@ export default function BillSearchPanel({ filters, categories }) {
     tagMatchMode,
     setTagMatchMode,
     priceBounds,
-    priceRange,
-    setPriceRange,
+    priceSliderRange,
+    setPriceMin,
+    setPriceMax,
     filtersActive,
     clearFilters,
   } = filters
@@ -95,16 +96,16 @@ export default function BillSearchPanel({ filters, categories }) {
               </div>
             </div>
           )}
-          {priceBounds && priceRange && priceBounds.max > priceBounds.min && (
+          {priceBounds && priceSliderRange && priceBounds.max > priceBounds.min && (
             <div className="bill-filters-group">
               <span className="muted">Amount</span>
               <RangeSlider
                 min={priceBounds.min}
                 max={priceBounds.max}
-                valueMin={priceRange[0]}
-                valueMax={priceRange[1]}
-                onChangeMin={(v) => setPriceRange(([, hi]) => [v, hi])}
-                onChangeMax={(v) => setPriceRange(([lo]) => [lo, v])}
+                valueMin={priceSliderRange[0]}
+                valueMax={priceSliderRange[1]}
+                onChangeMin={setPriceMin}
+                onChangeMax={setPriceMax}
                 format={format}
               />
             </div>
