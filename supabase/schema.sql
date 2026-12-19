@@ -303,8 +303,8 @@ create table payments (
 -- for that day — paid has no category breakdown, nothing else in the app
 -- tracks paid-by-category either. A snapshot written before this breakdown
 -- existed just has no categories key on its days; readers (see
--- sumCategoryDailyInRange() in src/lib/timeRange.js) treat that as
--- contributing nothing, not an error. One row per (group, person) —
+-- get_account_stats() below) treat that as contributing nothing, not an
+-- error. One row per (group, person) —
 -- leaving a second time overwrites it with a fresh, complete recomputation
 -- rather than stacking duplicates.
 -- ---------------------------------------------------------------------------
