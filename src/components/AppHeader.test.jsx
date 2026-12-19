@@ -40,7 +40,7 @@ beforeEach(() => {
 describe('AppHeader', () => {
   it('links the brand to home and shows a version chip', () => {
     render(<AppHeader />)
-    const brand = screen.getByRole('link', { name: /Expense Splitter/ })
+    const brand = screen.getByRole('link', { name: /^Spesa/ })
     expect(brand).toHaveAttribute('href', '/')
   })
 

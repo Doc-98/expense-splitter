@@ -14,7 +14,7 @@ export default function AppHeader() {
   return (
     <div className="app-header">
       <Link to="/" className="app-header-brand">
-        Expense Splitter
+        Spesa
         <span className="muted app-header-version">{APP_VERSION}</span>
       </Link>
       {/* Settings' own Groups and Budgets sections are the two that hit the

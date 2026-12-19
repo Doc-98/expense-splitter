@@ -16,6 +16,8 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Your Stats and Group Stats load in one step, with every period ready at once instead of waiting for your full history',
-  'Half-cent splits now round the same way everywhere, so a shared €2.01 is €1.01 each, never €1.00',
+  'The header now says Spesa, like the rest of the app',
+  'Settings and Group Settings remember which section you were on when you refresh, and links such as "Settings → Budgets" on Your Stats now take you straight there',
+  'The back arrow on Settings, the Guide, About and Scan settings takes you home when you opened the page directly from a link or a refresh',
+  'On iPhone and iPad, Safari shows how to install Spesa: tap Share, then Add to Home Screen. You can dismiss the tip',
 ]

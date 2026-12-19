@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom'
+import { useSafeBack } from '../lib/useSafeBack'
 import ScanSettingsSection from '../components/ScanSettingsSection'
 import BackButton from '../components/BackButton'
 
@@ -7,14 +7,11 @@ import BackButton from '../components/BackButton'
 // This route stays around for the existing deep links straight here (see
 // ScanReceiptButton.jsx's scan-method chip and CategorizeBills.jsx).
 export default function ScanSettings() {
-  const navigate = useNavigate()
-
   // Goes back to whatever page was actually open before this one — a bill
   // you were mid-scan on, the group page, wherever — rather than always
-  // landing on the groups list regardless of where you came from.
-  function goBack() {
-    navigate(-1)
-  }
+  // landing on the groups list regardless of where you came from (or home,
+  // when this was opened directly — see useSafeBack.js).
+  const goBack = useSafeBack('/')
 
   return (
     <div className="page">
