@@ -80,6 +80,7 @@ export default function CategorizeBills() {
               .select('id, title, note, items(total_price)', { count: 'exact' })
               .eq('group_id', groupId)
               .is('category_id', null)
+              .order('id', { ascending: true })
           ),
         ])
         if (cancelled) return

@@ -23,6 +23,15 @@
 
 create extension if not exists pgcrypto;
 
+-- Non-exposed schema for internal SECURITY DEFINER / trigger helpers.
+-- PostgREST never exposes `private`. `authenticated` gets USAGE solely so RLS
+-- policies can call private.is_group_member(); every other function here has
+-- EXECUTE revoked from public, anon, and authenticated.
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+alter default privileges in schema private revoke execute on functions from public, anon, authenticated;
+
 -- ---------------------------------------------------------------------------
 -- profiles: one row per signed-up user, auto-created on signup (see trigger
 -- below). Lets us show a real display name instead of a raw email/UUID.
@@ -39,7 +48,7 @@ create table profiles (
   default_avatar_icon text
 );
 
-create function public.handle_new_user()
+create function private.handle_new_user()
 returns trigger
 language plpgsql
 security definer
@@ -59,9 +68,11 @@ begin
 end;
 $$;
 
+revoke execute on function private.handle_new_user() from public, anon, authenticated;
+
 create trigger on_auth_user_created
   after insert on auth.users
-  for each row execute procedure public.handle_new_user();
+  for each row execute procedure private.handle_new_user();
 
 -- ---------------------------------------------------------------------------
 -- groups: a household / trip / friend circle. invite_code is the shareable
@@ -70,7 +81,7 @@ create trigger on_auth_user_created
 create table groups (
   id uuid primary key default gen_random_uuid(),
   name text not null constraint groups_name_not_blank check (char_length(btrim(name)) > 0),
-  invite_code text unique not null default substr(replace(gen_random_uuid()::text, '-', ''), 1, 8),
+  invite_code text unique not null default substr(replace(gen_random_uuid()::text, '-', ''), 1, 16),
   created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
   -- One per account, auto-created the first time someone opens the
@@ -134,6 +145,7 @@ create table group_members (
     (user_id is not null and display_name is null)
     or (user_id is null and display_name is not null)
   ),
+  constraint group_members_group_id_id_key unique (group_id, id),
   unique (group_id, user_id)
 );
 
@@ -160,7 +172,8 @@ create table categories (
   group_id uuid not null references groups(id) on delete cascade,
   name text not null constraint categories_name_not_blank check (char_length(btrim(name)) > 0),
   color text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint categories_group_id_id_key unique (group_id, id)
 );
 
 -- ---------------------------------------------------------------------------
@@ -190,15 +203,19 @@ create table recurring_bills (
   title text not null,
   note text,
   amount numeric(10,2) not null constraint recurring_bills_amount_positive check (amount > 0),
-  category_id uuid references categories(id) on delete set null,
-  paid_by uuid references group_members(id),
+  category_id uuid,
+  paid_by uuid,
   split_member_ids uuid[],
   frequency text not null check (frequency in ('weekly', 'monthly', 'yearly')),
   day_of_month integer constraint recurring_bills_day_of_month_valid check (day_of_month is null or (day_of_month >= 1 and day_of_month <= 31)),
   next_due_date date not null,
   active boolean not null default true,
   created_by uuid references auth.users(id) on delete set null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint recurring_bills_paid_by_same_group_fkey
+    foreign key (group_id, paid_by) references group_members (group_id, id) on delete no action,
+  constraint recurring_bills_category_same_group_fkey
+    foreign key (group_id, category_id) references categories (group_id, id) on delete set null (category_id)
 );
 
 -- ---------------------------------------------------------------------------
@@ -219,13 +236,17 @@ create table bills (
   group_id uuid not null references groups(id) on delete cascade,
   title text not null default 'New bill',
   note text,
-  paid_by uuid references group_members(id),
+  paid_by uuid,
   default_buyer_ids uuid[],
-  category_id uuid references categories(id) on delete set null,
+  category_id uuid,
   recurring_bill_id uuid references recurring_bills(id) on delete set null,
   created_by uuid references auth.users(id) on delete set null,
   settled boolean not null default false,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint bills_paid_by_same_group_fkey
+    foreign key (group_id, paid_by) references group_members (group_id, id) on delete no action,
+  constraint bills_category_same_group_fkey
+    foreign key (group_id, category_id) references categories (group_id, id) on delete set null (category_id)
 );
 
 -- ---------------------------------------------------------------------------
@@ -285,12 +306,16 @@ create table bill_payers (
 create table payments (
   id uuid primary key default gen_random_uuid(),
   group_id uuid not null references groups(id) on delete cascade,
-  from_member uuid not null references group_members(id),
-  to_member uuid not null references group_members(id),
+  from_member uuid not null,
+  to_member uuid not null,
   amount numeric(10,2) not null constraint payments_amount_positive check (amount > 0),
   created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
-  constraint payments_distinct_members check (from_member <> to_member)
+  constraint payments_distinct_members check (from_member <> to_member),
+  constraint payments_from_member_same_group_fkey
+    foreign key (group_id, from_member) references group_members (group_id, id) on delete no action,
+  constraint payments_to_member_same_group_fkey
+    foreign key (group_id, to_member) references group_members (group_id, id) on delete no action
 );
 
 -- ---------------------------------------------------------------------------
@@ -358,10 +383,12 @@ create table spending_thresholds (
 create table group_budgets (
   id uuid primary key default gen_random_uuid(),
   group_id uuid not null references groups(id) on delete cascade,
-  category_id uuid not null references categories(id) on delete cascade,
+  category_id uuid not null,
   amount numeric(10,2) not null check (amount > 0),
   created_at timestamptz not null default now(),
-  unique (group_id, category_id)
+  unique (group_id, category_id),
+  constraint group_budgets_category_same_group_fkey
+    foreign key (group_id, category_id) references categories (group_id, id) on delete cascade
 );
 
 -- ---------------------------------------------------------------------------
@@ -510,7 +537,7 @@ alter table bank_import_drafts enable row level security;
 -- for relation group_members"). Other tables' policies below query
 -- group_members directly (not a problem — they're a different table's
 -- policy), but group_members' own policy must go through this function.
-create function public.is_group_member(target_group_id uuid)
+create function private.is_group_member(target_group_id uuid)
 returns boolean
 language sql
 stable
@@ -518,12 +545,15 @@ security definer
 set search_path = public
 as $$
   select exists (
-    select 1 from group_members
+    select 1 from public.group_members
     where group_id = target_group_id
       and user_id = auth.uid()
       and active = true
   );
 $$;
+
+revoke execute on function private.is_group_member(uuid) from public, anon;
+grant execute on function private.is_group_member(uuid) to authenticated;
 
 -- Helper: checks whether auth.uid() is the active admin of target_group_id.
 -- NULL-safe when groups.admin_id is NULL (join matches 0 rows).
@@ -546,6 +576,44 @@ as $$
     );
 $$;
 
+create function private.prevent_group_id_change()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.group_id is distinct from old.group_id then
+    raise exception 'Changing group_id is not allowed';
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function private.prevent_group_id_change() from public, anon, authenticated;
+
+create trigger prevent_bills_group_id_change
+  before update of group_id on bills
+  for each row execute function private.prevent_group_id_change();
+
+create trigger prevent_payments_group_id_change
+  before update of group_id on payments
+  for each row execute function private.prevent_group_id_change();
+
+create trigger prevent_categories_group_id_change
+  before update of group_id on categories
+  for each row execute function private.prevent_group_id_change();
+
+create trigger prevent_group_members_group_id_change
+  before update of group_id on group_members
+  for each row execute function private.prevent_group_id_change();
+
+create trigger prevent_recurring_bills_group_id_change
+  before update of group_id on recurring_bills
+  for each row execute function private.prevent_group_id_change();
+
+create trigger prevent_group_budgets_group_id_change
+  before update of group_id on group_budgets
+  for each row execute function private.prevent_group_id_change();
 -- profiles: see your own profile, and profiles of anyone you have EVER
 -- shared a group with — deliberately not filtered to active membership, so
 -- a removed person's name still resolves on old bills for the people who
@@ -581,7 +649,7 @@ create policy "members can view their groups" on groups
 -- UPDATE to `name` (admin_id, invite_code, is_personal only change through
 -- the admin-checked functions below).
 create policy "members can rename their group" on groups
-  for update to authenticated using (public.is_group_member(id)) with check (public.is_group_member(id));
+  for update to authenticated using (private.is_group_member(id)) with check (private.is_group_member(id));
 
 -- group_members: see membership rows for groups you're (still) an active
 -- member of, or your own row regardless (so a removed person can still see
@@ -594,7 +662,7 @@ create policy "members can rename their group" on groups
 create policy "members can view group rosters" on group_members
   for select to authenticated using (
     user_id = (select auth.uid())
-    or public.is_group_member(group_id)
+    or private.is_group_member(group_id)
   );
 
 -- A guest row is never self-inserted (a guest never authenticates at all)
@@ -603,7 +671,7 @@ create policy "members can add guests to their group" on group_members
   for insert to authenticated with check (
     user_id is null
     and display_name is not null
-    and public.is_group_member(group_id)
+    and private.is_group_member(group_id)
   );
 
 -- Direct updates: any member can rename/archive a guest or set a guest's
@@ -618,11 +686,11 @@ create policy "members can add guests to their group" on group_members
 create policy "members can update guests and their own membership" on group_members
   for update to authenticated
   using (
-    public.is_group_member(group_id)
+    private.is_group_member(group_id)
     and (user_id is null or user_id = (select auth.uid()))
   )
   with check (
-    (user_id is null and public.is_group_member(group_id))
+    (user_id is null and private.is_group_member(group_id))
     or user_id = (select auth.uid())
   );
 
@@ -635,7 +703,7 @@ create policy "members can update guests and their own membership" on group_memb
 -- (remove_group_member, join_group_by_code, claim_guest_profile) run as
 -- the table owner, so current_user isn't an API role inside them and they
 -- pass. See 20261218170500_audit_bugfixes_and_indexes.sql.
-create function public.guard_member_active_change()
+create function private.guard_member_active_change()
 returns trigger
 language plpgsql
 set search_path = public
@@ -650,21 +718,23 @@ begin
 end;
 $$;
 
+revoke execute on function private.guard_member_active_change() from public, anon, authenticated;
+
 create trigger guard_member_active_change
   before update of active on group_members
-  for each row execute function public.guard_member_active_change();
+  for each row execute function private.guard_member_active_change();
 
 -- categories: open to any active member, same as guest management — this
 -- is shared group configuration, not the "only the admin can remove a
 -- person" concern that real-member removal is specifically about.
 create policy "members can manage categories" on categories
-  for all to authenticated using (public.is_group_member(group_id));
+  for all to authenticated using (private.is_group_member(group_id));
 
 -- recurring_bills: same reasoning as categories — shared group
 -- configuration any active member can set up or adjust, not a
 -- removing-a-person concern.
 create policy "members can manage recurring bills" on recurring_bills
-  for all to authenticated using (public.is_group_member(group_id));
+  for all to authenticated using (private.is_group_member(group_id));
 
 -- bank_import_drafts: same single group-membership check as recurring
 -- bills — no separate "view" vs "manage" split needed, since unlike bills
@@ -672,7 +742,7 @@ create policy "members can manage recurring bills" on recurring_bills
 -- draft's own creator is necessarily the same active member reading and
 -- writing it.
 create policy "members can manage bank import drafts" on bank_import_drafts
-  for all to authenticated using (public.is_group_member(group_id));
+  for all to authenticated using (private.is_group_member(group_id));
 
 -- bills / items / item_shares: gated on *active* group membership, walking
 -- the chain down. Untouched by guests existing — these checks are about
@@ -684,13 +754,13 @@ create policy "members can manage bank import drafts" on bank_import_drafts
 -- row-heavy, most-queried table in the app, so a query returning many
 -- bills for one group benefits from this the most, not least.
 create policy "members can view bills" on bills
-  for select to authenticated using (public.is_group_member(bills.group_id));
+  for select to authenticated using (private.is_group_member(bills.group_id));
 create policy "members can create bills" on bills
-  for insert to authenticated with check (public.is_group_member(bills.group_id));
+  for insert to authenticated with check (private.is_group_member(bills.group_id));
 create policy "members can update bills" on bills
-  for update to authenticated using (public.is_group_member(bills.group_id));
+  for update to authenticated using (private.is_group_member(bills.group_id));
 create policy "members can delete bills" on bills
-  for delete to authenticated using (public.is_group_member(bills.group_id));
+  for delete to authenticated using (private.is_group_member(bills.group_id));
 
 -- One "manage" (for all) policy each — it covers reads too, so there's no
 -- separate "view" policy evaluating the identical check a second time.
@@ -707,30 +777,30 @@ create policy "members can delete bills" on bills
 -- Semantics are identical either way — same active-membership check.
 create policy "members can manage items" on items
   for all to authenticated using (
-    public.is_group_member((select b.group_id from bills b where b.id = items.bill_id))
+    private.is_group_member((select b.group_id from bills b where b.id = items.bill_id))
   );
 
 create policy "members can manage item shares" on item_shares
   for all to authenticated using (
-    public.is_group_member((select b.group_id from items i join bills b on b.id = i.bill_id where i.id = item_shares.item_id))
+    private.is_group_member((select b.group_id from items i join bills b on b.id = i.bill_id where i.id = item_shares.item_id))
   );
 
 create policy "members can manage bill payers" on bill_payers
   for all to authenticated using (
-    public.is_group_member((select b.group_id from bills b where b.id = bill_payers.bill_id))
+    private.is_group_member((select b.group_id from bills b where b.id = bill_payers.bill_id))
   );
 
 -- payments: any active member can view and record payments within their own
 -- group — including ones involving a guest, since is_group_member() checks
 -- the *viewer*, never who the payment is between.
 create policy "members can view payments" on payments
-  for select to authenticated using (public.is_group_member(group_id));
+  for select to authenticated using (private.is_group_member(group_id));
 
 create policy "members can record payments" on payments
-  for insert to authenticated with check (public.is_group_member(group_id));
+  for insert to authenticated with check (private.is_group_member(group_id));
 
 create policy "members can delete payments" on payments
-  for delete to authenticated using (public.is_group_member(group_id));
+  for delete to authenticated using (private.is_group_member(group_id));
 
 -- departure_snapshots: strictly personal — only ever visible to and
 -- editable by the person it belongs to. Writing a new snapshot happens
@@ -768,7 +838,7 @@ create policy "members can view enabled group budgets" on group_budgets
   for select to authenticated using (
     public.is_group_admin(group_id)
     or (
-      public.is_group_member(group_id)
+      private.is_group_member(group_id)
       and exists (
         select 1 from groups g
         where g.id = group_budgets.group_id
@@ -1406,6 +1476,196 @@ $$;
 -- claim_guest_profile clears the token the moment it's used, so a claim
 -- link only ever works once.
 -- ============================================================================
+create function public.get_or_create_guest_claim_token(target_member_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  target_group_id uuid;
+  target_user_id uuid;
+  target_active boolean;
+  existing_token uuid;
+  new_token uuid;
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  -- Check group membership before taking FOR UPDATE so a non-member cannot
+  -- briefly lock a row in another group.
+  select group_id into target_group_id
+  from public.group_members
+  where id = target_member_id;
+
+  if target_group_id is null or not private.is_group_member(target_group_id) then
+    raise exception 'Guest not found';
+  end if;
+
+  select user_id, active, claim_token
+    into target_user_id, target_active, existing_token
+  from public.group_members
+  where id = target_member_id
+  for update;
+
+  if target_user_id is not null then
+    raise exception 'Only guests can have claim links';
+  end if;
+
+  if not target_active then
+    raise exception 'Restore this guest before creating a claim link';
+  end if;
+
+  if existing_token is not null then
+    return existing_token;
+  end if;
+
+  new_token := gen_random_uuid();
+  update public.group_members
+  set claim_token = new_token
+  where id = target_member_id;
+
+  return new_token;
+end;
+$$;
+
+revoke execute on function public.get_or_create_guest_claim_token(uuid) from public, anon;
+grant execute on function public.get_or_create_guest_claim_token(uuid) to authenticated;
+
+create function public.set_bill_payers(
+  target_bill_id uuid,
+  single_paid_by uuid default null,
+  payers jsonb default '[]'::jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  target_group_id uuid;
+  effective_payers jsonb := coalesce(payers, '[]'::jsonb);
+  payer_count integer;
+  invalid_member_count integer;
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  select group_id into target_group_id
+  from public.bills
+  where id = target_bill_id
+  for update;
+
+  if target_group_id is null or not private.is_group_member(target_group_id) then
+    raise exception 'Bill not found';
+  end if;
+
+  if jsonb_typeof(effective_payers) <> 'array' then
+    raise exception 'payers must be a JSON array';
+  end if;
+
+  payer_count := jsonb_array_length(effective_payers);
+
+  if payer_count > 0 and single_paid_by is not null then
+    raise exception 'Pass either single_paid_by or payers, not both';
+  end if;
+
+  if payer_count > 0 then
+    if exists (
+      select 1
+      from jsonb_array_elements(effective_payers) as elem
+      where jsonb_typeof(elem) <> 'object'
+         or (elem->>'member_id') is null
+         or (elem->>'amount') is null
+    ) then
+      raise exception 'Each payer must include member_id and amount';
+    end if;
+
+    -- Any member of this group (including departed members) may remain a payer
+    -- so historical bills stay editable; the caller must still be active above.
+    select count(*) into invalid_member_count
+    from jsonb_array_elements(effective_payers) as elem
+    where not exists (
+      select 1 from public.group_members gm
+      where gm.id = (elem->>'member_id')::uuid
+        and gm.group_id = target_group_id
+    );
+
+    if invalid_member_count > 0 then
+      raise exception 'Every payer must belong to this group';
+    end if;
+
+    delete from public.bill_payers where bill_id = target_bill_id;
+
+    insert into public.bill_payers (bill_id, member_id, amount)
+    select target_bill_id, (elem->>'member_id')::uuid, (elem->>'amount')::numeric(10,2)
+    from jsonb_array_elements(effective_payers) as elem;
+
+    update public.bills set paid_by = null where id = target_bill_id;
+  else
+    if single_paid_by is not null and not exists (
+      select 1 from public.group_members gm
+      where gm.id = single_paid_by
+        and gm.group_id = target_group_id
+    ) then
+      raise exception 'Payer must belong to this group';
+    end if;
+
+    delete from public.bill_payers where bill_id = target_bill_id;
+    update public.bills set paid_by = single_paid_by where id = target_bill_id;
+  end if;
+end;
+$$;
+
+revoke execute on function public.set_bill_payers(uuid, uuid, jsonb) from public, anon;
+grant execute on function public.set_bill_payers(uuid, uuid, jsonb) to authenticated;
+
+create function public.delete_recurring_bill(
+  target_template_id uuid,
+  delete_generated_bills boolean default false
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  target_group_id uuid;
+  deleted_bills integer := 0;
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  select group_id into target_group_id
+  from public.recurring_bills
+  where id = target_template_id
+  for update;
+
+  if target_group_id is null or not private.is_group_member(target_group_id) then
+    raise exception 'Subscription not found';
+  end if;
+
+  if coalesce(delete_generated_bills, false) then
+    delete from public.bills
+    where recurring_bill_id = target_template_id
+      and group_id = target_group_id;
+    get diagnostics deleted_bills = row_count;
+  end if;
+
+  delete from public.recurring_bills where id = target_template_id;
+  return deleted_bills;
+end;
+$$;
+
+revoke execute on function public.delete_recurring_bill(uuid, boolean) from public, anon;
+grant execute on function public.delete_recurring_bill(uuid, boolean) to authenticated;
+
 create function public.get_claim_preview(token uuid)
 returns table(guest_name text, group_name text)
 language sql
@@ -1477,7 +1737,7 @@ set search_path = public
 as $$
 #variable_conflict use_column
 begin
-  if not public.is_group_member(target_group_id) then
+  if not private.is_group_member(target_group_id) then
     return;
   end if;
 
@@ -1558,7 +1818,7 @@ security definer
 set search_path = public
 as $$
 begin
-  if not public.is_group_member(target_group_id) then
+  if not private.is_group_member(target_group_id) then
     return '[]'::jsonb;
   end if;
 
@@ -1634,7 +1894,7 @@ set search_path = public
 as $$
 #variable_conflict use_column
 begin
-  if not public.is_group_member(target_group_id) then
+  if not private.is_group_member(target_group_id) then
     return null;
   end if;
 
@@ -2053,7 +2313,7 @@ grant execute on function public.get_account_stats(text) to authenticated;
 -- ============================================================================
 create extension if not exists pg_cron with schema pg_catalog;
 
-create function public.recurring_next_due(d date, frequency text, target_day integer)
+create function private.recurring_next_due(d date, frequency text, target_day integer)
 returns date
 language sql
 immutable
@@ -2074,13 +2334,15 @@ as $$
   end
 $$;
 
+revoke execute on function private.recurring_next_due(date, text, integer) from public, anon, authenticated;
+
 -- All groups when target_group_id is null (the hourly job), else just that
 -- one. Returns how many bills it created. Each occurrence is split between
 -- the template's members who are still active; with none left, no bill is
 -- made (the due date still moves on), and a subscription whose payer has
 -- left the group is paused instead of generated — see
 -- 20261218170500_audit_bugfixes_and_indexes.sql.
-create function public.generate_due_recurring_bills(target_group_id uuid default null)
+create function private.generate_due_recurring_bills(target_group_id uuid default null)
 returns integer
 language plpgsql
 security definer
@@ -2144,7 +2406,7 @@ begin
         created := created + 1;
       end if;
 
-      due := public.recurring_next_due(due, t.frequency, t.day_of_month);
+      due := private.recurring_next_due(due, t.frequency, t.day_of_month);
       occurrences := occurrences + 1;
     end loop;
 
@@ -2155,6 +2417,8 @@ begin
 end;
 $$;
 
+revoke execute on function private.generate_due_recurring_bills(uuid) from public, anon, authenticated;
+
 -- What the app calls when someone opens a group: that group's due bills,
 -- for its members only.
 create function public.process_due_recurring_bills(target_group_id uuid)
@@ -2164,10 +2428,10 @@ security definer
 set search_path = public
 as $$
 begin
-  if target_group_id is null or not public.is_group_member(target_group_id) then
+  if target_group_id is null or not private.is_group_member(target_group_id) then
     return 0;
   end if;
-  return public.generate_due_recurring_bills(target_group_id);
+  return private.generate_due_recurring_bills(target_group_id);
 end;
 $$;
 
@@ -2211,17 +2475,12 @@ revoke update on groups from anon, authenticated;
 grant update (name) on groups to authenticated;
 
 revoke update on group_members from anon, authenticated;
-grant update (display_name, active, avatar_icon, claim_token) on group_members to authenticated;
-
--- Only the hourly job runs the all-groups version of subscription
--- generation; signed-in users get process_due_recurring_bills, which
--- checks membership.
-revoke execute on function public.generate_due_recurring_bills(uuid) from authenticated;
+grant update (display_name, active, avatar_icon) on group_members to authenticated;
 
 select cron.schedule(
   'generate-due-subscriptions',
   '5 * * * *',
-  $$select public.generate_due_recurring_bills()$$
+  $$select private.generate_due_recurring_bills()$$
 );
 
 -- ============================================================================

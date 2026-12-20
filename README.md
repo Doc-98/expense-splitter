@@ -410,10 +410,18 @@ never touches the `public` schema itself or Supabase's default permissions
 on it.
 
 ```sql
+drop schema if exists private cascade;
 drop function if exists public.get_group_stats cascade;
 drop function if exists public.get_account_stats cascade;
 drop function if exists public.get_group_bills cascade;
 drop function if exists public.get_group_balances cascade;
+drop function if exists public.process_due_recurring_bills cascade;
+drop function if exists public.delete_recurring_bill cascade;
+drop function if exists public.set_bill_payers cascade;
+drop function if exists public.get_or_create_guest_claim_token cascade;
+drop function if exists public.set_group_budgets_enabled cascade;
+drop function if exists public.is_group_admin cascade;
+drop function if exists public.set_member_avatar cascade;
 drop function if exists public.remove_group_member cascade;
 drop function if exists public.transfer_admin cascade;
 drop function if exists public.delete_all_group_bills cascade;
@@ -424,10 +432,9 @@ drop function if exists public.get_claim_preview cascade;
 drop function if exists public.join_group_by_code cascade;
 drop function if exists public.create_group cascade;
 drop function if exists public.get_or_create_personal_group cascade;
-drop function if exists public.is_group_member cascade;
-drop function if exists public.handle_new_user cascade;
 
 drop table if exists bank_import_drafts cascade;
+drop table if exists group_budgets cascade;
 drop table if exists spending_thresholds cascade;
 drop table if exists departure_snapshots cascade;
 drop table if exists payments cascade;

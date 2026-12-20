@@ -489,7 +489,11 @@ export default function ImportBills() {
         // failure.
         try {
           const existingPayments = await fetchAllRows(() =>
-            supabase.from('payments').select('from_member, to_member, amount', { count: 'exact' }).eq('group_id', groupId)
+            supabase
+              .from('payments')
+              .select('from_member, to_member, amount', { count: 'exact' })
+              .eq('group_id', groupId)
+              .order('id', { ascending: true })
           )
           balanceCheck = checkImportBalances({
             bills: insertedBills,
