@@ -1790,8 +1790,8 @@ begin
              jsonb_agg(
                jsonb_build_object(
                  'day', sd.day,
-                 'paid', round(coalesce((sd.v ->> 'paid')::numeric, 0) * 100)::bigint,
-                 'consumed', round(coalesce((sd.v ->> 'consumed')::numeric, 0) * 100)::bigint,
+                 'paid', round(case when jsonb_typeof(sd.v -> 'paid') = 'number' then (sd.v ->> 'paid')::numeric else 0 end * 100)::bigint,
+                 'consumed', round(case when jsonb_typeof(sd.v -> 'consumed') = 'number' then (sd.v ->> 'consumed')::numeric else 0 end * 100)::bigint,
                  'categories', coalesce(scd.categories, '{}'::jsonb)
                )
                order by sd.day

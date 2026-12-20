@@ -353,6 +353,14 @@ out=$(as_user $CU "$stats_data
 select 'r=' || (public.get_account_stats('UTC')->'groups')::text || (public.get_account_stats('UTC')->'days')::text;" "")
 expect "get_account_stats: someone who left sees nothing of that group" "$out" "^r=\[\]\[\]\$"
 
+out=$(as_user $CU "reset role;
+insert into departure_snapshots (group_id, user_id, group_name, balance, daily_totals) values
+  ('$G', '$CU', 'Trip', 0, '{\"2026-03-01\": {\"paid\": \"not-a-number\", \"consumed\": {}, \"categories\": {\"Food\": 5}}}'::jsonb);
+set local role authenticated;
+select 'paid=' || (public.get_account_stats('UTC')->'departed'->0->'days'->0->>'paid')
+    || ' consumed=' || (public.get_account_stats('UTC')->'departed'->0->'days'->0->>'consumed');" "")
+expect "get_account_stats: non-numeric snapshot paid/consumed falls back to 0 instead of 22P02" "$out" "^paid=0 consumed=0\$"
+
 echo "== stats parity"
 if [ "${STATS_FIXTURE:-0}" != 1 ]; then
   echo "SKIP  no supabase/db-checks/fixtures/stats-parity.json yet"
