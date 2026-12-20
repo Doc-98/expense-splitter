@@ -333,3 +333,42 @@ describe('stats RPCs migration & schema.sql', () => {
     expect(cents.filter((v) => v !== undefined).every(Number.isInteger)).toBe(true)
   })
 })
+
+describe('shared group budgets migration & schema.sql', () => {
+  const migrationsDir = path.join(ROOT, 'supabase', 'migrations')
+  const files = fs.readdirSync(migrationsDir).filter((f) => /^\d{14}_shared_group_budgets\.sql$/.test(f))
+
+  it('adds exactly one *_shared_group_budgets.sql migration newer than stats_rpcs and purely additive', () => {
+    expect(files).toHaveLength(1)
+    expect(files[0].slice(0, 14) > '20261219120000').toBe(true)
+    const migrationCode = stripSqlComments(fs.readFileSync(path.join(migrationsDir, files[0]), 'utf8'))
+    expect(migrationCode).not.toMatch(/\bdrop\b/i)
+    expect(migrationCode).not.toMatch(/\btruncate\b/i)
+  })
+
+  const migrationCode = stripSqlComments(fs.readFileSync(path.join(migrationsDir, files[0]), 'utf8'))
+  const schemaCode = stripSqlComments(fs.readFileSync(SCHEMA_PATH, 'utf8'))
+
+  for (const [label, sql] of [
+    ['migration', migrationCode],
+    ['schema.sql', schemaCode],
+  ]) {
+    it(`${label} defines group_budgets_enabled, group_budgets table with RLS, is_group_admin, and set_group_budgets_enabled`, () => {
+      expect(sql).toMatch(/\bgroup_budgets_enabled\s+boolean\s+not\s+null\s+default\s+false\b/i)
+      expect(sql).toMatch(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?group_budgets\b/i)
+      expect(sql).toMatch(/alter\s+table\s+(?:public\.)?group_budgets\s+enable\s+row\s+level\s+security/i)
+      expect(sql).toMatch(/create\s+(?:or\s+replace\s+)?function\s+public\.is_group_admin\s*\(\s*target_group_id\s+uuid\s*\)/i)
+      expect(sql).toMatch(/create\s+(?:or\s+replace\s+)?function\s+public\.set_group_budgets_enabled\s*\(\s*target_group_id\s+uuid\s*,\s*enabled\s+boolean\s*\)/i)
+      const toggleBody = extractFunctionBody(sql, 'set_group_budgets_enabled')
+      expect(toggleBody).toMatch(/auth\.uid\s*\(\s*\)\s+is\s+null/i)
+      expect(toggleBody).toMatch(/caller_participant_id\s+is\s+distinct\s+from\s+current_admin_id/i)
+    })
+  }
+
+  it('revokes anon table/function privileges and keeps groups UPDATE restricted to name', () => {
+    expect(migrationCode).toMatch(/revoke\s+all\s+on\s+table\s+public\.group_budgets\s+from\s+anon/i)
+    expect(migrationCode).toMatch(/revoke\s+execute\s+on\s+function\s+public\.is_group_admin\s*\(\s*uuid\s*\)\s+from\s+public\s*,\s*anon/i)
+    expect(migrationCode).toMatch(/revoke\s+execute\s+on\s+function\s+public\.set_group_budgets_enabled\s*\(\s*uuid\s*,\s*boolean\s*\)\s+from\s+public\s*,\s*anon/i)
+    expect(schemaCode).toMatch(/grant\s+update\s*\(\s*name\s*\)\s+on\s+groups\s+to\s+authenticated/i)
+  })
+})

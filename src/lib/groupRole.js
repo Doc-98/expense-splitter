@@ -13,7 +13,7 @@ export async function fetchGroupRole(supabase, groupId, userId) {
     { data: group, error: groupError },
     { data: memberRow, error: memberError },
   ] = await Promise.all([
-    supabase.from('groups').select('name, is_personal, admin_id').eq('id', groupId).single(),
+    supabase.from('groups').select('name, is_personal, admin_id, group_budgets_enabled').eq('id', groupId).single(),
     supabase
       .from('group_members')
       .select('id')
@@ -38,5 +38,6 @@ export async function fetchGroupRole(supabase, groupId, userId) {
     adminId: group?.admin_id || null,
     myParticipantId,
     isAdmin: Boolean(myParticipantId) && myParticipantId === group?.admin_id,
+    groupBudgetsEnabled: Boolean(group?.group_budgets_enabled),
   }
 }

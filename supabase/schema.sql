@@ -81,7 +81,11 @@ create table groups (
   -- real invite_code column (every group does), but it's never surfaced —
   -- join_group_by_code() below refuses to redeem it, so it's dead data,
   -- not a real invite.
-  is_personal boolean not null default false
+  is_personal boolean not null default false,
+  -- Admin-controlled opt-in for shared group budgets (tracked against total
+  -- group spending, separate from personal spending_thresholds). Off by default
+  -- and toggled only via set_group_budgets_enabled().
+  group_budgets_enabled boolean not null default false
 );
 
 -- ---------------------------------------------------------------------------
@@ -345,6 +349,22 @@ create table spending_thresholds (
 );
 
 -- ---------------------------------------------------------------------------
+-- group_budgets: shared monthly budgets per group and category, tracked
+-- against the group's total spending (all members combined) rather than each
+-- member's personal share. Separate from personal spending_thresholds. Only
+-- the group admin can create/edit/delete rows or toggle
+-- groups.group_budgets_enabled; all active members see them when enabled.
+-- ---------------------------------------------------------------------------
+create table group_budgets (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references groups(id) on delete cascade,
+  category_id uuid not null references categories(id) on delete cascade,
+  amount numeric(10,2) not null check (amount > 0),
+  created_at timestamptz not null default now(),
+  unique (group_id, category_id)
+);
+
+-- ---------------------------------------------------------------------------
 -- bank_import_drafts: one in-progress bank-statement import per group — the
 -- transactions a file was parsed into, plus each one's review state,
 -- surviving a closed tab/browser so the one-at-a-time review wizard
@@ -454,6 +474,8 @@ create index recurring_bills_next_due_date_idx on recurring_bills (next_due_date
 create unique index group_members_claim_token_idx on group_members (claim_token) where claim_token is not null;
 create unique index groups_one_personal_per_user_idx on groups (created_by) where is_personal and created_by is not null;
 create index groups_admin_id_idx on groups (admin_id) where admin_id is not null;
+create index group_budgets_group_id_idx on group_budgets (group_id);
+create index group_budgets_category_id_idx on group_budgets (category_id);
 
 -- ============================================================================
 -- Row Level Security — every table is locked to "active [real-account]
@@ -476,6 +498,7 @@ alter table bill_payers enable row level security;
 alter table payments enable row level security;
 alter table departure_snapshots enable row level security;
 alter table spending_thresholds enable row level security;
+alter table group_budgets enable row level security;
 alter table bank_import_drafts enable row level security;
 
 -- Helper: checks *active* group membership from inside a SECURITY DEFINER
@@ -500,6 +523,27 @@ as $$
       and user_id = auth.uid()
       and active = true
   );
+$$;
+
+-- Helper: checks whether auth.uid() is the active admin of target_group_id.
+-- NULL-safe when groups.admin_id is NULL (join matches 0 rows).
+create function public.is_group_admin(target_group_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null
+    and exists (
+      select 1
+      from groups g
+      join group_members gm on gm.id = g.admin_id
+      where g.id = target_group_id
+        and gm.group_id = target_group_id
+        and gm.user_id = auth.uid()
+        and gm.active = true
+    );
 $$;
 
 -- profiles: see your own profile, and profiles of anyone you have EVER
@@ -715,6 +759,48 @@ create policy "users can update their own thresholds" on spending_thresholds
 
 create policy "users can delete their own thresholds" on spending_thresholds
   for delete to authenticated using (user_id = (select auth.uid()));
+
+-- group_budgets: admin-managed shared budgets per group and category.
+-- Every active member can read them when groups.group_budgets_enabled is true;
+-- the admin can always read/write them; cross-group category_id injection is
+-- rejected in WITH CHECK.
+create policy "members can view enabled group budgets" on group_budgets
+  for select to authenticated using (
+    public.is_group_admin(group_id)
+    or (
+      public.is_group_member(group_id)
+      and exists (
+        select 1 from groups g
+        where g.id = group_budgets.group_id
+          and g.group_budgets_enabled = true
+      )
+    )
+  );
+
+create policy "admins can add group budgets" on group_budgets
+  for insert to authenticated with check (
+    public.is_group_admin(group_id)
+    and exists (
+      select 1 from categories c
+      where c.id = category_id
+        and c.group_id = group_budgets.group_id
+    )
+  );
+
+create policy "admins can update group budgets" on group_budgets
+  for update to authenticated
+  using (public.is_group_admin(group_id))
+  with check (
+    public.is_group_admin(group_id)
+    and exists (
+      select 1 from categories c
+      where c.id = category_id
+        and c.group_id = group_budgets.group_id
+    )
+  );
+
+create policy "admins can delete group budgets" on group_budgets
+  for delete to authenticated using (public.is_group_admin(group_id));
 
 -- ============================================================================
 -- remove_group_member: deactivates a *real account's* membership AND writes
@@ -1025,6 +1111,56 @@ begin
   if delete_payments then
     delete from payments where group_id = target_group_id;
   end if;
+end;
+$$;
+
+-- ============================================================================
+-- set_group_budgets_enabled: admin-only toggle for groups.group_budgets_enabled.
+-- Direct UPDATE on groups stays limited to (name), so non-admins cannot bypass
+-- this gate. Rejected on personal spaces (which use personal budgets).
+-- ============================================================================
+create function public.set_group_budgets_enabled(
+  target_group_id uuid,
+  enabled boolean
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller_participant_id uuid;
+  current_admin_id uuid;
+  target_is_personal boolean;
+  next_enabled boolean := coalesce(enabled, false);
+begin
+  if auth.uid() is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  select id into caller_participant_id
+  from group_members
+  where group_id = target_group_id
+    and user_id = auth.uid()
+    and active = true;
+
+  select admin_id, is_personal into current_admin_id, target_is_personal
+  from groups
+  where id = target_group_id;
+
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
+    raise exception 'Only the group admin can change group budgets';
+  end if;
+
+  if target_is_personal then
+    raise exception 'Personal spaces use your own budgets in Settings';
+  end if;
+
+  update groups
+  set group_budgets_enabled = next_enabled
+  where id = target_group_id;
+
+  return next_enabled;
 end;
 $$;
 

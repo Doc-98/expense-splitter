@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useSectionParam } from '../lib/useSectionParam'
 import { supabase } from '../supabaseClient'
+import { useAuth } from '../context/AuthContext'
+import { fetchGroupRole } from '../lib/groupRole'
 import GroupGeneralSection from '../components/GroupGeneralSection'
 import GroupMembersSection from '../components/GroupMembersSection'
 import GroupGuestsSection from '../components/GroupGuestsSection'
 import GroupCategoriesSection from '../components/GroupCategoriesSection'
+import GroupBudgetsSettingsSection from '../components/GroupBudgetsSettingsSection'
 import GroupSubscriptionsSection from '../components/GroupSubscriptionsSection'
 import GroupDataSection from '../components/GroupDataSection'
 import GroupDangerZoneSection from '../components/GroupDangerZoneSection'
@@ -17,6 +20,7 @@ import {
   GroupsNavIcon,
   GuestIcon,
   TagIcon,
+  BudgetIcon,
   SubscriptionIcon,
   ImportIcon,
   DangerIcon,
@@ -38,6 +42,7 @@ const ALL_SECTIONS = [
   { id: 'members', label: 'Members', Icon: GroupsNavIcon, hideWhenPersonal: true },
   { id: 'guests', label: 'Guests', Icon: GuestIcon, hideWhenPersonal: true },
   { id: 'categories', label: 'Categories', Icon: TagIcon },
+  { id: 'budgets', label: 'Budgets', Icon: BudgetIcon, hideWhenPersonal: true },
   { id: 'subscriptions', label: 'Subscriptions', Icon: SubscriptionIcon },
   { id: 'data', label: 'Data', Icon: ImportIcon },
   { id: 'danger', label: 'Danger Zone', Icon: DangerIcon },
@@ -48,6 +53,7 @@ const CONTENT = {
   members: GroupMembersSection,
   guests: GroupGuestsSection,
   categories: GroupCategoriesSection,
+  budgets: GroupBudgetsSettingsSection,
   subscriptions: GroupSubscriptionsSection,
   data: GroupDataSection,
   danger: GroupDangerZoneSection,
@@ -55,6 +61,8 @@ const CONTENT = {
 
 export default function GroupSettings() {
   const { groupId } = useParams()
+  const auth = useAuth()
+  const user = auth?.user ?? null
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
   // ?section=guests (etc.) opens on that section — the group page's "look
@@ -67,10 +75,27 @@ export default function GroupSettings() {
   // rare visit to a personal space's settings, beats gating the whole nav
   // rail's first paint on this one query.
   const [isPersonal, setIsPersonal] = useState(() => groupViewCache.get(groupId)?.group?.is_personal || false)
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [groupBudgetsEnabled, setGroupBudgetsEnabled] = useState(false)
 
-  const loadIsPersonal = useCallback(async () => {
-    const { data, error } = await supabase.from('groups').select('is_personal').eq('id', groupId).single()
-    if (error) {
+  const loadGroupMeta = useCallback(async () => {
+    try {
+      if (user?.id) {
+        const role = await fetchGroupRole(supabase, groupId, user.id)
+        setIsPersonal(role.isPersonal)
+        setIsAdmin(role.isAdmin)
+        setGroupBudgetsEnabled(role.groupBudgetsEnabled)
+        return
+      }
+      const { data, error } = await supabase
+        .from('groups')
+        .select('is_personal, group_budgets_enabled')
+        .eq('id', groupId)
+        .single()
+      if (error) throw error
+      setIsPersonal(data?.is_personal || false)
+      setGroupBudgetsEnabled(Boolean(data?.group_budgets_enabled))
+    } catch (error) {
       // Already gone (deleted from its own Danger Zone in another tab, or
       // by someone else in it, before this page ever got a chance to
       // render) — bounce back rather than let every section underneath
@@ -84,26 +109,35 @@ export default function GroupSettings() {
       // inventing new fallback behavior for the error case — just makes a
       // genuine failure (not just still-loading) visible somewhere.
       console.error('Failed to load group type:', error.message)
-      return
     }
-    setIsPersonal(data?.is_personal || false)
-  }, [groupId, navigate])
+  }, [groupId, user?.id, navigate])
 
   useEffect(() => {
     if (!isOnline) return
-    loadIsPersonal()
-  }, [isOnline, loadIsPersonal])
+    loadGroupMeta()
+  }, [isOnline, loadGroupMeta])
 
   const sections = useMemo(
-    () => ALL_SECTIONS.filter((s) => !s.hideWhenPersonal || !isPersonal),
-    [isPersonal]
+    () =>
+      ALL_SECTIONS.filter((s) => {
+        if (s.hideWhenPersonal && isPersonal) return false
+        // Non-admins only see the Budgets tab once the admin has turned group
+        // budgets on; direct ?section=budgets navigation still renders the
+        // section's own read-only message below.
+        if (s.id === 'budgets' && !isAdmin && !groupBudgetsEnabled) return false
+        return true
+      }),
+    [isPersonal, isAdmin, groupBudgetsEnabled]
   )
 
   // A personal-space visit deep-linked (or left over from a previous
-  // visit's state) at "members"/"guests" would otherwise render a tab that
-  // isn't even in the nav anymore — fall back to General same as an
-  // unrecognized id would.
-  const activeSection = sections.find((s) => s.id === activeId) || sections[0]
+  // visit's state) at "members"/"guests"/"budgets" falls back to General.
+  // A non-admin deep-linking directly to ?section=budgets on a shared group
+  // still gets GroupBudgetsSettingsSection's own read-only notice.
+  const activeSection =
+    sections.find((s) => s.id === activeId) ||
+    (!isPersonal && activeId === 'budgets' ? ALL_SECTIONS.find((s) => s.id === 'budgets') : null) ||
+    sections[0]
   const Content = CONTENT[activeSection.id]
 
   return (
@@ -125,7 +159,7 @@ export default function GroupSettings() {
       <div className={`settings-shell${expanded ? ' expanded' : ''}`}>
         <SettingsNav sections={sections} activeId={activeSection.id} onSelect={setActiveId} dangerId="danger" />
         <div className="settings-content">
-          <Content isPersonal={isPersonal} />
+          <Content isPersonal={isPersonal} onEnabledChange={setGroupBudgetsEnabled} />
         </div>
       </div>
     </div>

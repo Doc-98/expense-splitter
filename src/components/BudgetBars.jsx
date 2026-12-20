@@ -22,7 +22,7 @@ export default function BudgetBars({ rows, hereByKey }) {
               <div
                 className={`stats-bar-fill ${t.over ? 'over-budget' : ''}`}
                 style={{
-                  width: `${Math.min(100, (t.spent / t.amount) * 100)}%`,
+                  width: `${Math.max(0, Math.min(100, (t.spent / t.amount) * 100))}%`,
                   background: t.over ? undefined : t.color,
                 }}
               />
