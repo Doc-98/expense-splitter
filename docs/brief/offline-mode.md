@@ -89,11 +89,12 @@ Spesa already precaches its app shell, fonts, and PDF worker via Workbox, but cl
   - `subscribeOfflineLastUpdated(listener) → unsubscribe`
   - `getCachedOfflineLastUpdated() → number | null`
 - `src/lib/offlineHydration.js`:
-  - `hydrateOfflineCachesForUser(userId) → Promise<{ count: number, lastUpdated: number | null }>`
+  - `hydrateOfflineCachesForUser(userId) → Promise<{ count: number, lastUpdated: number | null, displayName: string | null }>` (`count` is total snapshots hydrated for `userId`; switching from a different active user clears in-memory LRU caches and `personalGroupCache` first)
   - `formatLastUpdated(timestampMs, nowMs?) → string`
 - `src/lib/onlineStatus.js`:
   - `OFFLINE_READ_ONLY_MESSAGE` (`"You're offline — reconnect to make changes."`)
   - `isNavigatorOnline() → boolean`
+  - `isNetworkAuthError(error) → boolean`
   - `useOnlineStatus() → { isOnline: boolean, lastUpdated: number | null }`
 - `src/components/OfflineBanner.jsx`:
   - Default export `<OfflineBanner />` — renders `role="status"` banner when `!isOnline`, `null` when online.
@@ -102,7 +103,7 @@ Spesa already precaches its app shell, fonts, and PDF worker via Workbox, but cl
 - `src/lib/groupHistoryCache.js`:
   - `groupHistoryCache` (`createLruCache(5, 'spesa-cache-group-history')`)
 - `src/lib/signOut.js`:
-  - `signOutAndClearCaches() → Promise<void>` — clears personal group cache, all LRU caches, and all IndexedDB offline data before signing out; supports local sign-out fallback when offline.
+  - `signOutAndClearCaches() → Promise<void>` — clears personal group cache, all LRU caches, and all IndexedDB offline data before signing out; falls back to `{ scope: 'local' }` when offline or on a network error, and rethrows non-network sign-out errors after clearing local data.
 
 ## Out of scope
 

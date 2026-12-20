@@ -99,10 +99,10 @@ export default function History() {
   useResync(resync)
 
   useEffect(() => {
-    if (!group || payments === null) return
+    if (!isOnline || !group || payments === null) return
     if (group.id !== groupId) return
     groupHistoryCache.set(groupId, { group, allMembers, payments })
-  }, [groupId, group, allMembers, payments])
+  }, [isOnline, groupId, group, allMembers, payments])
 
   useEffect(() => {
     if (!isOnline) {

@@ -14,17 +14,22 @@ export const OFFLINE_PROFILE_NS = 'spesa-cache-profile'
 // Hydrates every registered (and future lazy-loaded) LRU cache, plus the
 // personal-group id and profile display name, from IndexedDB records belonging
 // strictly to `userId`. Switching to a different user clears in-memory caches
-// first so the previous account's entries can never bleed across accounts.
+// and personalGroupCache first so user A's data can never leak into user B.
 export async function hydrateOfflineCachesForUser(userId) {
   if (!userId) return { count: 0, lastUpdated: null, displayName: null }
-  const previousUser = getActiveOfflineUser()
-  if (previousUser !== userId) {
-    clearAllLruCaches()
+  const prevUserId = getActiveOfflineUser()
+  if (prevUserId && prevUserId !== userId) {
     clearCachedPersonalGroupId()
+    clearAllLruCaches()
   }
   setActiveOfflineUser(userId)
 
   const snapshots = await readAllOfflineSnapshots(userId)
+  // Another user became active (or sign-out ran) while the IDB read was in
+  // flight — drop this stale result instead of populating their caches.
+  if (getActiveOfflineUser() !== userId) {
+    return { count: 0, lastUpdated: null, displayName: null }
+  }
   let latest = null
   let displayName = null
 

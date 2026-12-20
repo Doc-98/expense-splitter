@@ -8,6 +8,19 @@ export function isNavigatorOnline() {
   return navigator.onLine !== false
 }
 
+export function isNetworkAuthError(error) {
+  if (!error) return false
+  const name = String(error.name || '')
+  const msg = String(error.message || '').toLowerCase()
+  return (
+    name === 'AuthRetryableFetchError' ||
+    error.status === 0 ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network') ||
+    msg.includes('load failed')
+  )
+}
+
 function subscribeOnline(callback) {
   if (typeof window === 'undefined') return () => {}
   window.addEventListener('online', callback)

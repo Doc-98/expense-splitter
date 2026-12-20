@@ -112,6 +112,7 @@ export default function Groups() {
 
     const groupIds = (memberships || []).map((m) => m.group_id)
     if (groupIds.length === 0) {
+      setError(null)
       setGroups([])
       groupsListCache.set(GROUPS_LIST_CACHE_KEY, [])
       return
@@ -134,6 +135,7 @@ export default function Groups() {
       return
     }
 
+    setError(null)
     setGroups(data || [])
     groupsListCache.set(GROUPS_LIST_CACHE_KEY, data || [])
 

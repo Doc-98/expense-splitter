@@ -95,17 +95,32 @@ describe('signOutAndClearCaches', () => {
     }
   })
 
-  it('clears caches before/despite supabase.auth.signOut returning an error', async () => {
-    mockSignOut.mockResolvedValueOnce({ error: { message: 'Network unreachable' } })
-    budgetsCache.set(BUDGETS_CACHE_KEY, { budgets: [{ id: 'b1' }] })
-    settingsGroupsCache.set(SETTINGS_GROUPS_CACHE_KEY, [{ id: 'g1' }])
-    setCachedPersonalGroupId('personal-1')
+  it('clears caches and IndexedDB before/despite supabase.auth.signOut returning a non-network error or rejecting', async () => {
+    const originalIdb = globalThis.indexedDB
+    globalThis.indexedDB = createFakeIndexedDb()
+    try {
+      mockSignOut.mockResolvedValueOnce({ error: { message: 'Server rejected sign-out' } })
+      budgetsCache.set(BUDGETS_CACHE_KEY, { budgets: [{ id: 'b1' }] })
+      settingsGroupsCache.set(SETTINGS_GROUPS_CACHE_KEY, [{ id: 'g1' }])
+      setCachedPersonalGroupId('personal-1')
+      await writeOfflineSnapshot('user-1', 'spesa-cache-groups-list', 'all', [{ id: 'g1' }])
 
-    await expect(signOutAndClearCaches()).rejects.toThrow('Network unreachable')
+      await expect(signOutAndClearCaches()).rejects.toThrow('Server rejected sign-out')
 
-    expect(budgetsCache.get(BUDGETS_CACHE_KEY)).toBeUndefined()
-    expect(settingsGroupsCache.get(SETTINGS_GROUPS_CACHE_KEY)).toBeUndefined()
-    expect(getCachedPersonalGroupId()).toBeNull()
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+      expect(budgetsCache.get(BUDGETS_CACHE_KEY)).toBeUndefined()
+      expect(settingsGroupsCache.get(SETTINGS_GROUPS_CACHE_KEY)).toBeUndefined()
+      expect(getCachedPersonalGroupId()).toBeNull()
+      expect(await readAllOfflineSnapshots('user-1')).toEqual([])
+
+      // Rejected non-network error also wipes first
+      mockSignOut.mockRejectedValueOnce(new Error('boom'))
+      await writeOfflineSnapshot('user-1', 'spesa-cache-groups-list', 'all', [{ id: 'g2' }])
+      await expect(signOutAndClearCaches()).rejects.toThrow('boom')
+      expect(await readAllOfflineSnapshots('user-1')).toEqual([])
+    } finally {
+      globalThis.indexedDB = originalIdb
+    }
   })
 
   it("removes a persisted cache whose module hasn't loaded yet, and leaves other keys alone", async () => {
@@ -116,16 +131,29 @@ describe('signOutAndClearCaches', () => {
     expect(sessionStorage.getItem('unrelated')).toBe('keep')
   })
 
-  it('wipes all IndexedDB offline snapshots and offline session before calling signOut', async () => {
+  it('wipes all IndexedDB offline snapshots (for every user) and offline session BEFORE calling signOut', async () => {
     const originalIdb = globalThis.indexedDB
     globalThis.indexedDB = createFakeIndexedDb()
     try {
       await writeOfflineSnapshot('user-1', 'spesa-cache-groups-list', 'all', [{ id: 'g1' }])
+      await writeOfflineSnapshot('user-2', 'spesa-cache-groups-list', 'all', [{ id: 'g2' }])
       await saveOfflineSession({ id: 'user-1', email: 'u1@example.com' })
+      setCachedPersonalGroupId('personal-1')
+
+      let rawCountAtSignOutCall = -1
+      let personalAtSignOutCall = 'unset'
+      mockSignOut.mockImplementationOnce(async () => {
+        rawCountAtSignOutCall = globalThis.indexedDB._rawRecords().length
+        personalAtSignOutCall = getCachedPersonalGroupId()
+        return { error: null }
+      })
 
       await signOutAndClearCaches()
 
+      expect(rawCountAtSignOutCall).toBe(0)
+      expect(personalAtSignOutCall).toBeNull()
       expect(await readAllOfflineSnapshots('user-1')).toEqual([])
+      expect(await readAllOfflineSnapshots('user-2')).toEqual([])
       expect(await readOfflineSession()).toBeNull()
     } finally {
       globalThis.indexedDB = originalIdb
@@ -145,6 +173,55 @@ describe('signOutAndClearCaches', () => {
     } finally {
       globalThis.indexedDB = originalIdb
       if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+      else delete window.navigator.onLine
+    }
+  })
+
+  it('falls back to scope local when online signOut hits a network rejection or AuthRetryableFetchError', async () => {
+    const originalIdb = globalThis.indexedDB
+    globalThis.indexedDB = createFakeIndexedDb()
+    try {
+      await writeOfflineSnapshot('user-1', 'spesa-cache-groups-list', 'all', [{ id: 'g1' }])
+      mockSignOut.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({ error: null })
+
+      await signOutAndClearCaches()
+      expect(mockSignOut).toHaveBeenNthCalledWith(1)
+      expect(mockSignOut).toHaveBeenNthCalledWith(2, { scope: 'local' })
+      expect(await readAllOfflineSnapshots('user-1')).toEqual([])
+
+      mockSignOut.mockReset()
+      await writeOfflineSnapshot('user-1', 'spesa-cache-groups-list', 'all', [{ id: 'g2' }])
+      mockSignOut
+        .mockResolvedValueOnce({ error: { name: 'AuthRetryableFetchError', message: 'Failed to fetch', status: 0 } })
+        .mockResolvedValueOnce({ error: null })
+
+      await signOutAndClearCaches()
+      expect(mockSignOut).toHaveBeenNthCalledWith(1)
+      expect(mockSignOut).toHaveBeenNthCalledWith(2, { scope: 'local' })
+      expect(await readAllOfflineSnapshots('user-1')).toEqual([])
+    } finally {
+      globalThis.indexedDB = originalIdb
+    }
+  })
+
+  it('still calls supabase.auth.signOut when indexedDB is unavailable or open fails', async () => {
+    const originalIdb = globalThis.indexedDB
+    try {
+      for (const factory of [
+        () => undefined,
+        () => createFakeIndexedDb({ openMode: 'throw' }),
+        () => createFakeIndexedDb({ openMode: 'error' }),
+        () => createFakeIndexedDb({ openMode: 'blocked' }),
+      ]) {
+        mockSignOut.mockClear()
+        globalThis.indexedDB = factory()
+        setCachedPersonalGroupId('personal-A')
+        await signOutAndClearCaches()
+        expect(mockSignOut).toHaveBeenCalledTimes(1)
+        expect(getCachedPersonalGroupId()).toBeNull()
+      }
+    } finally {
+      globalThis.indexedDB = originalIdb
     }
   })
 })

@@ -1,4 +1,5 @@
 import { getActiveOfflineUser, writeOfflineSnapshot } from './offlineDb'
+import { isNavigatorOnline } from './onlineStatus'
 
 // A tiny in-memory LRU: at most maxEntries keys are kept, and the least
 // recently touched one (by either get or set) is evicted first. Backed by a
@@ -148,7 +149,7 @@ export function createLruCache(maxEntries = 5, storageKey = null) {
   function persistNow() {
     if (!storageKey) return
     const userId = getActiveOfflineUser()
-    if (userId && pendingOfflineKeys.size > 0) {
+    if (userId && pendingOfflineKeys.size > 0 && isNavigatorOnline()) {
       const keysToWrite = Array.from(pendingOfflineKeys)
       pendingOfflineKeys.clear()
       for (const key of keysToWrite) {

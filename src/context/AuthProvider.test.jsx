@@ -177,6 +177,57 @@ describe('AuthProvider offline session restoration', () => {
       clearAllLruCaches()
       globalThis.indexedDB = originalIdb
       if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+      else delete window.navigator.onLine
+    }
+  })
+
+  it('revalidates an offline fallback session on reconnect — refreshing if valid, wiping and signing out if revoked', async () => {
+    const originalIdb = globalThis.indexedDB
+    const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+    globalThis.indexedDB = createFakeIndexedDb()
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false })
+    clearAllLruCaches()
+
+    try {
+      await saveOfflineSession({ id: 'user-revoked', email: 'rev@example.com' })
+      await writeOfflineSnapshot('user-revoked', 'spesa-cache-groups-list', GROUPS_LIST_CACHE_KEY, [{ id: 'g1', name: 'Secret' }], 2000)
+
+      mockGetSession
+        .mockResolvedValueOnce({
+          data: { session: null },
+          error: { name: 'AuthRetryableFetchError', message: 'Failed to fetch' },
+        })
+        // Reconnect returns null session with no network error (revoked)
+        .mockResolvedValueOnce({ data: { session: null }, error: null })
+
+      function Consumer() {
+        const { user } = useAuth()
+        return <span data-testid="revoked-auth">{user ? user.id : 'signed-out'}</span>
+      }
+
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      )
+
+      await waitFor(() => expect(screen.getByTestId('revoked-auth')).toHaveTextContent('user-revoked'))
+      expect(groupsListCache.get(GROUPS_LIST_CACHE_KEY)).toEqual([{ id: 'g1', name: 'Secret' }])
+
+      await act(async () => {
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true })
+        window.dispatchEvent(new Event('online'))
+      })
+
+      await waitFor(() => expect(screen.getByTestId('revoked-auth')).toHaveTextContent('signed-out'))
+      expect(groupsListCache.get(GROUPS_LIST_CACHE_KEY)).toBeUndefined()
+      expect(globalThis.indexedDB._rawRecords()).toEqual([])
+    } finally {
+      await clearAllOfflineData()
+      clearAllLruCaches()
+      globalThis.indexedDB = originalIdb
+      if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+      else delete window.navigator.onLine
     }
   })
 })

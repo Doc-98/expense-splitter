@@ -138,7 +138,7 @@ export function useBillData({ groupId, billId }) {
   const [stateKey, setStateKey] = useState(null)
   useEffect(() => {
     const key = `${groupId}:${billId}`
-    if (!bill || !group || itemsStatus !== 'ready') return
+    if (!isOnline || !bill || !group || itemsStatus !== 'ready') return
     if (stateKey !== key || bill.id !== billId) return
     billViewCache.set(key, {
       group,
@@ -148,7 +148,7 @@ export function useBillData({ groupId, billId }) {
       categories,
       items,
     })
-  }, [groupId, billId, stateKey, group, bill, billPayers, allMembers, categories, items, itemsStatus])
+  }, [isOnline, groupId, billId, stateKey, group, bill, billPayers, allMembers, categories, items, itemsStatus])
 
   useEffect(() => {
     const key = `${groupId}:${billId}`

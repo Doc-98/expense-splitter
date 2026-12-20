@@ -91,22 +91,98 @@ describe('offlineDb', () => {
     expect(await readOfflineSession()).toBeNull()
   })
 
-  it('saves, reads, and clears offline session identity', async () => {
-    await saveOfflineSession({ id: 'u-1', email: 'test@example.com' })
+  it('saves, reads, and clears offline session identity — storing only { id, email } and never tokens', async () => {
+    await saveOfflineSession({
+      id: 'u-1',
+      email: 'test@example.com',
+      phone: '+15550100',
+      app_metadata: { provider: 'email' },
+      user_metadata: { full_name: 'Alice Invented' },
+      access_token: 'ACCESS-TOKEN-SENTINEL',
+      refresh_token: 'REFRESH-TOKEN-SENTINEL',
+    })
     expect(await readOfflineSession()).toEqual({ id: 'u-1', email: 'test@example.com' })
+    const dump = JSON.stringify(globalThis.indexedDB._rawRecords())
+    expect(dump).not.toContain('ACCESS-TOKEN-SENTINEL')
+    expect(dump).not.toContain('REFRESH-TOKEN-SENTINEL')
+    expect(dump).not.toContain('+15550100')
+    expect(dump).not.toContain('Alice Invented')
 
     await clearOfflineSession()
     expect(await readOfflineSession()).toBeNull()
   })
 
-  it('degrades cleanly without throwing when indexedDB is unavailable or fails', async () => {
-    globalThis.indexedDB = undefined
-    await expect(writeOfflineSnapshot('u1', 'ns', 'k', { x: 1 })).resolves.toBeUndefined()
-    await expect(readOfflineSnapshot('u1', 'ns', 'k')).resolves.toBeNull()
-    await expect(readAllOfflineSnapshots('u1')).resolves.toEqual([])
-    await expect(getOfflineLastUpdated('u1')).resolves.toBeNull()
-    await expect(deleteOfflineDataForUser('u1')).resolves.toBeUndefined()
-    await expect(clearAllOfflineData()).resolves.toBeUndefined()
-    await expect(readOfflineSession()).resolves.toBeNull()
+  it('overwrites existing snapshots in place, defaults updatedAt, round-trips Map/Set, and uses userId:namespace:key', async () => {
+    const before = Date.now()
+    await writeOfflineSnapshot('user-a', 'spesa-cache-stats-account', 'k1', {
+      byGroup: new Map([
+        ['g1', { n: 1 }],
+        ['g2', { n: 2 }],
+      ]),
+      ids: new Set(['a', 'b']),
+    })
+    const after = Date.now()
+
+    const got = await readOfflineSnapshot('user-a', 'spesa-cache-stats-account', 'k1')
+    expect(got.updatedAt).toBeGreaterThanOrEqual(before)
+    expect(got.updatedAt).toBeLessThanOrEqual(after + 50)
+    expect(Object.prototype.toString.call(got.value.byGroup)).toBe('[object Map]')
+    expect(got.value.byGroup.get('g2')).toEqual({ n: 2 })
+    expect(Object.prototype.toString.call(got.value.ids)).toBe('[object Set]')
+    expect([...got.value.ids].sort()).toEqual(['a', 'b'])
+
+    const raw = globalThis.indexedDB._rawRecords()
+    expect(raw.some((r) => r.key === 'user-a:spesa-cache-stats-account:k1')).toBe(true)
+    expect(raw.some((r) => r.value?.userId === 'user-a')).toBe(true)
+
+    await writeOfflineSnapshot('user-a', 'spesa-cache-stats-account', 'k1', { replaced: true }, 999)
+    expect(await readOfflineSnapshot('user-a', 'spesa-cache-stats-account', 'k1')).toEqual({
+      value: { replaced: true },
+      updatedAt: 999,
+    })
+    expect(await readAllOfflineSnapshots('user-a')).toHaveLength(1)
+  })
+
+  it('ignores corrupt/junk records in the store without crashing', async () => {
+    await writeOfflineSnapshot('user-a', 'ns', 'k', 'good', 1)
+    globalThis.indexedDB._databases
+      .get('spesa-offline')
+      .get('snapshots')
+      .storeMap.set('junk', { id: 'junk', weird: true })
+
+    await expect(readAllOfflineSnapshots('user-a')).resolves.toEqual([
+      { namespace: 'ns', key: 'k', value: 'good', updatedAt: 1 },
+    ])
+    await expect(readOfflineSnapshot('user-a', 'ns', 'nope')).resolves.toBeNull()
+  })
+
+  it('stops notifying a listener after unsubscribe', async () => {
+    const listener = vi.fn()
+    const unsub = subscribeOfflineLastUpdated(listener)
+    setActiveOfflineUser('user-a')
+    listener.mockClear()
+    unsub()
+    await writeOfflineSnapshot('user-a', 'ns', 'k1', 1, 99)
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('degrades cleanly without throwing when indexedDB is unavailable or open throws/errors/blocks', async () => {
+    for (const factory of [
+      () => undefined,
+      () => createFakeIndexedDb({ openMode: 'throw' }),
+      () => createFakeIndexedDb({ openMode: 'error' }),
+      () => createFakeIndexedDb({ openMode: 'blocked' }),
+    ]) {
+      globalThis.indexedDB = factory()
+      await expect(writeOfflineSnapshot('u1', 'ns', 'k', { x: 1 })).resolves.toBeUndefined()
+      await expect(readOfflineSnapshot('u1', 'ns', 'k')).resolves.toBeNull()
+      await expect(readAllOfflineSnapshots('u1')).resolves.toEqual([])
+      await expect(getOfflineLastUpdated('u1')).resolves.toBeNull()
+      await expect(saveOfflineSession({ id: 'u1', email: 'u1@example.com' })).resolves.toBeUndefined()
+      await expect(readOfflineSession()).resolves.toBeNull()
+      await expect(clearOfflineSession()).resolves.toBeUndefined()
+      await expect(deleteOfflineDataForUser('u1')).resolves.toBeUndefined()
+      await expect(clearAllOfflineData()).resolves.toBeUndefined()
+    }
   })
 })

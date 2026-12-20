@@ -396,7 +396,7 @@ export function useGroupViewData(groupId) {
   // preview (which does set `bills`, just not the full picture yet) is
   // never mistaken for the real thing and persisted as if it were.
   useEffect(() => {
-    if (!group || !bills || !historyComplete) return
+    if (!isOnline || !group || !bills || !historyComplete) return
     // Never file one group's data under another's id (see stateGroupId).
     if (stateGroupId !== groupId || group.id !== groupId) return
     groupViewCache.set(groupId, {
@@ -409,7 +409,7 @@ export function useGroupViewData(groupId) {
       weekTotal,
       monthTotal,
     })
-  }, [groupId, group, allMembers, categories, bills, billPersonalTotals, settlement, weekTotal, monthTotal, historyComplete, stateGroupId])
+  }, [isOnline, groupId, group, allMembers, categories, bills, billPersonalTotals, settlement, weekTotal, monthTotal, historyComplete, stateGroupId])
 
   useEffect(() => {
     // Per-group patch state starts over: nothing learned, nothing queued,

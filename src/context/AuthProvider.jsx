@@ -5,19 +5,7 @@ import { clearAllLruCaches } from '../lib/lruCache'
 import { clearCachedPersonalGroupId } from '../lib/personalGroupCache'
 import { clearAllOfflineData, readOfflineSession, saveOfflineSession } from '../lib/offlineDb'
 import { hydrateOfflineCachesForUser, persistOfflineDisplayName } from '../lib/offlineHydration'
-import { isNavigatorOnline } from '../lib/onlineStatus'
-
-function isLikelyNetworkAuthError(error) {
-  if (!error) return false
-  const name = String(error.name || '')
-  const msg = String(error.message || '').toLowerCase()
-  return (
-    name === 'AuthRetryableFetchError' ||
-    msg.includes('failed to fetch') ||
-    msg.includes('network') ||
-    msg.includes('load failed')
-  )
-}
+import { isNavigatorOnline, isNetworkAuthError } from '../lib/onlineStatus'
 
 export function AuthProvider({ children }) {
   // undefined = still checking, null = signed out, object = signed in
@@ -82,7 +70,7 @@ export function AuthProvider({ children }) {
         await applySession(data.session, { persistSession: true })
         return
       }
-      if (!isNavigatorOnline() || isLikelyNetworkAuthError(error)) {
+      if (!isNavigatorOnline() || isNetworkAuthError(error)) {
         const savedUser = await readOfflineSession()
         if (cancelled) return
         if (savedUser) {
@@ -129,7 +117,7 @@ export function AuthProvider({ children }) {
       if (data.session) {
         saveOfflineSession(data.session.user)
         setSession(data.session)
-      } else if (!isLikelyNetworkAuthError(error)) {
+      } else if (!isNetworkAuthError(error)) {
         activeUserIdRef.current = null
         clearCachedPersonalGroupId()
         clearAllLruCaches()
