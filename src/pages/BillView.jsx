@@ -140,9 +140,9 @@ export default function BillView() {
   }
 
   // Choosing a specific person switches (or stays) on the simple
-  // single-payer path — any existing multi-payer split gets cleared, since
-  // bill_payers having rows is what signals "this bill uses multiple
-  // payers" everywhere else that reads it.
+  // single-payer path — any existing multi-payer split gets cleared
+  // atomically inside set_bill_payers(), since bill_payers having rows is
+  // what signals "this bill uses multiple payers" everywhere else.
   async function handlePaidBySelect(value) {
     if (!isOnline) {
       setError(OFFLINE_READ_ONLY_MESSAGE)
@@ -153,36 +153,35 @@ export default function BillView() {
       return
     }
     setError(null)
-    const { error: shareError } = await supabase.from('bill_payers').delete().eq('bill_id', billId)
-    if (shareError) return setError(shareError.message)
-    const { error: billError } = await supabase.from('bills').update({ paid_by: value }).eq('id', billId)
-    if (billError) return setError(billError.message)
-    setBill((b) => ({ ...b, paid_by: value }))
+    const { error: rpcError } = await supabase.rpc('set_bill_payers', {
+      target_bill_id: billId,
+      single_paid_by: value || null,
+      payers: [],
+    })
+    if (rpcError) return setError(rpcError.message)
+    setBill((b) => ({ ...b, paid_by: value || null }))
     setBillPayers([])
   }
 
   // Called only once the modal's own validation has already confirmed the
-  // amounts sum exactly to the bill total — nothing here needs to
-  // re-validate that. Delete-then-insert rather than diffing old vs new
-  // rows: the whole payer set can change shape between edits (someone
-  // added, someone removed), and this data is small enough that the extra
-  // round-trip cost doesn't matter.
+  // amounts sum exactly to the bill total. Handled atomically in
+  // set_bill_payers() so a failure can never leave bill_payers cleared
+  // without the replacement rows.
   async function handleConfirmPayers(payers) {
     if (!isOnline) {
       setError(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
     setError(null)
-    const { error: deleteError } = await supabase.from('bill_payers').delete().eq('bill_id', billId)
-    if (deleteError) return setError(deleteError.message)
-    const { error: insertError } = await supabase
-      .from('bill_payers')
-      .insert(payers.map((p) => ({ bill_id: billId, member_id: p.member_id, amount: p.amount })))
-    if (insertError) return setError(insertError.message)
-    const { error: billError } = await supabase.from('bills').update({ paid_by: null }).eq('id', billId)
-    if (billError) return setError(billError.message)
+    const normalized = payers.map((p) => ({ member_id: p.member_id, amount: p.amount }))
+    const { error: rpcError } = await supabase.rpc('set_bill_payers', {
+      target_bill_id: billId,
+      single_paid_by: null,
+      payers: normalized,
+    })
+    if (rpcError) return setError(rpcError.message)
     setBill((b) => ({ ...b, paid_by: null }))
-    setBillPayers(payers.map((p) => ({ member_id: p.member_id, amount: p.amount })))
+    setBillPayers(normalized)
     setPayerModalOpen(false)
   }
 

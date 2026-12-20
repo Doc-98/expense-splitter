@@ -93,16 +93,13 @@ export async function countRecurringBillOccurrences(supabase, templateId) {
 // every bill it already generated exactly as it was — bills.recurring_bill_id
 // is "on delete set null", so they just stop being linked to a template
 // that no longer exists. deleteOccurrences=true is an explicit, separately
-// confirmed choice to actually remove those bills too (which cascades to
-// their items/item_shares/bill_payers via the existing FK cascades on
-// those tables) — for undoing a template that turned out to be wrong
-// entirely, rather than quietly leaving a pile of incorrect bills behind
-// for someone to clean up by hand.
+// confirmed choice to actually remove those bills too — executed atomically
+// inside delete_recurring_bill() so a failed delete can never leave partial
+// state behind.
 export async function deleteRecurringBill(supabase, templateId, deleteOccurrences = false) {
-  if (deleteOccurrences) {
-    const { error: billsError } = await supabase.from('bills').delete().eq('recurring_bill_id', templateId)
-    if (billsError) throw billsError
-  }
-  const { error } = await supabase.from('recurring_bills').delete().eq('id', templateId)
+  const { error } = await supabase.rpc('delete_recurring_bill', {
+    target_template_id: templateId,
+    delete_generated_bills: Boolean(deleteOccurrences),
+  })
   if (error) throw error
 }

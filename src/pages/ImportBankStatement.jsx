@@ -249,6 +249,7 @@ Date,Description,Amount,Category`
         .select('title, created_at, category_id, items(total_price)', { count: 'exact' })
         .eq('group_id', groupId)
         .gte('created_at', windowStart.toISOString())
+        .order('id', { ascending: true })
     )
     return bills.map((b) => ({
       description: b.title,
@@ -298,6 +299,7 @@ Date,Description,Amount,Category`
           .in('group_id', otherGroupIds)
           .gte('created_at', rangeStart.toISOString())
           .lte('created_at', rangeEnd.toISOString())
+          .order('id', { ascending: true })
       ),
     ])
     if (groupsError) throw groupsError

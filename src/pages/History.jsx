@@ -80,6 +80,7 @@ export default function History() {
           .select('id, from_member, to_member, amount, created_at', { count: 'exact' })
           .eq('group_id', groupId)
           .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
       )
       setPayments(data)
       setError(null)

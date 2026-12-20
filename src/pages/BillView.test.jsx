@@ -7,8 +7,9 @@ import { CurrencyProvider } from '../context/CurrencyProvider'
 // Who splits a one-item bill: set right on the amount card, no detour
 // through "Add another item" — and that item's split carries over as the
 // next item's default once the bill is itemized.
-const { writes, db, mockFetchAllGroupMembers } = vi.hoisted(() => ({
+const { writes, rpcCalls, db, mockFetchAllGroupMembers } = vi.hoisted(() => ({
   writes: [],
+  rpcCalls: [],
   db: {},
   mockFetchAllGroupMembers: vi.fn(),
 }))
@@ -62,7 +63,15 @@ function query(table) {
 vi.mock('../supabaseClient', () => {
   const channel = { on: () => channel, subscribe: () => channel }
   return {
-    supabase: { from: (table) => query(table), channel: () => channel, removeChannel: () => {} },
+    supabase: {
+      from: (table) => query(table),
+      rpc: (fn, args) => {
+        rpcCalls.push({ fn, args })
+        return Promise.resolve({ data: null, error: null })
+      },
+      channel: () => channel,
+      removeChannel: () => {},
+    },
   }
 })
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
@@ -88,6 +97,7 @@ const shares = (...ids) => ids.map((member_id) => ({ member_id, shares: 1 }))
 
 beforeEach(() => {
   writes.length = 0
+  rpcCalls.length = 0
   window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
   mockFetchAllGroupMembers.mockResolvedValue(MEMBERS)
   db.bill = {
@@ -212,5 +222,22 @@ describe('"Add another item"', () => {
     expect(writes.filter((w) => w.table === 'bills')).toEqual([])
     const row = within(screen.getByText(/Next item/).closest('.detail-row'))
     expect(pressed(row.getByRole('button', { name: 'Bob' }))).toBe(true)
+  })
+})
+
+describe('changing payers', () => {
+  it('switches single payer atomically via set_bill_payers RPC', async () => {
+    const { user } = await renderBill()
+    const paidByRow = screen.getByText('Paid by').closest('.detail-row')
+    const select = within(paidByRow).getByRole('combobox')
+    await user.selectOptions(select, 'm-bob')
+
+    await waitFor(() =>
+      expect(rpcCalls).toContainEqual({
+        fn: 'set_bill_payers',
+        args: { target_bill_id: 'bill-1', single_paid_by: 'm-bob', payers: [] },
+      })
+    )
+    expect(writes.filter((w) => w.table === 'bill_payers')).toEqual([])
   })
 })

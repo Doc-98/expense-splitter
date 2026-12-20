@@ -123,24 +123,14 @@ export async function deleteGuestPermanently(participantId) {
 
 // Returns a one-time claim link for a specific guest, letting them sign up
 // for a real account later without losing their existing history — the
-// row just gains a user_id, it never gets relinked. Reuses an
-// already-generated, not-yet-used token rather than minting a new one on
-// every click, so re-opening this doesn't silently invalidate a link that
-// was already sent to someone.
+// row just gains a user_id, it never gets relinked. Minted server-side so
+// direct client UPDATEs can no longer overwrite claim_token; reuses an
+// already-generated, not-yet-used token rather than invalidating an
+// existing link on re-open.
 export async function requestClaimLink(memberId) {
-  const { data: existing, error: fetchError } = await supabase
-    .from('group_members')
-    .select('claim_token')
-    .eq('id', memberId)
-    .single()
-  if (fetchError) throw fetchError
-  if (existing?.claim_token) return existing.claim_token
-
-  const token = crypto.randomUUID()
-  const { error: updateError } = await supabase
-    .from('group_members')
-    .update({ claim_token: token })
-    .eq('id', memberId)
-  if (updateError) throw updateError
-  return token
+  const { data, error } = await supabase.rpc('get_or_create_guest_claim_token', {
+    target_member_id: memberId,
+  })
+  if (error) throw error
+  return data
 }

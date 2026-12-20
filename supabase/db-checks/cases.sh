@@ -75,9 +75,9 @@ out=$(as_postgres "update group_members set active = false where id = '$MB'; sel
 expect "the table owner (service/maintenance) isn't blocked" "$out" "active=f"
 
 echo "== privileges"
-out=$(as_user $B "select public.generate_due_recurring_bills('$G');" "")
+out=$(as_user $B "select private.generate_due_recurring_bills('$G');" "")
 expect "signed-in users can't run the all-groups generator" "$out" "permission denied"
-out=$(as_user $B "select public.guard_member_active_change();" "")
+out=$(as_user $B "select private.guard_member_active_change();" "")
 expect "the trigger function isn't callable" "$out" "permission denied|trigger functions can only be called"
 
 echo "== subscription generator"
@@ -85,7 +85,7 @@ SUB="insert into recurring_bills (id, group_id, title, amount, paid_by, split_me
 due="((now() at time zone 'Europe/Rome')::date - interval '70 days')::date"
 mixed="$SUB ('40000000-0000-0000-0000-000000000001', '$G', 'Rent', 90, '$MA', array['$MA','$MB','$MC','$ME']::uuid[], 'monthly', extract(day from $due)::int, $due, '$A');"
 out=$(as_postgres "$mixed
-select 'created=' || public.generate_due_recurring_bills('$G');
+select 'created=' || private.generate_due_recurring_bills('$G');
 select 'bills=' || count(*) from bills where recurring_bill_id = '40000000-0000-0000-0000-000000000001';
 select 'buyers=' || bool_and(default_buyer_ids @> array['$MA','$MB']::uuid[] and cardinality(default_buyer_ids) = 2) from bills where recurring_bill_id = '40000000-0000-0000-0000-000000000001';
 select 'shares=' || string_agg(distinct s.member_id::text, ',' order by s.member_id::text) from item_shares s join items i on i.id = s.item_id join bills b on b.id = i.bill_id where b.recurring_bill_id = '40000000-0000-0000-0000-000000000001';
@@ -98,7 +98,7 @@ expect "  ...due date moves past today" "$out" "future=t"
 
 gone="$SUB ('40000000-0000-0000-0000-000000000002', '$G', 'Old gym', 30, '$MA', array['$MC']::uuid[], 'monthly', extract(day from $due)::int, $due, '$A');"
 out=$(as_postgres "$gone
-select 'created=' || public.generate_due_recurring_bills('$G');
+select 'created=' || private.generate_due_recurring_bills('$G');
 select 'bills=' || count(*) from bills where recurring_bill_id = '40000000-0000-0000-0000-000000000002';
 select 'future=' || (next_due_date > (now() at time zone 'Europe/Rome')::date) from recurring_bills where id = '40000000-0000-0000-0000-000000000002';")
 expect "nobody left to split with: no bill" "$out" "created=0"
@@ -107,7 +107,7 @@ expect "  ...but the due date still moves on" "$out" "future=t"
 
 nul="$SUB ('40000000-0000-0000-0000-000000000003', '$G', 'Nobody', 10, '$MA', null, 'weekly', null, $due, '$A');"
 out=$(as_postgres "$nul
-select 'created=' || public.generate_due_recurring_bills('$G');
+select 'created=' || private.generate_due_recurring_bills('$G');
 select 'future=' || (next_due_date > (now() at time zone 'Europe/Rome')::date) from recurring_bills where id = '40000000-0000-0000-0000-000000000003';")
 expect "no split list at all: no bill, date moves on" "$out" "created=0"
 expect "  ...date moves on" "$out" "future=t"
@@ -122,16 +122,16 @@ left="$SUB ('40000000-0000-0000-0000-000000000005', '$G', 'Netflix', 15, '$MC', 
 state="select 'active=' || active || ' overdue=' || (next_due_date <= (now() at time zone 'Europe/Rome')::date) from recurring_bills where id = '40000000-0000-0000-0000-000000000005';
 select 'bills=' || count(*) from bills where recurring_bill_id = '40000000-0000-0000-0000-000000000005';"
 out=$(as_postgres "$left
-select 'created=' || public.generate_due_recurring_bills('$G');
+select 'created=' || private.generate_due_recurring_bills('$G');
 $state")
 expect "payer left: creates nothing" "$out" "created=0"
 expect "  ...pauses the subscription, keeping its due date" "$out" "active=false overdue=true"
 expect "  ...no bills" "$out" "bills=0"
 
 out=$(as_postgres "$left
-select public.generate_due_recurring_bills('$G') \\g /dev/null
+select private.generate_due_recurring_bills('$G') \\g /dev/null
 update recurring_bills set active = true where id = '40000000-0000-0000-0000-000000000005';
-select 'created=' || public.generate_due_recurring_bills('$G');
+select 'created=' || private.generate_due_recurring_bills('$G');
 $state")
 expect "resumed with the same payer: pauses again" "$out" "created=0"
 expect "  ...still paused" "$out" "active=false"
@@ -588,3 +588,150 @@ insert into group_budgets (group_id, category_id, amount) values ('$G2', '$CAT_G
 delete from groups where id = '$G2';
 select 'g2rows=' || count(*) from group_budgets where group_id = '$G2';")
 expect "deleting the group cascades and removes its group budgets" "$out" "g2rows=0"
+
+echo "== db hardening batch 2: private schema isolation"
+out=$(as_postgres "select 'leaked=' || count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('is_group_member','handle_new_user','guard_member_active_change','recurring_next_due','generate_due_recurring_bills');")
+expect "old internal helpers removed from public schema" "$out" "leaked=0"
+
+out=$(as_postgres "select 'cron=' || command from cron.job where jobname = 'generate-due-subscriptions';")
+expect "pg_cron job invokes private.generate_due_recurring_bills()" "$out" "cron=select private\.generate_due_recurring_bills\(\)"
+
+out=$(as_user $B "select private.recurring_next_due(current_date, 'weekly', null);" "")
+expect "authenticated cannot call private.recurring_next_due" "$out" "permission denied"
+
+out=$(as_user $B "select private.prevent_group_id_change();" "")
+expect "authenticated cannot call private.prevent_group_id_change" "$out" "permission denied"
+
+out=$(as_postgres "set local role anon; savepoint s; select private.is_group_member('$G'); rollback to savepoint s;")
+expect "anon cannot access private schema" "$out" "permission denied"
+
+echo "== db hardening batch 2: composite same-group FKs & immutable group_id"
+CATG1=70000000-0000-0000-0000-000000000001
+CATG2=70000000-0000-0000-0000-000000000002
+out=$(as_postgres "insert into categories (id, group_id, name) values ('$CATG1', '$G', 'Food'), ('$CATG2', '$G2', 'OtherFood');
+savepoint s1; insert into bills (group_id, title, paid_by) values ('$G', 'CrossPayer', '$ME'); rollback to savepoint s1;
+savepoint s2; insert into bills (group_id, title, paid_by, category_id) values ('$G', 'CrossCat', '$MA', '$CATG2'); rollback to savepoint s2;
+savepoint s3; insert into payments (group_id, from_member, to_member, amount) values ('$G', '$ME', '$MA', 10); rollback to savepoint s3;
+savepoint s4; insert into payments (group_id, from_member, to_member, amount) values ('$G', '$MA', '$ME', 10); rollback to savepoint s4;
+savepoint s5; insert into recurring_bills (group_id, title, amount, paid_by, frequency, next_due_date) values ('$G', 'CrossRecPayer', 10, '$ME', 'monthly', current_date); rollback to savepoint s5;
+savepoint s6; insert into recurring_bills (group_id, title, amount, paid_by, category_id, frequency, next_due_date) values ('$G', 'CrossRecCat', 10, '$MA', '$CATG2', 'monthly', current_date); rollback to savepoint s6;
+savepoint s7; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CATG2', 50); rollback to savepoint s7;")
+expect "bills rejects paid_by from another group" "$out" "bills_paid_by_same_group_fkey"
+expect "bills rejects category_id from another group" "$out" "bills_category_same_group_fkey"
+expect "payments rejects from_member from another group" "$out" "payments_from_member_same_group_fkey"
+expect "payments rejects to_member from another group" "$out" "payments_to_member_same_group_fkey"
+expect "recurring_bills rejects paid_by from another group" "$out" "recurring_bills_paid_by_same_group_fkey"
+expect "recurring_bills rejects category_id from another group" "$out" "recurring_bills_category_same_group_fkey"
+expect "group_budgets rejects category_id from another group at FK level" "$out" "group_budgets_category_same_group_fkey"
+
+out=$(as_postgres "insert into categories (id, group_id, name) values ('$CATG1', '$G', 'Food');
+insert into bills (id, group_id, title, paid_by, category_id) values ('71000000-0000-0000-0000-000000000001', '$G', 'Dinner', '$MA', '$CATG1');
+insert into recurring_bills (id, group_id, title, amount, paid_by, category_id, frequency, next_due_date) values ('72000000-0000-0000-0000-000000000001', '$G', 'Sub', 10, '$MA', '$CATG1', 'monthly', current_date);
+delete from categories where id = '$CATG1';
+select 'bill=' || group_id || '/' || coalesce(category_id::text, 'null') from bills where id = '71000000-0000-0000-0000-000000000001';
+select 'rec=' || group_id || '/' || coalesce(category_id::text, 'null') from recurring_bills where id = '72000000-0000-0000-0000-000000000001';")
+expect "deleting category sets bills.category_id to null while keeping group_id" "$out" "bill=$G/null"
+expect "deleting category sets recurring_bills.category_id to null while keeping group_id" "$out" "rec=$G/null"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(as_postgres "insert into categories (id, group_id, name) values ('$CATG1', '$G', 'Food');
+insert into bills (id, group_id, title, paid_by) values ('71000000-0000-0000-0000-000000000002', '$G', 'Bill', '$MA');
+insert into payments (id, group_id, from_member, to_member, amount) values ('73000000-0000-0000-0000-000000000001', '$G', '$MA', '$MB', 5);
+insert into recurring_bills (id, group_id, title, amount, paid_by, frequency, next_due_date) values ('72000000-0000-0000-0000-000000000002', '$G', 'Sub', 10, '$MA', 'monthly', current_date);
+insert into group_budgets (id, group_id, category_id, amount) values ('77000000-0000-0000-0000-000000000001', '$G', '$CATG1', 100);
+savepoint m1; update bills set group_id = '$G2' where id = '71000000-0000-0000-0000-000000000002'; rollback to savepoint m1;
+savepoint m2; update payments set group_id = '$G2' where id = '73000000-0000-0000-0000-000000000001'; rollback to savepoint m2;
+savepoint m3; update categories set group_id = '$G2' where id = '$CATG1'; rollback to savepoint m3;
+savepoint m4; update group_members set group_id = '$G2' where id = '$GUEST'; rollback to savepoint m4;
+savepoint m5; update recurring_bills set group_id = '$G2' where id = '72000000-0000-0000-0000-000000000002'; rollback to savepoint m5;
+savepoint m6; update group_budgets set group_id = '$G2' where id = '77000000-0000-0000-0000-000000000001'; rollback to savepoint m6;")
+count_gid=$(grep -c "Changing group_id is not allowed" <<<"$out" || true)
+if [ "$count_gid" -eq 6 ]; then pass=$((pass+1)); echo "PASS  changing group_id is blocked on all 6 tables"; else fail=$((fail+1)); echo "FAIL  changing group_id is blocked on all 6 tables (got $count_gid)"; echo "      $out"; fi
+
+echo "== db hardening batch 2: claim_token RPC & 16-char invite_code"
+out=$(as_user $A "savepoint s; update group_members set claim_token = gen_random_uuid() where id = '$GUEST'; rollback to savepoint s;" "")
+expect "direct client UPDATE to group_members.claim_token is denied" "$out" "permission denied"
+
+out=$(as_user $A "select 'existing=' || public.get_or_create_guest_claim_token('$GUEST');" "")
+expect "get_or_create_guest_claim_token reuses an existing token" "$out" "existing=30000000-0000-0000-0000-000000000099"
+
+out=$(as_user $A "insert into group_members (id, group_id, display_name) values ('20000000-0000-0000-0000-000000000098', '$G', 'NoTokenGuest');
+select 't1=' || public.get_or_create_guest_claim_token('20000000-0000-0000-0000-000000000098');
+select 't2=' || public.get_or_create_guest_claim_token('20000000-0000-0000-0000-000000000098');" "")
+t1=$(grep -oE 't1=[0-9a-f-]+' <<<"$out" | cut -d= -f2)
+t2=$(grep -oE 't2=[0-9a-f-]+' <<<"$out" | cut -d= -f2)
+if [ -n "$t1" ] && [ "$t1" = "$t2" ]; then pass=$((pass+1)); echo "PASS  get_or_create_guest_claim_token mints once and reuses"; else fail=$((fail+1)); echo "FAIL  get_or_create_guest_claim_token mints once and reuses"; echo "      got: $out"; fi
+
+out=$(as_user $A "savepoint s; select public.get_or_create_guest_claim_token('$MB'); rollback to savepoint s;" "")
+expect "get_or_create_guest_claim_token rejects real members" "$out" "Only guests can have claim links"
+
+out=$(as_user $A "update group_members set active = false where id = '$GUEST';
+savepoint s; select public.get_or_create_guest_claim_token('$GUEST'); rollback to savepoint s;" "")
+expect "get_or_create_guest_claim_token rejects archived guests" "$out" "Restore this guest before creating a claim link"
+
+out=$(as_user $D "savepoint s; select public.get_or_create_guest_claim_token('$GUEST'); rollback to savepoint s;" "")
+expect "get_or_create_guest_claim_token rejects non-members" "$out" "Guest not found"
+
+out=$(as_postgres "set local role anon; savepoint s; select public.get_or_create_guest_claim_token('$GUEST'); rollback to savepoint s;")
+expect "get_or_create_guest_claim_token rejects anon" "$out" "permission denied"
+
+out=$(as_user $A "select 'len=' || length((public.create_group('Entropy')).invite_code);" "")
+expect "new groups get a 16-char invite_code" "$out" "len=16"
+
+echo "== db hardening batch 2: atomic set_bill_payers & delete_recurring_bill RPCs"
+BPB=74000000-0000-0000-0000-000000000001
+out=$(as_user $A "insert into bills (id, group_id, title, paid_by) values ('$BPB', '$G', 'Split', '$MA');
+select public.set_bill_payers('$BPB', null, jsonb_build_array(jsonb_build_object('member_id', '$MA', 'amount', -5.50), jsonb_build_object('member_id', '$MB', 'amount', 0)));" \
+  "select 'paid_by=' || coalesce(paid_by::text, 'null') from bills where id = '$BPB';
+select 'payers=' || count(*) || ' sum=' || sum(amount) from bill_payers where bill_id = '$BPB';")
+expect "set_bill_payers sets multi-payer rows (including negative/zero) and clears paid_by" "$out" "paid_by=null"
+expect "  ...with exact rows saved" "$out" "payers=2 sum=-5\.50"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(as_user $A "insert into bills (id, group_id, title, paid_by) values ('$BPB', '$G', 'Atomic', null);
+insert into bill_payers (bill_id, member_id, amount) values ('$BPB', '$MA', 12.00);
+savepoint s; select public.set_bill_payers('$BPB', null, jsonb_build_array(jsonb_build_object('member_id', '$MA', 'amount', 6), jsonb_build_object('member_id', '$ME', 'amount', 6))); rollback to savepoint s;" \
+  "select 'kept=' || count(*) || ' amt=' || sum(amount) from bill_payers where bill_id = '$BPB';")
+expect "set_bill_payers rejects cross-group member atomically" "$out" "Every payer must belong to this group"
+expect "  ...preserving existing bill_payers untouched" "$out" "kept=1 amt=12\.00"
+
+out=$(as_user $A "insert into bills (id, group_id, title, paid_by) values ('$BPB', '$G', 'Single', null);
+insert into bill_payers (bill_id, member_id, amount) values ('$BPB', '$MA', 10), ('$BPB', '$MB', 5);
+select public.set_bill_payers('$BPB', '$MB', '[]'::jsonb);" \
+  "select 'paid_by=' || paid_by from bills where id = '$BPB';
+select 'payers=' || count(*) from bill_payers where bill_id = '$BPB';")
+expect "set_bill_payers switches back to single payer" "$out" "paid_by=$MB"
+expect "  ...clearing bill_payers" "$out" "payers=0"
+
+out=$(as_user $D "savepoint s; select public.set_bill_payers('$BPB', '$MA', '[]'::jsonb); rollback to savepoint s;" "")
+expect "set_bill_payers rejects non-members" "$out" "Bill not found"
+
+out=$(as_postgres "set local role anon; savepoint s; select public.set_bill_payers('$BPB', '$MA', '[]'::jsonb); rollback to savepoint s;")
+expect "set_bill_payers rejects anon" "$out" "permission denied"
+
+TPL=75000000-0000-0000-0000-000000000001
+out=$(as_user $A "insert into recurring_bills (id, group_id, title, amount, paid_by, frequency, next_due_date) values ('$TPL', '$G', 'KeepBills', 20, '$MA', 'monthly', current_date);
+insert into bills (id, group_id, title, paid_by, recurring_bill_id) values ('76000000-0000-0000-0000-000000000001', '$G', 'KeepBills', '$MA', '$TPL');
+select 'del=' || public.delete_recurring_bill('$TPL', false);" \
+  "select 'tpl=' || count(*) from recurring_bills where id = '$TPL';
+select 'bill=' || count(*) || ' link=' || coalesce(min(recurring_bill_id::text), 'null') from bills where id = '76000000-0000-0000-0000-000000000001';")
+expect "delete_recurring_bill(false) deletes template and keeps generated bills unlinked" "$out" "del=0"
+expect "  ...template gone" "$out" "tpl=0"
+expect "  ...generated bill kept with recurring_bill_id=null" "$out" "bill=1 link=null"
+
+out=$(as_user $A "insert into recurring_bills (id, group_id, title, amount, paid_by, frequency, next_due_date) values ('$TPL', '$G', 'WipeBills', 20, '$MA', 'monthly', current_date);
+insert into bills (id, group_id, title, paid_by, recurring_bill_id) values
+  ('76000000-0000-0000-0000-000000000002', '$G', 'Wipe1', '$MA', '$TPL'),
+  ('76000000-0000-0000-0000-000000000003', '$G', 'Wipe2', '$MA', '$TPL');
+select 'del=' || public.delete_recurring_bill('$TPL', true);" \
+  "select 'tpl=' || count(*) from recurring_bills where id = '$TPL';
+select 'bills=' || count(*) from bills where id in ('76000000-0000-0000-0000-000000000002','76000000-0000-0000-0000-000000000003');")
+expect "delete_recurring_bill(true) atomically deletes generated bills and template" "$out" "del=2"
+expect "  ...template gone" "$out" "tpl=0"
+expect "  ...generated bills gone" "$out" "bills=0"
+
+out=$(as_user $D "savepoint s; select public.delete_recurring_bill('$TPL', true); rollback to savepoint s;" "")
+expect "delete_recurring_bill rejects non-members" "$out" "Subscription not found"
+
+out=$(as_postgres "set local role anon; savepoint s; select public.delete_recurring_bill('$TPL', false); rollback to savepoint s;")
+expect "delete_recurring_bill rejects anon" "$out" "permission denied"

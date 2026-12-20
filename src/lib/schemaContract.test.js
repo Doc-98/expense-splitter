@@ -13,7 +13,7 @@ function stripSqlComments(sql) {
 
 function extractFunctionBody(sql, fnName) {
   const re = new RegExp(
-    `create\\s+(?:or\\s+replace\\s+)?function\\s+(?:public\\.)?${fnName}\\s*\\([^)]*\\)[\\s\\S]*?\\$\\$([\\s\\S]*?)\\$\\$`,
+    `create\\s+(?:or\\s+replace\\s+)?function\\s+(?:(?:public|private)\\.)?${fnName}\\s*\\([^)]*\\)[\\s\\S]*?\\$\\$([\\s\\S]*?)\\$\\$`,
     'i'
   )
   const match = sql.match(re)
@@ -38,13 +38,13 @@ describe('member/subscription hardening migration & schema.sql', () => {
     describe(`${label}: self-deactivation trigger guard`, () => {
       it('installs a BEFORE UPDATE OF active trigger on group_members', () => {
         expect(sql).toMatch(
-          /create\s+(?:or\s+replace\s+)?trigger\s+\w+\s+before\s+update\s+of\s+active\s+on\s+(?:public\.)?group_members\s+for\s+each\s+row\s+execute\s+(?:function|procedure)\s+(?:public\.)?(\w+)\s*\(\s*\)/i
+          /create\s+(?:or\s+replace\s+)?trigger\s+\w+\s+before\s+update\s+of\s+active\s+on\s+(?:public\.)?group_members\s+for\s+each\s+row\s+execute\s+(?:function|procedure)\s+(?:(?:public|private)\.)?(\w+)\s*\(\s*\)/i
         )
       })
 
       it('blocks authenticated/anon from changing active in either direction for real accounts while allowing guests and SECURITY DEFINER', () => {
         const triggerMatch = sql.match(
-          /before\s+update\s+of\s+active\s+on\s+(?:public\.)?group_members\s+for\s+each\s+row\s+execute\s+(?:function|procedure)\s+(?:public\.)?(\w+)\s*\(\s*\)/i
+          /before\s+update\s+of\s+active\s+on\s+(?:public\.)?group_members\s+for\s+each\s+row\s+execute\s+(?:function|procedure)\s+(?:(?:public|private)\.)?(\w+)\s*\(\s*\)/i
         )
         expect(triggerMatch).not.toBeNull()
         const fnName = triggerMatch[1]
@@ -371,4 +371,81 @@ describe('shared group budgets migration & schema.sql', () => {
     expect(migrationCode).toMatch(/revoke\s+execute\s+on\s+function\s+public\.set_group_budgets_enabled\s*\(\s*uuid\s*,\s*boolean\s*\)\s+from\s+public\s*,\s*anon/i)
     expect(schemaCode).toMatch(/grant\s+update\s*\(\s*name\s*\)\s+on\s+groups\s+to\s+authenticated/i)
   })
+})
+
+describe('db hardening batch 2 migration & schema.sql', () => {
+  const batch2Path = path.join(ROOT, 'supabase', 'migrations', '20261220180000_db_hardening_batch_2.sql')
+  const migrationCode = stripSqlComments(fs.readFileSync(batch2Path, 'utf8'))
+  const schemaCode = stripSqlComments(fs.readFileSync(SCHEMA_PATH, 'utf8'))
+
+  for (const [label, sql] of [
+    ['migration', migrationCode],
+    ['schema.sql', schemaCode],
+  ]) {
+    describe(`${label}: private schema, composite FKs, claim tokens & atomic RPCs`, () => {
+      it('isolates internal helpers inside the non-exposed private schema', () => {
+        expect(sql).toMatch(/create\s+schema\s+if\s+not\s+exists\s+private\s*;/i)
+        expect(sql).toMatch(/revoke\s+all\s+on\s+schema\s+private\s+from\s+public\s*,\s*anon\s*;/i)
+        for (const fn of [
+          'is_group_member',
+          'handle_new_user',
+          'guard_member_active_change',
+          'prevent_group_id_change',
+          'recurring_next_due',
+          'generate_due_recurring_bills',
+        ]) {
+          expect(sql, `private.${fn} missing in ${label}`).toMatch(
+            new RegExp(`create\\s+(?:or\\s+replace\\s+)?function\\s+private\\.${fn}\\s*\\(`, 'i')
+          )
+        }
+      })
+
+      it('enforces same-group composite FKs with column-specific ON DELETE SET NULL (category_id)', () => {
+        for (const name of [
+          'group_members_group_id_id_key',
+          'categories_group_id_id_key',
+          'bills_paid_by_same_group_fkey',
+          'bills_category_same_group_fkey',
+          'payments_from_member_same_group_fkey',
+          'payments_to_member_same_group_fkey',
+          'recurring_bills_paid_by_same_group_fkey',
+          'recurring_bills_category_same_group_fkey',
+          'group_budgets_category_same_group_fkey',
+        ]) {
+          expect(sql, `${name} missing in ${label}`).toMatch(new RegExp(`\\b${name}\\b`, 'i'))
+        }
+        expect(sql).toMatch(/on\s+delete\s+set\s+null\s*\(\s*category_id\s*\)/i)
+      })
+
+      it('attaches immutable group_id triggers on all six group-scoped tables', () => {
+        for (const table of ['bills', 'payments', 'categories', 'group_members', 'recurring_bills', 'group_budgets']) {
+          expect(sql, `group_id trigger missing on ${table} in ${label}`).toMatch(
+            new RegExp(`before\\s+update\\s+of\\s+group_id\\s+on\\s+(?:public\\.)?${table}\\b`, 'i')
+          )
+        }
+      })
+
+      it('defines server-side claim token, atomic bill payers, and recurring delete RPCs with auth guards and grants', () => {
+        for (const fn of ['get_or_create_guest_claim_token', 'set_bill_payers', 'delete_recurring_bill']) {
+          const body = extractFunctionBody(sql, fn)
+          expect(body, `${fn} missing in ${label}`).not.toBeNull()
+          expect(body, `${fn} missing null auth.uid() guard`).toMatch(/if\s+\w+\s+is\s+null\s+then\s+raise\s+exception/i)
+          expect(sql, `${fn} missing revoke from public, anon`).toMatch(
+            new RegExp(`revoke\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s+from\\s+public\\s*,\\s*anon\\s*;`, 'i')
+          )
+          expect(sql, `${fn} missing grant to authenticated`).toMatch(
+            new RegExp(`grant\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s+to\\s+authenticated\\s*;`, 'i')
+          )
+        }
+      })
+
+      it('removes claim_token from direct group_members UPDATE grants and widens invite_code default to 16 hex chars', () => {
+        expect(sql).toMatch(
+          /grant\s+update\s*\(\s*display_name\s*,\s*active\s*,\s*avatar_icon\s*\)\s+on\s+(?:public\.)?group_members\s+to\s+authenticated\s*;/i
+        )
+        expect(sql).not.toMatch(/grant\s+update\s*\([^)]*claim_token[^)]*\)\s+on\s+(?:public\.)?group_members/i)
+        expect(sql).toMatch(/substr\(\s*replace\(\s*gen_random_uuid\(\)::text\s*,\s*'-'\s*,\s*''\s*\)\s*,\s*1\s*,\s*16\s*\)/i)
+      })
+    })
+  }
 })

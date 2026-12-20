@@ -35,6 +35,7 @@ export async function exportGroupCsv(supabase, { groupId, groupName, members }) 
         )
         .eq('group_id', groupId)
         .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
     ),
     supabase.from('categories').select('id, name').eq('group_id', groupId),
   ])
