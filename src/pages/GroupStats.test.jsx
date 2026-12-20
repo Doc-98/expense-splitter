@@ -264,6 +264,36 @@ describe('Group Stats', () => {
     renderPage(GroupStats)
     expect(screen.queryByText(/Your budgets/)).not.toBeInTheDocument()
   })
+
+  it('clamps negative category and monthly bar widths to 0% instead of negative CSS widths', () => {
+    groupStatsPayloadCache.set(statsCacheKey('group-1', deviceTimeZone()), {
+      groupName: 'Beach Trip',
+      isPersonal: false,
+      members: MEMBERS,
+      categories: [{ id: 'groceries', name: 'Groceries', color: '#4B5E99' }],
+      payload: {
+        version: 1,
+        time_zone: deviceTimeZone(),
+        days: [
+          {
+            day: '2026-02-05',
+            bill_count: 1,
+            total: -500,
+            categories: { groceries: -500 },
+            members: { m1: { paid: -500, consumed: -500 } },
+            top_bills: [{ id: 'b-ref', title: 'Refund', created_at: '2026-02-05T10:00:00+00:00', total: -500, payer_ids: ['m1'] }],
+          },
+        ],
+      },
+    })
+    setStatsPreferences({ defaultGranularity: 'all', thresholdsPosition: 'hidden' })
+    const { container } = renderPage(GroupStats)
+    const fills = Array.from(container.querySelectorAll('.stats-bar-fill'))
+    expect(fills.length).toBeGreaterThanOrEqual(2)
+    for (const fill of fills) {
+      expect(fill.style.width).toBe('0%')
+    }
+  })
 })
 
 describe('Group Graphs', () => {
