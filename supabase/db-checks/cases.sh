@@ -735,3 +735,86 @@ expect "delete_recurring_bill rejects non-members" "$out" "Subscription not foun
 
 out=$(as_postgres "set local role anon; savepoint s; select public.delete_recurring_bill('$TPL', false); rollback to savepoint s;")
 expect "delete_recurring_bill rejects anon" "$out" "permission denied"
+
+echo "== section 6: per-group currency & departure snapshot currency"
+out=$(as_postgres "select 'def=' || currency_code from groups where id = '$G';")
+expect "existing groups default to EUR" "$out" "def=EUR"
+
+out=$(as_postgres "savepoint s1; insert into groups (name, currency_code) values ('Bad', 'eur'); rollback to savepoint s1;
+savepoint s2; insert into groups (name, currency_code) values ('Bad2', 'EURO'); rollback to savepoint s2;")
+expect "groups rejects non-ISO currency_code" "$out" "groups_currency_code_iso"
+
+out=$(as_user $B "savepoint s1; update groups set currency_code = 'USD' where id = '$G'; rollback to savepoint s1;
+savepoint s2; select public.set_group_currency('$G', 'USD'); rollback to savepoint s2;" "")
+expect "direct UPDATE to groups.currency_code is denied" "$out" "permission denied"
+expect "non-admin cannot call set_group_currency" "$out" "Only the group admin can change the group currency"
+
+out=$(as_postgres "update groups set admin_id = null where id = '$G';
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$A\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$A', true) \\g /dev/null
+savepoint s; select public.set_group_currency('$G', 'USD'); rollback to savepoint s;")
+expect "NULL admin_id blocks set_group_currency" "$out" "Only the group admin can change the group currency"
+
+out=$(as_user $A "select 'cur=' || public.set_group_currency('$G', ' jpy ');" \
+  "select 'stored=' || currency_code from groups where id = '$G';")
+expect "admin can change group currency and it normalizes to uppercase" "$out" "cur=JPY"
+expect "  ...stored on groups" "$out" "stored=JPY"
+
+out=$(as_user $A "$(tz_state "public.set_group_currency('$G', '12')")" "")
+expect "set_group_currency rejects invalid code with 22023" "$out" "sqlstate=22023"
+
+out=$(as_postgres "set local role anon; savepoint s; select public.set_group_currency('$G', 'USD'); rollback to savepoint s;")
+expect "set_group_currency rejects anon" "$out" "permission denied"
+
+out=$(as_user $A "select 'gcur=' || (public.create_group_with_currency('Tokyo', 'jpy')).currency_code;
+select 'p1=' || (public.get_or_create_personal_group_with_currency('USD')).currency_code;
+select 'p2=' || (public.get_or_create_personal_group_with_currency('GBP')).currency_code;" "")
+expect "create_group_with_currency sets requested currency" "$out" "gcur=JPY"
+expect "get_or_create_personal_group_with_currency sets initial currency" "$out" "p1=USD"
+expect "  ...and keeps existing currency on subsequent calls" "$out" "p2=USD"
+
+out=$(as_user $A "select public.set_group_currency('$G', 'JPY') \\g /dev/null
+select 'gstats=' || (public.get_group_stats('$G', 'UTC')->>'currency_code');
+select 'astats=' || (public.get_account_stats('UTC')->'groups'->0->>'currency_code');" "")
+expect "get_group_stats exposes currency_code" "$out" "gstats=JPY"
+expect "get_account_stats exposes live group currency_code" "$out" "astats=JPY"
+
+out=$(as_user $A "select public.set_group_currency('$G', 'JPY') \\g /dev/null
+select public.remove_group_member('$G', '$B', 'Trip', 0, '{}'::jsonb);" \
+  "select 'snap_cur=' || currency_code from departure_snapshots where group_id = '$G' and user_id = '$B';")
+expect "remove_group_member snapshots the group's currency_code" "$out" "snap_cur=JPY"
+
+out=$(as_user $B "select 'dep_cur=' || (public.get_account_stats('UTC')->'departed'->0->>'currency_code');" "")
+# Setup a snapshot in JPY and verify get_account_stats returns it
+out=$(as_postgres "update groups set currency_code = 'JPY' where id = '$G';
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \\g /dev/null
+select public.remove_group_member('$G', '$B', 'Trip', 0, '{}'::jsonb) \\g /dev/null
+select 'dep_cur=' || (public.get_account_stats('UTC')->'departed'->0->>'currency_code');")
+expect "get_account_stats exposes departed snapshot currency_code" "$out" "dep_cur=JPY"
+
+echo "== section 6: profiles.time_zone & timezone-aware subscription idempotency"
+out=$(as_user $A "select 'tz=' || public.set_profile_time_zone('Pacific/Auckland');" \
+  "select 'stored=' || time_zone from profiles where id = '$A';")
+expect "set_profile_time_zone saves valid IANA time zone" "$out" "tz=Pacific/Auckland"
+expect "  ...persisted on profiles" "$out" "stored=Pacific/Auckland"
+
+out=$(as_user $A "$(tz_state "public.set_profile_time_zone('Mars/Olympus')")" "")
+expect "set_profile_time_zone rejects unknown time zone with 22023" "$out" "sqlstate=22023"
+
+out=$(as_user $A "savepoint s; update profiles set time_zone = 'Mars/Olympus' where id = '$A'; rollback to savepoint s;" "")
+expect "direct UPDATE to profiles.time_zone rejects unknown zone via trigger" "$out" "Unknown time zone"
+
+out=$(as_postgres "update profiles set time_zone = 'Pacific/Auckland' where id = '$A';
+insert into recurring_bills (id, group_id, title, amount, paid_by, split_member_ids, frequency, day_of_month, next_due_date, created_by)
+values ('80000000-0000-0000-0000-000000000001', '$G', 'TZ Sub', 25, '$MA', array['$MA','$MB']::uuid[], 'monthly', 1, (now() at time zone 'Pacific/Auckland')::date, '$A');
+select 'run1=' || public.generate_due_recurring_bills('$G');
+update profiles set time_zone = 'Pacific/Honolulu' where id = '$A';
+select 'run2=' || public.generate_due_recurring_bills('$G');
+update profiles set time_zone = 'Pacific/Auckland' where id = '$A';
+select 'run3=' || public.generate_due_recurring_bills('$G');
+select 'total_bills=' || count(*) from bills where recurring_bill_id = '80000000-0000-0000-0000-000000000001';")
+expect "subscription generates once in creator's time zone (Pacific/Auckland)" "$out" "run1=1"
+expect "switching west to Pacific/Honolulu does not duplicate" "$out" "run2=0"
+expect "switching back east to Pacific/Auckland does not duplicate" "$out" "run3=0"
+expect "exactly one bill exists" "$out" "total_bills=1"

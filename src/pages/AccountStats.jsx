@@ -7,7 +7,16 @@ import { categoryColor } from '../lib/categoryPalette'
 import { fetchThresholds } from '../lib/thresholds'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { fetchAccountStats, deviceTimeZone } from '../lib/statsApi'
-import { accountStatsForRange, overallBalance as overallBalanceFrom, makeSpendForRangeFromPayload } from '../lib/statsPayload'
+import {
+  accountCurrencies,
+  accountStatsByCurrency,
+  accountStatsForRange,
+  filterAccountPayloadByCurrency,
+  overallBalance as overallBalanceFrom,
+  overallBalanceByCurrency,
+  makeSpendForRangeFromPayload,
+} from '../lib/statsPayload'
+import { formatMoney } from '../lib/currency'
 import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { getStatsPreferences } from '../lib/statsPreferences'
@@ -41,7 +50,7 @@ function monthLabel(key) {
 export default function AccountStats() {
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
-  const { format } = useCurrency()
+  const { code: defaultCurrency, format } = useCurrency()
   // The payload's day buckets are cut in this zone (get_account_stats), and
   // the period pickers work in the same device-local time.
   const [timeZone] = useState(deviceTimeZone)
@@ -52,6 +61,8 @@ export default function AccountStats() {
   // inside the selected period.
   const [payload, setPayload] = useState(null)
   const [thresholds, setThresholds] = useState([])
+  // Active currency pill when live + departed groups span 2+ currencies.
+  const [selectedCurrency, setSelectedCurrency] = useState(null)
   // Read once on mount — the lazy useState initializer form, so this never
   // re-reads localStorage on a later render. Always applied with offset 0;
   // "default" is a granularity (week/month/year/all), never a specific
@@ -126,7 +137,30 @@ export default function AccountStats() {
 
   const groupCount = (payload?.groups || []).length
   const departedCount = (payload?.departed || []).length
-  const overallBalance = useMemo(() => overallBalanceFrom(payload), [payload])
+  const currencies = useMemo(() => accountCurrencies(payload), [payload])
+  const isMultiCurrency = currencies.length > 1
+  const activeCurrency =
+    selectedCurrency && currencies.includes(selectedCurrency)
+      ? selectedCurrency
+      : currencies.includes(defaultCurrency)
+        ? defaultCurrency
+        : currencies[0] || defaultCurrency
+
+  // Single-currency accounts render identically to before; multi-currency
+  // accounts keep summary tiles and balances stacked per currency (never
+  // summed across currencies) and scope category/month/budget bars to the
+  // selected currency tab.
+  const scopedPayload = useMemo(
+    () => (isMultiCurrency ? filterAccountPayloadByCurrency(payload, activeCurrency) : payload),
+    [payload, isMultiCurrency, activeCurrency]
+  )
+  const formatActive = useCallback(
+    (amount) => (currencies.length > 0 ? formatMoney(amount, activeCurrency) : format(amount)),
+    [currencies.length, activeCurrency, format]
+  )
+
+  const overallBalance = useMemo(() => overallBalanceFrom(scopedPayload), [scopedPayload])
+  const balancesByCurrency = useMemo(() => overallBalanceByCurrency(payload), [payload])
 
   // Everything below is derived from the payload and the selected periods,
   // and memoized in independent pieces: stepping the Budgets section's own
@@ -145,7 +179,9 @@ export default function AccountStats() {
   // month Settings → Budgets has set (lib/budgetPeriod.js), the current one
   // unless the Budgets section's own arrows have stepped back. The track
   // record always looks at the weeks or months before the current one.
-  const spendForRange = useMemo(() => makeSpendForRangeFromPayload(payload), [payload])
+  // In multi-currency accounts, personal budgets scope to activeCurrency so
+  // e.g. JPY spending is never added into a EUR budget cap.
+  const spendForRange = useMemo(() => makeSpendForRangeFromPayload(scopedPayload), [scopedPayload])
   const budgetRange = useMemo(() => budgetComparisonRange(budgetPeriod, budgetOffset), [budgetPeriod, budgetOffset])
   const thresholdRows = useMemo(
     () =>
@@ -161,7 +197,9 @@ export default function AccountStats() {
   )
   const budgetUnit = budgetPeriod === 'week' ? 'week' : 'month'
 
-  const stats = useMemo(() => accountStatsForRange(payload, period), [payload, period])
+  const allGroupsStats = useMemo(() => accountStatsForRange(payload, period), [payload, period])
+  const stats = useMemo(() => accountStatsForRange(scopedPayload, period), [scopedPayload, period])
+  const totalsByCurrency = useMemo(() => accountStatsByCurrency(payload, period), [payload, period])
   const myTotals = { paid: stats.paid, consumed: stats.consumed }
 
   // "Previous period" only means something for week/month/year — there's no
@@ -177,10 +215,11 @@ export default function AccountStats() {
   const maxMonthly = Math.max(1, ...monthlyRows.map(([, v]) => v))
 
   // A departed group's row only shows for "all time" or when it has
-  // something in the selected period.
+  // something in the selected period. Always shows every group across all
+  // currencies, each formatted in its own currency.
   const byGroup = useMemo(
-    () => stats.byGroup.filter((g) => !g.left || granularity === 'all' || g.paid > 0 || g.consumed > 0),
-    [stats, granularity]
+    () => allGroupsStats.byGroup.filter((g) => !g.left || granularity === 'all' || g.paid > 0 || g.consumed > 0),
+    [allGroupsStats, granularity]
   )
 
   const { paidComparison, consumedComparison, categoryRows } = useMemo(() => {
@@ -188,7 +227,7 @@ export default function AccountStats() {
     let consumedCmp = null
     let previousCategorySpend = {}
     if (canCompare) {
-      const previous = accountStatsForRange(payload, getPeriodRange(granularity, offset - 1))
+      const previous = accountStatsForRange(scopedPayload, getPeriodRange(granularity, offset - 1))
       paidCmp = comparePeriods(stats.paid, previous.paid)
       consumedCmp = comparePeriods(stats.consumed, previous.consumed)
       previousCategorySpend = previous.categories
@@ -208,7 +247,7 @@ export default function AccountStats() {
       }))
       .sort((a, b) => b.amount - a.amount)
     return { paidComparison: paidCmp, consumedComparison: consumedCmp, categoryRows: rows }
-  }, [stats, payload, canCompare, granularity, offset, categoryColorByKey])
+  }, [stats, scopedPayload, canCompare, granularity, offset, categoryColorByKey])
   const maxCategoryAmount = Math.max(1, ...categoryRows.map((c) => c.amount))
 
   // Feeds both the "Share as text" and "Download as PDF" recap options
@@ -282,7 +321,7 @@ export default function AccountStats() {
           ›
         </button>
       </div>
-      <BudgetBars rows={thresholdRows} />
+      <BudgetBars rows={thresholdRows} format={formatActive} />
       <table className="stats-table">
         <thead>
           <tr>
@@ -330,7 +369,7 @@ export default function AccountStats() {
           menuAlign="right"
           label="Share recap"
           title="Your stats"
-          getText={() => formatAccountStatsRecap(recap, format)}
+          getText={() => formatAccountStatsRecap(recap, formatActive)}
         />
         {/* Sized up a little from the default 20px (LineChartIcon's thin
             diagonal line covers less of its own viewBox than ShareIcon's
@@ -379,23 +418,67 @@ export default function AccountStats() {
 
           <div className="stats-summary">
             <div className="stats-summary-item">
-              <span className="stats-summary-value mono">{format(myTotals.paid)}</span>
+              {isMultiCurrency ? (
+                totalsByCurrency.map((row) => (
+                  <span key={row.currencyCode} className="stats-summary-value mono">
+                    {formatMoney(row.paid, row.currencyCode)}
+                  </span>
+                ))
+              ) : (
+                <span className="stats-summary-value mono">{formatActive(myTotals.paid)}</span>
+              )}
               <span className="muted">you fronted</span>
-              {paidComparison && <ComparisonBadge comparison={paidComparison} />}
+              {!isMultiCurrency && paidComparison && <ComparisonBadge comparison={paidComparison} />}
             </div>
             <div className="stats-summary-item">
-              <span className="stats-summary-value mono">{format(myTotals.consumed)}</span>
+              {isMultiCurrency ? (
+                totalsByCurrency.map((row) => (
+                  <span key={row.currencyCode} className="stats-summary-value mono">
+                    {formatMoney(row.consumed, row.currencyCode)}
+                  </span>
+                ))
+              ) : (
+                <span className="stats-summary-value mono">{formatActive(myTotals.consumed)}</span>
+              )}
               <span className="muted">your share</span>
-              {consumedComparison && <ComparisonBadge comparison={consumedComparison} />}
+              {!isMultiCurrency && consumedComparison && <ComparisonBadge comparison={consumedComparison} />}
             </div>
             <div className="stats-summary-item">
-              <span className={`stats-summary-value mono ${overallBalance < 0 ? 'balance-negative' : 'balance-positive'}`}>
-                {overallBalance >= 0 ? '+' : ''}
-                {format(overallBalance)}
-              </span>
+              {isMultiCurrency ? (
+                balancesByCurrency.map((row) => (
+                  <span
+                    key={row.currencyCode}
+                    className={`stats-summary-value mono ${row.balance < 0 ? 'balance-negative' : 'balance-positive'}`}
+                  >
+                    {row.balance >= 0 ? '+' : ''}
+                    {formatMoney(row.balance, row.currencyCode)}
+                  </span>
+                ))
+              ) : (
+                <span className={`stats-summary-value mono ${overallBalance < 0 ? 'balance-negative' : 'balance-positive'}`}>
+                  {overallBalance >= 0 ? '+' : ''}
+                  {formatActive(overallBalance)}
+                </span>
+              )}
               <span className="muted">overall balance (now)</span>
             </div>
           </div>
+          {isMultiCurrency && (
+            <div className="tab-row" role="tablist" aria-label="Currency">
+              {currencies.map((cur) => (
+                <button
+                  key={cur}
+                  type="button"
+                  role="tab"
+                  aria-selected={cur === activeCurrency}
+                  className={`tab ${cur === activeCurrency ? 'active' : ''}`}
+                  onClick={() => setSelectedCurrency(cur)}
+                >
+                  {cur}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="muted stats-note">
             The first two numbers are for the period selected above, and include groups you've since
             left. Overall balance is always right-now, not scoped to a time period — including any
@@ -422,7 +505,7 @@ export default function AccountStats() {
                           style={{ width: `${Math.max(0, (c.amount / maxCategoryAmount) * 100)}%`, background: c.color }}
                         />
                       </div>
-                      <span className="mono stats-bar-value">{format(c.amount)}</span>
+                      <span className="mono stats-bar-value">{formatActive(c.amount)}</span>
                     </div>
                     {c.comparison && <ComparisonBadge comparison={c.comparison} />}
                   </div>
@@ -460,7 +543,7 @@ export default function AccountStats() {
                       <>
                         <span className={`stale-balance mono ${g.balance < 0 ? 'balance-negative' : 'balance-positive'}`}>
                           {g.balance >= 0 ? '+' : ''}
-                          {format(g.balance)} left unsettled
+                          {formatMoney(g.balance, g.currencyCode)} left unsettled
                         </span>
                         <button type="button" className="btn-link" disabled={!isOnline} onClick={() => markSettled(g.snapshotId)}>
                           Mark settled
@@ -468,8 +551,8 @@ export default function AccountStats() {
                       </>
                     )}
                   </td>
-                  <td className="mono">{format(g.paid)}</td>
-                  <td className="mono">{format(g.consumed)}</td>
+                  <td className="mono">{formatMoney(g.paid, g.currencyCode)}</td>
+                  <td className="mono">{formatMoney(g.consumed, g.currencyCode)}</td>
                 </tr>
               ))}
             </tbody>
@@ -486,7 +569,7 @@ export default function AccountStats() {
                     <div className="stats-bar-track">
                       <div className="stats-bar-fill" style={{ width: `${Math.max(0, (value / maxMonthly) * 100)}%` }} />
                     </div>
-                    <span className="mono stats-bar-value">{format(value)}</span>
+                    <span className="mono stats-bar-value">{formatActive(value)}</span>
                   </div>
                 ))}
               </div>

@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  accountCurrencies,
+  accountStatsByCurrency,
   accountStatsForRange,
   dailyMapFromAccountPayload,
   dailyMapFromGroupPayload,
   dayInRange,
+  filterAccountPayloadByCurrency,
   groupStatsForRange,
   makeSpendForRangeFromPayload,
   overallBalance,
+  overallBalanceByCurrency,
   restrictAccountPayloadToGroup,
 } from './statsPayload'
 
@@ -307,12 +311,13 @@ describe('accountStatsForRange (B5, Feb 2026)', () => {
 
   it('lists live groups in payload order then departed rows', () => {
     expect(feb.byGroup).toEqual([
-      { id: 'flat', name: 'Flat', left: false, paid: 35, consumed: 12.83 },
-      { id: 'me', name: 'Me', left: false, paid: 2.5, consumed: 2.5 },
+      { id: 'flat', name: 'Flat', currencyCode: 'EUR', left: false, paid: 35, consumed: 12.83 },
+      { id: 'me', name: 'Me', currencyCode: 'EUR', left: false, paid: 2.5, consumed: 2.5 },
       {
         id: 'old',
         snapshotId: 'snap',
         name: 'Old trip',
+        currencyCode: 'EUR',
         left: true,
         balance: -12.3,
         balanceSettled: false,
@@ -338,9 +343,19 @@ describe('accountStatsForRange (B5, Feb 2026)', () => {
     const mar = accountStatsForRange(ACCOUNT_PAYLOAD, { start: new Date(2026, 2, 1), end: new Date(2026, 3, 1) })
     expect(mar.paid).toBe(0)
     expect(mar.byGroup).toEqual([
-      { id: 'flat', name: 'Flat', left: false, paid: 0, consumed: 450 },
-      { id: 'me', name: 'Me', left: false, paid: 0, consumed: 0 },
-      { id: 'old', snapshotId: 'snap', name: 'Old trip', left: true, balance: -12.3, balanceSettled: false, paid: 0, consumed: 0 },
+      { id: 'flat', name: 'Flat', currencyCode: 'EUR', left: false, paid: 0, consumed: 450 },
+      { id: 'me', name: 'Me', currencyCode: 'EUR', left: false, paid: 0, consumed: 0 },
+      {
+        id: 'old',
+        snapshotId: 'snap',
+        name: 'Old trip',
+        currencyCode: 'EUR',
+        left: true,
+        balance: -12.3,
+        balanceSettled: false,
+        paid: 0,
+        consumed: 0,
+      },
     ])
   })
 
@@ -544,5 +559,58 @@ describe('restrictAccountPayloadToGroup', () => {
       groceries: { name: 'Groceries', amount: 2.83 },
       uncategorized: { name: 'Uncategorized', amount: 10 },
     })
+  })
+})
+
+describe('multi-currency account stats helpers', () => {
+  const MIXED = {
+    version: 1,
+    time_zone: 'UTC',
+    groups: [
+      { id: 'home', name: 'Home', is_personal: true, currency_code: 'EUR', member_id: 'm1', balance: 2000 },
+      { id: 'tokyo', name: 'Tokyo', is_personal: false, currency_code: 'JPY', member_id: 'm2', balance: -500000 },
+    ],
+    categories: [{ key: 'food', name: 'Food', color: 'teal' }],
+    days: [
+      { day: '2026-02-05', group_id: 'home', paid: 2500, consumed: 2500, categories: { food: 2500 } },
+      { day: '2026-02-06', group_id: 'tokyo', paid: 100000, consumed: 50000, categories: { food: 50000 } },
+    ],
+    departed: [
+      {
+        snapshot_id: 'snap-jpy',
+        group_id: 'kyoto',
+        group_name: 'Kyoto',
+        currency_code: 'JPY',
+        left_at: '2026-02-10T00:00:00+00:00',
+        balance: -100000,
+        balance_settled: false,
+        days: [{ day: '2026-02-02', paid: 0, consumed: 20000, categories: { food: 20000 } }],
+      },
+    ],
+  }
+
+  it('lists distinct currencies with personal space first and never sums across currencies', () => {
+    expect(accountCurrencies(MIXED)).toEqual(['EUR', 'JPY'])
+    expect(overallBalanceByCurrency(MIXED)).toEqual([
+      { currencyCode: 'EUR', balance: 20 },
+      { currencyCode: 'JPY', balance: -6000 },
+    ])
+    const byCur = accountStatsByCurrency(MIXED, FEB)
+    expect(byCur.map((c) => ({ code: c.currencyCode, paid: c.paid, consumed: c.consumed }))).toEqual([
+      { code: 'EUR', paid: 25, consumed: 25 },
+      { code: 'JPY', paid: 1000, consumed: 700 },
+    ])
+  })
+
+  it('filters payload cleanly to one currency for charts and budgets', () => {
+    const eurOnly = filterAccountPayloadByCurrency(MIXED, 'EUR')
+    expect(eurOnly.groups.map((g) => g.id)).toEqual(['home'])
+    expect(eurOnly.departed).toEqual([])
+    expect(makeSpendForRangeFromPayload(eurOnly)(FEB)).toEqual({ food: { name: 'Food', amount: 25 } })
+
+    const jpyOnly = filterAccountPayloadByCurrency(MIXED, 'JPY')
+    expect(jpyOnly.groups.map((g) => g.id)).toEqual(['tokyo'])
+    expect(jpyOnly.departed.map((d) => d.group_id)).toEqual(['kyoto'])
+    expect(makeSpendForRangeFromPayload(jpyOnly)(FEB)).toEqual({ food: { name: 'Food', amount: 700 } })
   })
 })

@@ -244,4 +244,37 @@ describe('Your Stats', () => {
     expect(await summaryValue(/377\.83/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mark settled' })).not.toBeInTheDocument()
   })
+
+  it('shows separate totals per currency without summing EUR and JPY together, and switches category/budget tabs by currency', async () => {
+    serverPayload = {
+      version: 1,
+      time_zone: 'UTC',
+      groups: [
+        { id: 'home', name: 'Home', is_personal: true, currency_code: 'EUR', member_id: 'm1', balance: 2000 },
+        { id: 'tokyo', name: 'Tokyo', is_personal: false, currency_code: 'JPY', member_id: 'm2', balance: -500000 },
+      ],
+      categories: [{ key: 'food', name: 'Food', color: 'teal' }],
+      days: [
+        { day: '2026-02-05', group_id: 'home', paid: 2500, consumed: 2500, categories: { food: 2500 } },
+        { day: '2026-02-06', group_id: 'tokyo', paid: 100000, consumed: 50000, categories: { food: 50000 } },
+      ],
+      departed: [],
+    }
+    mockFetchThresholds.mockResolvedValue([{ id: 't1', category_name: 'Food', amount: 100 }])
+    renderPage()
+
+    // Stacked summary tiles show EUR and JPY separately — never 1025.00
+    expect(await screen.findByRole('tab', { name: 'EUR' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'JPY' })).toBeInTheDocument()
+    expect(screen.getAllByText('€25.00', { selector: '.stats-summary-value' })).toHaveLength(2)
+    expect(screen.getByText('¥1000.00', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(screen.getByText('¥500.00', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(screen.getByText('+€20.00', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(screen.getByText('¥-5000.00', { selector: '.stats-summary-value' })).toBeInTheDocument()
+
+    // Switching to JPY updates the By category & Budgets sections to JPY
+    fireEvent.click(screen.getByRole('tab', { name: 'JPY' }))
+    expect(screen.getByRole('tab', { name: 'JPY' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('¥500.00', { selector: '.stats-bar-value' })).toBeInTheDocument()
+  })
 })

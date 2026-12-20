@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
+import { useCurrency } from '../context/CurrencyContext'
+import { setCachedGroupCurrency } from '../lib/groupCurrencyCache'
 import Pagination from '../components/Pagination'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
@@ -18,7 +20,11 @@ const GROUPS_PAGE_SIZE = 10
 
 export default function Groups() {
   const { user } = useAuth()
+<<<<<<< HEAD
   const { isOnline } = useOnlineStatus()
+=======
+  const { code: defaultCurrency } = useCurrency()
+>>>>>>> 2315f37 (feat: per-group currency and user time zones for subscriptions)
   const navigate = useNavigate()
   const location = useLocation()
   // Seeded straight from groupsListCache when there's anything there — a
@@ -120,7 +126,7 @@ export default function Groups() {
 
     const { data, error: groupsError } = await supabase
       .from('groups')
-      .select('id, name, invite_code')
+      .select('id, name, invite_code, currency_code')
       .in('id', groupIds)
       // The personal group (see the Personal tab below) is a real row in
       // this same table and this account is really a member of it, so
@@ -136,6 +142,9 @@ export default function Groups() {
     }
 
     setError(null)
+    for (const g of data || []) {
+      if (g.currency_code) setCachedGroupCurrency(g.id, g.currency_code)
+    }
     setGroups(data || [])
     groupsListCache.set(GROUPS_LIST_CACHE_KEY, data || [])
 
@@ -167,12 +176,15 @@ export default function Groups() {
     }
     setOpeningPersonal(true)
     setError(null)
-    const { data, error: rpcError } = await supabase.rpc('get_or_create_personal_group')
+    const { data, error: rpcError } = await supabase.rpc('get_or_create_personal_group_with_currency', {
+      currency_code: defaultCurrency,
+    })
     if (rpcError || !data) {
       setError(rpcError?.message || 'Could not open your personal space — try again.')
       setOpeningPersonal(false)
       return
     }
+    if (data.currency_code) setCachedGroupCurrency(data.id, data.currency_code)
     setCachedPersonalGroupId(data.id)
     navigate(`/groups/${data.id}`)
   }
@@ -187,13 +199,15 @@ export default function Groups() {
     setCreating(true)
     setError(null)
 
-    const { error: rpcError } = await supabase.rpc('create_group', {
+    const { data, error: rpcError } = await supabase.rpc('create_group', {
       name: newGroupName.trim(),
+      currency_code: defaultCurrency,
     })
 
     if (rpcError) {
       setError(rpcError.message)
     } else {
+      if (data?.id && data?.currency_code) setCachedGroupCurrency(data.id, data.currency_code)
       setNewGroupName('')
       loadGroups()
     }

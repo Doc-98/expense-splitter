@@ -45,8 +45,33 @@ create table profiles (
   -- "no icon set", falling back to the initial-circle avatar this app has
   -- always shown. See group_members.avatar_icon below for the per-group
   -- override on top of this.
-  default_avatar_icon text
+  default_avatar_icon text,
+  -- User's preferred IANA time zone (e.g. 'Europe/Rome', 'America/New_York'),
+  -- auto-populated once on login if null and editable in Settings -> Profile.
+  -- Controls when scheduled subscriptions created by this user generate.
+  time_zone text
 );
+
+create function private.validate_profile_time_zone()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.time_zone is not null then
+    if not exists (select 1 from pg_timezone_names where name = new.time_zone) then
+      raise exception 'Unknown time zone: %', new.time_zone using errcode = '22023';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function private.validate_profile_time_zone() from public, anon, authenticated;
+
+create trigger validate_profile_time_zone_trigger
+  before insert or update of time_zone on profiles
+  for each row execute function private.validate_profile_time_zone();
 
 create function private.handle_new_user()
 returns trigger
@@ -96,7 +121,8 @@ create table groups (
   -- Admin-controlled opt-in for shared group budgets (tracked against total
   -- group spending, separate from personal spending_thresholds). Off by default
   -- and toggled only via set_group_budgets_enabled().
-  group_budgets_enabled boolean not null default false
+  group_budgets_enabled boolean not null default false,
+  currency_code text not null default 'EUR' constraint groups_currency_code_iso check (currency_code ~ '^[A-Z]{3}$')
 );
 
 -- ---------------------------------------------------------------------------
@@ -342,6 +368,7 @@ create table departure_snapshots (
   group_id uuid not null references groups(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   group_name text not null,
+  currency_code text not null default 'EUR' constraint departure_snapshots_currency_code_iso check (currency_code ~ '^[A-Z]{3}$'),
   left_at timestamptz not null default now(),
   balance numeric(10,2) not null default 0,
   balance_settled boolean not null default false,
@@ -914,6 +941,7 @@ declare
   current_admin_id uuid;
   next_admin_id uuid;
   frozen_balance numeric;
+  group_currency text;
 begin
   select id into caller_participant_id from group_members
     where group_id = target_group_id and user_id = auth.uid() and active = true;
@@ -929,7 +957,9 @@ begin
     raise exception 'That person is not a member of this group';
   end if;
 
-  select admin_id into current_admin_id from groups where id = target_group_id;
+  select admin_id, coalesce(currency_code, 'EUR')
+    into current_admin_id, group_currency
+  from groups where id = target_group_id;
 
   if caller_participant_id <> target_participant_id and caller_participant_id is distinct from current_admin_id then
     raise exception 'Only the group admin can remove other members';
@@ -955,10 +985,11 @@ begin
     update groups set admin_id = next_admin_id where id = target_group_id;
   end if;
 
-  insert into departure_snapshots (group_id, user_id, group_name, left_at, balance, daily_totals)
-  values (target_group_id, target_user_id, group_name, now(), coalesce(frozen_balance, 0), snapshot_daily)
+  insert into departure_snapshots (group_id, user_id, group_name, currency_code, left_at, balance, daily_totals)
+  values (target_group_id, target_user_id, group_name, group_currency, now(), coalesce(frozen_balance, 0), snapshot_daily)
   on conflict (group_id, user_id) do update
     set group_name = excluded.group_name,
+        currency_code = excluded.currency_code,
         left_at = excluded.left_at,
         balance = excluded.balance,
         daily_totals = excluded.daily_totals,
@@ -1329,6 +1360,207 @@ begin
   return g;
 end;
 $$;
+
+create function public.set_group_currency(
+  target_group_id uuid,
+  new_currency_code text
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  caller_participant_id uuid;
+  current_admin_id uuid;
+  normalized text := upper(btrim(coalesce(new_currency_code, '')));
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  if normalized !~ '^[A-Z]{3}$' then
+    raise exception 'Invalid currency code' using errcode = '22023';
+  end if;
+
+  select id into caller_participant_id from public.group_members
+    where group_id = target_group_id and user_id = uid and active = true;
+
+  select admin_id into current_admin_id from public.groups where id = target_group_id;
+
+  if caller_participant_id is null or caller_participant_id is distinct from current_admin_id then
+    raise exception 'Only the group admin can change the group currency';
+  end if;
+
+  update public.groups
+  set currency_code = normalized
+  where id = target_group_id;
+
+  return normalized;
+end;
+$$;
+
+revoke execute on function public.set_group_currency(uuid, text) from public, anon;
+grant execute on function public.set_group_currency(uuid, text) to authenticated;
+
+create function public.create_group_with_currency(
+  name text,
+  currency_code text default 'EUR'
+)
+returns public.groups
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  normalized text := upper(btrim(coalesce(currency_code, 'EUR')));
+  g public.groups;
+  new_member_id uuid;
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  if normalized !~ '^[A-Z]{3}$' then
+    raise exception 'Invalid currency code' using errcode = '22023';
+  end if;
+
+  insert into public.groups (name, created_by, currency_code)
+  values (name, uid, normalized)
+  returning * into g;
+
+  insert into public.group_members (group_id, user_id)
+  values (g.id, uid)
+  returning id into new_member_id;
+
+  update public.groups set admin_id = new_member_id where id = g.id;
+  g.admin_id := new_member_id;
+
+  insert into public.categories (group_id, name, color) values
+    (g.id, 'Groceries', '#534195'),
+    (g.id, 'Eating out', '#c77510'),
+    (g.id, 'Household', '#359e59'),
+    (g.id, 'Bills & utilities', '#b572a0'),
+    (g.id, 'Transport', '#2384d8'),
+    (g.id, 'Health', '#a52030'),
+    (g.id, 'Other', '#6a6966');
+
+  return g;
+end;
+$$;
+
+revoke execute on function public.create_group_with_currency(text, text) from public, anon;
+grant execute on function public.create_group_with_currency(text, text) to authenticated;
+
+create function public.get_or_create_personal_group_with_currency(
+  currency_code text default 'EUR'
+)
+returns public.groups
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  normalized text := upper(btrim(coalesce(currency_code, 'EUR')));
+  g public.groups;
+  new_member_id uuid;
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  if normalized !~ '^[A-Z]{3}$' then
+    raise exception 'Invalid currency code' using errcode = '22023';
+  end if;
+
+  select gr.* into g
+  from public.groups gr
+  join public.group_members gm on gm.group_id = gr.id
+  where gr.is_personal = true
+    and gm.user_id = uid
+    and gm.active = true
+  limit 1;
+
+  if g.id is not null then
+    return g;
+  end if;
+
+  begin
+    insert into public.groups (name, created_by, is_personal, currency_code)
+    values ('Personal', uid, true, normalized)
+    returning * into g;
+  exception when unique_violation then
+    select gr.* into g
+    from public.groups gr
+    where gr.is_personal = true
+      and gr.created_by = uid
+    limit 1;
+
+    if g.id is not null then
+      insert into public.group_members (group_id, user_id, active)
+      values (g.id, uid, true)
+      on conflict (group_id, user_id) do update set active = true;
+      return g;
+    end if;
+    raise;
+  end;
+
+  insert into public.group_members (group_id, user_id)
+  values (g.id, uid)
+  returning id into new_member_id;
+
+  update public.groups set admin_id = new_member_id where id = g.id;
+  g.admin_id := new_member_id;
+
+  insert into public.categories (group_id, name, color) values
+    (g.id, 'Groceries', '#534195'),
+    (g.id, 'Eating out', '#c77510'),
+    (g.id, 'Household', '#359e59'),
+    (g.id, 'Bills & utilities', '#b572a0'),
+    (g.id, 'Transport', '#2384d8'),
+    (g.id, 'Health', '#a52030'),
+    (g.id, 'Other', '#6a6966');
+
+  return g;
+end;
+$$;
+
+revoke execute on function public.get_or_create_personal_group_with_currency(text) from public, anon;
+grant execute on function public.get_or_create_personal_group_with_currency(text) to authenticated;
+
+create function public.set_profile_time_zone(tz text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  cleaned text := nullif(btrim(tz), '');
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  if cleaned is not null and not exists (
+    select 1 from pg_timezone_names where name = cleaned
+  ) then
+    raise exception 'Unknown time zone: %', cleaned using errcode = '22023';
+  end if;
+
+  update public.profiles
+  set time_zone = cleaned
+  where id = uid;
+
+  return cleaned;
+end;
+$$;
+
+revoke execute on function public.set_profile_time_zone(text) from public, anon;
+grant execute on function public.set_profile_time_zone(text) to authenticated;
 
 -- ============================================================================
 -- get_or_create_personal_group: the "Personal" tab on the groups landing
@@ -1893,6 +2125,8 @@ security definer
 set search_path = public
 as $$
 #variable_conflict use_column
+declare
+  group_currency text;
 begin
   if not private.is_group_member(target_group_id) then
     return null;
@@ -1902,6 +2136,9 @@ begin
     raise exception 'time_zone is required' using errcode = '22023';
   end if;
   perform now() at time zone time_zone; -- unknown zone: raises 22023
+
+  select coalesce(currency_code, 'EUR') into group_currency
+  from groups where id = target_group_id;
 
   return (
     with gb as (
@@ -2020,6 +2257,7 @@ begin
     select jsonb_build_object(
       'version', 1,
       'time_zone', time_zone,
+      'currency_code', coalesce(group_currency, 'EUR'),
       'days', coalesce(
         (select jsonb_agg(
            jsonb_build_object(
@@ -2068,7 +2306,7 @@ begin
   return (
     -- The caller's live groups (their member row is active).
     with mine as (
-      select gm.group_id, gm.id as member_id, g.name, g.is_personal
+      select gm.group_id, gm.id as member_id, g.name, g.is_personal, coalesce(g.currency_code, 'EUR') as currency_code
       from group_members gm
       join groups g on g.id = gm.group_id
       where gm.user_id = me and gm.active
@@ -2151,7 +2389,8 @@ begin
     -- Departed groups: my snapshots for groups I'm no longer active in
     -- (a rejoined group is live again, so it drops out here).
     snaps as (
-      select ds.id, ds.group_id, ds.group_name, ds.left_at, ds.balance, ds.balance_settled, ds.daily_totals
+      select ds.id, ds.group_id, ds.group_name, coalesce(ds.currency_code, 'EUR') as currency_code,
+             ds.left_at, ds.balance, ds.balance_settled, ds.daily_totals
       from departure_snapshots ds
       where ds.user_id = me
         and not exists (select 1 from mine where mine.group_id = ds.group_id)
@@ -2249,6 +2488,7 @@ begin
              'id', m.group_id,
              'name', m.name,
              'is_personal', m.is_personal,
+             'currency_code', m.currency_code,
              'member_id', m.member_id,
              -- the caller's row of get_group_balances(group), in cents
              'balance', coalesce(
@@ -2282,6 +2522,7 @@ begin
              'snapshot_id', sn.id,
              'group_id', sn.group_id,
              'group_name', sn.group_name,
+             'currency_code', sn.currency_code,
              'left_at', to_char(sn.left_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"+00:00"'),
              'balance', round(sn.balance * 100)::bigint,
              'balance_settled', sn.balance_settled,
@@ -2349,8 +2590,8 @@ security definer
 set search_path = public
 as $$
 declare
-  today date := (now() at time zone 'Europe/Rome')::date;
   t record;
+  today_in_tz date;
   due date;
   new_bill_id uuid;
   new_item_id uuid;
@@ -2358,14 +2599,30 @@ declare
   split_ids uuid[];
   created integer := 0;
 begin
+  -- Outer pre-filter uses UTC date + 1 day (covers UTC+14, the easternmost
+  -- IANA zone on Earth) so the partial index on next_due_date is used while
+  -- each row's exact "today" is evaluated in its creator's stored time zone.
   for t in
-    select * from recurring_bills
-    where active
-      and next_due_date <= today
-      and (target_group_id is null or group_id = target_group_id)
-    order by id
-    for update skip locked
+    select rb.*,
+           case
+             when p.time_zone is not null and exists (
+               select 1 from pg_timezone_names tz where tz.name = p.time_zone
+             ) then p.time_zone
+             else 'Europe/Rome'
+           end as effective_tz
+    from recurring_bills rb
+    left join profiles p on p.id = rb.created_by
+    where rb.active
+      and rb.next_due_date <= ((now() at time zone 'UTC')::date + 1)
+      and (target_group_id is null or rb.group_id = target_group_id)
+    order by rb.id
+    for update of rb skip locked
   loop
+    today_in_tz := (now() at time zone t.effective_tz)::date;
+    if t.next_due_date > today_in_tz then
+      continue;
+    end if;
+
     -- A payer who has left the group would keep being credited for bills
     -- after their balance was frozen on leaving, so the subscription is
     -- paused instead (the same switch as Group Settings' Pause). Resuming
@@ -2387,12 +2644,12 @@ begin
     due := t.next_due_date;
     occurrences := 0;
     -- The cap only guards against corrupted data looping forever.
-    while due is not null and due <= today and occurrences < 1000 loop
+    while due is not null and due <= today_in_tz and occurrences < 1000 loop
       if cardinality(split_ids) > 0 then
         insert into bills (group_id, title, note, paid_by, category_id, default_buyer_ids,
                            recurring_bill_id, created_by, created_at)
         values (t.group_id, t.title, t.note, t.paid_by, t.category_id, split_ids,
-                t.id, t.created_by, due::timestamp at time zone 'Europe/Rome')
+                t.id, t.created_by, due::timestamp at time zone t.effective_tz)
         returning id into new_bill_id;
 
         insert into items (bill_id, name, unit_price, quantity, total_price, category_id)

@@ -3,7 +3,10 @@
 // number of cents; sums stay in cents and only the returned figures are
 // divided by 100 (euros).
 
+import { DEFAULT_CURRENCY } from './currency'
+
 const toEuros = (cents) => cents / 100
+const currencyOf = (row) => row?.currency_code || DEFAULT_CURRENCY
 
 // A "YYYY-MM-DD" day is in [start, end) when its local midnight is, the same
 // rule sumDailyInRange uses. A null bound is open.
@@ -108,7 +111,14 @@ export function accountStatsForRange(payload, range) {
 
   const byGroup = (payload?.groups || []).map((g) => {
     const s = live.get(g.id)
-    return { id: g.id, name: g.name, left: false, paid: toEuros(s.paid), consumed: toEuros(s.consumed) }
+    return {
+      id: g.id,
+      name: g.name,
+      currencyCode: currencyOf(g),
+      left: false,
+      paid: toEuros(s.paid),
+      consumed: toEuros(s.consumed),
+    }
   })
   for (const dep of payload?.departed || []) {
     let paid = 0
@@ -122,6 +132,7 @@ export function accountStatsForRange(payload, range) {
       id: dep.group_id,
       snapshotId: dep.snapshot_id,
       name: dep.group_name,
+      currencyCode: currencyOf(dep),
       left: true,
       balance: toEuros(dep.balance),
       balanceSettled: dep.balance_settled,
@@ -200,4 +211,53 @@ export function dailyMapFromAccountPayload(payload, { groupId = null } = {}) {
 // for the "spent in this group" half of a group's budgets.
 export function restrictAccountPayloadToGroup(payload, groupId) {
   return { ...payload, days: (payload?.days || []).filter((d) => d.group_id === groupId), departed: [] }
+}
+
+// Distinct currencies present across the caller's live groups and departed
+// snapshots, in deterministic order (personal space's currency first when
+// present, then live groups, then departed snapshots).
+export function accountCurrencies(payload) {
+  const seen = new Set()
+  const ordered = []
+  const add = (code) => {
+    if (!seen.has(code)) {
+      seen.add(code)
+      ordered.push(code)
+    }
+  }
+  const groups = payload?.groups || []
+  for (const g of groups) if (g.is_personal) add(currencyOf(g))
+  for (const g of groups) add(currencyOf(g))
+  for (const d of payload?.departed || []) add(currencyOf(d))
+  return ordered
+}
+
+// Filters an account stats payload to a single currency so cross-group charts,
+// category totals, monthly bars, and budgets never add EUR + JPY together.
+export function filterAccountPayloadByCurrency(payload, currencyCode) {
+  if (!payload) return null
+  const target = currencyCode || DEFAULT_CURRENCY
+  const groups = (payload.groups || []).filter((g) => currencyOf(g) === target)
+  const groupIds = new Set(groups.map((g) => g.id))
+  const days = (payload.days || []).filter((d) => groupIds.has(d.group_id))
+  const departed = (payload.departed || []).filter((d) => currencyOf(d) === target)
+  return { ...payload, groups, days, departed }
+}
+
+// Per-currency period totals: one separate stats summary per currency, never
+// summed across currencies.
+export function accountStatsByCurrency(payload, range) {
+  return accountCurrencies(payload).map((currencyCode) => ({
+    currencyCode,
+    ...accountStatsForRange(filterAccountPayloadByCurrency(payload, currencyCode), range),
+  }))
+}
+
+// Per-currency right-now balance (live groups + unsettled departed snapshots):
+// one separate entry per currency, never summed across currencies.
+export function overallBalanceByCurrency(payload) {
+  return accountCurrencies(payload).map((currencyCode) => ({
+    currencyCode,
+    balance: overallBalance(filterAccountPayloadByCurrency(payload, currencyCode)),
+  }))
 }

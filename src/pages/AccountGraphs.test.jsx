@@ -149,4 +149,26 @@ describe('Account Graphs', () => {
     renderPage()
     expect(await screen.findByText(/boom/)).toBeInTheDocument()
   })
+
+  it('splits graphs by currency tab when groups use multiple currencies', async () => {
+    const user = userEvent.setup({ delay: null, advanceTimers: () => {} })
+    serverPayload = {
+      version: 1,
+      time_zone: 'UTC',
+      groups: [
+        { id: 'home', name: 'Home', is_personal: true, currency_code: 'EUR', member_id: 'a', balance: 0 },
+        { id: 'tokyo', name: 'Tokyo', is_personal: false, currency_code: 'JPY', member_id: 'b', balance: 0 },
+      ],
+      categories: [{ key: 'food', name: 'Food', color: '#534195' }],
+      days: [
+        { day: '2026-02-01', group_id: 'home', paid: 2500, consumed: 2500, categories: { food: 2500 } },
+        { day: '2026-02-02', group_id: 'tokyo', paid: 50000, consumed: 50000, categories: { food: 50000 } },
+      ],
+      departed: [],
+    }
+    renderPage()
+    await waitFor(() => expect(periodTotal()).toHaveTextContent('€25.00 total spent this period'))
+    await user.click(screen.getByRole('tab', { name: 'JPY' }))
+    await waitFor(() => expect(periodTotal()).toHaveTextContent('¥500.00 total spent this period'))
+  })
 })

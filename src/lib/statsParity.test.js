@@ -110,7 +110,8 @@ function groupStats(testCase) {
       top_bills: topBills,
     }
   })
-  return { version: 1, time_zone: timeZone, days }
+  const group = fixture.groups.find((g) => g.id === groupId)
+  return { version: 1, time_zone: timeZone, currency_code: group?.currency_code || 'EUR', days }
 }
 
 // --------------------------------------------------------- get_account_stats
@@ -131,7 +132,14 @@ function accountStats(testCase) {
   for (const { group, memberId } of liveGroups) {
     const slice = groupSlice(group.id)
     const balances = computeBalances(slice)
-    groups.push({ id: group.id, name: group.name, is_personal: group.is_personal, member_id: memberId, balance: cents(balances[memberId] || 0) })
+    groups.push({
+      id: group.id,
+      name: group.name,
+      is_personal: group.is_personal,
+      currency_code: group.currency_code || 'EUR',
+      member_id: memberId,
+      balance: cents(balances[memberId] || 0),
+    })
 
     const categoryNameById = new Map(fixture.categories.filter((c) => c.group_id === group.id).map((c) => [c.id, c.name]))
     const daily = computeDailyTotalsForUser(memberId, slice)
@@ -168,6 +176,7 @@ function accountStats(testCase) {
     snapshot_id: s.id,
     group_id: s.group_id,
     group_name: s.group_name,
+    currency_code: s.currency_code || 'EUR',
     left_at: isoUtc(s.left_at),
     balance: cents(s.balance),
     balance_settled: s.balance_settled,
@@ -333,6 +342,7 @@ describe('stats parity: worked example B5', () => {
     expect(read()['group_stats:flat:rome']).toEqual({
       version: 1,
       time_zone: 'Europe/Rome',
+      currency_code: 'EUR',
       days: [
         {
           day: '2026-02-01',
@@ -395,8 +405,8 @@ describe('stats parity: worked example B5', () => {
   it('account stats for Ua in Rome', () => {
     const payload = read()['account_stats:a:rome']
     expect(payload.groups.filter((g) => [flatId, meId].includes(g.id))).toEqual([
-      { id: flatId, name: 'Flat', is_personal: false, member_id: A, balance: -37783 },
-      { id: meId, name: 'Me', is_personal: true, member_id: member('Me', ua), balance: 0 },
+      { id: flatId, name: 'Flat', is_personal: false, currency_code: 'EUR', member_id: A, balance: -37783 },
+      { id: meId, name: 'Me', is_personal: true, currency_code: 'EUR', member_id: member('Me', ua), balance: 0 },
     ])
     const flatAndMe = payload.days.filter((d) => [flatId, meId].includes(d.group_id) && d.day <= '2026-03-01')
     expect(flatAndMe).toEqual([
@@ -409,6 +419,7 @@ describe('stats parity: worked example B5', () => {
       snapshot_id: fixture.departure_snapshots[0].id,
       group_id: oldTripId,
       group_name: 'Old trip',
+      currency_code: 'EUR',
       left_at: '2026-02-20T10:00:00+00:00',
       balance: -1230,
       balance_settled: false,

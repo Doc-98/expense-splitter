@@ -6,6 +6,7 @@ import { clearCachedPersonalGroupId } from '../lib/personalGroupCache'
 import { clearAllOfflineData, readOfflineSession, saveOfflineSession } from '../lib/offlineDb'
 import { hydrateOfflineCachesForUser, persistOfflineDisplayName } from '../lib/offlineHydration'
 import { isNavigatorOnline, isNetworkAuthError } from '../lib/onlineStatus'
+import { syncUserTimeZone } from '../lib/timeZone'
 
 export function AuthProvider({ children }) {
   // undefined = still checking, null = signed out, object = signed in
@@ -151,6 +152,7 @@ export function AuthProvider({ children }) {
       const nextName = data?.display_name || user.email?.split('@')[0] || 'Account'
       setDisplayNameState(nextName)
       persistOfflineDisplayName(user.id, nextName)
+      syncUserTimeZone(supabase, user.id)
     }
     loadProfile()
     return () => {
