@@ -13,6 +13,7 @@ import { BUDGET_PERIOD_OPTIONS, monthlyToDisplayAmount, displayToMonthlyAmount }
 import { parseNumber } from '../lib/parseNumber'
 import { isNotFoundError } from '../lib/notFound'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { LoadingState, SkeletonLines } from './Skeleton'
 
 const BUDGET_PERIOD_LABELS = { week: 'Week', month: 'Month' }
@@ -28,6 +29,7 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
   const { user } = useAuth()
   const { format } = useCurrency()
   const navigate = useNavigate()
+  const { isOnline } = useOnlineStatus()
 
   const cached = groupBudgetsCache.get(groupId)
   const [loading, setLoading] = useState(!cached)
@@ -81,11 +83,19 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
   }, [groupId, user.id, navigate, onEnabledChange])
 
   useEffect(() => {
+    if (!isOnline) {
+      setLoading(false)
+      return
+    }
     load()
-  }, [load])
+  }, [isOnline, load])
 
   async function handleToggle(next) {
     if (!isAdmin || toggling) return
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const previous = enabled
     setToggling(true)
     setEnabled(next)
@@ -116,6 +126,10 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
 
   async function saveRow(categoryId) {
     if (!isAdmin) return
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     if (!(categoryId in drafts)) return
     const raw = drafts[categoryId]
     setError(null)
@@ -181,7 +195,7 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
             <input
               type="checkbox"
               checked={enabled}
-              disabled={toggling}
+              disabled={toggling || !isOnline}
               onChange={(e) => handleToggle(e.target.checked)}
               aria-label="Enable shared group budgets"
             />
@@ -237,6 +251,7 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
                         placeholder="No budget"
                         inputMode="decimal"
                         aria-label={`${cat.name} group budget`}
+                        disabled={!isOnline}
                       />
                       {savedKey === cat.id && <span className="muted note-saved">Saved</span>}
                     </span>
