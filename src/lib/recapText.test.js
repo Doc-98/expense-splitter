@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { formatBillRecap, formatMultiBillRecap, formatPersonalSpaceRecap } from './recapText'
+import {
+  formatAccountStatsRecap,
+  formatBillRecap,
+  formatMultiBillRecap,
+  formatPersonalSpaceRecap,
+} from './recapText'
 
 const money = (n) => `€${n.toFixed(2)}`
 
@@ -140,6 +145,38 @@ describe('formatMultiBillRecap — categories', () => {
     const text = formatMultiBillRecap([bill('A', null, [['x', 1]]), bill('B', null, [['y', 2]])], members, money, categories)
     expect(text).not.toContain('By category')
     expect(text.endsWith('*Grand total: €3.00*')).toBe(true)
+  })
+})
+
+describe('formatAccountStatsRecap — multi-currency', () => {
+  it('formats multi-currency summary lines and each group in its own currency', () => {
+    const text = formatAccountStatsRecap(
+      {
+        periodLabel: 'February 2026',
+        isMultiCurrency: true,
+        activeCurrency: 'EUR',
+        paid: 25,
+        consumed: 25,
+        overallBalance: 20,
+        totalsByCurrency: [
+          { currencyCode: 'EUR', paid: 25, consumed: 25 },
+          { currencyCode: 'JPY', paid: 1000, consumed: 500 },
+        ],
+        balancesByCurrency: { EUR: 20, JPY: -5000 },
+        categoryRows: [{ key: 'food', name: 'Food', amount: 25 }],
+        byGroupRows: [
+          { id: 'home', name: 'Home', currencyCode: 'EUR', fronted: 25, share: 25 },
+          { id: 'tokyo', name: 'Tokyo', currencyCode: 'JPY', fronted: 1000, share: 500 },
+        ],
+        monthlyRows: [],
+      },
+      money
+    )
+    expect(text).toContain('You fronted: €25.00 EUR, ¥1000.00 JPY')
+    expect(text).toContain('Your share: €25.00 EUR, ¥500.00 JPY')
+    expect(text).toContain('Overall balance (now): +€20.00 EUR, ¥-5000.00 JPY')
+    expect(text).toContain('*By category (EUR)*')
+    expect(text).toContain('Tokyo — fronted ¥1000.00 JPY, share ¥500.00 JPY')
   })
 })
 

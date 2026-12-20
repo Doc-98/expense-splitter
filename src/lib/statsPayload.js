@@ -254,10 +254,11 @@ export function accountStatsByCurrency(payload, range) {
 }
 
 // Per-currency right-now balance (live groups + unsettled departed snapshots):
-// one separate entry per currency, never summed across currencies.
+// one separate entry per currency keyed by ISO code, never summed across currencies.
 export function overallBalanceByCurrency(payload) {
-  return accountCurrencies(payload).map((currencyCode) => ({
-    currencyCode,
-    balance: overallBalance(filterAccountPayloadByCurrency(payload, currencyCode)),
-  }))
+  const result = {}
+  for (const currencyCode of accountCurrencies(payload)) {
+    result[currencyCode] = overallBalance(filterAccountPayloadByCurrency(payload, currencyCode))
+  }
+  return result
 }

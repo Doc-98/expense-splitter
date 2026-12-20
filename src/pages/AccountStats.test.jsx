@@ -245,7 +245,7 @@ describe('Your Stats', () => {
     expect(screen.queryByRole('button', { name: 'Mark settled' })).not.toBeInTheDocument()
   })
 
-  it('shows separate totals per currency without summing EUR and JPY together, and switches category/budget tabs by currency', async () => {
+  it('shows separate totals per currency with ISO codes and comparison badges, without summing EUR and JPY together', async () => {
     serverPayload = {
       version: 1,
       time_zone: 'UTC',
@@ -255,6 +255,7 @@ describe('Your Stats', () => {
       ],
       categories: [{ key: 'food', name: 'Food', color: 'teal' }],
       days: [
+        { day: '2026-01-05', group_id: 'home', paid: 2000, consumed: 2000, categories: { food: 2000 } },
         { day: '2026-02-05', group_id: 'home', paid: 2500, consumed: 2500, categories: { food: 2500 } },
         { day: '2026-02-06', group_id: 'tokyo', paid: 100000, consumed: 50000, categories: { food: 50000 } },
       ],
@@ -263,18 +264,43 @@ describe('Your Stats', () => {
     mockFetchThresholds.mockResolvedValue([{ id: 't1', category_name: 'Food', amount: 100 }])
     renderPage()
 
-    // Stacked summary tiles show EUR and JPY separately — never 1025.00
+    // Stacked summary tiles show EUR and JPY separately with ISO codes — never 1025.00
     expect(await screen.findByRole('tab', { name: 'EUR' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'JPY' })).toBeInTheDocument()
-    expect(screen.getAllByText('€25.00', { selector: '.stats-summary-value' })).toHaveLength(2)
-    expect(screen.getByText('¥1000.00', { selector: '.stats-summary-value' })).toBeInTheDocument()
-    expect(screen.getByText('¥500.00', { selector: '.stats-summary-value' })).toBeInTheDocument()
-    expect(screen.getByText('+€20.00', { selector: '.stats-summary-value' })).toBeInTheDocument()
-    expect(screen.getByText('¥-5000.00', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(screen.getAllByText('€25.00 EUR', { selector: '.stats-summary-value' })).toHaveLength(2)
+    expect(screen.getByText('¥1000.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(screen.getByText('¥500.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(screen.getByText('+€20.00 EUR', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(screen.getByText('¥-5000.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    // Comparison badges remain visible per currency in multi-currency mode (+25% for EUR, new for JPY)
+    expect(screen.getAllByText(/25% vs last period/).length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('new vs last period').length).toBeGreaterThanOrEqual(2)
+
+    // Printable recap also carries per-currency totals and group currencies
+    const printRoot = document.getElementById('print-root')
+    expect(printRoot.textContent).toContain('€25.00 EUR, ¥1000.00 JPY')
+    expect(printRoot.textContent).toContain('¥500.00 JPY')
 
     // Switching to JPY updates the By category & Budgets sections to JPY
     fireEvent.click(screen.getByRole('tab', { name: 'JPY' }))
     expect(screen.getByRole('tab', { name: 'JPY' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('¥500.00', { selector: '.stats-bar-value' })).toBeInTheDocument()
+  })
+
+  it('formats printable recap in JPY when every group is JPY even if device currency is EUR', async () => {
+    serverPayload = {
+      version: 1,
+      time_zone: 'UTC',
+      groups: [{ id: 'tokyo', name: 'Tokyo', is_personal: false, currency_code: 'JPY', member_id: 'm2', balance: -50000 }],
+      categories: [{ key: 'food', name: 'Food', color: 'teal' }],
+      days: [{ day: '2026-02-06', group_id: 'tokyo', paid: 100000, consumed: 50000, categories: { food: 50000 } }],
+      departed: [],
+    }
+    renderPage()
+    expect(await summaryValue('¥1000.00')).toBeInTheDocument()
+    const printRoot = document.getElementById('print-root')
+    expect(printRoot.textContent).toContain('¥1000.00')
+    expect(printRoot.textContent).toContain('¥-500.00')
+    expect(printRoot.textContent).not.toContain('€')
   })
 })

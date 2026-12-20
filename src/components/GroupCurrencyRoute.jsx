@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Outlet, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { CurrencyOverride } from '../context/CurrencyProvider'
+import { isNavigatorOnline } from '../lib/onlineStatus'
 import {
   getCachedGroupCurrency,
   setCachedGroupCurrency,
@@ -13,11 +14,14 @@ import {
 // subtree formats money in the group's currency automatically.
 export default function GroupCurrencyRoute() {
   const { groupId } = useParams()
-  const [groupCurrency, setGroupCurrency] = useState(() => getCachedGroupCurrency(groupId))
+  const [loaded, setLoaded] = useState(() => ({ groupId, code: getCachedGroupCurrency(groupId) }))
+  const effectiveCurrency = loaded.groupId === groupId ? loaded.code : getCachedGroupCurrency(groupId)
 
   useEffect(() => {
-    setGroupCurrency(getCachedGroupCurrency(groupId))
-    const unsubscribe = subscribeGroupCurrency(groupId, setGroupCurrency)
+    setLoaded({ groupId, code: getCachedGroupCurrency(groupId) })
+    const unsubscribe = subscribeGroupCurrency(groupId, (code) => setLoaded({ groupId, code }))
+
+    if (!isNavigatorOnline()) return unsubscribe
 
     let cancelled = false
     supabase
@@ -37,7 +41,7 @@ export default function GroupCurrencyRoute() {
   }, [groupId])
 
   return (
-    <CurrencyOverride code={groupCurrency}>
+    <CurrencyOverride code={effectiveCurrency}>
       <Outlet />
     </CurrencyOverride>
   )

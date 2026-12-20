@@ -4,7 +4,7 @@ import { useSafeBack } from '../lib/useSafeBack'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency, CURRENCIES } from '../context/CurrencyContext'
-import { detectDeviceTimeZone, timeZoneOptions } from '../lib/timeZone'
+import { FALLBACK_TIME_ZONE, detectDeviceTimeZone, timeZoneOptions } from '../lib/timeZone'
 import { getGroupViewPreferences, setGroupViewPreferences, AVATAR_SIZE_OPTIONS, avatarSizeSpec } from '../lib/groupViewPreferences'
 import { avatarIconCache, ACCOUNT_AVATAR_ICON_CACHE_KEY } from '../lib/avatarIconCache'
 import AvatarGlyph from '../components/AvatarGlyph'
@@ -90,7 +90,7 @@ function ProfileSection() {
   // of that one shared blob — they're never mounted at the same time.
   const [groupPrefs, setGroupPrefs] = useState(getGroupViewPreferences)
   const deviceTz = detectDeviceTimeZone()
-  const [timeZone, setTimeZone] = useState(deviceTz)
+  const [timeZone, setTimeZone] = useState(deviceTz || FALLBACK_TIME_ZONE)
   const [timeZoneError, setTimeZoneError] = useState(null)
   const [savingTimeZone, setSavingTimeZone] = useState(false)
 
@@ -98,22 +98,21 @@ function ProfileSection() {
     if (!isOnline) return
     let cancelled = false
     async function loadProfileSettings() {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('default_avatar_icon, time_zone')
-        .eq('id', user.id)
-        .single()
+      const [profileRes, tzRes] = await Promise.all([
+        supabase.from('profiles').select('default_avatar_icon').eq('id', user.id).single(),
+        supabase.rpc('get_my_time_zone'),
+      ])
       if (cancelled) return
-      if (error) {
+      if (profileRes.error) {
         // Leaves the cache-seeded avatarIcon alone rather than overwriting
         // a previously-good icon with null on a transient network failure.
-        console.error('Failed to load profile settings:', error.message)
-        return
+        console.error('Failed to load profile settings:', profileRes.error.message)
+      } else {
+        const icon = profileRes.data?.default_avatar_icon || null
+        setAvatarIcon(icon)
+        avatarIconCache.set(ACCOUNT_AVATAR_ICON_CACHE_KEY, icon)
       }
-      const icon = data?.default_avatar_icon || null
-      setAvatarIcon(icon)
-      avatarIconCache.set(ACCOUNT_AVATAR_ICON_CACHE_KEY, icon)
-      if (data?.time_zone) setTimeZone(data.time_zone)
+      if (!tzRes.error && tzRes.data) setTimeZone(tzRes.data)
     }
     loadProfileSettings()
     return () => {
@@ -122,6 +121,10 @@ function ProfileSection() {
   }, [user.id, isOnline])
 
   async function saveTimeZone(nextTz) {
+    if (!isOnline) {
+      setTimeZoneError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const previous = timeZone
     setTimeZone(nextTz)
     setSavingTimeZone(true)
@@ -294,7 +297,7 @@ function ProfileSection() {
         <select
           aria-label="Time zone"
           value={timeZone}
-          disabled={savingTimeZone}
+          disabled={!isOnline || savingTimeZone}
           onChange={(e) => saveTimeZone(e.target.value)}
         >
           {timeZoneOptions(timeZone, deviceTz).map((tz) => (

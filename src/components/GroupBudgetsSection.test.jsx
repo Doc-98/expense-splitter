@@ -174,6 +174,26 @@ describe('GroupBudgetsSection', () => {
     expect(await screen.findByText(/Couldn.t load your budgets/)).toBeInTheDocument()
   })
 
+  it('scopes cross-group budget totals to the current group currency so JPY spend never leaks into an EUR budget', async () => {
+    payload = makePayload({
+      groups: [
+        { id: 'beach', name: 'Beach', is_personal: false, currency_code: 'EUR', member_id: 'me-beach', balance: 0 },
+        { id: 'tokyo', name: 'Tokyo', is_personal: false, currency_code: 'JPY', member_id: 'me-tokyo', balance: 0 },
+      ],
+      days: [
+        { day: '2026-10-03', group_id: 'beach', paid: 6000, consumed: 3000, categories: { groceries: 3000 } },
+        { day: '2026-10-10', group_id: 'tokyo', paid: 900000, consumed: 900000, categories: { groceries: 900000 } },
+      ],
+    })
+    renderSection()
+    expect(await screen.findByText('Your budgets')).toBeInTheDocument()
+    // Only EUR spend (€30.00 of €100.00) counts — JPY ¥9,000 is excluded.
+    expect(screen.getByText('€30.00', { selector: '.stats-bar-amount' })).toBeInTheDocument()
+    expect(screen.getByText('€100.00', { selector: '.stats-bar-amount' })).toBeInTheDocument()
+    expect(screen.queryByText(/9030|9000/)).not.toBeInTheDocument()
+    expect(screen.getByText(/across all your groups in EUR/)).toBeInTheDocument()
+  })
+
   it('shows nothing, and loads nothing more, without any budgets', async () => {
     mockFetchThresholds.mockResolvedValue([])
     const { container } = renderSection()

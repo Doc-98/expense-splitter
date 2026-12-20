@@ -20,11 +20,8 @@ const GROUPS_PAGE_SIZE = 10
 
 export default function Groups() {
   const { user } = useAuth()
-<<<<<<< HEAD
   const { isOnline } = useOnlineStatus()
-=======
   const { code: defaultCurrency } = useCurrency()
->>>>>>> 2315f37 (feat: per-group currency and user time zones for subscriptions)
   const navigate = useNavigate()
   const location = useLocation()
   // Seeded straight from groupsListCache when there's anything there — a

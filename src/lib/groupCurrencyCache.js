@@ -1,9 +1,12 @@
 import { normalizeCurrencyCode } from './currency'
+import { createLruCache } from './lruCache'
 
-// Lightweight in-memory pub/sub cache of groupId -> ISO currency_code so
-// navigating into any /groups/:groupId/** route paints immediately with the
-// group's currency and updates live when an admin changes it in Group Settings.
-const cache = new Map()
+// Persisted pub/sub cache of groupId -> ISO currency_code so navigating into
+// any /groups/:groupId/** route (including offline reloads) paints immediately
+// with the group's currency and updates live when an admin changes it in
+// Group Settings. Registered in lruCache so sign-out and account switching
+// clear it automatically.
+const cache = createLruCache(100, 'spesa-cache-group-currency')
 const listeners = new Map() // groupId -> Set<(code) => void>
 
 export function getCachedGroupCurrency(groupId) {

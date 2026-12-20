@@ -46,12 +46,24 @@ export const COMMON_TIME_ZONES = [
   'Pacific/Auckland',
 ]
 
+const NativeDateTimeFormat = Intl.DateTimeFormat
+
+export function isValidTimeZone(tz) {
+  if (typeof tz !== 'string' || !tz.trim()) return false
+  try {
+    new NativeDateTimeFormat('en-US', { timeZone: tz.trim() })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function detectDeviceTimeZone() {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-    return typeof tz === 'string' && tz.trim().length > 0 ? tz.trim() : 'UTC'
+    return typeof tz === 'string' && tz.trim().length > 0 ? tz.trim() : null
   } catch {
-    return 'UTC'
+    return null
   }
 }
 
@@ -69,12 +81,29 @@ export function timeZoneOptions(...extras) {
 
 // Auto-populates profiles.time_zone once on sign-in when it is still null.
 // Best-effort: never throws or blocks login on transient offline/network errors.
+// Pass `existingTimeZone` (e.g. from get_my_time_zone()) when already known to
+// avoid reading profiles.time_zone directly; otherwise checks the profile first
+// and uses server-side `only_if_null` so concurrent tabs never overwrite an
+// explicit user choice.
 export async function syncUserTimeZone(supabase, userId, existingTimeZone) {
-  if (!userId || existingTimeZone) return null
+  if (!userId) return null
   const detected = detectDeviceTimeZone()
-  if (!detected) return null
+  if (!detected || !isValidTimeZone(detected)) return null
+  if (existingTimeZone !== undefined) {
+    if (existingTimeZone) return null
+  } else {
+    try {
+      const { data, error } = await supabase.from('profiles').select('time_zone').eq('id', userId).single()
+      if (!error && data?.time_zone) return null
+    } catch {
+      // Fall through to the server-side only_if_null RPC.
+    }
+  }
   try {
-    const { data, error } = await supabase.rpc('set_profile_time_zone', { tz: detected })
+    const { data, error } = await supabase.rpc('set_profile_time_zone', {
+      tz: detected,
+      only_if_null: true,
+    })
     if (error) return null
     return data ?? detected
   } catch {

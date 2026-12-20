@@ -1328,7 +1328,10 @@ $$;
 -- with no setup required — someone can rename, delete, or add to them
 -- freely afterward from Group Settings; nothing here is fixed in place.
 -- ============================================================================
-create function public.create_group(name text)
+create function public.create_group(
+  name text,
+  currency_code text
+)
 returns groups
 language plpgsql
 security definer
@@ -1343,8 +1346,18 @@ begin
     raise exception 'Not authenticated';
   end if;
 
-  insert into groups (name, created_by) values (name, uid) returning * into g;
-  insert into group_members (group_id, user_id) values (g.id, uid) returning id into new_member_id;
+  if currency_code is null or currency_code !~ '^[A-Z]{3}$' then
+    raise exception 'Invalid currency code' using errcode = '22023';
+  end if;
+
+  insert into groups (name, created_by, currency_code)
+  values (name, uid, currency_code)
+  returning * into g;
+
+  insert into group_members (group_id, user_id)
+  values (g.id, uid)
+  returning id into new_member_id;
+
   update groups set admin_id = new_member_id where id = g.id;
   g.admin_id := new_member_id;
 
@@ -1358,6 +1371,20 @@ begin
     (g.id, 'Other', '#6a6966');
 
   return g;
+end;
+$$;
+
+revoke execute on function public.create_group(text, text) from public, anon;
+grant execute on function public.create_group(text, text) to authenticated;
+
+create function public.create_group(name text)
+returns groups
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  return public.create_group(name, 'EUR');
 end;
 $$;
 
@@ -1403,56 +1430,6 @@ $$;
 
 revoke execute on function public.set_group_currency(uuid, text) from public, anon;
 grant execute on function public.set_group_currency(uuid, text) to authenticated;
-
-create function public.create_group_with_currency(
-  name text,
-  currency_code text default 'EUR'
-)
-returns public.groups
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  uid uuid := auth.uid();
-  normalized text := upper(btrim(coalesce(currency_code, 'EUR')));
-  g public.groups;
-  new_member_id uuid;
-begin
-  if uid is null then
-    raise exception 'Not authenticated';
-  end if;
-
-  if normalized !~ '^[A-Z]{3}$' then
-    raise exception 'Invalid currency code' using errcode = '22023';
-  end if;
-
-  insert into public.groups (name, created_by, currency_code)
-  values (name, uid, normalized)
-  returning * into g;
-
-  insert into public.group_members (group_id, user_id)
-  values (g.id, uid)
-  returning id into new_member_id;
-
-  update public.groups set admin_id = new_member_id where id = g.id;
-  g.admin_id := new_member_id;
-
-  insert into public.categories (group_id, name, color) values
-    (g.id, 'Groceries', '#534195'),
-    (g.id, 'Eating out', '#c77510'),
-    (g.id, 'Household', '#359e59'),
-    (g.id, 'Bills & utilities', '#b572a0'),
-    (g.id, 'Transport', '#2384d8'),
-    (g.id, 'Health', '#a52030'),
-    (g.id, 'Other', '#6a6966');
-
-  return g;
-end;
-$$;
-
-revoke execute on function public.create_group_with_currency(text, text) from public, anon;
-grant execute on function public.create_group_with_currency(text, text) to authenticated;
 
 create function public.get_or_create_personal_group_with_currency(
   currency_code text default 'EUR'
@@ -1531,7 +1508,36 @@ $$;
 revoke execute on function public.get_or_create_personal_group_with_currency(text) from public, anon;
 grant execute on function public.get_or_create_personal_group_with_currency(text) to authenticated;
 
-create function public.set_profile_time_zone(tz text)
+create function public.get_my_time_zone()
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  tz text;
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  select time_zone into tz
+  from public.profiles
+  where id = uid;
+
+  return tz;
+end;
+$$;
+
+revoke execute on function public.get_my_time_zone() from public, anon;
+grant execute on function public.get_my_time_zone() to authenticated;
+
+create function public.set_profile_time_zone(
+  tz text,
+  only_if_null boolean default false
+)
 returns text
 language plpgsql
 security definer
@@ -1540,6 +1546,7 @@ as $$
 declare
   uid uuid := auth.uid();
   cleaned text := nullif(btrim(tz), '');
+  result_tz text;
 begin
   if uid is null then
     raise exception 'Not authenticated';
@@ -1551,6 +1558,14 @@ begin
     raise exception 'Unknown time zone: %', cleaned using errcode = '22023';
   end if;
 
+  if coalesce(only_if_null, false) then
+    update public.profiles
+    set time_zone = cleaned
+    where id = uid and time_zone is null;
+    select time_zone into result_tz from public.profiles where id = uid;
+    return result_tz;
+  end if;
+
   update public.profiles
   set time_zone = cleaned
   where id = uid;
@@ -1559,8 +1574,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.set_profile_time_zone(text) from public, anon;
-grant execute on function public.set_profile_time_zone(text) to authenticated;
+revoke execute on function public.set_profile_time_zone(text, boolean) from public, anon;
+grant execute on function public.set_profile_time_zone(text, boolean) to authenticated;
 
 -- ============================================================================
 -- get_or_create_personal_group: the "Personal" tab on the groups landing
@@ -2727,6 +2742,9 @@ alter default privileges in schema public revoke execute on functions from anon;
 
 revoke all on all tables in schema public from anon;
 alter default privileges in schema public revoke all on tables from anon;
+
+revoke select on profiles from authenticated;
+grant select (id, display_name, created_at, default_avatar_icon) on profiles to authenticated;
 
 revoke update on groups from anon, authenticated;
 grant update (name) on groups to authenticated;

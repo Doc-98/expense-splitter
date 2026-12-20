@@ -591,15 +591,33 @@ describe('multi-currency account stats helpers', () => {
 
   it('lists distinct currencies with personal space first and never sums across currencies', () => {
     expect(accountCurrencies(MIXED)).toEqual(['EUR', 'JPY'])
-    expect(overallBalanceByCurrency(MIXED)).toEqual([
-      { currencyCode: 'EUR', balance: 20 },
-      { currencyCode: 'JPY', balance: -6000 },
-    ])
+    expect(overallBalanceByCurrency(MIXED)).toEqual({ EUR: 20, JPY: -6000 })
     const byCur = accountStatsByCurrency(MIXED, FEB)
     expect(byCur.map((c) => ({ code: c.currencyCode, paid: c.paid, consumed: c.consumed }))).toEqual([
       { code: 'EUR', paid: 25, consumed: 25 },
       { code: 'JPY', paid: 1000, consumed: 700 },
     ])
+  })
+
+  it('handles single-currency, empty, and narrow date-range payloads per currency', () => {
+    const eurOnlyPayload = {
+      ...MIXED,
+      groups: [MIXED.groups[0]],
+      days: [MIXED.days[0]],
+      departed: [],
+    }
+    expect(overallBalanceByCurrency(eurOnlyPayload)).toEqual({ EUR: 20 })
+    expect(accountStatsByCurrency(eurOnlyPayload, FEB).map((c) => c.currencyCode)).toEqual(['EUR'])
+
+    const empty = { version: 1, time_zone: 'UTC', groups: [], departed: [], categories: [], days: [] }
+    expect(overallBalanceByCurrency(empty)).toEqual({})
+    expect(accountStatsByCurrency(empty, FEB)).toEqual([])
+
+    const feb5Only = { start: new Date(2026, 1, 5), end: new Date(2026, 1, 6) }
+    const narrow = Object.fromEntries(accountStatsByCurrency(MIXED, feb5Only).map((c) => [c.currencyCode, c]))
+    expect(narrow.EUR.paid).toBe(25)
+    expect(narrow.JPY.paid).toBe(0)
+    expect(narrow.JPY.consumed).toBe(0)
   })
 
   it('filters payload cleanly to one currency for charts and budgets', () => {

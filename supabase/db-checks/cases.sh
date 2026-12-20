@@ -736,18 +736,29 @@ expect "delete_recurring_bill rejects non-members" "$out" "Subscription not foun
 out=$(as_postgres "set local role anon; savepoint s; select public.delete_recurring_bill('$TPL', false); rollback to savepoint s;")
 expect "delete_recurring_bill rejects anon" "$out" "permission denied"
 
-echo "== section 6: per-group currency & departure snapshot currency"
-out=$(as_postgres "select 'def=' || currency_code from groups where id = '$G';")
-expect "existing groups default to EUR" "$out" "def=EUR"
+echo "== section 6: per-group currency & admin-only RPC"
+out=$(as_postgres "select 'trip=' || currency_code from groups where id = '$G'; select 'other=' || currency_code from groups where id = '$G2';")
+expect "existing groups default to EUR" "$out" "trip=EUR"
+expect "  ...both of them" "$out" "other=EUR"
 
-out=$(as_postgres "savepoint s1; insert into groups (name, currency_code) values ('Bad', 'eur'); rollback to savepoint s1;
-savepoint s2; insert into groups (name, currency_code) values ('Bad2', 'EURO'); rollback to savepoint s2;")
-expect "groups rejects non-ISO currency_code" "$out" "groups_currency_code_iso"
+for bad in "'eur'" "'EURO'" "'E1R'" "'EU'" "''" "null"; do
+  out=$(as_postgres "savepoint s; update groups set currency_code = $bad where id = '$G'; rollback to savepoint s;
+select 'code=' || currency_code from groups where id = '$G';")
+  expect "groups.currency_code rejects $bad" "$out" "ERROR"
+  expect "  ...and keeps EUR" "$out" "code=EUR"
+done
+
+out=$(as_postgres "select 'snapdefault=' || coalesce(column_default, 'none') || ' nullable=' || is_nullable from information_schema.columns
+  where table_schema = 'public' and table_name = 'departure_snapshots' and column_name = 'currency_code';")
+expect "departure_snapshots.currency_code is not null, default EUR" "$out" "snapdefault='EUR'.* nullable=NO"
 
 out=$(as_user $B "savepoint s1; update groups set currency_code = 'USD' where id = '$G'; rollback to savepoint s1;
 savepoint s2; select public.set_group_currency('$G', 'USD'); rollback to savepoint s2;" "")
 expect "direct UPDATE to groups.currency_code is denied" "$out" "permission denied"
 expect "non-admin cannot call set_group_currency" "$out" "Only the group admin can change the group currency"
+
+out=$(as_user $D "savepoint s; select public.set_group_currency('$G', 'USD'); rollback to savepoint s;" "select 'code=' || currency_code from groups where id = '$G';")
+expect "non-member cannot call set_group_currency" "$out" "code=EUR"
 
 out=$(as_postgres "update groups set admin_id = null where id = '$G';
 set local role authenticated;
@@ -760,113 +771,25 @@ out=$(as_user $A "select 'cur=' || public.set_group_currency('$G', ' jpy ');" \
 expect "admin can change group currency and it normalizes to uppercase" "$out" "cur=JPY"
 expect "  ...stored on groups" "$out" "stored=JPY"
 
-out=$(as_user $A "$(tz_state "public.set_group_currency('$G', '12')")" "")
+out=$(as_user $A "$(tz_state "public.set_group_currency('$G', 'U5D')")" "")
 expect "set_group_currency rejects invalid code with 22023" "$out" "sqlstate=22023"
 
 out=$(as_postgres "set local role anon; savepoint s; select public.set_group_currency('$G', 'USD'); rollback to savepoint s;")
 expect "set_group_currency rejects anon" "$out" "permission denied"
 
-out=$(as_user $A "select 'gcur=' || (public.create_group_with_currency('Tokyo', 'jpy')).currency_code;
+out=$(as_user $A "select 'gcur=' || (public.create_group('Tokyo', 'JPY')).currency_code;
+select 'defcur=' || (public.create_group('Home')).currency_code;
+savepoint s; select public.create_group('Bad', 'yen'); rollback to savepoint s;
 select 'p1=' || (public.get_or_create_personal_group_with_currency('USD')).currency_code;
-select 'p2=' || (public.get_or_create_personal_group_with_currency('GBP')).currency_code;" "")
-expect "create_group_with_currency sets requested currency" "$out" "gcur=JPY"
+select 'p2=' || (public.get_or_create_personal_group_with_currency('GBP')).currency_code;" \
+  "select 'bad_n=' || count(*) from groups where name = 'Bad';")
+expect "create_group(name, currency_code) sets requested currency" "$out" "gcur=JPY"
+expect "create_group(name) defaults to EUR" "$out" "defcur=EUR"
+expect "create_group rejects invalid currency code" "$out" "bad_n=0"
 expect "get_or_create_personal_group_with_currency sets initial currency" "$out" "p1=USD"
 expect "  ...and keeps existing currency on subsequent calls" "$out" "p2=USD"
 
-out=$(as_user $A "select public.set_group_currency('$G', 'JPY') \\g /dev/null
-select 'gstats=' || (public.get_group_stats('$G', 'UTC')->>'currency_code');
-select 'astats=' || (public.get_account_stats('UTC')->'groups'->0->>'currency_code');" "")
-expect "get_group_stats exposes currency_code" "$out" "gstats=JPY"
-expect "get_account_stats exposes live group currency_code" "$out" "astats=JPY"
-
-out=$(as_user $A "select public.set_group_currency('$G', 'JPY') \\g /dev/null
-select public.remove_group_member('$G', '$B', 'Trip', 0, '{}'::jsonb);" \
-  "select 'snap_cur=' || currency_code from departure_snapshots where group_id = '$G' and user_id = '$B';")
-expect "remove_group_member snapshots the group's currency_code" "$out" "snap_cur=JPY"
-
-out=$(as_user $B "select 'dep_cur=' || (public.get_account_stats('UTC')->'departed'->0->>'currency_code');" "")
-# Setup a snapshot in JPY and verify get_account_stats returns it
-out=$(as_postgres "update groups set currency_code = 'JPY' where id = '$G';
-set local role authenticated;
-select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \\g /dev/null
-select public.remove_group_member('$G', '$B', 'Trip', 0, '{}'::jsonb) \\g /dev/null
-select 'dep_cur=' || (public.get_account_stats('UTC')->'departed'->0->>'currency_code');")
-expect "get_account_stats exposes departed snapshot currency_code" "$out" "dep_cur=JPY"
-
-echo "== section 6: profiles.time_zone & timezone-aware subscription idempotency"
-out=$(as_user $A "select 'tz=' || public.set_profile_time_zone('Pacific/Auckland');" \
-  "select 'stored=' || time_zone from profiles where id = '$A';")
-expect "set_profile_time_zone saves valid IANA time zone" "$out" "tz=Pacific/Auckland"
-expect "  ...persisted on profiles" "$out" "stored=Pacific/Auckland"
-
-out=$(as_user $A "$(tz_state "public.set_profile_time_zone('Mars/Olympus')")" "")
-expect "set_profile_time_zone rejects unknown time zone with 22023" "$out" "sqlstate=22023"
-
-out=$(as_user $A "savepoint s; update profiles set time_zone = 'Mars/Olympus' where id = '$A'; rollback to savepoint s;" "")
-expect "direct UPDATE to profiles.time_zone rejects unknown zone via trigger" "$out" "Unknown time zone"
-
-out=$(as_postgres "update profiles set time_zone = 'Pacific/Auckland' where id = '$A';
-insert into recurring_bills (id, group_id, title, amount, paid_by, split_member_ids, frequency, day_of_month, next_due_date, created_by)
-values ('80000000-0000-0000-0000-000000000001', '$G', 'TZ Sub', 25, '$MA', array['$MA','$MB']::uuid[], 'monthly', 1, (now() at time zone 'Pacific/Auckland')::date, '$A');
-select 'run1=' || public.generate_due_recurring_bills('$G');
-update profiles set time_zone = 'Pacific/Honolulu' where id = '$A';
-select 'run2=' || public.generate_due_recurring_bills('$G');
-update profiles set time_zone = 'Pacific/Auckland' where id = '$A';
-select 'run3=' || public.generate_due_recurring_bills('$G');
-select 'total_bills=' || count(*) from bills where recurring_bill_id = '80000000-0000-0000-0000-000000000001';")
-expect "subscription generates once in creator's time zone (Pacific/Auckland)" "$out" "run1=1"
-expect "switching west to Pacific/Honolulu does not duplicate" "$out" "run2=0"
-expect "switching back east to Pacific/Auckland does not duplicate" "$out" "run3=0"
-expect "exactly one bill exists" "$out" "total_bills=1"
-
-# ---------------------------------------------------------------------------
-# [bb] Black-box cases for Section 6 (per-group currency, user time zones),
-# written by Claude from docs/brief/multi-currency-timezones.md and #77 only,
-# without reading the implementation. Fold into the sections above before merge.
-# ---------------------------------------------------------------------------
-echo "== [bb] group currency column"
-out=$(as_postgres "select 'trip=' || currency_code from groups where id = '$G'; select 'other=' || currency_code from groups where id = '$G2';")
-expect "[bb] existing groups backfill to EUR" "$out" "trip=EUR"
-expect "[bb]   ...both of them" "$out" "other=EUR"
-for bad in "'eur'" "'EURO'" "'E1R'" "'EU'" "''" "null"; do
-  out=$(as_postgres "savepoint s; update groups set currency_code = $bad where id = '$G'; rollback to savepoint s;
-select 'code=' || currency_code from groups where id = '$G';")
-  expect "[bb] currency_code rejects $bad" "$out" "ERROR"
-  expect "[bb]   ...and keeps EUR" "$out" "code=EUR"
-done
-out=$(as_postgres "update groups set currency_code = 'JPY' where id = '$G'; select 'code=' || currency_code from groups where id = '$G';")
-expect "[bb] currency_code accepts a 3-letter upper-case code" "$out" "code=JPY"
-reject "[bb]   ...without an error" "$out" "ERROR"
-out=$(as_postgres "select 'snapdefault=' || coalesce(column_default, 'none') || ' nullable=' || is_nullable from information_schema.columns
-  where table_schema = 'public' and table_name = 'departure_snapshots' and column_name = 'currency_code';")
-expect "[bb] departure_snapshots.currency_code is not null, default EUR" "$out" "snapdefault='EUR'.* nullable=NO"
-
-echo "== [bb] who can change a group's currency (Q1: admin only)"
-out=$(as_user $A "select public.set_group_currency('$G', 'USD');" "select 'code=' || currency_code from groups where id = '$G';")
-expect "[bb] the admin can set the group currency" "$out" "code=USD"
-reject "[bb]   ...without an error" "$out" "ERROR"
-out=$(as_user $B "savepoint s; select public.set_group_currency('$G', 'USD'); rollback to savepoint s;" "select 'code=' || currency_code from groups where id = '$G';")
-expect "[bb] a non-admin member can't set it via the RPC" "$out" "code=EUR"
-out=$(as_user $D "savepoint s; select public.set_group_currency('$G', 'USD'); rollback to savepoint s;" "select 'code=' || currency_code from groups where id = '$G';")
-expect "[bb] a non-member can't set it" "$out" "code=EUR"
-out=$(as_user $A "savepoint s; select public.set_group_currency('$G', 'U5D'); rollback to savepoint s;" "select 'code=' || currency_code from groups where id = '$G';")
-expect "[bb] the RPC rejects an invalid code" "$out" "ERROR"
-expect "[bb]   ...and keeps EUR" "$out" "code=EUR"
-out=$(as_user $B "savepoint s; update groups set currency_code = 'GBP' where id = '$G'; rollback to savepoint s;" "select 'code=' || currency_code from groups where id = '$G';")
-expect "[bb] a non-admin member can't change it with a direct update either" "$out" "code=EUR"
-out=$(as_user $B "savepoint s; update groups set name = 'Trip!' where id = '$G'; rollback to savepoint s;" "select 'name=' || name from groups where id = '$G';")
-expect "[bb]   ...(control: what a member may still do to the group row is unchanged)" "$out" "name="
-
-echo "== [bb] create_group currency (Q2)"
-out=$(as_user $D "select (public.create_group('Japan trip', 'JPY')).id \\g /dev/null" "select 'stored=' || currency_code from groups where name = 'Japan trip';")
-expect "[bb] create_group stores the chosen currency" "$out" "stored=JPY"
-out=$(as_user $D "select (public.create_group('Home')).id \\g /dev/null" "select 'stored=' || currency_code from groups where name = 'Home';")
-expect "[bb] create_group without a currency defaults to EUR" "$out" "stored=EUR"
-out=$(as_user $D "savepoint s; select public.create_group('Bad', 'yen'); rollback to savepoint s;" "select 'n=' || count(*) from groups where name = 'Bad';")
-expect "[bb] create_group rejects an invalid code" "$out" "n=0"
-
-echo "== [bb] currency in the stats payloads (no mixed sums)"
-# Alice is in Trip (set to JPY) and, for these cases, Other (USD); Bob leaves Trip.
+echo "== section 6: currency in stats payloads & departure snapshots (no mixed sums)"
 BB1=5b000000-0000-0000-0000-000000000001; BB2=5b000000-0000-0000-0000-000000000002
 BI1=6b000000-0000-0000-0000-000000000001; BI2=6b000000-0000-0000-0000-000000000002
 MA2=20000000-0000-0000-0000-0000000000a2
@@ -880,126 +803,142 @@ insert into bills (id, group_id, title, paid_by, created_at) values
 insert into items (id, bill_id, name, total_price) values ('$BI1', '$BB1', 'Ramen', 3000.00), ('$BI2', '$BB2', 'Pie', 20.00);
 insert into item_shares (item_id, member_id, shares) values ('$BI1', '$MA', 1), ('$BI1', '$MB', 1), ('$BI2', '$MA2', 1), ('$BI2', '$ME', 1);
 set local role authenticated;"
+
 out=$(as_user $A "$mixed_cur
 select 'gs=' || (public.get_group_stats('$G', 'UTC')->>'currency_code');
 select 'gs2=' || (public.get_group_stats('$G2', 'UTC')->>'currency_code');
 select 'gtotal=' || (select sum((d->>'total')::bigint) from jsonb_array_elements(public.get_group_stats('$G', 'UTC')->'days') d);" "")
-expect "[bb] get_group_stats carries the group's currency (JPY)" "$out" "gs=JPY"
-expect "[bb]   ...and the other group's (USD)" "$out" "gs2=USD"
-expect "[bb]   ...and its totals are only that group's bills (no USD added in)" "$out" "gtotal=300000\$"
+expect "get_group_stats carries the group's currency (JPY)" "$out" "gs=JPY"
+expect "  ...and the other group's (USD)" "$out" "gs2=USD"
+expect "  ...and totals only that group's bills" "$out" "gtotal=300000\$"
+
 out=$(as_user $A "$mixed_cur
 select 'g:' || (g->>'id') || '=' || coalesce(g->>'currency_code', 'MISSING') from jsonb_array_elements(public.get_account_stats('UTC')->'groups') g order by g->>'id';
-select 'day:' || (d->>'group_id') || '=' || (d->>'paid') from jsonb_array_elements(public.get_account_stats('UTC')->'days') d order by d->>'group_id';" "")
-expect "[bb] get_account_stats: each live group carries its own currency (JPY)" "$out" "g:$G=JPY"
-expect "[bb]   ...and USD for the other" "$out" "g:$G2=USD"
-reject "[bb]   ...no group is missing a currency" "$out" "=MISSING"
-expect "[bb]   ...per-day rows stay per group: JPY paid alone" "$out" "day:$G=300000\$"
-expect "[bb]   ...USD paid alone" "$out" "day:$G2=2000\$"
-reject "[bb]   ...never one mixed sum of both" "$out" "=302000"
-out=$(as_user $A "$mixed_cur
+select 'day:' || (d->>'group_id') || '=' || (d->>'paid') from jsonb_array_elements(public.get_account_stats('UTC')->'days') d order by d->>'group_id';
 select 'bal:' || (g->>'currency_code') || '=' || (g->>'balance') from jsonb_array_elements(public.get_account_stats('UTC')->'groups') g order by 1;" "")
-expect "[bb] get_account_stats: balance per group in its own currency (JPY)" "$out" "bal:JPY=150000"
-expect "[bb]   ...(USD)" "$out" "bal:USD=1000"
+expect "get_account_stats: each live group carries its own currency (JPY)" "$out" "g:$G=JPY"
+expect "  ...and USD for the other" "$out" "g:$G2=USD"
+reject "  ...no group is missing a currency" "$out" "=MISSING"
+expect "  ...per-day rows stay per group: JPY paid alone" "$out" "day:$G=300000\$"
+expect "  ...USD paid alone" "$out" "day:$G2=2000\$"
+reject "  ...never one mixed sum of both" "$out" "=302000"
+expect "  ...balance per group in its own currency (JPY)" "$out" "bal:JPY=150000"
+expect "  ...(USD)" "$out" "bal:USD=1000"
 
 out=$(as_user $B "reset role; update groups set currency_code = 'JPY' where id = '$G'; set local role authenticated;
-select public.remove_group_member('$G', '$B', 'Trip', 0, '[]'::jsonb);" \
-  "select 'snap=' || currency_code from departure_snapshots where user_id = '$B' and group_id = '$G';")
-expect "[bb] leaving snapshots the group's currency" "$out" "snap=JPY"
-out=$(as_user $B "reset role; update groups set currency_code = 'JPY' where id = '$G'; set local role authenticated;
-select public.remove_group_member('$G', '$B', 'Trip', 0, '[]'::jsonb) \\g /dev/null
+select public.remove_group_member('$G', '$B', 'Trip', 0, '{}'::jsonb) \\g /dev/null
 reset role; update groups set currency_code = 'EUR' where id = '$G'; set local role authenticated;
-select 'dep=' || coalesce(d->>'currency_code', 'MISSING') from jsonb_array_elements(public.get_account_stats('UTC')->'departed') d;" "")
-expect "[bb] get_account_stats: a departed group keeps the currency it had when you left" "$out" "dep=JPY"
+select 'dep=' || coalesce(d->>'currency_code', 'MISSING') from jsonb_array_elements(public.get_account_stats('UTC')->'departed') d;" \
+  "select 'snap=' || currency_code from departure_snapshots where user_id = '$B' and group_id = '$G';")
+expect "remove_group_member snapshots the group's currency_code" "$out" "snap=JPY"
+expect "get_account_stats: departed snapshot keeps its currency even after group changes currency" "$out" "dep=JPY"
 
-echo "== [bb] profiles.time_zone"
-out=$(as_user $A "update profiles set time_zone = 'Asia/Tokyo' where id = '$A';" "select 'tz=' || coalesce(time_zone, 'NULL') from profiles where id = '$A';")
-if grep -q "tz=Asia/Tokyo" <<<"$out"; then via=direct; else
-  out=$(as_user $A "select public.set_profile_time_zone('Asia/Tokyo');" "select 'tz=' || coalesce(time_zone, 'NULL') from profiles where id = '$A';"); via=rpc; fi
-expect "[bb] a user can store their own IANA time zone ($via)" "$out" "tz=Asia/Tokyo"
-out=$(as_user $A "savepoint s; update profiles set time_zone = 'Mars/Olympus' where id = '$A'; rollback to savepoint s;
-savepoint t; select public.set_profile_time_zone('Mars/Olympus'); rollback to savepoint t;" \
-  "select 'tz=' || coalesce(time_zone, 'NULL') from profiles where id = '$A';")
-reject "[bb] an invalid IANA name is never stored" "$out" "tz=Mars/Olympus"
+echo "== section 6: profiles.time_zone privacy & timezone-aware subscription idempotency"
+out=$(as_user $A "select 'tz=' || public.set_profile_time_zone('Pacific/Auckland');
+select 'mine=' || coalesce(public.get_my_time_zone(), 'NULL');
+select 'keep=' || coalesce(public.set_profile_time_zone('Asia/Tokyo', true), 'NULL');" \
+  "select 'stored=' || time_zone from profiles where id = '$A';")
+expect "set_profile_time_zone saves valid IANA time zone" "$out" "tz=Pacific/Auckland"
+expect "get_my_time_zone reads caller's own time zone" "$out" "mine=Pacific/Auckland"
+expect "set_profile_time_zone(only_if_null=true) does not overwrite existing zone" "$out" "keep=Pacific/Auckland"
+expect "  ...persisted on profiles" "$out" "stored=Pacific/Auckland"
+
+out=$(as_user $A "select 'first=' || coalesce(public.set_profile_time_zone('Asia/Tokyo', true), 'NULL');" \
+  "select 'stored=' || time_zone from profiles where id = '$A';")
+expect "set_profile_time_zone(only_if_null=true) sets when currently null" "$out" "first=Asia/Tokyo"
+expect "  ...persisted on profiles" "$out" "stored=Asia/Tokyo"
+
+out=$(as_user $B "reset role; update profiles set time_zone = 'Pacific/Auckland' where id = '$A'; set local role authenticated;
+savepoint s; select time_zone from profiles where id = '$A'; rollback to savepoint s;
+select 'name=' || display_name from profiles where id = '$A';" "")
+expect "groupmate cannot select another user's profiles.time_zone" "$out" "permission denied"
+expect "  ...groupmate can still read profiles.display_name" "$out" "name=alice"
+
 out=$(as_user $B "savepoint s; update profiles set time_zone = 'Asia/Tokyo' where id = '$A'; rollback to savepoint s;" \
   "select 'tz=' || coalesce(time_zone, 'NULL') from profiles where id = '$A';")
-expect "[bb] another user can't change my time zone" "$out" "tz=NULL"
+expect "another user cannot change my time zone" "$out" "tz=NULL"
+
+out=$(as_user $A "$(tz_state "public.set_profile_time_zone('Mars/Olympus')")" "")
+expect "set_profile_time_zone rejects unknown time zone with 22023" "$out" "sqlstate=22023"
+
+out=$(as_user $A "savepoint s; update profiles set time_zone = 'Mars/Olympus' where id = '$A'; rollback to savepoint s;" "")
+expect "direct UPDATE to profiles.time_zone rejects unknown zone via trigger" "$out" "Unknown time zone"
+
 out=$(as_postgres "update profiles set time_zone = 'Asia/Tokyo' where id = '$A'; update profiles set time_zone = null where id = '$A';
 select 'tz=' || coalesce(time_zone, 'NULL') from profiles where id = '$A';")
-expect "[bb] time_zone can be cleared back to null" "$out" "tz=NULL"
+expect "time_zone can be cleared back to null" "$out" "tz=NULL"
 
-echo "== [bb] generator follows the creator's time zone"
 # Kiritimati (UTC+14) is always 1-2 calendar days ahead of Pago Pago (UTC-11),
 # so "due today in Kiritimati" is always still in the future in Pago Pago.
 RB=4b000000-0000-0000-0000-000000000001
 kdue="(now() at time zone 'Pacific/Kiritimati')::date"
-bbsub="insert into recurring_bills (id, group_id, title, amount, paid_by, split_member_ids, frequency, day_of_month, next_due_date, created_by) values"
+rdue="(now() at time zone 'Europe/Rome')::date"
+sub_ins="insert into recurring_bills (id, group_id, title, amount, paid_by, split_member_ids, frequency, day_of_month, next_due_date, created_by) values"
 setz() { echo "update profiles set time_zone = $1 where id = '$A';"; }
-mk() { echo "$bbsub ('$RB', '$G', 'Gym', 30, '$MA', array['$MA','$MB']::uuid[], 'monthly', extract(day from $1)::int, $1, '$A');"; }
+mk() { echo "$sub_ins ('$RB', '$G', 'Gym', 30, '$MA', array['$MA','$MB']::uuid[], 'monthly', extract(day from $1)::int, $1, '$A');"; }
 cnt="select 'bills=' || count(*) from bills where recurring_bill_id = '$RB';"
 
 out=$(as_postgres "$(setz "'Pacific/Kiritimati'") $(mk "$kdue")
-select 'created=' || public.generate_due_recurring_bills('$G');
+select 'created=' || private.generate_due_recurring_bills('$G');
 $cnt
 select 'onday=' || bool_and((created_at at time zone 'Pacific/Kiritimati')::date = $kdue) from bills where recurring_bill_id = '$RB';")
-expect "[bb] due today in the creator's zone (Kiritimati): generated" "$out" "created=1"
-expect "[bb]   ...one bill" "$out" "bills=1"
-expect "[bb]   ...stamped on the due date in the creator's zone" "$out" "onday=true"
+expect "subscription due today in creator's zone (Kiritimati): generated" "$out" "created=1"
+expect "  ...one bill" "$out" "bills=1"
+expect "  ...stamped on the due date in the creator's zone" "$out" "onday=true"
 
 out=$(as_postgres "$(setz "'Pacific/Pago_Pago'") $(mk "$kdue")
-select 'created=' || public.generate_due_recurring_bills('$G');
+select 'created=' || private.generate_due_recurring_bills('$G');
 $cnt
 select 'kept=' || (next_due_date = $kdue) from recurring_bills where id = '$RB';")
-expect "[bb] same due date, creator in Pago Pago (still yesterday there): nothing yet" "$out" "created=0"
-expect "[bb]   ...no bill" "$out" "bills=0"
-expect "[bb]   ...due date unchanged" "$out" "kept=true"
+expect "same due date, creator in Pago Pago (still yesterday there): nothing yet" "$out" "created=0"
+expect "  ...no bill" "$out" "bills=0"
+expect "  ...due date unchanged" "$out" "kept=true"
 
-rdue="(now() at time zone 'Europe/Rome')::date"
 out=$(as_postgres "$(setz null) $(mk "$rdue")
-select 'created=' || public.generate_due_recurring_bills('$G');")
-expect "[bb] no stored zone: falls back to Europe/Rome (due today in Rome: generated)" "$out" "created=1"
+select 'created=' || private.generate_due_recurring_bills('$G');")
+expect "no stored zone falls back to Europe/Rome (due today: generated)" "$out" "created=1"
 out=$(as_postgres "$(setz null) $(mk "($rdue + 1)")
-select 'created=' || public.generate_due_recurring_bills('$G');")
-expect "[bb]   ...due tomorrow in Rome: not yet" "$out" "created=0"
-# Strip whatever validates time_zone (check constraints, user triggers) inside the rolled-back transaction.
+select 'created=' || private.generate_due_recurring_bills('$G');")
+expect "  ...due tomorrow in Rome: not yet" "$out" "created=0"
+
 out=$(as_postgres "do \$\$ declare c text; begin
   for c in select conname from pg_constraint where conrelid = 'public.profiles'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%time_zone%' loop
     execute format('alter table public.profiles drop constraint %I', c); end loop;
   execute 'alter table public.profiles disable trigger user'; end \$\$;
 update profiles set time_zone = 'Mars/Olympus' where id = '$A';
 $(mk "$rdue")
-select 'created=' || public.generate_due_recurring_bills('$G');")
-expect "[bb] a bad stored zone (bypassing validation) falls back to Rome, no error" "$out" "created=1"
-reject "[bb]   ...without an error" "$out" "ERROR"
+select 'created=' || private.generate_due_recurring_bills('$G');")
+expect "bad stored zone (bypassing validation) falls back to Europe/Rome without error" "$out" "created=1"
+reject "  ...without an error" "$out" "ERROR"
 
-echo "== [bb] generator idempotency (repeat runs, time-zone changes)"
 out=$(as_postgres "$(setz "'Pacific/Kiritimati'") $(mk "$kdue")
-select 'run1=' || public.generate_due_recurring_bills('$G');
-select 'run2=' || public.generate_due_recurring_bills('$G');
+select 'run1=' || private.generate_due_recurring_bills('$G');
+select 'run2=' || private.generate_due_recurring_bills('$G');
 $(setz "'Pacific/Pago_Pago'")
-select 'west=' || public.generate_due_recurring_bills('$G');
+select 'west=' || private.generate_due_recurring_bills('$G');
 $(setz "'Pacific/Kiritimati'")
-select 'east=' || public.generate_due_recurring_bills('$G');
+select 'east=' || private.generate_due_recurring_bills('$G');
 $(setz null)
-select 'unset=' || public.generate_due_recurring_bills('$G');
+select 'unset=' || private.generate_due_recurring_bills('$G');
 $cnt")
-expect "[bb] first run creates the occurrence" "$out" "run1=1"
-expect "[bb]   ...running again creates nothing" "$out" "run2=0"
-expect "[bb]   ...moving west creates nothing" "$out" "west=0"
-expect "[bb]   ...moving back east creates nothing" "$out" "east=0"
-expect "[bb]   ...clearing the zone creates nothing" "$out" "unset=0"
-expect "[bb]   ...exactly one bill" "$out" "bills=1"
+expect "timezone-aware generator: first run creates one occurrence" "$out" "run1=1"
+expect "  ...repeat run creates nothing" "$out" "run2=0"
+expect "  ...moving west creates nothing" "$out" "west=0"
+expect "  ...moving back east creates nothing" "$out" "east=0"
+expect "  ...clearing the zone creates nothing" "$out" "unset=0"
+expect "  ...exactly one bill" "$out" "bills=1"
 
 odue="((now() at time zone 'Pacific/Kiritimati')::date - interval '70 days')::date"
 out=$(as_postgres "$(setz "'Pacific/Kiritimati'") $(mk "$odue")
-select 'run1=' || public.generate_due_recurring_bills('$G');
+select 'run1=' || private.generate_due_recurring_bills('$G');
 $(setz "'Pacific/Pago_Pago'")
-select 'run2=' || public.generate_due_recurring_bills('$G');
+select 'run2=' || private.generate_due_recurring_bills('$G');
 $(setz "'Pacific/Kiritimati'")
-select 'run3=' || public.generate_due_recurring_bills('$G');
+select 'run3=' || private.generate_due_recurring_bills('$G');
 select 'dupes=' || count(*) from (select (created_at at time zone 'Pacific/Kiritimati')::date d from bills where recurring_bill_id = '$RB' group by 1 having count(*) > 1) x;
 $cnt")
-expect "[bb] 70 days overdue: catches up every missed month once" "$out" "run1=3"
-expect "[bb]   ...a zone change doesn't add any" "$out" "run2=0"
-expect "[bb]   ...nor does switching back" "$out" "run3=0"
-expect "[bb]   ...no two bills on the same day" "$out" "dupes=0"
-expect "[bb]   ...three bills in all" "$out" "bills=3"
+expect "70 days overdue: catches up every missed month once" "$out" "run1=3"
+expect "  ...zone change west adds nothing" "$out" "run2=0"
+expect "  ...switching back east adds nothing" "$out" "run3=0"
+expect "  ...no two bills on the same day" "$out" "dupes=0"
+expect "  ...three bills in all" "$out" "bills=3"

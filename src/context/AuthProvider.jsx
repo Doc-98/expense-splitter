@@ -152,7 +152,14 @@ export function AuthProvider({ children }) {
       const nextName = data?.display_name || user.email?.split('@')[0] || 'Account'
       setDisplayNameState(nextName)
       persistOfflineDisplayName(user.id, nextName)
-      syncUserTimeZone(supabase, user.id)
+      try {
+        const tzResult = await supabase.rpc('get_my_time_zone')
+        if (!cancelled && !tzResult?.error && !tzResult?.data) {
+          syncUserTimeZone(supabase, user.id, null)
+        }
+      } catch {
+        // Best-effort time-zone sync; never blocks profile load.
+      }
     }
     loadProfile()
     return () => {

@@ -250,19 +250,30 @@ export default function AccountStats() {
   }, [stats, scopedPayload, canCompare, granularity, offset, categoryColorByKey])
   const maxCategoryAmount = Math.max(1, ...categoryRows.map((c) => c.amount))
 
+  const previousTotalsByCurrency = useMemo(() => {
+    if (!canCompare || !isMultiCurrency) return new Map()
+    const prev = accountStatsByCurrency(payload, getPeriodRange(granularity, offset - 1))
+    return new Map(prev.map((row) => [row.currencyCode, row]))
+  }, [payload, canCompare, isMultiCurrency, granularity, offset])
+
   // Feeds both the "Share as text" and "Download as PDF" recap options
   // (see ShareButton/PrintableAccountStatsRecap below) — one object, built
   // once from whatever's already on screen, same reasoning as GroupStats.jsx's
   // own `recap`.
   const recap = {
     periodLabel: yearLabel ? `${yearLabel} — ${label}` : label,
+    isMultiCurrency,
+    activeCurrency,
     paid: myTotals.paid,
     consumed: myTotals.consumed,
     overallBalance,
+    totalsByCurrency,
+    balancesByCurrency,
     categoryRows,
     byGroupRows: byGroup.map((g) => ({
       id: g.id,
       name: g.left ? `${g.name} (left)` : g.name,
+      currencyCode: g.currencyCode,
       fronted: g.paid,
       share: g.consumed,
     })),
@@ -419,11 +430,18 @@ export default function AccountStats() {
           <div className="stats-summary">
             <div className="stats-summary-item">
               {isMultiCurrency ? (
-                totalsByCurrency.map((row) => (
-                  <span key={row.currencyCode} className="stats-summary-value mono">
-                    {formatMoney(row.paid, row.currencyCode)}
-                  </span>
-                ))
+                totalsByCurrency.map((row) => {
+                  const prev = previousTotalsByCurrency.get(row.currencyCode)
+                  const cmp = canCompare ? comparePeriods(row.paid, prev?.paid || 0) : null
+                  return (
+                    <div key={row.currencyCode}>
+                      <span className="stats-summary-value mono">
+                        {formatMoney(row.paid, row.currencyCode)} {row.currencyCode}
+                      </span>
+                      {cmp && <ComparisonBadge comparison={cmp} />}
+                    </div>
+                  )
+                })
               ) : (
                 <span className="stats-summary-value mono">{formatActive(myTotals.paid)}</span>
               )}
@@ -432,11 +450,18 @@ export default function AccountStats() {
             </div>
             <div className="stats-summary-item">
               {isMultiCurrency ? (
-                totalsByCurrency.map((row) => (
-                  <span key={row.currencyCode} className="stats-summary-value mono">
-                    {formatMoney(row.consumed, row.currencyCode)}
-                  </span>
-                ))
+                totalsByCurrency.map((row) => {
+                  const prev = previousTotalsByCurrency.get(row.currencyCode)
+                  const cmp = canCompare ? comparePeriods(row.consumed, prev?.consumed || 0) : null
+                  return (
+                    <div key={row.currencyCode}>
+                      <span className="stats-summary-value mono">
+                        {formatMoney(row.consumed, row.currencyCode)} {row.currencyCode}
+                      </span>
+                      {cmp && <ComparisonBadge comparison={cmp} />}
+                    </div>
+                  )
+                })
               ) : (
                 <span className="stats-summary-value mono">{formatActive(myTotals.consumed)}</span>
               )}
@@ -445,13 +470,13 @@ export default function AccountStats() {
             </div>
             <div className="stats-summary-item">
               {isMultiCurrency ? (
-                balancesByCurrency.map((row) => (
+                Object.entries(balancesByCurrency).map(([currencyCode, balance]) => (
                   <span
-                    key={row.currencyCode}
-                    className={`stats-summary-value mono ${row.balance < 0 ? 'balance-negative' : 'balance-positive'}`}
+                    key={currencyCode}
+                    className={`stats-summary-value mono ${balance < 0 ? 'balance-negative' : 'balance-positive'}`}
                   >
-                    {row.balance >= 0 ? '+' : ''}
-                    {formatMoney(row.balance, row.currencyCode)}
+                    {balance >= 0 ? '+' : ''}
+                    {formatMoney(balance, currencyCode)} {currencyCode}
                   </span>
                 ))
               ) : (
@@ -543,7 +568,8 @@ export default function AccountStats() {
                       <>
                         <span className={`stale-balance mono ${g.balance < 0 ? 'balance-negative' : 'balance-positive'}`}>
                           {g.balance >= 0 ? '+' : ''}
-                          {formatMoney(g.balance, g.currencyCode)} left unsettled
+                          {formatMoney(g.balance, g.currencyCode)}
+                          {isMultiCurrency ? ` ${g.currencyCode}` : ''} left unsettled
                         </span>
                         <button type="button" className="btn-link" disabled={!isOnline} onClick={() => markSettled(g.snapshotId)}>
                           Mark settled
@@ -551,8 +577,14 @@ export default function AccountStats() {
                       </>
                     )}
                   </td>
-                  <td className="mono">{formatMoney(g.paid, g.currencyCode)}</td>
-                  <td className="mono">{formatMoney(g.consumed, g.currencyCode)}</td>
+                  <td className="mono">
+                    {formatMoney(g.paid, g.currencyCode)}
+                    {isMultiCurrency ? ` ${g.currencyCode}` : ''}
+                  </td>
+                  <td className="mono">
+                    {formatMoney(g.consumed, g.currencyCode)}
+                    {isMultiCurrency ? ` ${g.currencyCode}` : ''}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -579,7 +611,7 @@ export default function AccountStats() {
           {thresholdsPosition === 'bottom' && thresholdsSection}
           </div>
 
-          <PrintableAccountStatsRecap recap={recap} />
+          <PrintableAccountStatsRecap recap={recap} format={formatActive} />
         </>
       )}
     </div>

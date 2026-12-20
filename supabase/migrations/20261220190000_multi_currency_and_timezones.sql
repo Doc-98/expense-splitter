@@ -1,12 +1,12 @@
 -- ============================================================================
 -- Per-Group Currency & User Time Zones for Subscriptions (Roadmap Section 6)
--- Strictly additive migration (no DROP statements). See
--- docs/brief/multi-currency-timezones.md and #77.
+-- Strictly additive migration (no DROP statements), built on top of PR #91
+-- (day_top sub-second precision) and PR #93 (private schema & Batch 2).
+-- See docs/brief/multi-currency-timezones.md and #77.
 -- ============================================================================
 
 -- ----------------------------------------------------------------------------
--- 1. Columns & constraints: groups.currency_code, departure_snapshots.currency_code,
---    profiles.time_zone
+-- 1. Columns, constraints & private time_zone validation trigger
 -- ----------------------------------------------------------------------------
 alter table public.groups
   add column if not exists currency_code text not null default 'EUR';
@@ -35,8 +35,14 @@ begin
 end;
 $$;
 
+-- Keep profiles.time_zone private: groupmates can read display_name and
+-- default_avatar_icon, never another user's time_zone. Callers read their own
+-- time_zone through get_my_time_zone().
+revoke select on public.profiles from authenticated;
+grant select (id, display_name, created_at, default_avatar_icon) on public.profiles to authenticated;
+
 -- Validate profiles.time_zone against pg_timezone_names whenever written.
-create or replace function public.validate_profile_time_zone()
+create or replace function private.validate_profile_time_zone()
 returns trigger
 language plpgsql
 set search_path = public
@@ -51,7 +57,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.validate_profile_time_zone() from public, anon, authenticated;
+revoke execute on function private.validate_profile_time_zone() from public, anon, authenticated;
 
 do $$
 begin
@@ -62,14 +68,15 @@ begin
   ) then
     create trigger validate_profile_time_zone_trigger
       before insert or update of time_zone on public.profiles
-      for each row execute function public.validate_profile_time_zone();
+      for each row execute function private.validate_profile_time_zone();
   end if;
 end;
 $$;
 
 -- ----------------------------------------------------------------------------
--- 2. RPCs: set_group_currency (admin-only), create_group_with_currency,
---    get_or_create_personal_group_with_currency, set_profile_time_zone
+-- 2. RPCs: set_group_currency (admin-only), create_group(name, currency_code),
+--    get_or_create_personal_group_with_currency, get_my_time_zone,
+--    set_profile_time_zone
 -- ----------------------------------------------------------------------------
 create or replace function public.set_group_currency(
   target_group_id uuid,
@@ -114,9 +121,12 @@ $$;
 revoke execute on function public.set_group_currency(uuid, text) from public, anon;
 grant execute on function public.set_group_currency(uuid, text) to authenticated;
 
-create or replace function public.create_group_with_currency(
+-- Two-argument overload (no default so one-argument create_group(name) stays
+-- unambiguous without dropping the original function). Validates strictly as
+-- 3 uppercase ASCII ISO 4217 letters.
+create or replace function public.create_group(
   name text,
-  currency_code text default 'EUR'
+  currency_code text
 )
 returns public.groups
 language plpgsql
@@ -125,7 +135,6 @@ set search_path = public
 as $$
 declare
   uid uuid := auth.uid();
-  normalized text := upper(btrim(coalesce(currency_code, 'EUR')));
   g public.groups;
   new_member_id uuid;
 begin
@@ -133,12 +142,12 @@ begin
     raise exception 'Not authenticated';
   end if;
 
-  if normalized !~ '^[A-Z]{3}$' then
+  if currency_code is null or currency_code !~ '^[A-Z]{3}$' then
     raise exception 'Invalid currency code' using errcode = '22023';
   end if;
 
   insert into public.groups (name, created_by, currency_code)
-  values (name, uid, normalized)
+  values (name, uid, currency_code)
   returning * into g;
 
   insert into public.group_members (group_id, user_id)
@@ -161,8 +170,21 @@ begin
 end;
 $$;
 
-revoke execute on function public.create_group_with_currency(text, text) from public, anon;
-grant execute on function public.create_group_with_currency(text, text) to authenticated;
+revoke execute on function public.create_group(text, text) from public, anon;
+grant execute on function public.create_group(text, text) to authenticated;
+
+-- Keep the original one-argument create_group(name) delegating to the
+-- two-argument version with 'EUR' so the two can never drift apart.
+create or replace function public.create_group(name text)
+returns public.groups
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  return public.create_group(name, 'EUR');
+end;
+$$;
 
 create or replace function public.get_or_create_personal_group_with_currency(
   currency_code text default 'EUR'
@@ -241,7 +263,36 @@ $$;
 revoke execute on function public.get_or_create_personal_group_with_currency(text) from public, anon;
 grant execute on function public.get_or_create_personal_group_with_currency(text) to authenticated;
 
-create or replace function public.set_profile_time_zone(tz text)
+create or replace function public.get_my_time_zone()
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  tz text;
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  select time_zone into tz
+  from public.profiles
+  where id = uid;
+
+  return tz;
+end;
+$$;
+
+revoke execute on function public.get_my_time_zone() from public, anon;
+grant execute on function public.get_my_time_zone() to authenticated;
+
+create or replace function public.set_profile_time_zone(
+  tz text,
+  only_if_null boolean default false
+)
 returns text
 language plpgsql
 security definer
@@ -250,6 +301,7 @@ as $$
 declare
   uid uuid := auth.uid();
   cleaned text := nullif(btrim(tz), '');
+  result_tz text;
 begin
   if uid is null then
     raise exception 'Not authenticated';
@@ -261,6 +313,14 @@ begin
     raise exception 'Unknown time zone: %', cleaned using errcode = '22023';
   end if;
 
+  if coalesce(only_if_null, false) then
+    update public.profiles
+    set time_zone = cleaned
+    where id = uid and time_zone is null;
+    select time_zone into result_tz from public.profiles where id = uid;
+    return result_tz;
+  end if;
+
   update public.profiles
   set time_zone = cleaned
   where id = uid;
@@ -269,8 +329,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.set_profile_time_zone(text) from public, anon;
-grant execute on function public.set_profile_time_zone(text) to authenticated;
+revoke execute on function public.set_profile_time_zone(text, boolean) from public, anon;
+grant execute on function public.set_profile_time_zone(text, boolean) to authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 3. Snapshot group currency when removing/leaving a group
@@ -350,7 +410,8 @@ end;
 $$;
 
 -- ----------------------------------------------------------------------------
--- 4. Stats RPCs: include currency_code on group stats, live groups & departed
+-- 4. Stats RPCs: include currency_code while preserving PR #91 day_top
+--    sub-second precision, PR #87 numeric guard, and PR #93 private schema.
 -- ----------------------------------------------------------------------------
 create or replace function public.get_group_stats(target_group_id uuid, time_zone text)
 returns jsonb
@@ -363,7 +424,7 @@ as $$
 declare
   group_currency text;
 begin
-  if not public.is_group_member(target_group_id) then
+  if not private.is_group_member(target_group_id) then
     return null;
   end if;
 
@@ -469,7 +530,11 @@ begin
                jsonb_build_object(
                  'id', r.id,
                  'title', r.title,
-                 'created_at', to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"+00:00"'),
+                 'created_at', case
+                   when r.created_at = date_trunc('second', r.created_at)
+                     then to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"+00:00"')
+                   else to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"')
+                 end,
                  'total', (round(r.total, 2) * 100)::bigint,
                  'payer_ids', coalesce(
                    (select jsonb_agg(bp.member_id order by bp.member_id)
@@ -757,9 +822,10 @@ end;
 $$;
 
 -- ----------------------------------------------------------------------------
--- 5. User time zones in subscription generation (idempotent across TZ changes)
+-- 5. User time zones in private.generate_due_recurring_bills (Batch 2 private
+--    schema preserved; strictly idempotent across TZ changes)
 -- ----------------------------------------------------------------------------
-create or replace function public.generate_due_recurring_bills(target_group_id uuid default null)
+create or replace function private.generate_due_recurring_bills(target_group_id uuid default null)
 returns integer
 language plpgsql
 security definer
@@ -786,8 +852,8 @@ begin
              ) then p.time_zone
              else 'Europe/Rome'
            end as effective_tz
-    from recurring_bills rb
-    left join profiles p on p.id = rb.created_by
+    from public.recurring_bills rb
+    left join public.profiles p on p.id = rb.created_by
     where rb.active
       and rb.next_due_date <= ((now() at time zone 'UTC')::date + 1)
       and (target_group_id is null or rb.group_id = target_group_id)
@@ -800,15 +866,15 @@ begin
     end if;
 
     if t.paid_by is not null and not exists (
-      select 1 from group_members gm
+      select 1 from public.group_members gm
       where gm.id = t.paid_by and gm.group_id = t.group_id and gm.active
     ) then
-      update recurring_bills set active = false where id = t.id;
+      update public.recurring_bills set active = false where id = t.id;
       continue;
     end if;
 
     select coalesce(array_agg(distinct gm.id), '{}'::uuid[]) into split_ids
-      from group_members gm
+      from public.group_members gm
       where gm.group_id = t.group_id
         and gm.active
         and gm.id = any(coalesce(t.split_member_ids, '{}'::uuid[]));
@@ -817,30 +883,32 @@ begin
     occurrences := 0;
     while due is not null and due <= today_in_tz and occurrences < 1000 loop
       if cardinality(split_ids) > 0 then
-        insert into bills (group_id, title, note, paid_by, category_id, default_buyer_ids,
+        insert into public.bills (group_id, title, note, paid_by, category_id, default_buyer_ids,
                            recurring_bill_id, created_by, created_at)
         values (t.group_id, t.title, t.note, t.paid_by, t.category_id, split_ids,
                 t.id, t.created_by, due::timestamp at time zone t.effective_tz)
         returning id into new_bill_id;
 
-        insert into items (bill_id, name, unit_price, quantity, total_price, category_id)
+        insert into public.items (bill_id, name, unit_price, quantity, total_price, category_id)
         values (new_bill_id, t.title, t.amount, 1, t.amount, t.category_id)
         returning id into new_item_id;
 
-        insert into item_shares (item_id, member_id, shares)
+        insert into public.item_shares (item_id, member_id, shares)
         select new_item_id, member_id, 1
         from unnest(split_ids) as member_id;
 
         created := created + 1;
       end if;
 
-      due := public.recurring_next_due(due, t.frequency, t.day_of_month);
+      due := private.recurring_next_due(due, t.frequency, t.day_of_month);
       occurrences := occurrences + 1;
     end loop;
 
-    update recurring_bills set next_due_date = due where id = t.id;
+    update public.recurring_bills set next_due_date = due where id = t.id;
   end loop;
 
   return created;
 end;
 $$;
+
+revoke execute on function private.generate_due_recurring_bills(uuid) from public, anon, authenticated;

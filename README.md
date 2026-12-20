@@ -430,6 +430,10 @@ drop function if exists public.delete_guest_permanently cascade;
 drop function if exists public.claim_guest_profile cascade;
 drop function if exists public.get_claim_preview cascade;
 drop function if exists public.join_group_by_code cascade;
+drop function if exists public.set_group_currency cascade;
+drop function if exists public.get_or_create_personal_group_with_currency cascade;
+drop function if exists public.get_my_time_zone cascade;
+drop function if exists public.set_profile_time_zone cascade;
 drop function if exists public.create_group cascade;
 drop function if exists public.get_or_create_personal_group cascade;
 

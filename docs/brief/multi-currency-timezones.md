@@ -34,7 +34,7 @@ Today Spesa stores a single display currency per device in `localStorage` (`Curr
 ### B1. Database schema & RPCs (strictly additive)
 1. `groups.currency_code text not null default 'EUR'` with `CHECK (currency_code ~ '^[A-Z]{3}$')`.
 2. `departure_snapshots.currency_code text not null default 'EUR'` (snapshotted when leaving a group so departed groups keep their currency forever, even if the group is later deleted).
-3. `profiles.time_zone text` (nullable; validated against `pg_timezone_names` when non-null via trigger or `set_profile_time_zone()` RPC).
+3. `profiles.time_zone text` (nullable; validated against `pg_timezone_names` when non-null via trigger and `set_profile_time_zone()` RPC). Column-level `SELECT` on `profiles.time_zone` is revoked from `authenticated` so groupmates never see another user's time zone; callers read their own via `get_my_time_zone()`.
 4. `get_group_stats(target_group_id, time_zone)` includes `'currency_code'` on the top-level payload (additive JSON field, backwards-compatible with existing tests).
 5. `get_account_stats(time_zone)` includes `'currency_code'` on every entry in `groups[]` and `departed[]` (and passes it on `days[]` or resolves via `group_id`), enabling `statsPayload.js` to group every figure strictly by currency without ever summing across currencies!
 6. `generate_due_recurring_bills(target_group_id)`:
@@ -63,7 +63,7 @@ Today Spesa stores a single display currency per device in `localStorage` (`Curr
 - **Mixed-currency user with departed group in `JPY` and live group in `EUR`:** `overallBalance` returns `{ EUR: ..., JPY: ... }` — never sums `-¥5,000` + `+€20.00`.
 - **DST transitions & time-zone change from `Pacific/Honolulu` to `Pacific/Auckland`:** `generate_due_recurring_bills()` never double-creates a recurring bill for the same `next_due_date`.
 - **Invalid IANA string in `profiles.time_zone`:** rejected on write; generator defensively falls back to `'Europe/Rome'`.
-- **Zero-decimal currencies (`JPY`):** keep integer-cent storage consistent (or store `100` minor units per major unit — note Postgres `numeric(10,2)` already stores `1500.00` for `¥1500`, so `get_group_stats` cents math works unchanged and only display formatting differs if 0 decimals are wanted).
+- **Zero-decimal currencies (`JPY`):** keep integer-cent storage and 2 decimal places consistently across all currencies (`formatMoney(1500, 'JPY')` → `¥1,500.00`) under Spesa's "cents everywhere" model so `numeric(10,2)` storage, `get_group_stats` cents math, and display formatting stay uniform.
 
 ## Public surface (planned)
 
