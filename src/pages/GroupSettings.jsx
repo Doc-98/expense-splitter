@@ -22,6 +22,8 @@ import {
   DangerIcon,
 } from '../components/icons'
 import { isNotFoundError } from '../lib/notFound'
+import { groupViewCache } from '../lib/groupViewCache'
+import { useOnlineStatus } from '../lib/onlineStatus'
 
 // Same left-rail shell as the account Settings page (SettingsNav.jsx) —
 // this is Group Settings' turn to get it, replacing what used to be one
@@ -54,6 +56,7 @@ const CONTENT = {
 export default function GroupSettings() {
   const { groupId } = useParams()
   const navigate = useNavigate()
+  const { isOnline } = useOnlineStatus()
   // ?section=guests (etc.) opens on that section — the group page's "look
   // the same" notice links straight to wherever the clash can be fixed.
   // Kept in the URL (see useSectionParam.js), so a refresh keeps the tab.
@@ -63,7 +66,7 @@ export default function GroupSettings() {
   // brief flash of Members/Guests being offered then disappearing, on the
   // rare visit to a personal space's settings, beats gating the whole nav
   // rail's first paint on this one query.
-  const [isPersonal, setIsPersonal] = useState(false)
+  const [isPersonal, setIsPersonal] = useState(() => groupViewCache.get(groupId)?.group?.is_personal || false)
 
   const loadIsPersonal = useCallback(async () => {
     const { data, error } = await supabase.from('groups').select('is_personal').eq('id', groupId).single()
@@ -87,8 +90,9 @@ export default function GroupSettings() {
   }, [groupId, navigate])
 
   useEffect(() => {
+    if (!isOnline) return
     loadIsPersonal()
-  }, [loadIsPersonal])
+  }, [isOnline, loadIsPersonal])
 
   const sections = useMemo(
     () => ALL_SECTIONS.filter((s) => !s.hideWhenPersonal || !isPersonal),

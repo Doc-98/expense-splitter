@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { LoadingState, SkeletonLines } from '../components/Skeleton'
 
 export default function ClaimGuest() {
   const { token } = useParams()
+  const { isOnline } = useOnlineStatus()
   const navigate = useNavigate()
   const [preview, setPreview] = useState(null)
   const [status, setStatus] = useState('loading') // loading | ready | claiming | error
   const [errorMessage, setErrorMessage] = useState(null)
 
   useEffect(() => {
+    if (!isOnline) return
     async function loadPreview() {
       const { data, error } = await supabase.rpc('get_claim_preview', { token })
       if (error || !data || data.length === 0) {
@@ -22,9 +25,14 @@ export default function ClaimGuest() {
       setStatus('ready')
     }
     loadPreview()
-  }, [token])
+  }, [token, isOnline])
 
   async function confirmClaim() {
+    if (!isOnline) {
+      setStatus('error')
+      setErrorMessage(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     setStatus('claiming')
     const { data: group, error } = await supabase.rpc('claim_guest_profile', { token })
     if (error || !group) {
@@ -33,6 +41,17 @@ export default function ClaimGuest() {
       return
     }
     navigate(`/groups/${group.id}`, { replace: true })
+  }
+
+  if (!isOnline && status === 'loading') {
+    return (
+      <div className="page">
+        <p className="status-error">You're offline — reconnect to claim this guest profile.</p>
+        <Link to="/" className="btn-link">
+          ← Back to your groups
+        </Link>
+      </div>
+    )
   }
 
   if (status === 'loading') {
@@ -70,7 +89,7 @@ export default function ClaimGuest() {
         type="button"
         className="btn-primary confirm-btn"
         onClick={confirmClaim}
-        disabled={status === 'claiming'}
+        disabled={!isOnline || status === 'claiming'}
       >
         {status === 'claiming' ? 'Claiming…' : `Claim ${preview.guest_name}'s history`}
       </button>

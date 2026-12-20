@@ -10,6 +10,7 @@ import CategoryColorButton from './CategoryColorButton'
 import { ArrowRightIcon } from './icons'
 import ConfirmSheet from './ConfirmSheet'
 import { useConfirm } from '../lib/useConfirm'
+import { useOnlineStatus } from '../lib/onlineStatus'
 
 // The "⋮" per-row menu — same shape as GroupSubscriptionsSection.jsx's own
 // TemplateMenu (Rename/Delete instead of Edit/Pause/Delete). Kept local to
@@ -51,6 +52,7 @@ function CategoryMenu({ category, onRename, onDelete }) {
 
 export default function GroupCategoriesSection() {
   const { groupId } = useParams()
+  const { isOnline } = useOnlineStatus()
   const { confirm, sheetProps: confirmSheet } = useConfirm()
 
   // Seeded straight from groupCategoriesCache when there's anything there
@@ -77,8 +79,9 @@ export default function GroupCategoriesSection() {
   }, [groupId])
 
   useEffect(() => {
+    if (!isOnline) return
     loadCategories()
-  }, [loadCategories])
+  }, [isOnline, loadCategories])
 
   async function submitAddCategory(e) {
     e.preventDefault()
@@ -140,7 +143,7 @@ export default function GroupCategoriesSection() {
   }
 
   return (
-    <>
+    <fieldset disabled={!isOnline} style={{ border: 'none', padding: 0, margin: 0 }}>
       <h2 className="settings-section-title">Categories</h2>
       <p className="muted">
         Tag a bill (or an individual item, if it belongs somewhere else) with one of these to see
@@ -209,6 +212,6 @@ export default function GroupCategoriesSection() {
 
       {error && <p className="status-error">{error}</p>}
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}
-    </>
+    </fieldset>
   )
 }

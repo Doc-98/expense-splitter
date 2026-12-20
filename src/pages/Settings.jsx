@@ -8,6 +8,7 @@ import { getGroupViewPreferences, setGroupViewPreferences, AVATAR_SIZE_OPTIONS, 
 import { avatarIconCache, ACCOUNT_AVATAR_ICON_CACHE_KEY } from '../lib/avatarIconCache'
 import AvatarGlyph from '../components/AvatarGlyph'
 import { signOutAndClearCaches } from '../lib/signOut'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import BudgetsSection from '../components/BudgetsSection'
 import ScanSettingsSection from '../components/ScanSettingsSection'
 import GuideSection from '../components/GuideSection'
@@ -54,6 +55,7 @@ const SECTION_IDS = SECTIONS.map((s) => s.id)
 // out" preference (see SettingsLayoutSection.jsx).
 function ProfileSection() {
   const { user, displayName, setDisplayName } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const { code, setCurrency } = useCurrency()
 
   const [nameDraft, setNameDraft] = useState(displayName)
@@ -88,6 +90,7 @@ function ProfileSection() {
   const [groupPrefs, setGroupPrefs] = useState(getGroupViewPreferences)
 
   useEffect(() => {
+    if (!isOnline) return
     let cancelled = false
     async function loadAvatar() {
       const { data, error } = await supabase.from('profiles').select('default_avatar_icon').eq('id', user.id).single()
@@ -106,10 +109,14 @@ function ProfileSection() {
     return () => {
       cancelled = true
     }
-  }, [user.id])
+  }, [user.id, isOnline])
 
   async function saveDisplayName(e) {
     e.preventDefault()
+    if (!isOnline) {
+      setNameError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const trimmed = nameDraft.trim()
     if (!trimmed || trimmed === displayName) return
     setNameError(null)
@@ -131,6 +138,10 @@ function ProfileSection() {
   }
 
   async function saveAvatarIcon(iconId) {
+    if (!isOnline) {
+      setAvatarError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const previous = avatarIcon
     setAvatarIcon(iconId) // optimistic — a picker tile should react the instant it's tapped
     avatarIconCache.set(ACCOUNT_AVATAR_ICON_CACHE_KEY, iconId)
@@ -162,11 +173,12 @@ function ProfileSection() {
             onChange={(e) => setNameDraft(e.target.value)}
             placeholder="Your name"
             maxLength={80}
+            disabled={!isOnline}
           />
           <button
             type="submit"
             className="input-submit-btn"
-            disabled={!nameDraft.trim() || nameDraft.trim() === displayName}
+            disabled={!isOnline || !nameDraft.trim() || nameDraft.trim() === displayName}
             aria-label="Save name"
           >
             <ArrowRightIcon size={16} />
@@ -187,6 +199,7 @@ function ProfileSection() {
             type="button"
             className="avatar-picker-trigger"
             onClick={() => setAvatarPickerOpen((o) => !o)}
+            disabled={!isOnline}
             aria-expanded={avatarPickerOpen}
             aria-controls="avatar-picker-panel"
             aria-label="Choose your avatar"

@@ -443,3 +443,20 @@ export function PlusIcon({ size = 20, ...props }) {
     </svg>
   )
 }
+
+// Cloud with a diagonal slash — marks the offline status banner so offline
+// state is never shown by colour alone (see OfflineBanner.jsx).
+export function OfflineIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M6.5 18a4 4 0 01-.5-7.97A5.5 5.5 0 019.6 6.2M13.3 6.2A5.5 5.5 0 0117 9.06a4.5 4.5 0 012.7 7.64M16.5 18h-10"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M3 3l18 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  )
+}

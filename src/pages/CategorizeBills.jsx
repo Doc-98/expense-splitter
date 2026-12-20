@@ -6,6 +6,7 @@ import { fetchCategories } from '../lib/categories'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { billTotal } from '../lib/billFilters'
 import { useCurrency } from '../context/CurrencyContext'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
 import { buildTitleGroups, applyAiSuggestions } from '../lib/billCategorization/plan'
 import { classifyTitles, resolveClassifyStrategy } from '../lib/billCategorization'
@@ -42,6 +43,7 @@ const TIER_LABELS = {
 
 export default function CategorizeBills() {
   const { groupId } = useParams()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
 
   // 'loading' -> 'landing' -> 'running' -> 'review' -> 'done'
@@ -63,6 +65,10 @@ export default function CategorizeBills() {
   const [hint, setHint] = useState(() => getReceiptSettings().categorizeHint)
 
   useEffect(() => {
+    if (!isOnline) {
+      setStep('landing')
+      return
+    }
     let cancelled = false
     async function load() {
       try {
@@ -95,7 +101,7 @@ export default function CategorizeBills() {
     return () => {
       cancelled = true
     }
-  }, [groupId])
+  }, [groupId, isOnline])
 
   const classifyStrategy = resolveClassifyStrategy()
 
@@ -225,7 +231,11 @@ export default function CategorizeBills() {
         <h1>Categorize bills</h1>
       </header>
 
-      {error && <p className="status-error">{error}</p>}
+      {!isOnline ? (
+        <p className="status-error">{OFFLINE_READ_ONLY_MESSAGE}</p>
+      ) : (
+        <>
+          {error && <p className="status-error">{error}</p>}
 
       {step === 'loading' && (
         <LoadingState label="Loading bills…">
@@ -430,6 +440,8 @@ export default function CategorizeBills() {
           <Link to={`/groups/${groupId}/settings`} className="btn-primary confirm-btn">
             Done
           </Link>
+        </>
+      )}
         </>
       )}
     </div>

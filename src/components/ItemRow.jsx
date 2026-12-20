@@ -37,6 +37,7 @@ export default function ItemRow({
   bindSwipe,
   avatarSize,
   showCategory = true,
+  disabled = false,
 }) {
   const { format } = useCurrency()
   const [open, setOpen] = useState(false)
@@ -80,7 +81,7 @@ export default function ItemRow({
     if (!Number.isNaN(total)) onUpdate('total_price', total)
   }
 
-  const swipe = bindSwipe(item.id, onDelete)
+  const swipe = disabled ? { row: {}, deleteButton: { disabled: true } } : bindSwipe(item.id, onDelete)
 
   return (
     <div className={`item-row ${open ? 'is-open' : ''}`}>
@@ -131,6 +132,7 @@ export default function ItemRow({
                 display={item.name}
                 onSave={saveName}
                 ariaLabel={`Rename ${item.name}`}
+                disabled={disabled}
               />
             </div>
             {quantity !== 1 && (
@@ -145,6 +147,7 @@ export default function ItemRow({
                   display={format(item.unit_price)}
                   onSave={saveUnitPrice}
                   ariaLabel={`Unit price of ${item.name}`}
+                  disabled={disabled}
                 />
               </div>
             )}
@@ -158,6 +161,7 @@ export default function ItemRow({
                 display={item.quantity}
                 onSave={saveQuantity}
                 ariaLabel={`Quantity of ${item.name}`}
+                disabled={disabled}
               />
             </div>
             <div className="item-body-row">
@@ -171,6 +175,7 @@ export default function ItemRow({
                 display={format(item.total_price)}
                 onSave={saveTotalPrice}
                 ariaLabel={`Total price of ${item.name}`}
+                disabled={disabled}
               />
             </div>
             {/* In a personal space there's only ever one member, so "split
@@ -187,13 +192,14 @@ export default function ItemRow({
                   onToggle={onToggleBuyer}
                   onOnly={onOnlyBuyer}
                   avatarSize={avatarSize}
+                  disabled={disabled}
                 />
               </div>
             )}
             {categories.length > 0 && (
               <div className="item-body-row">
                 <span className="item-body-label">Category</span>
-                <select value={item.category_id || ''} onChange={(e) => onCategoryChange(e.target.value)}>
+                <select value={item.category_id || ''} onChange={(e) => onCategoryChange(e.target.value)} disabled={disabled}>
                   <option value="">{billCategory ? `Same as bill (${billCategory.name})` : 'Same as bill'}</option>
                   {categories.map((cat) => (
                     <option key={cat.id} value={cat.id}>
@@ -206,7 +212,14 @@ export default function ItemRow({
             {unassigned && (
               <p className="item-warning">No one's assigned yet — this item won't be counted in the settle-up.</p>
             )}
-            <button type="button" className="item-remove-btn" onClick={onDelete} aria-label="Remove item" title="Remove item">
+            <button
+              type="button"
+              className="item-remove-btn"
+              onClick={onDelete}
+              disabled={disabled}
+              aria-label="Remove item"
+              title="Remove item"
+            >
               <TrashIcon size={18} />
             </button>
           </div>

@@ -13,7 +13,7 @@ const BADGE_ICONS = { device: DeviceIcon, cloud: CloudIcon, network: NetworkIcon
 // one with a broader accept list).
 const BROWSE_ACCEPT = 'image/*,application/pdf,text/plain,text/html'
 
-export default function ScanReceiptButton({ scanning, setScanning, onScanned, onError, categories = [] }) {
+export default function ScanReceiptButton({ scanning, setScanning, onScanned, onError, categories = [], disabled = false }) {
   const cameraInputRef = useRef(null)
   const browseInputRef = useRef(null)
   const [progress, setProgress] = useState(null)
@@ -54,11 +54,21 @@ export default function ScanReceiptButton({ scanning, setScanning, onScanned, on
         </p>
       ) : (
         <div className="scan-buttons">
-          <button type="button" className="btn-secondary" onClick={() => cameraInputRef.current?.click()}>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={disabled}
+            onClick={() => cameraInputRef.current?.click()}
+          >
             <ScanIcon size={18} />
             Take photo
           </button>
-          <button type="button" className="btn-secondary" onClick={() => browseInputRef.current?.click()}>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={disabled}
+            onClick={() => browseInputRef.current?.click()}
+          >
             <ImportIcon size={18} />
             Choose file
           </button>

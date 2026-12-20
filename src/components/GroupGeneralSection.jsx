@@ -3,6 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { ArrowRightIcon } from './icons'
 import { isNotFoundError } from '../lib/notFound'
+import { groupViewCache } from '../lib/groupViewCache'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 
 // Lifted as-is from what used to be GroupSettings.jsx's own top section —
 // self-contained (own fetch, own save) same as every other Group Settings
@@ -16,8 +18,10 @@ import { isNotFoundError } from '../lib/notFound'
 export default function GroupGeneralSection() {
   const { groupId } = useParams()
   const navigate = useNavigate()
-  const [name, setName] = useState('')
-  const [nameDraft, setNameDraft] = useState('')
+  const { isOnline } = useOnlineStatus()
+  const cachedName = groupViewCache.get(groupId)?.group?.name || ''
+  const [name, setName] = useState(cachedName)
+  const [nameDraft, setNameDraft] = useState(cachedName)
   const [error, setError] = useState(null)
   const loadGroup = useCallback(async () => {
     const { data, error: loadError } = await supabase.from('groups').select('name').eq('id', groupId).single()
@@ -40,11 +44,16 @@ export default function GroupGeneralSection() {
   }, [groupId, navigate])
 
   useEffect(() => {
+    if (!isOnline) return
     loadGroup()
-  }, [loadGroup])
+  }, [isOnline, loadGroup])
 
   async function saveName(e) {
     e.preventDefault()
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const trimmed = nameDraft.trim()
     if (!trimmed || trimmed === name) return
     setError(null)
@@ -65,11 +74,16 @@ export default function GroupGeneralSection() {
       <h2 className="settings-section-title">Group name</h2>
       <form onSubmit={saveName} className="inline-form">
         <div className="input-with-submit">
-          <input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} placeholder="Group name" />
+          <input
+            value={nameDraft}
+            onChange={(e) => setNameDraft(e.target.value)}
+            placeholder="Group name"
+            disabled={!isOnline}
+          />
           <button
             type="submit"
             className="input-submit-btn"
-            disabled={!nameDraft.trim() || nameDraft.trim() === name}
+            disabled={!isOnline || !nameDraft.trim() || nameDraft.trim() === name}
             aria-label="Save group name"
           >
             <ArrowRightIcon size={16} />

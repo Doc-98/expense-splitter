@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { ArrowRightIcon } from './icons'
 
 // The group page's "New bill" row. One form, not a choice between two
@@ -26,9 +27,14 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
   const submittingRef = useRef(false)
   const [submitting, setSubmitting] = useState(false)
   const navigate = useNavigate()
+  const { isOnline } = useOnlineStatus()
 
   async function createBill(e) {
     e.preventDefault()
+    if (!isOnline) {
+      onError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     if (!title.trim() || submittingRef.current) return
     submittingRef.current = true
     setSubmitting(true)
@@ -105,8 +111,9 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
         ref={inputRef}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="New bill (e.g. Lidl - Tuesday)"
+        placeholder={isOnline ? 'New bill (e.g. Lidl - Tuesday)' : 'Reconnect to add a new bill'}
         aria-label="New bill"
+        disabled={!isOnline}
       />
       <input
         value={amountText}
@@ -114,11 +121,11 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
         placeholder="Amount"
         inputMode="decimal"
         pattern={AMOUNT_INPUT_PATTERN}
-        disabled={!title.trim()}
+        disabled={!isOnline || !title.trim()}
         className="add-bill-amount-input"
         aria-label="Amount (optional — leave blank to itemize)"
       />
-      <button type="submit" className="row-submit-btn" disabled={!title.trim() || submitting} aria-label="Add bill">
+      <button type="submit" className="row-submit-btn" disabled={!isOnline || !title.trim() || submitting} aria-label="Add bill">
         <ArrowRightIcon size={16} />
       </button>
     </form>

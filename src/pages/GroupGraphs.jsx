@@ -6,6 +6,7 @@ import { categoryColor } from '../lib/categoryPalette'
 import { fetchGroupStats, deviceTimeZone } from '../lib/statsApi'
 import { dailyMapFromGroupPayload, groupStatsForRange } from '../lib/statsPayload'
 import { groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
+import { useOnlineStatus } from '../lib/onlineStatus'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { getPeriodRange, getMultiMonthRange } from '../lib/timeRange'
 import { buildSeries } from '../lib/timeSeries'
@@ -34,6 +35,7 @@ function rangeForTab(tab, offset) {
 export default function GroupGraphs() {
   const { groupId } = useParams()
   const navigate = useNavigate()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
 
   // The payload's day buckets are cut in this zone (get_group_stats).
@@ -100,8 +102,15 @@ export default function GroupGraphs() {
       setPayload(cached.payload)
       setLoading(false)
     }
+    if (!isOnline) {
+      if (!cached) {
+        setError("You're offline and this group's graphs aren't saved on this device yet. Reconnect to load them.")
+        setLoading(false)
+      }
+      return
+    }
     load()
-  }, [groupId, timeZone, load])
+  }, [groupId, timeZone, isOnline, load])
 
   // Independent of tab/offset — every day this group has spent anything in,
   // bucketed once. buildSeries() below does its own windowing into whatever

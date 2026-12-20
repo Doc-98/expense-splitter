@@ -6,6 +6,7 @@ import { categoryColor } from '../lib/categoryPalette'
 import { fetchAccountStats, deviceTimeZone } from '../lib/statsApi'
 import { accountStatsForRange, dailyMapFromAccountPayload } from '../lib/statsPayload'
 import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
+import { useOnlineStatus } from '../lib/onlineStatus'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { getPeriodRange, getMultiMonthRange } from '../lib/timeRange'
 import { buildSeries } from '../lib/timeSeries'
@@ -28,6 +29,7 @@ function rangeForTab(tab, offset) {
 
 export default function AccountGraphs() {
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
   // The payload's day buckets are cut in this zone (get_account_stats).
   const [timeZone] = useState(deviceTimeZone)
@@ -73,8 +75,15 @@ export default function AccountGraphs() {
       setPayload(cached.payload)
       setLoading(false)
     }
+    if (!isOnline) {
+      if (!cached) {
+        setError("You're offline and your graphs aren't saved on this device yet. Reconnect to load them.")
+        setLoading(false)
+      }
+      return
+    }
     load()
-  }, [user.id, timeZone, load])
+  }, [user.id, timeZone, isOnline, load])
 
   // Independent of tab/offset, same reasoning as GroupGraphs.jsx's own
   // `daily` — my own share per day across every live group plus every

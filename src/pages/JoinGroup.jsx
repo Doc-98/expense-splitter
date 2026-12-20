@@ -2,16 +2,19 @@ import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
+import { useOnlineStatus } from '../lib/onlineStatus'
 import EmptyState from '../components/EmptyState'
 import { GroupsNavIcon } from '../components/icons'
 
 export default function JoinGroup() {
   const { code } = useParams()
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const navigate = useNavigate()
   const [status, setStatus] = useState('joining')
 
   useEffect(() => {
+    if (!isOnline) return
     async function join() {
       const { data: group, error } = await supabase.rpc('join_group_by_code', { invite: code })
 
@@ -23,7 +26,18 @@ export default function JoinGroup() {
       navigate(`/groups/${group.id}`, { replace: true })
     }
     join()
-  }, [code, user, navigate])
+  }, [code, user, isOnline, navigate])
+
+  if (!isOnline) {
+    return (
+      <div className="page">
+        <p className="status-error">You're offline — reconnect to join this group.</p>
+        <Link to="/" className="btn-link">
+          ← Back to your groups
+        </Link>
+      </div>
+    )
+  }
 
   if (status === 'not-found') {
     return (

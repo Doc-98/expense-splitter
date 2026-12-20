@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { AuthContext } from './AuthContext'
+import { clearAllLruCaches } from '../lib/lruCache'
+import { clearCachedPersonalGroupId } from '../lib/personalGroupCache'
+import { clearAllOfflineData, readOfflineSession, saveOfflineSession } from '../lib/offlineDb'
+import { hydrateOfflineCachesForUser, persistOfflineDisplayName } from '../lib/offlineHydration'
+import { isNavigatorOnline, isNetworkAuthError } from '../lib/onlineStatus'
 
 export function AuthProvider({ children }) {
   // undefined = still checking, null = signed out, object = signed in
@@ -10,32 +15,130 @@ export function AuthProvider({ children }) {
   // button and the Settings page's "change username" form read from and
   // write to — changing it in Settings shows up in the header instantly,
   // with no refetch or page reload needed to see your own new name.
-  const [displayName, setDisplayName] = useState('')
+  const [displayName, setDisplayNameState] = useState('')
   const user = session?.user ?? null
+  const activeUserIdRef = useRef(null)
+
+  const setDisplayName = useCallback(
+    (next) => {
+      setDisplayNameState(next)
+      const uid = activeUserIdRef.current
+      if (uid && typeof next === 'string' && next.trim()) {
+        persistOfflineDisplayName(uid, next)
+      }
+    },
+    []
+  )
 
   useEffect(() => {
-    // A network failure here (e.g. the refresh a near-expired token needs)
-    // already comes back as `{ data: { session: null }, error }`, never a
-    // thrown rejection — session ends up null either way, which is the
-    // SDK's own call to make, not something to second-guess here. Logging
-    // the error is just so that's visible somewhere rather than a
-    // completely silent "why am I signed out" with nothing to go on.
-    supabase.auth.getSession().then(({ data, error }) => {
+    let cancelled = false
+
+    async function applySession(nextSession, { persistSession = true } = {}) {
+      if (cancelled) return
+      const nextUserId = nextSession?.user?.id ?? null
+
+      // Switching between two accounts in the same browser tab without an
+      // explicit sign-out clears in-memory/sessionStorage caches first so user
+      // A's data never flashes for user B.
+      if (activeUserIdRef.current && activeUserIdRef.current !== nextUserId) {
+        clearCachedPersonalGroupId()
+        clearAllLruCaches()
+        setDisplayNameState('')
+      }
+      activeUserIdRef.current = nextUserId
+
+      if (nextSession?.user) {
+        if (persistSession) saveOfflineSession(nextSession.user)
+        const hydrated = await hydrateOfflineCachesForUser(nextSession.user.id)
+        if (cancelled) return
+        if (hydrated.displayName) {
+          setDisplayNameState((prev) => prev || hydrated.displayName)
+        }
+      }
+      setSession(nextSession ?? null)
+    }
+
+    // A network failure here (e.g. the refresh a near-expired token needs
+    // when reopening the PWA offline >1 hour after last use) comes back as
+    // `{ data: { session: null }, error }`. If the user never signed out and
+    // we're offline (or hit a network error), restore the read-only offline
+    // identity from IndexedDB so their saved data stays viewable until online.
+    supabase.auth.getSession().then(async ({ data, error }) => {
+      if (cancelled) return
       if (error) console.error('Failed to restore session:', error.message)
-      setSession(data.session ?? null)
+      if (data.session) {
+        await applySession(data.session, { persistSession: true })
+        return
+      }
+      if (!isNavigatorOnline() || isNetworkAuthError(error)) {
+        const savedUser = await readOfflineSession()
+        if (cancelled) return
+        if (savedUser) {
+          await applySession({ user: savedUser, isOfflineFallback: true }, { persistSession: false })
+          return
+        }
+      }
+      await applySession(null, { persistSession: false })
     })
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession ?? null)
+    const { data: listener } = supabase.auth.onAuthStateChange((event, newSession) => {
+      if (event === 'SIGNED_OUT') {
+        activeUserIdRef.current = null
+        clearCachedPersonalGroupId()
+        clearAllLruCaches()
+        clearAllOfflineData()
+        setDisplayNameState('')
+        setSession(null)
+        return
+      }
+      if (newSession) {
+        applySession(newSession, { persistSession: true })
+      } else if (isNavigatorOnline()) {
+        applySession(null, { persistSession: false })
+      }
     })
 
-    return () => listener.subscription.unsubscribe()
+    return () => {
+      cancelled = true
+      listener.subscription.unsubscribe()
+    }
   }, [])
+
+  // If the app booted from an offline fallback session (expired JWT while
+  // offline), re-validate with Supabase the moment connectivity returns so
+  // live queries get a fresh JWT — or sign out cleanly if the session was
+  // revoked in the meantime.
+  useEffect(() => {
+    if (!session?.isOfflineFallback) return
+    let cancelled = false
+    async function revalidateOnOnline() {
+      const { data, error } = await supabase.auth.getSession()
+      if (cancelled) return
+      if (data.session) {
+        saveOfflineSession(data.session.user)
+        setSession(data.session)
+      } else if (!isNetworkAuthError(error)) {
+        activeUserIdRef.current = null
+        clearCachedPersonalGroupId()
+        clearAllLruCaches()
+        await clearAllOfflineData()
+        if (!cancelled) {
+          setDisplayNameState('')
+          setSession(null)
+        }
+      }
+    }
+    window.addEventListener('online', revalidateOnOnline)
+    return () => {
+      cancelled = true
+      window.removeEventListener('online', revalidateOnOnline)
+    }
+  }, [session?.isOfflineFallback])
 
   useEffect(() => {
     let cancelled = false
     async function loadProfile() {
-      if (!user) return
+      if (!user || !isNavigatorOnline()) return
       const { data, error } = await supabase.from('profiles').select('display_name').eq('id', user.id).single()
       if (cancelled) return
       if (error) {
@@ -45,7 +148,9 @@ export function AuthProvider({ children }) {
         console.error('Failed to load display name:', error.message)
         return
       }
-      setDisplayName(data?.display_name || user.email?.split('@')[0] || 'Account')
+      const nextName = data?.display_name || user.email?.split('@')[0] || 'Account'
+      setDisplayNameState(nextName)
+      persistOfflineDisplayName(user.id, nextName)
     }
     loadProfile()
     return () => {
@@ -55,7 +160,7 @@ export function AuthProvider({ children }) {
 
   // Memoized so every useAuth() consumer doesn't re-render whenever this
   // provider does — only when one of these values actually changes.
-  const value = useMemo(() => ({ session, user, displayName, setDisplayName }), [session, user, displayName])
+  const value = useMemo(() => ({ session, user, displayName, setDisplayName }), [session, user, displayName, setDisplayName])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

@@ -9,6 +9,7 @@ import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { fetchAccountStats, deviceTimeZone } from '../lib/statsApi'
 import { accountStatsForRange, overallBalance as overallBalanceFrom, makeSpendForRangeFromPayload } from '../lib/statsPayload'
 import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { getStatsPreferences } from '../lib/statsPreferences'
 import { budgetComparisonRange } from '../lib/budgetPeriod'
 import {
@@ -39,6 +40,7 @@ function monthLabel(key) {
 
 export default function AccountStats() {
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
   // The payload's day buckets are cut in this zone (get_account_stats), and
   // the period pickers work in the same device-local time.
@@ -112,8 +114,15 @@ export default function AccountStats() {
       setThresholds(cached.thresholds)
       setLoaded(true)
     }
+    if (!isOnline) {
+      if (!cached) {
+        setError("You're offline and your stats aren't saved on this device yet. Reconnect to load them.")
+        setLoaded(true)
+      }
+      return
+    }
     load()
-  }, [user.id, timeZone, load])
+  }, [user.id, timeZone, isOnline, load])
 
   const groupCount = (payload?.groups || []).length
   const departedCount = (payload?.departed || []).length
@@ -222,6 +231,10 @@ export default function AccountStats() {
   }
 
   async function markSettled(snapshotId) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const { error: settleError } = await supabase
       .from('departure_snapshots')
       .update({ balance_settled: true })
@@ -449,7 +462,7 @@ export default function AccountStats() {
                           {g.balance >= 0 ? '+' : ''}
                           {format(g.balance)} left unsettled
                         </span>
-                        <button type="button" className="btn-link" onClick={() => markSettled(g.snapshotId)}>
+                        <button type="button" className="btn-link" disabled={!isOnline} onClick={() => markSettled(g.snapshotId)}>
                           Mark settled
                         </button>
                       </>

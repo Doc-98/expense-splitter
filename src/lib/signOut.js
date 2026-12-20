@@ -1,6 +1,8 @@
 import { supabase } from '../supabaseClient'
 import { clearCachedPersonalGroupId } from './personalGroupCache'
 import { clearAllLruCaches } from './lruCache'
+import { clearAllOfflineData } from './offlineDb'
+import { isNavigatorOnline, isNetworkAuthError } from './onlineStatus'
 
 // Shared by the Settings page's Sign Out confirm — pulled out of
 // AppHeader.jsx (which used to hold the whole account dropdown, sign-out
@@ -8,16 +10,39 @@ import { clearAllLruCaches } from './lruCache'
 // Settings instead.
 //
 // On a shared device, stale cached data left behind for the next person to
-// sign in on this same tab — a personal-group id, or any LRU cache (most
-// mirrored to sessionStorage, so surviving even past this tab's own reload)
-// — would paint the previous account's data on screen, however briefly, or
-// send them straight into that account's own personal group. None of them
-// is scoped to an account, so every one is cleared here: clearAllLruCaches()
-// covers every cache createLruCache() has made (plus any persisted one not
-// loaded yet), so a new cache can't be forgotten from a hand-kept list.
+// sign in on this same tab — a personal-group id, any LRU cache (mirrored to
+// sessionStorage), or IndexedDB offline snapshots — would paint the previous
+// account's data on screen or leave financial data readable offline. Every one
+// is wiped here before signing out of Supabase. When offline — or when an
+// online sign-out hits a network error — sign-out falls back to
+// `{ scope: 'local' }` so a user on a borrowed device can always clear their
+// session and offline data without needing a network round-trip.
 export async function signOutAndClearCaches() {
   clearCachedPersonalGroupId()
   clearAllLruCaches()
-  const { error } = await supabase.auth.signOut()
-  if (error) throw error
+  await clearAllOfflineData()
+
+  if (!isNavigatorOnline()) {
+    const { error } = await supabase.auth.signOut({ scope: 'local' })
+    if (error) throw error
+    return
+  }
+
+  let primaryError = null
+  try {
+    const { error } = await supabase.auth.signOut()
+    primaryError = error
+  } catch (err) {
+    primaryError = err
+  }
+
+  if (!primaryError) return
+
+  if (isNetworkAuthError(primaryError)) {
+    const { error: localError } = await supabase.auth.signOut({ scope: 'local' })
+    if (localError) throw localError
+    return
+  }
+
+  throw primaryError
 }

@@ -15,6 +15,7 @@ import { fetchGroupSettlement } from './groupBalances'
 import { getStatsWindowStart } from './timeRange'
 import { recordGroupVisit } from './recentGroups'
 import { processDueRecurringBills } from './recurringBills'
+import { useOnlineStatus } from './onlineStatus'
 
 const VERIFY_DELAY_MS = 30 * 1000
 // The order loader errors show in when more than one has failed.
@@ -29,6 +30,7 @@ const ERROR_SLOTS = ['group', 'members', 'categories', 'bills', 'settlement']
 // returns, and calls reloadAll()/refreshBills() after its own writes.
 export function useGroupViewData(groupId) {
   const navigate = useNavigate()
+  const { isOnline } = useOnlineStatus()
 
   const [group, setGroup] = useState(null)
   const [allMembers, setAllMembers] = useState([])
@@ -375,11 +377,12 @@ export function useGroupViewData(groupId) {
   // Always a full reload: a resync is exactly the "might have missed
   // something" case patches can't cover.
   const resyncAll = useCallback(() => {
+    if (!isOnline) return
     pendingRef.current.full = true
     billsRunner.schedule()
     membersRunner.schedule()
     categoriesRunner.schedule()
-  }, [billsRunner, membersRunner, categoriesRunner])
+  }, [isOnline, billsRunner, membersRunner, categoriesRunner])
   useResync(resyncAll)
 
   // Keeps the cache current with whatever's actually on screen — the
@@ -393,7 +396,7 @@ export function useGroupViewData(groupId) {
   // preview (which does set `bills`, just not the full picture yet) is
   // never mistaken for the real thing and persisted as if it were.
   useEffect(() => {
-    if (!group || !bills || !historyComplete) return
+    if (!isOnline || !group || !bills || !historyComplete) return
     // Never file one group's data under another's id (see stateGroupId).
     if (stateGroupId !== groupId || group.id !== groupId) return
     groupViewCache.set(groupId, {
@@ -406,7 +409,7 @@ export function useGroupViewData(groupId) {
       weekTotal,
       monthTotal,
     })
-  }, [groupId, group, allMembers, categories, bills, billPersonalTotals, settlement, weekTotal, monthTotal, historyComplete, stateGroupId])
+  }, [isOnline, groupId, group, allMembers, categories, bills, billPersonalTotals, settlement, weekTotal, monthTotal, historyComplete, stateGroupId])
 
   useEffect(() => {
     // Per-group patch state starts over: nothing learned, nothing queued,
@@ -459,7 +462,18 @@ export function useGroupViewData(groupId) {
       // group's full history takes to fetch. A cached revisit already has
       // something to show immediately, so it skips straight to the one
       // real fetch below, same as before this existed.
-      loadRecentBillsForFirstPaint()
+      if (isOnline) loadRecentBillsForFirstPaint()
+    }
+
+    if (!isOnline) {
+      if (!cached) {
+        setLoaderError('group', "You're offline and this group isn't saved on this device yet. Reconnect to load it.")
+        setBills([])
+      }
+      return () => {
+        activeGroupIdRef.current = null
+        clearTimeout(verifyTimerRef.current)
+      }
     }
 
     loadGroup()
@@ -532,7 +546,7 @@ export function useGroupViewData(groupId) {
       clearTimeout(verifyTimerRef.current)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupId])
+  }, [groupId, isOnline])
 
   return {
     group,

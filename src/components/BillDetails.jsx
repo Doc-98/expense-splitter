@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { toDateInputValue } from '../lib/billDate'
+import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
 import InlineEditable from './InlineEditable'
 import BuyerPicker from './BuyerPicker'
 import { ChevronIcon } from './icons'
@@ -31,6 +32,7 @@ export default function BillDetails({
   onOnlyDefaultBuyer,
   onDateSave,
   setError,
+  disabled = false,
 }) {
   const [detailsOpen, setDetailsOpen] = useState(true)
   // The note being typed. Takes the bill's own note when a bill first
@@ -52,6 +54,10 @@ export default function BillDetails({
   const paidByOptions = members.filter((m) => m.active || m.id === bill?.paid_by)
 
   async function saveNote() {
+    if (disabled) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const { error: saveError } = await supabase.from('bills').update({ note: noteDraft || null }).eq('id', billId)
     if (saveError) {
       // Without this check, "Saved" showed unconditionally regardless of
@@ -95,6 +101,7 @@ export default function BillDetails({
               onChange={(e) => setNoteDraft(e.target.value)}
               onBlur={saveNote}
               rows={2}
+              disabled={disabled}
             />
             {noteSaved && <span className="muted note-saved">Saved</span>}
 
@@ -107,11 +114,11 @@ export default function BillDetails({
               <div className="detail-row">
                 <span className="detail-row-label">Paid by</span>
                 {isMultiPayer ? (
-                  <button type="button" className="btn-link" onClick={onOpenPayers}>
+                  <button type="button" className="btn-link" onClick={onOpenPayers} disabled={disabled}>
                     {billPayers.map((p) => nameOf(p.member_id)).join(', ')} (split)
                   </button>
                 ) : (
-                  <select value={bill?.paid_by || ''} onChange={(e) => onPaidBySelect(e.target.value)}>
+                  <select value={bill?.paid_by || ''} onChange={(e) => onPaidBySelect(e.target.value)} disabled={disabled}>
                     {paidByOptions.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name}
@@ -127,7 +134,7 @@ export default function BillDetails({
 
             <div className="detail-row">
               <span className="detail-row-label">Category</span>
-              <select value={bill?.category_id || ''} onChange={(e) => onCategoryChange(e.target.value)}>
+              <select value={bill?.category_id || ''} onChange={(e) => onCategoryChange(e.target.value)} disabled={disabled}>
                 <option value="">Uncategorized</option>
                 {categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
@@ -154,6 +161,7 @@ export default function BillDetails({
                   onToggle={onToggleDefaultBuyer}
                   onOnly={onOnlyDefaultBuyer}
                   avatarSize={avatarSize}
+                  disabled={disabled}
                 />
               </div>
             )}
@@ -173,6 +181,7 @@ export default function BillDetails({
                   })}
                   onSave={onDateSave}
                   ariaLabel="Bill date"
+                  disabled={disabled}
                 />
               </div>
             )}

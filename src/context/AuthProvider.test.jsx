@@ -4,6 +4,11 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AuthProvider } from './AuthProvider'
 import { useAuth } from './AuthContext'
+import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
+import { clearAllOfflineData, saveOfflineSession, writeOfflineSnapshot } from '../lib/offlineDb'
+import { OFFLINE_PROFILE_NS } from '../lib/offlineHydration'
+import { clearAllLruCaches } from '../lib/lruCache'
+import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 
 const { mockGetSession, mockOnAuthStateChange, mockSignOut, mockFrom } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
@@ -133,5 +138,96 @@ describe('AuthProvider / useAuth memoization', () => {
     const afterRerender = snapshots[snapshots.length - 1]
 
     expect(afterRerender).toBe(settled)
+  })
+})
+
+describe('AuthProvider offline session restoration', () => {
+  it('restores offline read-only session and hydrates user IndexedDB caches when reopening offline after token expiry', async () => {
+    const originalIdb = globalThis.indexedDB
+    const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+    globalThis.indexedDB = createFakeIndexedDb()
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false })
+    clearAllLruCaches()
+
+    try {
+      await saveOfflineSession({ id: 'user-offline', email: 'off@example.com' })
+      await writeOfflineSnapshot('user-offline', OFFLINE_PROFILE_NS, 'displayName', 'Marta', 1000)
+      await writeOfflineSnapshot('user-offline', 'spesa-cache-groups-list', GROUPS_LIST_CACHE_KEY, [{ id: 'g1', name: 'Ski' }], 2000)
+
+      mockGetSession.mockResolvedValue({
+        data: { session: null },
+        error: { name: 'AuthRetryableFetchError', message: 'Failed to fetch' },
+      })
+
+      function Consumer() {
+        const { user, displayName } = useAuth()
+        return <span data-testid="offline-auth">{user ? `${user.id}:${displayName}` : 'none'}</span>
+      }
+
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      )
+
+      await waitFor(() => expect(screen.getByTestId('offline-auth')).toHaveTextContent('user-offline:Marta'))
+      expect(groupsListCache.get(GROUPS_LIST_CACHE_KEY)).toEqual([{ id: 'g1', name: 'Ski' }])
+    } finally {
+      await clearAllOfflineData()
+      clearAllLruCaches()
+      globalThis.indexedDB = originalIdb
+      if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+      else delete window.navigator.onLine
+    }
+  })
+
+  it('revalidates an offline fallback session on reconnect — refreshing if valid, wiping and signing out if revoked', async () => {
+    const originalIdb = globalThis.indexedDB
+    const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+    globalThis.indexedDB = createFakeIndexedDb()
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false })
+    clearAllLruCaches()
+
+    try {
+      await saveOfflineSession({ id: 'user-revoked', email: 'rev@example.com' })
+      await writeOfflineSnapshot('user-revoked', 'spesa-cache-groups-list', GROUPS_LIST_CACHE_KEY, [{ id: 'g1', name: 'Secret' }], 2000)
+
+      mockGetSession
+        .mockResolvedValueOnce({
+          data: { session: null },
+          error: { name: 'AuthRetryableFetchError', message: 'Failed to fetch' },
+        })
+        // Reconnect returns null session with no network error (revoked)
+        .mockResolvedValueOnce({ data: { session: null }, error: null })
+
+      function Consumer() {
+        const { user } = useAuth()
+        return <span data-testid="revoked-auth">{user ? user.id : 'signed-out'}</span>
+      }
+
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      )
+
+      await waitFor(() => expect(screen.getByTestId('revoked-auth')).toHaveTextContent('user-revoked'))
+      expect(groupsListCache.get(GROUPS_LIST_CACHE_KEY)).toEqual([{ id: 'g1', name: 'Secret' }])
+
+      await act(async () => {
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true })
+        window.dispatchEvent(new Event('online'))
+      })
+
+      await waitFor(() => expect(screen.getByTestId('revoked-auth')).toHaveTextContent('signed-out'))
+      expect(groupsListCache.get(GROUPS_LIST_CACHE_KEY)).toBeUndefined()
+      expect(globalThis.indexedDB._rawRecords()).toEqual([])
+    } finally {
+      await clearAllOfflineData()
+      clearAllLruCaches()
+      globalThis.indexedDB = originalIdb
+      if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+      else delete window.navigator.onLine
+    }
   })
 })

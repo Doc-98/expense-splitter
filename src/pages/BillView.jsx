@@ -25,6 +25,7 @@ import { LoadingState, SkeletonLines } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import { groupItemsByCategory } from '../lib/itemGroups'
 import { categoryColor } from '../lib/categoryPalette'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 
 // The bill page. What it shows from the database, and keeping that
 // current, is useBillData's job; changes to items are useBillItemActions';
@@ -35,6 +36,7 @@ import { categoryColor } from '../lib/categoryPalette'
 export default function BillView() {
   const { groupId, billId } = useParams()
   const navigate = useNavigate()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
 
   const {
@@ -142,6 +144,10 @@ export default function BillView() {
   // bill_payers having rows is what signals "this bill uses multiple
   // payers" everywhere else that reads it.
   async function handlePaidBySelect(value) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     if (value === '__multiple__') {
       setPayerModalOpen(true)
       return
@@ -162,6 +168,10 @@ export default function BillView() {
   // added, someone removed), and this data is small enough that the extra
   // round-trip cost doesn't matter.
   async function handleConfirmPayers(payers) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     setError(null)
     const { error: deleteError } = await supabase.from('bill_payers').delete().eq('bill_id', billId)
     if (deleteError) return setError(deleteError.message)
@@ -206,6 +216,10 @@ export default function BillView() {
   // in the order they happened. A failure puts back what was there before
   // this change.
   function saveDefaultBuyers(next) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const previous = defaultBuyerIds
     setBill((b) => ({ ...b, default_buyer_ids: next }))
     defaultBuyersWriteRef.current = defaultBuyersWriteRef.current.then(async () => {
@@ -225,6 +239,10 @@ export default function BillView() {
   // created_at, the column already doing the "bill's date" job everywhere
   // else in the app (see src/lib/billDate.js) — no new column needed.
   async function updateBillDate(dateInputValue) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const next = applyDateInputValue(bill.created_at, dateInputValue)
     const { error: updateError } = await supabase.from('bills').update({ created_at: next }).eq('id', billId)
     if (updateError) return setError(updateError.message)
@@ -241,6 +259,10 @@ export default function BillView() {
   // InlineEditable only ever guarantees a *non-empty* draft made it this
   // far, not a validly trimmed one.
   async function updateBillTitle(value) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const trimmed = value.trim()
     if (!trimmed || trimmed === bill.title) return
     const { error: updateError } = await supabase.from('bills').update({ title: trimmed }).eq('id', billId)
@@ -249,6 +271,10 @@ export default function BillView() {
   }
 
   async function setBillCategory(categoryId) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const previous = bill?.category_id ?? null
     setBill((b) => ({ ...b, category_id: categoryId || null })) // optimistic, same reasoning as toggleDefaultBuyer above
     const { error: updateError } = await supabase
@@ -271,6 +297,10 @@ export default function BillView() {
   // checking the rest of the flow while you're still deciding on a
   // scanning strategy in Scan settings.
   function trySampleReceipt() {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     handleScanned([
       { name: 'Whole milk 1L', unit_price: 1.29, quantity: 2 },
       { name: 'Sourdough bread', unit_price: 3.5, quantity: 1 },
@@ -305,6 +335,7 @@ export default function BillView() {
         onDelete={() => deleteItem(item.id)}
         onCategoryChange={(categoryId) => setItemCategory(item.id, categoryId)}
         onUpdate={(field, value) => updateItemField(item, field, value)}
+        disabled={!isOnline}
       />
     )
   }
@@ -321,6 +352,7 @@ export default function BillView() {
             display={bill?.title}
             onSave={updateBillTitle}
             ariaLabel={bill?.title ? `Rename ${bill.title}` : 'Bill title'}
+            disabled={!isOnline}
           />
         </h1>
         {/* Icon mode, same position/pattern as Group View/Group Stats/Your
@@ -355,13 +387,14 @@ export default function BillView() {
         onOnlyDefaultBuyer={setOnlyDefaultBuyer}
         onDateSave={updateBillDate}
         setError={setError}
+        disabled={!isOnline}
       />
 
       {payerMismatch && (
         <p className="status-error">
           Payer amounts ({format(payerSum)}) don't match the bill total ({format(total)}) — the
           bill's items changed since this split was set.{' '}
-          <button type="button" className="btn-link" onClick={() => setPayerModalOpen(true)}>
+          <button type="button" className="btn-link" disabled={!isOnline} onClick={() => setPayerModalOpen(true)}>
             Fix it
           </button>
         </p>
@@ -378,6 +411,7 @@ export default function BillView() {
           onToggleBuyer={(memberId) => toggleBuyer(items[0], memberId)}
           onOnlyBuyer={(memberId) => setOnlyBuyer(items[0], memberId)}
           onAddAnother={startItemizing}
+          disabled={!isOnline}
         />
       ) : (
         <>
@@ -405,7 +439,7 @@ export default function BillView() {
                 <SkeletonLines count={3} />
               </LoadingState>
             )}
-            {items.length === 0 && itemsStatus === 'error' && (
+            {items.length === 0 && itemsStatus === 'error' && isOnline && (
               <p className="empty-state">
                 Couldn't load this bill's items.{' '}
                 <button type="button" className="btn-link" onClick={refreshItems}>
@@ -418,12 +452,14 @@ export default function BillView() {
                 icon={ReceiptIcon}
                 title="No items yet"
                 action={
-                  <button type="button" className="btn-primary" onClick={() => nameRef.current?.focus()}>
-                    Add an item
-                  </button>
+                  isOnline ? (
+                    <button type="button" className="btn-primary" onClick={() => nameRef.current?.focus()}>
+                      Add an item
+                    </button>
+                  ) : null
                 }
               >
-                Scan the receipt, or type the items in one by one.
+                {isOnline ? 'Scan the receipt, or type the items in one by one.' : "You're offline — reconnect to add items."}
               </EmptyState>
             )}
             <div className="receipt-total-row">
@@ -432,7 +468,7 @@ export default function BillView() {
             </div>
           </div>
 
-          <AddItemForm nameRef={nameRef} onAdd={addItem} />
+          <AddItemForm nameRef={nameRef} onAdd={addItem} disabled={!isOnline} />
 
           <ScanReceiptButton
             scanning={scanning}
@@ -440,8 +476,9 @@ export default function BillView() {
             onScanned={handleScanned}
             onError={setScanError}
             categories={categories}
+            disabled={!isOnline}
           />
-          <button type="button" className="btn-link sample-link" onClick={trySampleReceipt}>
+          <button type="button" className="btn-link sample-link" disabled={!isOnline} onClick={trySampleReceipt}>
             Try sample items instead (no API key needed)
           </button>
           {scanError && <p className="status-error">{scanError}</p>}

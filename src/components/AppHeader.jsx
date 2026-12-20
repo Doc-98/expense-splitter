@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { APP_VERSION } from '../lib/appVersion'
 import { prefetchSettingsGroups, prefetchBudgets } from '../lib/prefetchSettings'
+import { useOnlineStatus } from '../lib/onlineStatus'
 
 // The account chip used to open a dropdown (this guide, Your stats,
 // Settings, About, Sign out) — now it's a plain link straight into
@@ -10,6 +11,7 @@ import { prefetchSettingsGroups, prefetchBudgets } from '../lib/prefetchSettings
 // See Settings.jsx.
 export default function AppHeader() {
   const { user, displayName } = useAuth()
+  const { isOnline } = useOnlineStatus()
 
   return (
     <div className="app-header">
@@ -27,6 +29,7 @@ export default function AppHeader() {
         to="/settings"
         className="account-chip"
         onClick={() => {
+          if (!isOnline) return
           prefetchSettingsGroups(user.id)
           prefetchBudgets(user.id)
         }}

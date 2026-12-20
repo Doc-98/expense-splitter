@@ -42,6 +42,17 @@
   font-weight: 400;
 }
 
+.offline-banner-wrap {
+  width: 100%;
+  max-width: var(--frame-width, 560px);
+  margin: 0 auto;
+  padding: var(--space-sm) var(--space-md) 0;
+  flex-shrink: 0;
+}
+.offline-banner-wrap > .status-offline {
+  margin-top: 0;
+}
+
 /* ---------- Boot splash ---------- */
 .boot-splash {
   height: 100vh;

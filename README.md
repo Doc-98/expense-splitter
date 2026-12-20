@@ -105,6 +105,7 @@ fixes that came straight out of real use:
 - [Settings page](#settings-page)
 - [Group settings page](#group-settings-page)
 - [Updates section, and the service worker](#updates-section-and-the-service-worker)
+- [Offline mode](#offline-mode)
 - [Add to home screen](#add-to-home-screen)
 - [Currency](#currency)
 - [Categories](#categories)
@@ -770,6 +771,29 @@ space can never be deleted this way (it's recreated automatically the next
 time its owner opens the Personal tab, not something whose lifecycle is
 managed), enforced server-side too, not just by the client never offering
 the button.
+
+## Offline mode
+
+Spesa works as a read-only offline PWA when you lose connectivity or reopen the
+installed app offline:
+
+- **Per-user IndexedDB snapshots** (`src/lib/offlineDb.js`,
+  `src/lib/offlineHydration.js`): last-seen groups, recent bills, visited bill
+  details, payment history, balances, and compact stats payloads are mirrored
+  asynchronously to IndexedDB (`spesa-offline`), keyed by `user.id`. On a cold
+  offline reopen, `AuthProvider` hydrates all registered (and lazy-loaded) LRU
+  caches strictly for the signed-in user before routes paint.
+- **Offline banner & read-only guards** (`src/lib/onlineStatus.js`,
+  `src/components/OfflineBanner.jsx`): `useOnlineStatus()` tracks
+  `navigator.onLine` and `online`/`offline` events; when offline, a calm
+  `.status-offline` banner under the header shows when saved data was **last
+  updated**, adding/editing controls are disabled with clear copy instead of
+  raw `Failed to fetch` errors, and reconnecting refreshes active views.
+- **Privacy on shared devices**: `signOutAndClearCaches()` wipes all in-memory
+  caches, `sessionStorage` mirrors, and IndexedDB offline data before signing
+  out (falling back to `{ scope: 'local' }` when offline so you can always
+  clear your device even without a connection). Offline drafts (adding bills
+  offline and syncing later) stay out of scope for now.
 
 ## Updates section, and the service worker
 

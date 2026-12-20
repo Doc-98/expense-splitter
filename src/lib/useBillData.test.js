@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { useBillData } from './useBillData'
+import { billViewCache } from './billViewCache'
 
 const {
   mockFrom,
@@ -111,6 +112,7 @@ function wrapper({ children }) {
 }
 
 beforeEach(() => {
+  billViewCache.clear()
   groupHandlers = {
     'group-1': () => Promise.resolve({ data: GROUP_1, error: null }),
     'group-2': () => Promise.resolve({ data: GROUP_2, error: null }),

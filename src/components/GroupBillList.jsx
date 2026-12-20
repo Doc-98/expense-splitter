@@ -5,6 +5,7 @@ import { billTotal } from '../lib/billFilters'
 import { useLongPress } from '../lib/useLongPress'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import { useCurrency } from '../context/CurrencyContext'
+import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
 import BillActionsMenu from './BillActionsMenu'
 
 // The group page's bill list: this page of bills under month and day
@@ -31,6 +32,7 @@ export default function GroupBillList({
   onDelete,
   setError,
   refreshBills,
+  disabled = false,
 }) {
   const { format } = useCurrency()
   // Which bill (if any) is mid-rename via the ⋮ menu's own "Rename" —
@@ -66,6 +68,9 @@ export default function GroupBillList({
   // click, and open-then-tap-to-close (swipe's isOpen check) still works
   // exactly as it does on any other swipeable row.
   function bindBillRow(bill) {
+    if (disabled) {
+      return { row: {}, deleteButton: { disabled: true } }
+    }
     const press = bindLongPress(() => onEnterSelectMode(bill.id))
     const swipe = bindSwipe(bill.id, () => onDelete(bill))
     return {
@@ -100,6 +105,10 @@ export default function GroupBillList({
   // this is a full replace-the-row form, not a click-to-edit value in
   // place.
   async function saveBillRename(billId) {
+    if (disabled) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const trimmed = editingBillTitle.trim()
     if (!trimmed) return
     setError(null)
@@ -227,6 +236,7 @@ export default function GroupBillList({
           </div>
           <BillActionsMenu
             billTitle={bill.title}
+            disabled={disabled}
             onRename={() => {
               setEditingBillId(bill.id)
               setEditingBillTitle(bill.title)

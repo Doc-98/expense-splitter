@@ -8,7 +8,7 @@ import { useClickOutside } from '../lib/useClickOutside'
 // to turn selection mode on with this one bill already picked, landing in
 // the exact state a person would be in if they'd hit the list's own
 // "Select" toggle and then ticked this row themselves.
-export default function BillActionsMenu({ billTitle, onRename, onSelect, onShare, onDelete }) {
+export default function BillActionsMenu({ billTitle, onRename, onSelect, onShare, onDelete, disabled = false }) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef(null)
   useClickOutside(wrapRef, () => setOpen(false), open)
@@ -32,16 +32,16 @@ export default function BillActionsMenu({ billTitle, onRename, onSelect, onShare
         <div className="bill-menu-popover">
           {/* Same position as every other row menu's own Rename — first,
               ahead of Select/Share/Delete — see CategoryMenu/GuestMenu. */}
-          <button type="button" className="dropdown-item" onClick={() => run(onRename)}>
+          <button type="button" className="dropdown-item" disabled={disabled} onClick={() => run(onRename)}>
             Rename
           </button>
-          <button type="button" className="dropdown-item" onClick={() => run(onSelect)}>
+          <button type="button" className="dropdown-item" disabled={disabled} onClick={() => run(onSelect)}>
             Select
           </button>
-          <button type="button" className="dropdown-item" onClick={() => run(onShare)}>
+          <button type="button" className="dropdown-item" disabled={disabled} onClick={() => run(onShare)}>
             Share
           </button>
-          <button type="button" className="dropdown-item dropdown-item-warn" onClick={() => run(onDelete)}>
+          <button type="button" className="dropdown-item dropdown-item-warn" disabled={disabled} onClick={() => run(onDelete)}>
             Delete
           </button>
         </div>

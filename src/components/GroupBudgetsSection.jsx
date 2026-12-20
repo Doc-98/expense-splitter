@@ -5,7 +5,9 @@ import { fetchThresholds } from '../lib/thresholds'
 import { fetchCategories } from '../lib/categories'
 import { fetchAccountStats, deviceTimeZone } from '../lib/statsApi'
 import { makeSpendForRangeFromPayload, restrictAccountPayloadToGroup } from '../lib/statsPayload'
-import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
+import { accountStatsPayloadCache, groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
+import { groupCategoriesCache } from '../lib/groupCategoriesCache'
+import { useOnlineStatus } from '../lib/onlineStatus'
 import { categoryColor } from '../lib/categoryPalette'
 import { budgetComparisonRange } from '../lib/budgetPeriod'
 import { budgetRows } from '../lib/budgets'
@@ -36,6 +38,7 @@ function buildBudgets({ payload, thresholds, groupCategories, groupId, budgetPer
 // only when you have budgets at all, so the rest of the page never waits on it.
 export default function GroupBudgetsSection({ groupId, budgetPeriod }) {
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
   const [timeZone] = useState(deviceTimeZone)
   // Everything the rows are computed from. The payload doesn't depend on the
   // budget period, so toggling the period just recomputes below.
@@ -44,10 +47,30 @@ export default function GroupBudgetsSection({ groupId, budgetPeriod }) {
 
   useEffect(() => {
     let cancelled = false
+    const key = statsCacheKey(user.id, timeZone)
+    const cachedAccount = accountStatsPayloadCache.get(key)
+    const cachedGroupCategories =
+      groupStatsPayloadCache.get(statsCacheKey(groupId, timeZone))?.categories ||
+      groupCategoriesCache.get(groupId) ||
+      null
+
+    if (cachedAccount && cachedGroupCategories && (cachedAccount.thresholds || []).length > 0) {
+      setData({
+        payload: cachedAccount.payload,
+        thresholds: cachedAccount.thresholds,
+        groupCategories: cachedGroupCategories,
+      })
+    }
+
+    if (!isOnline) {
+      return () => {
+        cancelled = true
+      }
+    }
+
     async function load() {
       const thresholds = await fetchThresholds(user.id)
       if (thresholds.length === 0) return
-      const key = statsCacheKey(user.id, timeZone)
       const cached = accountStatsPayloadCache.get(key)
       const groupCategoriesPromise = fetchCategories(groupId)
       const statsPromise = fetchAccountStats(supabase, timeZone)
@@ -72,7 +95,7 @@ export default function GroupBudgetsSection({ groupId, budgetPeriod }) {
     return () => {
       cancelled = true
     }
-  }, [groupId, user.id, timeZone])
+  }, [groupId, user.id, timeZone, isOnline])
 
   const budgets = useMemo(() => (data ? buildBudgets({ ...data, groupId, budgetPeriod }) : null), [data, groupId, budgetPeriod])
 

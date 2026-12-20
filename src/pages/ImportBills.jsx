@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { fetchGroupMembers, addGuest } from '../lib/members'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
@@ -23,6 +24,7 @@ export default function ImportBills() {
   const { groupId } = useParams()
   const { user } = useAuth()
   const navigate = useNavigate()
+  const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
 
   const [members, setMembers] = useState(null)
@@ -43,6 +45,10 @@ export default function ImportBills() {
   const [error, setError] = useState(null)
 
   async function handleFile(e) {
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
@@ -520,7 +526,9 @@ export default function ImportBills() {
         <h1>Import from Splitwise</h1>
       </header>
 
-      {!parsed && (
+      {!isOnline && <p className="status-error">{OFFLINE_READ_ONLY_MESSAGE}</p>}
+
+      {isOnline && !parsed && (
         <>
           <p className="muted">
             Export your group from Splitwise as a CSV (Group settings → Export as CSV in Splitwise),

@@ -7,6 +7,8 @@ import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { parseNumber } from '../lib/parseNumber'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
 import { isNotFoundError } from '../lib/notFound'
+import { groupViewCache } from '../lib/groupViewCache'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import AvatarGlyph from '../components/AvatarGlyph'
 import BackButton from '../components/BackButton'
 
@@ -27,9 +29,11 @@ export default function RecordPayment() {
   const { groupId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { isOnline } = useOnlineStatus()
 
-  const [group, setGroup] = useState(null)
-  const [allMembers, setAllMembers] = useState([])
+  const cached = groupViewCache.get(groupId)
+  const [group, setGroup] = useState(cached?.group ?? null)
+  const [allMembers, setAllMembers] = useState(cached?.allMembers ?? [])
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
@@ -68,9 +72,10 @@ export default function RecordPayment() {
   }, [groupId])
 
   useEffect(() => {
+    if (!isOnline) return
     loadGroup()
     loadMembers()
-  }, [loadGroup, loadMembers])
+  }, [isOnline, loadGroup, loadMembers])
 
   // Picking someone on one side who's already picked on the other clears
   // the other side instead of letting the same person sit in both at
@@ -100,6 +105,10 @@ export default function RecordPayment() {
 
   async function submit(e) {
     e.preventDefault()
+    if (!isOnline) {
+      setError(OFFLINE_READ_ONLY_MESSAGE)
+      return
+    }
     const amt = parseNumber(amount)
     if (!from || !to || from === to || !(amt > 0) || submitting) return
     setSubmitting(true)
@@ -119,7 +128,7 @@ export default function RecordPayment() {
     navigate(`/groups/${groupId}`)
   }
 
-  const canSubmit = from && to && from !== to && parseNumber(amount) > 0 && !submitting
+  const canSubmit = isOnline && from && to && from !== to && parseNumber(amount) > 0 && !submitting
 
   return (
     <div className="page">
@@ -129,8 +138,10 @@ export default function RecordPayment() {
       </header>
 
       {error && <p className="status-error">{error}</p>}
+      {!isOnline && <p className="muted">{OFFLINE_READ_ONLY_MESSAGE}</p>}
 
       <form onSubmit={submit} className="stacked-form">
+        <fieldset disabled={!isOnline} style={{ border: 'none', padding: 0, margin: 0, display: 'contents' }}>
         {layout === 'avatars' ? (
           <>
             <span className="detail-row-label">Who paid</span>
@@ -219,6 +230,7 @@ export default function RecordPayment() {
         <button type="submit" className="btn-primary" disabled={!canSubmit}>
           {submitting ? 'Recording…' : 'Record payment'}
         </button>
+        </fieldset>
       </form>
     </div>
   )
