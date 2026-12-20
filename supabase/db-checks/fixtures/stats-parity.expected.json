@@ -2,6 +2,7 @@
   "group_stats:flat:rome": {
     "version": 1,
     "time_zone": "Europe/Rome",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-02-01",
@@ -109,6 +110,7 @@
   "group_stats:flat:la": {
     "version": 1,
     "time_zone": "America/Los_Angeles",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-01-31",
@@ -235,6 +237,7 @@
   "group_stats:flat:utc": {
     "version": 1,
     "time_zone": "UTC",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-01-31",
@@ -361,6 +364,7 @@
   "group_stats:me:rome": {
     "version": 1,
     "time_zone": "Europe/Rome",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-02-01",
@@ -392,6 +396,7 @@
   "group_stats:me:la": {
     "version": 1,
     "time_zone": "America/Los_Angeles",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-02-01",
@@ -423,6 +428,7 @@
   "group_stats:me:utc": {
     "version": 1,
     "time_zone": "UTC",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-02-01",
@@ -454,6 +460,7 @@
   "group_stats:mix:rome": {
     "version": 1,
     "time_zone": "Europe/Rome",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-04-01",
@@ -758,6 +765,7 @@
   "group_stats:mix:la": {
     "version": 1,
     "time_zone": "America/Los_Angeles",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-04-01",
@@ -1062,6 +1070,7 @@
   "group_stats:mix:utc": {
     "version": 1,
     "time_zone": "UTC",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-04-01",
@@ -1366,6 +1375,7 @@
   "group_stats:busy:rome": {
     "version": 1,
     "time_zone": "Europe/Rome",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-05-04",
@@ -1467,6 +1477,7 @@
   "group_stats:busy:la": {
     "version": 1,
     "time_zone": "America/Los_Angeles",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-05-04",
@@ -1568,6 +1579,7 @@
   "group_stats:busy:utc": {
     "version": 1,
     "time_zone": "UTC",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-05-04",
@@ -1669,6 +1681,7 @@
   "group_stats:rounds:rome": {
     "version": 1,
     "time_zone": "Europe/Rome",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-05-01",
@@ -1863,6 +1876,7 @@
   "group_stats:rounds:la": {
     "version": 1,
     "time_zone": "America/Los_Angeles",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-05-01",
@@ -2057,6 +2071,7 @@
   "group_stats:rounds:utc": {
     "version": 1,
     "time_zone": "UTC",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-05-01",
@@ -2251,6 +2266,7 @@
   "group_stats:clock:rome": {
     "version": 1,
     "time_zone": "Europe/Rome",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-01-01",
@@ -2590,6 +2606,7 @@
   "group_stats:clock:la": {
     "version": 1,
     "time_zone": "America/Los_Angeles",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2025-12-31",
@@ -2949,6 +2966,7 @@
   "group_stats:clock:utc": {
     "version": 1,
     "time_zone": "UTC",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2025-12-31",
@@ -3328,6 +3346,7 @@
   "group_stats:return:rome": {
     "version": 1,
     "time_zone": "Europe/Rome",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-06-01",
@@ -3392,6 +3411,7 @@
   "group_stats:return:la": {
     "version": 1,
     "time_zone": "America/Los_Angeles",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-06-01",
@@ -3456,6 +3476,7 @@
   "group_stats:return:utc": {
     "version": 1,
     "time_zone": "UTC",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-06-01",
@@ -3520,6 +3541,7 @@
   "group_stats:old-trip:rome": {
     "version": 1,
     "time_zone": "Europe/Rome",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-02-03",
@@ -3559,6 +3581,7 @@
   "group_stats:old-trip:la": {
     "version": 1,
     "time_zone": "America/Los_Angeles",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-02-03",
@@ -3598,6 +3621,7 @@
   "group_stats:old-trip:utc": {
     "version": 1,
     "time_zone": "UTC",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-02-03",
@@ -3637,21 +3661,25 @@
   "group_stats:gone:rome": {
     "version": 1,
     "time_zone": "Europe/Rome",
+    "currency_code": "EUR",
     "days": []
   },
   "group_stats:gone:la": {
     "version": 1,
     "time_zone": "America/Los_Angeles",
+    "currency_code": "EUR",
     "days": []
   },
   "group_stats:gone:utc": {
     "version": 1,
     "time_zone": "UTC",
+    "currency_code": "EUR",
     "days": []
   },
   "group_stats:elsewhere:rome": {
     "version": 1,
     "time_zone": "Europe/Rome",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-02-01",
@@ -3687,6 +3715,7 @@
   "group_stats:elsewhere:la": {
     "version": 1,
     "time_zone": "America/Los_Angeles",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-02-01",
@@ -3722,6 +3751,7 @@
   "group_stats:elsewhere:utc": {
     "version": 1,
     "time_zone": "UTC",
+    "currency_code": "EUR",
     "days": [
       {
         "day": "2026-02-01",
@@ -3766,6 +3796,7 @@
         "id": "f1000000-0000-4000-8000-000000000004",
         "name": "Busy",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000020",
         "balance": 1125
       },
@@ -3773,6 +3804,7 @@
         "id": "f1000000-0000-4000-8000-000000000006",
         "name": "Clock",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000040",
         "balance": 500
       },
@@ -3780,6 +3812,7 @@
         "id": "f1000000-0000-4000-8000-000000000001",
         "name": "Flat",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000001",
         "balance": -37783
       },
@@ -3787,6 +3820,7 @@
         "id": "f1000000-0000-4000-8000-000000000002",
         "name": "Me",
         "is_personal": true,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000005",
         "balance": 0
       },
@@ -3794,6 +3828,7 @@
         "id": "f1000000-0000-4000-8000-000000000003",
         "name": "Mix",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000010",
         "balance": -717
       },
@@ -3801,6 +3836,7 @@
         "id": "f1000000-0000-4000-8000-000000000005",
         "name": "Rounds",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000030",
         "balance": 105
       }
@@ -4114,6 +4150,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000001",
         "group_id": "f1000000-0000-4000-8000-000000000008",
         "group_name": "Old trip",
+        "currency_code": "EUR",
         "left_at": "2026-02-20T10:00:00+00:00",
         "balance": -1230,
         "balance_settled": false,
@@ -4144,6 +4181,7 @@
         "id": "f1000000-0000-4000-8000-000000000004",
         "name": "Busy",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000020",
         "balance": 1125
       },
@@ -4151,6 +4189,7 @@
         "id": "f1000000-0000-4000-8000-000000000006",
         "name": "Clock",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000040",
         "balance": 500
       },
@@ -4158,6 +4197,7 @@
         "id": "f1000000-0000-4000-8000-000000000001",
         "name": "Flat",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000001",
         "balance": -37783
       },
@@ -4165,6 +4205,7 @@
         "id": "f1000000-0000-4000-8000-000000000002",
         "name": "Me",
         "is_personal": true,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000005",
         "balance": 0
       },
@@ -4172,6 +4213,7 @@
         "id": "f1000000-0000-4000-8000-000000000003",
         "name": "Mix",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000010",
         "balance": -717
       },
@@ -4179,6 +4221,7 @@
         "id": "f1000000-0000-4000-8000-000000000005",
         "name": "Rounds",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000030",
         "balance": 105
       }
@@ -4509,6 +4552,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000001",
         "group_id": "f1000000-0000-4000-8000-000000000008",
         "group_name": "Old trip",
+        "currency_code": "EUR",
         "left_at": "2026-02-20T10:00:00+00:00",
         "balance": -1230,
         "balance_settled": false,
@@ -4539,6 +4583,7 @@
         "id": "f1000000-0000-4000-8000-000000000004",
         "name": "Busy",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000020",
         "balance": 1125
       },
@@ -4546,6 +4591,7 @@
         "id": "f1000000-0000-4000-8000-000000000006",
         "name": "Clock",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000040",
         "balance": 500
       },
@@ -4553,6 +4599,7 @@
         "id": "f1000000-0000-4000-8000-000000000001",
         "name": "Flat",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000001",
         "balance": -37783
       },
@@ -4560,6 +4607,7 @@
         "id": "f1000000-0000-4000-8000-000000000002",
         "name": "Me",
         "is_personal": true,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000005",
         "balance": 0
       },
@@ -4567,6 +4615,7 @@
         "id": "f1000000-0000-4000-8000-000000000003",
         "name": "Mix",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000010",
         "balance": -717
       },
@@ -4574,6 +4623,7 @@
         "id": "f1000000-0000-4000-8000-000000000005",
         "name": "Rounds",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000030",
         "balance": 105
       }
@@ -4913,6 +4963,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000001",
         "group_id": "f1000000-0000-4000-8000-000000000008",
         "group_name": "Old trip",
+        "currency_code": "EUR",
         "left_at": "2026-02-20T10:00:00+00:00",
         "balance": -1230,
         "balance_settled": false,
@@ -4943,6 +4994,7 @@
         "id": "f1000000-0000-4000-8000-000000000004",
         "name": "Busy",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000021",
         "balance": -1125
       },
@@ -4950,6 +5002,7 @@
         "id": "f1000000-0000-4000-8000-000000000006",
         "name": "Clock",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000041",
         "balance": -500
       },
@@ -4957,6 +5010,7 @@
         "id": "f1000000-0000-4000-8000-000000000001",
         "name": "Flat",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000002",
         "balance": 39317
       },
@@ -4964,6 +5018,7 @@
         "id": "f1000000-0000-4000-8000-000000000009",
         "name": "Gone",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000071",
         "balance": 0
       },
@@ -4971,6 +5026,7 @@
         "id": "f1000000-0000-4000-8000-000000000003",
         "name": "Mix",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000011",
         "balance": -317
       },
@@ -4978,6 +5034,7 @@
         "id": "f1000000-0000-4000-8000-000000000008",
         "name": "Old trip",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000061",
         "balance": -833
       },
@@ -4985,6 +5042,7 @@
         "id": "f1000000-0000-4000-8000-000000000007",
         "name": "Return",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000051",
         "balance": -700
       },
@@ -4992,6 +5050,7 @@
         "id": "f1000000-0000-4000-8000-000000000005",
         "name": "Rounds",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000031",
         "balance": 494
       }
@@ -5327,6 +5386,7 @@
         "id": "f1000000-0000-4000-8000-000000000004",
         "name": "Busy",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000021",
         "balance": -1125
       },
@@ -5334,6 +5394,7 @@
         "id": "f1000000-0000-4000-8000-000000000006",
         "name": "Clock",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000041",
         "balance": -500
       },
@@ -5341,6 +5402,7 @@
         "id": "f1000000-0000-4000-8000-000000000001",
         "name": "Flat",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000002",
         "balance": 39317
       },
@@ -5348,6 +5410,7 @@
         "id": "f1000000-0000-4000-8000-000000000009",
         "name": "Gone",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000071",
         "balance": 0
       },
@@ -5355,6 +5418,7 @@
         "id": "f1000000-0000-4000-8000-000000000003",
         "name": "Mix",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000011",
         "balance": -317
       },
@@ -5362,6 +5426,7 @@
         "id": "f1000000-0000-4000-8000-000000000008",
         "name": "Old trip",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000061",
         "balance": -833
       },
@@ -5369,6 +5434,7 @@
         "id": "f1000000-0000-4000-8000-000000000007",
         "name": "Return",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000051",
         "balance": -700
       },
@@ -5376,6 +5442,7 @@
         "id": "f1000000-0000-4000-8000-000000000005",
         "name": "Rounds",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000031",
         "balance": 494
       }
@@ -5728,6 +5795,7 @@
         "id": "f1000000-0000-4000-8000-000000000004",
         "name": "Busy",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000021",
         "balance": -1125
       },
@@ -5735,6 +5803,7 @@
         "id": "f1000000-0000-4000-8000-000000000006",
         "name": "Clock",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000041",
         "balance": -500
       },
@@ -5742,6 +5811,7 @@
         "id": "f1000000-0000-4000-8000-000000000001",
         "name": "Flat",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000002",
         "balance": 39317
       },
@@ -5749,6 +5819,7 @@
         "id": "f1000000-0000-4000-8000-000000000009",
         "name": "Gone",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000071",
         "balance": 0
       },
@@ -5756,6 +5827,7 @@
         "id": "f1000000-0000-4000-8000-000000000003",
         "name": "Mix",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000011",
         "balance": -317
       },
@@ -5763,6 +5835,7 @@
         "id": "f1000000-0000-4000-8000-000000000008",
         "name": "Old trip",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000061",
         "balance": -833
       },
@@ -5770,6 +5843,7 @@
         "id": "f1000000-0000-4000-8000-000000000007",
         "name": "Return",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000051",
         "balance": -700
       },
@@ -5777,6 +5851,7 @@
         "id": "f1000000-0000-4000-8000-000000000005",
         "name": "Rounds",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000031",
         "balance": 494
       }
@@ -6141,6 +6216,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000005",
         "group_id": "f1000000-0000-4000-8000-000000000001",
         "group_name": "Flat",
+        "currency_code": "EUR",
         "left_at": "2026-02-12T10:00:00+00:00",
         "balance": 750,
         "balance_settled": true,
@@ -6166,6 +6242,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000005",
         "group_id": "f1000000-0000-4000-8000-000000000001",
         "group_name": "Flat",
+        "currency_code": "EUR",
         "left_at": "2026-02-12T10:00:00+00:00",
         "balance": 750,
         "balance_settled": true,
@@ -6191,6 +6268,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000005",
         "group_id": "f1000000-0000-4000-8000-000000000001",
         "group_name": "Flat",
+        "currency_code": "EUR",
         "left_at": "2026-02-12T10:00:00+00:00",
         "balance": 750,
         "balance_settled": true,
@@ -6213,6 +6291,7 @@
         "id": "f1000000-0000-4000-8000-000000000007",
         "name": "Return",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000050",
         "balance": 700
       },
@@ -6220,6 +6299,7 @@
         "id": "f1000000-0000-4000-8000-000000000005",
         "name": "Rounds",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000032",
         "balance": -599
       }
@@ -6298,6 +6378,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000003",
         "group_id": "f1000000-0000-4000-8000-000000000008",
         "group_name": "Old trip",
+        "currency_code": "EUR",
         "left_at": "2026-02-25T10:00:00+00:00",
         "balance": 345,
         "balance_settled": false,
@@ -6325,6 +6406,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000002",
         "group_id": "f1000000-0000-4000-8000-000000000009",
         "group_name": "Gone",
+        "currency_code": "EUR",
         "left_at": "2026-03-10T10:00:00+00:00",
         "balance": 0,
         "balance_settled": true,
@@ -6349,6 +6431,7 @@
         "id": "f1000000-0000-4000-8000-000000000007",
         "name": "Return",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000050",
         "balance": 700
       },
@@ -6356,6 +6439,7 @@
         "id": "f1000000-0000-4000-8000-000000000005",
         "name": "Rounds",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000032",
         "balance": -599
       }
@@ -6434,6 +6518,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000003",
         "group_id": "f1000000-0000-4000-8000-000000000008",
         "group_name": "Old trip",
+        "currency_code": "EUR",
         "left_at": "2026-02-25T10:00:00+00:00",
         "balance": 345,
         "balance_settled": false,
@@ -6461,6 +6546,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000002",
         "group_id": "f1000000-0000-4000-8000-000000000009",
         "group_name": "Gone",
+        "currency_code": "EUR",
         "left_at": "2026-03-10T10:00:00+00:00",
         "balance": 0,
         "balance_settled": true,
@@ -6485,6 +6571,7 @@
         "id": "f1000000-0000-4000-8000-000000000007",
         "name": "Return",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000050",
         "balance": 700
       },
@@ -6492,6 +6579,7 @@
         "id": "f1000000-0000-4000-8000-000000000005",
         "name": "Rounds",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000032",
         "balance": -599
       }
@@ -6570,6 +6658,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000003",
         "group_id": "f1000000-0000-4000-8000-000000000008",
         "group_name": "Old trip",
+        "currency_code": "EUR",
         "left_at": "2026-02-25T10:00:00+00:00",
         "balance": 345,
         "balance_settled": false,
@@ -6597,6 +6686,7 @@
         "snapshot_id": "f6000000-0000-4000-8000-000000000002",
         "group_id": "f1000000-0000-4000-8000-000000000009",
         "group_name": "Gone",
+        "currency_code": "EUR",
         "left_at": "2026-03-10T10:00:00+00:00",
         "balance": 0,
         "balance_settled": true,
@@ -6621,6 +6711,7 @@
         "id": "f1000000-0000-4000-8000-000000000010",
         "name": "Elsewhere",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000080",
         "balance": 2000
       }
@@ -6653,6 +6744,7 @@
         "id": "f1000000-0000-4000-8000-000000000010",
         "name": "Elsewhere",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000080",
         "balance": 2000
       }
@@ -6685,6 +6777,7 @@
         "id": "f1000000-0000-4000-8000-000000000010",
         "name": "Elsewhere",
         "is_personal": false,
+        "currency_code": "EUR",
         "member_id": "f2000000-0000-4000-8000-000000000080",
         "balance": 2000
       }

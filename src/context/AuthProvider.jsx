@@ -6,6 +6,7 @@ import { clearCachedPersonalGroupId } from '../lib/personalGroupCache'
 import { clearAllOfflineData, readOfflineSession, saveOfflineSession } from '../lib/offlineDb'
 import { hydrateOfflineCachesForUser, persistOfflineDisplayName } from '../lib/offlineHydration'
 import { isNavigatorOnline, isNetworkAuthError } from '../lib/onlineStatus'
+import { syncUserTimeZone } from '../lib/timeZone'
 
 export function AuthProvider({ children }) {
   // undefined = still checking, null = signed out, object = signed in
@@ -151,6 +152,14 @@ export function AuthProvider({ children }) {
       const nextName = data?.display_name || user.email?.split('@')[0] || 'Account'
       setDisplayNameState(nextName)
       persistOfflineDisplayName(user.id, nextName)
+      try {
+        const tzResult = await supabase.rpc('get_my_time_zone')
+        if (!cancelled && !tzResult?.error && !tzResult?.data) {
+          syncUserTimeZone(supabase, user.id, null)
+        }
+      } catch {
+        // Best-effort time-zone sync; never blocks profile load.
+      }
     }
     loadProfile()
     return () => {

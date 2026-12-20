@@ -6,6 +6,7 @@
 // every phone and desktop, at the cost of going through that dialog
 // instead of a single-tap file download.
 import { useCurrency } from '../context/CurrencyContext'
+import { formatMoney } from '../lib/currency'
 import PrintPortal from './PrintPortal'
 import { summarizeCategories } from '../lib/itemGroups'
 
@@ -229,30 +230,72 @@ export function PrintableGroupStatsRecap({ recap }) {
 }
 
 // `recap` is the same shape formatAccountStatsRecap() takes.
-export function PrintableAccountStatsRecap({ recap }) {
-  const { format } = useCurrency()
+export function PrintableAccountStatsRecap({ recap, format: formatProp }) {
+  const { format: contextFormat } = useCurrency()
+  const format = formatProp || contextFormat
   if (!recap) return null
-  const { periodLabel, paid, consumed, overallBalance, categoryRows, byGroupRows, monthlyRows } = recap
+  const {
+    periodLabel,
+    isMultiCurrency = false,
+    activeCurrency = null,
+    paid,
+    consumed,
+    overallBalance,
+    totalsByCurrency = [],
+    balancesByCurrency = {},
+    categoryRows,
+    byGroupRows,
+    monthlyRows,
+  } = recap
+
+  const currencyHeadingSuffix = isMultiCurrency && activeCurrency ? ` (${activeCurrency})` : ''
 
   return (
     <PrintPortal>
       <div className="print-only">
         <h1>Your stats</h1>
         <p className="print-subtitle">{periodLabel}</p>
-        <p>
-          You fronted <span className="mono">{format(paid)}</span>, your share{' '}
-          <span className="mono">{format(consumed)}</span>
-        </p>
-        <p>
-          Overall balance (now):{' '}
-          <span className="mono">
-            {overallBalance >= 0 ? '+' : ''}
-            {format(overallBalance)}
-          </span>
-        </p>
+        {isMultiCurrency && totalsByCurrency.length > 0 ? (
+          <>
+            <p>
+              You fronted:{' '}
+              <span className="mono">
+                {totalsByCurrency.map((r) => `${formatMoney(r.paid, r.currencyCode)} ${r.currencyCode}`).join(', ')}
+              </span>
+            </p>
+            <p>
+              Your share:{' '}
+              <span className="mono">
+                {totalsByCurrency.map((r) => `${formatMoney(r.consumed, r.currencyCode)} ${r.currencyCode}`).join(', ')}
+              </span>
+            </p>
+            <p>
+              Overall balance (now):{' '}
+              <span className="mono">
+                {Object.entries(balancesByCurrency)
+                  .map(([code, bal]) => `${bal >= 0 ? '+' : ''}${formatMoney(bal, code)} ${code}`)
+                  .join(', ')}
+              </span>
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              You fronted <span className="mono">{format(paid)}</span>, your share{' '}
+              <span className="mono">{format(consumed)}</span>
+            </p>
+            <p>
+              Overall balance (now):{' '}
+              <span className="mono">
+                {overallBalance >= 0 ? '+' : ''}
+                {format(overallBalance)}
+              </span>
+            </p>
+          </>
+        )}
 
         <PrintStatsSection
-          title="By category"
+          title={`By category${currencyHeadingSuffix}`}
           rows={categoryRows}
           renderRow={(c) => (
             <tr key={c.id || c.key}>
@@ -264,16 +307,24 @@ export function PrintableAccountStatsRecap({ recap }) {
         <PrintStatsSection
           title="By group"
           rows={byGroupRows}
-          renderRow={(g) => (
-            <tr key={g.id}>
-              <td>{g.name}</td>
-              <td className="mono">fronted {format(g.fronted)}</td>
-              <td className="mono">share {format(g.share)}</td>
-            </tr>
-          )}
+          renderRow={(g) => {
+            const fmt = g.currencyCode
+              ? (amt) =>
+                  isMultiCurrency
+                    ? `${formatMoney(amt, g.currencyCode)} ${g.currencyCode}`
+                    : formatMoney(amt, g.currencyCode)
+              : format
+            return (
+              <tr key={g.id}>
+                <td>{g.name}</td>
+                <td className="mono">fronted {fmt(g.fronted)}</td>
+                <td className="mono">share {fmt(g.share)}</td>
+              </tr>
+            )
+          }}
         />
         <PrintStatsSection
-          title="By month (fronted)"
+          title={`By month (fronted${isMultiCurrency && activeCurrency ? `, ${activeCurrency}` : ''})`}
           rows={monthlyRows}
           renderRow={(m) => (
             <tr key={m.key}>

@@ -449,3 +449,52 @@ describe('db hardening batch 2 migration & schema.sql', () => {
     })
   }
 })
+
+describe('multi-currency and user time zones migration & schema.sql', () => {
+  const migPath = path.join(ROOT, 'supabase', 'migrations', '20261220190000_multi_currency_and_timezones.sql')
+  const migrationCode = stripSqlComments(fs.readFileSync(migPath, 'utf8'))
+  const schemaCode = stripSqlComments(fs.readFileSync(SCHEMA_PATH, 'utf8'))
+
+  it('migration is strictly additive and contains no DROP statements', () => {
+    expect(migrationCode.trim().length).toBeGreaterThan(0)
+    expect(migrationCode).not.toMatch(/\bdrop\s+(?:table|index|trigger|function|policy|column|view|schema|constraint)\b/i)
+  })
+
+  for (const [label, sql] of [
+    ['migration', migrationCode],
+    ['schema.sql', schemaCode],
+  ]) {
+    describe(`${label}: currency_code, time_zone & RPC guards`, () => {
+      it('adds ISO 4217 currency_code checks on groups and departure_snapshots plus profiles.time_zone validation', () => {
+        expect(sql).toMatch(/\bgroups_currency_code_iso\b/i)
+        expect(sql).toMatch(/\bdeparture_snapshots_currency_code_iso\b/i)
+        expect(sql).toMatch(/\bvalidate_profile_time_zone\b/i)
+        expect(sql).toMatch(/\bpg_timezone_names\b/i)
+      })
+
+      it('gates set_group_currency to group admin using IS DISTINCT FROM and locks down RPC grants', () => {
+        const setCurBody = extractFunctionBody(sql, 'set_group_currency')
+        expect(setCurBody).not.toBeNull()
+        expect(setCurBody).toMatch(/caller_participant_id\s+is\s+distinct\s+from\s+current_admin_id/i)
+        expect(setCurBody).not.toMatch(/caller_participant_id\s*<>\s*current_admin_id/i)
+
+        for (const fn of [
+          'set_group_currency',
+          'get_or_create_personal_group_with_currency',
+          'set_profile_time_zone',
+          'get_my_time_zone',
+        ]) {
+          const body = extractFunctionBody(sql, fn)
+          expect(body, `${fn} missing in ${label}`).not.toBeNull()
+          expect(body, `${fn} missing null auth.uid() guard`).toMatch(/if\s+\w+\s+is\s+null\s+then\s+raise\s+exception/i)
+          expect(sql, `${fn} missing revoke from public, anon`).toMatch(
+            new RegExp(`revoke\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s+from\\s+public\\s*,\\s*anon\\s*;`, 'i')
+          )
+          expect(sql, `${fn} missing grant to authenticated`).toMatch(
+            new RegExp(`grant\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s+to\\s+authenticated\\s*;`, 'i')
+          )
+        }
+      })
+    })
+  }
+})

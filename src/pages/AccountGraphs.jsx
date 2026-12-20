@@ -4,7 +4,13 @@ import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { categoryColor } from '../lib/categoryPalette'
 import { fetchAccountStats, deviceTimeZone } from '../lib/statsApi'
-import { accountStatsForRange, dailyMapFromAccountPayload } from '../lib/statsPayload'
+import {
+  accountCurrencies,
+  accountStatsForRange,
+  dailyMapFromAccountPayload,
+  filterAccountPayloadByCurrency,
+} from '../lib/statsPayload'
+import { formatMoney } from '../lib/currency'
 import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
@@ -30,7 +36,7 @@ function rangeForTab(tab, offset) {
 export default function AccountGraphs() {
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
-  const { format } = useCurrency()
+  const { code: defaultCurrency, format } = useCurrency()
   // The payload's day buckets are cut in this zone (get_account_stats).
   const [timeZone] = useState(deviceTimeZone)
 
@@ -41,6 +47,7 @@ export default function AccountGraphs() {
   const [payload, setPayload] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [selectedCurrency, setSelectedCurrency] = useState(null)
 
   const [tab, setTab] = useState('year')
   const [offset, setOffset] = useState(0)
@@ -85,12 +92,29 @@ export default function AccountGraphs() {
     load()
   }, [user.id, timeZone, isOnline, load])
 
+  const currencies = useMemo(() => accountCurrencies(payload), [payload])
+  const isMultiCurrency = currencies.length > 1
+  const activeCurrency =
+    selectedCurrency && currencies.includes(selectedCurrency)
+      ? selectedCurrency
+      : currencies.includes(defaultCurrency)
+        ? defaultCurrency
+        : currencies[0] || defaultCurrency
+
+  const scopedPayload = useMemo(
+    () => (isMultiCurrency ? filterAccountPayloadByCurrency(payload, activeCurrency) : payload),
+    [payload, isMultiCurrency, activeCurrency]
+  )
+  const formatActive = useCallback(
+    (amount) => (currencies.length > 0 ? formatMoney(amount, activeCurrency) : format(amount)),
+    [currencies.length, activeCurrency, format]
+  )
+
   // Independent of tab/offset, same reasoning as GroupGraphs.jsx's own
   // `daily` — my own share per day across every live group plus every
-  // departed group, windowed afterward by buildSeries() itself. A person's
-  // total personal spend shouldn't quietly drop a group just because they
-  // left it.
-  const daily = useMemo(() => dailyMapFromAccountPayload(payload), [payload])
+  // departed group (scoped to activeCurrency when multi-currency so EUR and
+  // JPY are never summed together).
+  const daily = useMemo(() => dailyMapFromAccountPayload(scopedPayload), [scopedPayload])
 
   // Live groups' categories (and any only departed groups had), by key, with
   // the display name and colour the payload resolves. "Uncategorized" has no
@@ -113,8 +137,8 @@ export default function AccountGraphs() {
   const periodTotal = points.reduce((sum, p) => sum + p.amount, 0)
 
   // Per-category totals for the pie chart — the days in the selected range,
-  // summed per key (departed groups included).
-  const pieSlices = Object.entries(accountStatsForRange(payload, range).categories).map(([key, { name, amount }]) => ({
+  // summed per key (departed groups included, scoped by currency).
+  const pieSlices = Object.entries(accountStatsForRange(scopedPayload, range).categories).map(([key, { name, amount }]) => ({
     key,
     name,
     color: categoryColor(categoryByKey.get(key)?.color),
@@ -138,6 +162,22 @@ export default function AccountGraphs() {
       ) : (
         <>
           <GraphsPeriodSelector tab={tab} setTab={setTab} offset={offset} setOffset={setOffset} label={range.label} />
+          {isMultiCurrency && (
+            <div className="tab-row" role="tablist" aria-label="Currency">
+              {currencies.map((cur) => (
+                <button
+                  key={cur}
+                  type="button"
+                  role="tab"
+                  aria-selected={cur === activeCurrency}
+                  className={`tab ${cur === activeCurrency ? 'active' : ''}`}
+                  onClick={() => setSelectedCurrency(cur)}
+                >
+                  {cur}
+                </button>
+              ))}
+            </div>
+          )}
           {mergedCategories.length > 0 && (
             <label className="graphs-category-filter">
               Category
@@ -153,16 +193,16 @@ export default function AccountGraphs() {
           )}
 
           <p className="graphs-period-total">
-            <strong className="mono">{format(periodTotal)}</strong>{' '}
+            <strong className="mono">{formatActive(periodTotal)}</strong>{' '}
             <span className="muted">{selectedCategory?.name || 'total'} spent this period</span>
           </p>
 
-          <LineChart points={points} format={format} color={lineColor} />
+          <LineChart points={points} format={formatActive} color={lineColor} />
 
           <h2 className="settings-section-title">By category</h2>
           <PieChart
             slices={pieSlices}
-            format={format}
+            format={formatActive}
             selectedKey={categoryFilter}
             onSelectCategory={(key) => setCategoryFilter(key)}
           />

@@ -6,8 +6,9 @@ import { useCurrency } from '../context/CurrencyContext'
 // amounts the "money out" red. `rows` come from budgetRows() (lib/budgets.js)
 // with a `color` added; `hereByKey`, on a group's page, adds how much of
 // each was spent in that group, when that's not all of it.
-export default function BudgetBars({ rows, hereByKey }) {
-  const { format } = useCurrency()
+export default function BudgetBars({ rows, hereByKey, format: formatProp }) {
+  const { format: contextFormat } = useCurrency()
+  const format = formatProp || contextFormat
   return (
     <div className="stats-bars">
       {rows.map((t) => {

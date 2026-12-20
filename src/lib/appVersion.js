@@ -16,6 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Shared group budgets: group admins can now turn on group-wide category budgets in Group settings → Budgets (off by default)',
-  'When shared group budgets are enabled, every member sees the group\'s total spending progress and 6-period track record on Group Stats, separate from personal budgets',
+  'Each group now has its own currency (set in Group Settings by the admin), with Your Stats and Graphs keeping totals separate per currency',
+  'Subscriptions now follow your account time zone (auto-detected on sign-in and editable in Settings → Profile) instead of Europe/Rome',
 ]

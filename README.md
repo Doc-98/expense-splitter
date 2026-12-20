@@ -430,6 +430,10 @@ drop function if exists public.delete_guest_permanently cascade;
 drop function if exists public.claim_guest_profile cascade;
 drop function if exists public.get_claim_preview cascade;
 drop function if exists public.join_group_by_code cascade;
+drop function if exists public.set_group_currency cascade;
+drop function if exists public.get_or_create_personal_group_with_currency cascade;
+drop function if exists public.get_my_time_zone cascade;
+drop function if exists public.set_profile_time_zone cascade;
 drop function if exists public.create_group cascade;
 drop function if exists public.get_or_create_personal_group cascade;
 
@@ -875,12 +879,17 @@ yet.
 
 ## Currency
 
-A currency picker in Settings — a curated set of major currencies (EUR, USD,
-GBP, CHF, JPY, CAD, AUD), not the full ISO list. Purely a *display*
-preference (which symbol to show) — every amount stored is a plain number
-with nothing attached, so this is not real multi-currency conversion.
-Stored per device; two people in the same group can see different symbols
-for the same underlying numbers.
+Each group stores its own ISO 4217 `currency_code` (defaulting to `EUR`, or
+the creator's default currency from Settings → Profile when creating a new
+group or Personal space). Inside any group route (`/groups/:groupId/**`),
+`GroupCurrencyRoute` overrides `CurrencyContext` with that group's currency so
+every bill, balance, and group stats screen uses the group's symbol. The group
+admin can change a group's currency in Group Settings → **General** via the
+`set_group_currency()` RPC (changing the symbol only, with no FX conversion).
+Whenever cross-group views meet (`Your Stats`, `Account Graphs`, and personal
+`Budgets`), accounts with groups in more than one currency show separate
+totals per currency and currency tabs — never summing across currencies.
+Departed groups snapshot their `currency_code` on `departure_snapshots`.
 
 ## Categories
 
@@ -1099,8 +1108,11 @@ missed occurrence in order if one was somehow skipped, not just the most
 recent, with the same "the 31st lands on Feb 28, then back on Mar 31" rule
 (`recurring_next_due()`). It runs in one transaction and locks each
 subscription while it works, so two runs at once can never create the same
-bill twice. "Today" is the date in Europe/Rome, and each bill is dated
-midnight there. Opening a group also calls `process_due_recurring_bills()`
+bill twice. "Today" is evaluated in the subscription creator's stored
+`profiles.time_zone` (auto-detected on sign-in and editable in Settings →
+Profile, falling back to `Europe/Rome` if unset), and each bill is dated
+midnight in that zone; changing time zones never creates duplicate occurrences.
+Opening a group also calls `process_due_recurring_bills()`
 for that group (members only), so a bill due since the last hourly run
 shows up straight away. Deleting a template asks whether to keep or delete
 the bills it's already generated.

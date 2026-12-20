@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient'
 import { clearCachedPersonalGroupId } from './personalGroupCache'
+import { clearGroupCurrencyCache } from './groupCurrencyCache'
 import { clearAllLruCaches } from './lruCache'
 import { clearAllOfflineData } from './offlineDb'
 import { isNavigatorOnline, isNetworkAuthError } from './onlineStatus'
@@ -19,6 +20,7 @@ import { isNavigatorOnline, isNetworkAuthError } from './onlineStatus'
 // session and offline data without needing a network round-trip.
 export async function signOutAndClearCaches() {
   clearCachedPersonalGroupId()
+  clearGroupCurrencyCache()
   clearAllLruCaches()
   await clearAllOfflineData()
 

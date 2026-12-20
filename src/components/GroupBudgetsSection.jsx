@@ -4,7 +4,13 @@ import { useAuth } from '../context/AuthContext'
 import { fetchThresholds } from '../lib/thresholds'
 import { fetchCategories } from '../lib/categories'
 import { fetchAccountStats, deviceTimeZone } from '../lib/statsApi'
-import { makeSpendForRangeFromPayload, restrictAccountPayloadToGroup } from '../lib/statsPayload'
+import { DEFAULT_CURRENCY, formatMoney } from '../lib/currency'
+import {
+  accountCurrencies,
+  filterAccountPayloadByCurrency,
+  makeSpendForRangeFromPayload,
+  restrictAccountPayloadToGroup,
+} from '../lib/statsPayload'
 import { accountStatsPayloadCache, groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { groupCategoriesCache } from '../lib/groupCategoriesCache'
 import { useOnlineStatus } from '../lib/onlineStatus'
@@ -15,19 +21,28 @@ import { loadErrorMessage } from '../lib/loadErrorMessage'
 import BudgetBars from './BudgetBars'
 
 // Rows and "here" amounts from the get_account_stats payload, the very one
-// Your Stats uses: everywhere = every live group plus any left; here = just
-// this group's own days.
+// Your Stats uses: everywhere = every live group plus any left in the SAME
+// currency as this group (so JPY spend never adds into an EUR budget cap);
+// here = just this group's own days.
 function buildBudgets({ payload, thresholds, groupCategories, groupId, budgetPeriod }) {
-  if (!(payload?.groups || []).some((g) => g.id === groupId)) return null
+  const thisGroup = (payload?.groups || []).find((g) => g.id === groupId)
+  if (!thisGroup) return null
+  const groupCurrency = thisGroup.currency_code || DEFAULT_CURRENCY
+  const scopedPayload = filterAccountPayloadByCurrency(payload, groupCurrency)
   const range = budgetComparisonRange(budgetPeriod)
-  const everywhere = makeSpendForRangeFromPayload(payload)(range)
-  const here = makeSpendForRangeFromPayload(restrictAccountPayloadToGroup(payload, groupId))(range)
+  const everywhere = makeSpendForRangeFromPayload(scopedPayload)(range)
+  const here = makeSpendForRangeFromPayload(restrictAccountPayloadToGroup(scopedPayload, groupId))(range)
   const thisGroupsCategories = new Set(groupCategories.map((c) => c.name.trim().toLowerCase()))
   const colorByKey = new Map((payload.categories || []).map((c) => [c.key, c.color]))
   const rows = budgetRows(thresholds, everywhere, budgetPeriod)
     .filter((row) => thisGroupsCategories.has(row.key))
     .map((row) => ({ ...row, color: categoryColor(colorByKey.get(row.key)) }))
-  return { rows, hereByKey: Object.fromEntries(rows.map((row) => [row.key, here[row.key]?.amount || 0])) }
+  return {
+    groupCurrency,
+    isMultiCurrency: accountCurrencies(payload).length > 1,
+    rows,
+    hereByKey: Object.fromEntries(rows.map((row) => [row.key, here[row.key]?.amount || 0])),
+  }
 }
 
 // "Your budgets" on a group's stats page: your personal budgets for the
@@ -106,11 +121,16 @@ export default function GroupBudgetsSection({ groupId, budgetPeriod }) {
   return (
     <section className="stats-section">
       <h2 className="settings-section-title">Your budgets</h2>
-      <BudgetBars rows={budgets.rows} hereByKey={budgets.hereByKey} />
+      <BudgetBars
+        rows={budgets.rows}
+        hereByKey={budgets.hereByKey}
+        format={(amount) => formatMoney(amount, budgets.groupCurrency)}
+      />
       <p className="muted stats-note">
         Your own share {budgetPeriod === 'week' ? 'this week (Monday–Sunday)' : 'this month'}, across all your
-        groups, for the categories this group has. The full history is on <strong>Your Stats</strong>; budgets
-        are set in <strong>Settings → Budgets</strong>.
+        groups{budgets.isMultiCurrency ? ` in ${budgets.groupCurrency}` : ''}, for the categories this group has.
+        The full history is on <strong>Your Stats</strong>; budgets are set in{' '}
+        <strong>Settings → Budgets</strong>.
       </p>
     </section>
   )

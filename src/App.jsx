@@ -10,6 +10,7 @@ import BootSplash from './components/BootSplash'
 import InstallPrompt from './components/InstallPrompt'
 import PwaUpdater from './components/PwaUpdater'
 import ErrorBoundary from './components/ErrorBoundary'
+import GroupCurrencyRoute from './components/GroupCurrencyRoute'
 import { PageSkeleton } from './components/Skeleton'
 import { savePendingRedirect, takePendingRedirect } from './lib/pendingRedirect'
 // The core of the app — signing in, the groups list, a group and its bills
@@ -136,23 +137,26 @@ function Shell() {
           <Route path="/scan-settings" element={<RequireAuth><ScanSettings /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
           <Route path="/" element={<RequireAuth><Groups /></RequireAuth>} />
-          {/* The group page and a bill share one layout route, so on a wide
-              screen the bill opens beside the list instead of replacing it
-              (see GroupSplit.jsx). The group's own path renders nothing into
-              the outlet; the bill's renders the bill. */}
-          <Route element={<RequireAuth><GroupSplit /></RequireAuth>}>
-            <Route path="/groups/:groupId" element={null} />
-            <Route path="/groups/:groupId/bills/:billId" element={<BillView />} />
+          {/* Every group route shares GroupCurrencyRoute so all money figures
+              inside the group format in that group's stored currency_code. */}
+          <Route path="/groups/:groupId" element={<GroupCurrencyRoute />}>
+            {/* The group page and a bill share one layout route, so on a wide
+                screen the bill opens beside the list instead of replacing it
+                (see GroupSplit.jsx). */}
+            <Route element={<RequireAuth><GroupSplit /></RequireAuth>}>
+              <Route index element={null} />
+              <Route path="bills/:billId" element={<BillView />} />
+            </Route>
+            <Route path="settle-up" element={<RequireAuth><SettleUp /></RequireAuth>} />
+            <Route path="history" element={<RequireAuth><History /></RequireAuth>} />
+            <Route path="record-payment" element={<RequireAuth><RecordPayment /></RequireAuth>} />
+            <Route path="settings" element={<RequireAuth><GroupSettings /></RequireAuth>} />
+            <Route path="stats" element={<RequireAuth><GroupStats /></RequireAuth>} />
+            <Route path="stats/graphs" element={<RequireAuth><GroupGraphs /></RequireAuth>} />
+            <Route path="import" element={<RequireAuth><ImportBills /></RequireAuth>} />
+            <Route path="import-bank-statement" element={<RequireAuth><ImportBankStatement /></RequireAuth>} />
+            <Route path="categorize" element={<RequireAuth><CategorizeBills /></RequireAuth>} />
           </Route>
-          <Route path="/groups/:groupId/settle-up" element={<RequireAuth><SettleUp /></RequireAuth>} />
-          <Route path="/groups/:groupId/history" element={<RequireAuth><History /></RequireAuth>} />
-          <Route path="/groups/:groupId/record-payment" element={<RequireAuth><RecordPayment /></RequireAuth>} />
-          <Route path="/groups/:groupId/settings" element={<RequireAuth><GroupSettings /></RequireAuth>} />
-          <Route path="/groups/:groupId/stats" element={<RequireAuth><GroupStats /></RequireAuth>} />
-          <Route path="/groups/:groupId/stats/graphs" element={<RequireAuth><GroupGraphs /></RequireAuth>} />
-          <Route path="/groups/:groupId/import" element={<RequireAuth><ImportBills /></RequireAuth>} />
-          <Route path="/groups/:groupId/import-bank-statement" element={<RequireAuth><ImportBankStatement /></RequireAuth>} />
-          <Route path="/groups/:groupId/categorize" element={<RequireAuth><CategorizeBills /></RequireAuth>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </ErrorBoundary>

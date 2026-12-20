@@ -7,6 +7,7 @@
 // they can't use the useCurrency() hook directly; the caller (which *is*
 // a component) passes its own formatter straight through.
 import { summarizeCategories } from './itemGroups'
+import { formatMoney as formatCurrencyAmount } from './currency'
 
 // "By category" subtotals, or nothing (see summarizeCategories).
 function categoryTotalLines(groups, formatMoney) {
@@ -161,26 +162,62 @@ export function formatGroupStatsRecap(
 }
 
 export function formatAccountStatsRecap(
-  { periodLabel, paid, consumed, overallBalance, categoryRows, byGroupRows, monthlyRows },
+  {
+    periodLabel,
+    isMultiCurrency = false,
+    activeCurrency = null,
+    paid,
+    consumed,
+    overallBalance,
+    totalsByCurrency = [],
+    balancesByCurrency = {},
+    categoryRows,
+    byGroupRows,
+    monthlyRows,
+  },
   formatMoney
 ) {
   const lines = ['*Your stats*', `_${periodLabel}_`, '']
-  lines.push(`You fronted: ${formatMoney(paid)}`)
-  lines.push(`Your share: ${formatMoney(consumed)}`)
-  lines.push(`Overall balance (now): ${overallBalance >= 0 ? '+' : ''}${formatMoney(overallBalance)}`)
+  if (isMultiCurrency && totalsByCurrency.length > 0) {
+    lines.push(
+      `You fronted: ${totalsByCurrency.map((r) => `${formatCurrencyAmount(r.paid, r.currencyCode)} ${r.currencyCode}`).join(', ')}`
+    )
+    lines.push(
+      `Your share: ${totalsByCurrency.map((r) => `${formatCurrencyAmount(r.consumed, r.currencyCode)} ${r.currencyCode}`).join(', ')}`
+    )
+    lines.push(
+      `Overall balance (now): ${Object.entries(balancesByCurrency)
+        .map(([code, bal]) => `${bal >= 0 ? '+' : ''}${formatCurrencyAmount(bal, code)} ${code}`)
+        .join(', ')}`
+    )
+  } else {
+    lines.push(`You fronted: ${formatMoney(paid)}`)
+    lines.push(`Your share: ${formatMoney(consumed)}`)
+    lines.push(`Overall balance (now): ${overallBalance >= 0 ? '+' : ''}${formatMoney(overallBalance)}`)
+  }
+
+  const currencyHeadingSuffix = isMultiCurrency && activeCurrency ? ` (${activeCurrency})` : ''
 
   if (categoryRows.length > 0) {
-    lines.push('', '*By category*')
+    lines.push('', `*By category${currencyHeadingSuffix}*`)
     for (const c of categoryRows) lines.push(`${c.name} — ${formatMoney(c.amount)}`)
   }
 
   if (byGroupRows.length > 0) {
     lines.push('', '*By group*')
-    for (const g of byGroupRows) lines.push(`${g.name} — fronted ${formatMoney(g.fronted)}, share ${formatMoney(g.share)}`)
+    for (const g of byGroupRows) {
+      const fmt = g.currencyCode
+        ? (amt) =>
+            isMultiCurrency
+              ? `${formatCurrencyAmount(amt, g.currencyCode)} ${g.currencyCode}`
+              : formatCurrencyAmount(amt, g.currencyCode)
+        : formatMoney
+      lines.push(`${g.name} — fronted ${fmt(g.fronted)}, share ${fmt(g.share)}`)
+    }
   }
 
   if (monthlyRows.length > 0) {
-    lines.push('', '*By month (fronted)*')
+    lines.push('', `*By month (fronted${isMultiCurrency && activeCurrency ? `, ${activeCurrency}` : ''})*`)
     for (const m of monthlyRows) lines.push(`${m.label} — ${formatMoney(m.amount)}`)
   }
 
