@@ -114,7 +114,8 @@ export default function GroupStats() {
       if (nextGroupBudgetsEnabled) {
         try {
           nextGroupBudgets = await fetchGroupBudgets(groupId)
-        } catch {
+        } catch (err) {
+          console.warn('Could not load group budgets:', err)
           nextGroupBudgets = []
         }
       }

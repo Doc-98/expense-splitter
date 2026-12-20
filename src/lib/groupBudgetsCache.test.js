@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { groupBudgetsCache } from './groupBudgetsCache'
+
+beforeEach(() => {
+  groupBudgetsCache.clear()
+})
 
 describe('groupBudgetsCache', () => {
   it('exposes the shared LRU cache API', () => {

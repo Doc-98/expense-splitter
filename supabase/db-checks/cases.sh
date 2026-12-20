@@ -395,47 +395,92 @@ fi
 echo "== shared group budgets (Section 4b)"
 CAT_G1=70000000-0000-0000-0000-000000000001
 CAT_G2=70000000-0000-0000-0000-000000000002
+CAT_G1B=70000000-0000-0000-0000-000000000003
+GB_ROW_ID=60000000-0000-0000-0000-0000000000b1
 gb_seed="reset role;
 insert into categories (id, group_id, name, color) values
   ('$CAT_G1', '$G', 'Groceries', '#3B6E8C'),
-  ('$CAT_G2', '$G2', 'OtherGroupCat', '#8C5B3B');
+  ('$CAT_G2', '$G2', 'OtherGroupCat', '#8C5B3B'),
+  ('$CAT_G1B', '$G', 'Rent', '#5B8C3B');
 set local role authenticated;"
+gb_row="reset role;
+insert into group_budgets (id, group_id, category_id, amount) values ('$GB_ROW_ID', '$G', '$CAT_G1', 100.00);
+set local role authenticated;"
+gb_on="reset role; update groups set group_budgets_enabled = true where id = '$G'; set local role authenticated;"
+gb_state="select 'rows=' || count(*) from group_budgets where group_id = '$G';
+select 'amount=' || coalesce((select amount::text from group_budgets where id = '$GB_ROW_ID'), 'none');"
 
-out=$(as_user $A "select 'enabled=' || group_budgets_enabled::text from groups where id = '$G';" "")
-expect "group_budgets_enabled defaults to false on existing groups" "$out" "^enabled=false\$"
+# Defaults
+out=$(as_postgres "select 'seeded=' || bool_or(group_budgets_enabled) from groups;
+insert into groups (id, name, invite_code, created_by) values ('10000000-0000-0000-0000-0000000000b9', 'Fresh', 'FRESHBB1', '$A');
+select 'inserted=' || group_budgets_enabled from groups where id = '10000000-0000-0000-0000-0000000000b9';")
+expect "group_budgets_enabled defaults to false on existing groups" "$out" "seeded=false"
+expect "group_budgets_enabled defaults to false on directly inserted groups" "$out" "inserted=false"
+reject "  ...without an error" "$out" "ERROR"
 
 out=$(as_user $A "select 'enabled=' || group_budgets_enabled::text from public.create_group('Brand New');" "")
 expect "group_budgets_enabled defaults to false on newly created groups" "$out" "^enabled=false\$"
 
-out=$(as_user $A "update groups set group_budgets_enabled = true where id = '$G';" "")
-expect "direct UPDATE of group_budgets_enabled is blocked by column privileges" "$out" "permission denied"
+# is_group_admin
+out=$(as_user $A "select 'alice=' || public.is_group_admin('$G'); select 'alice_g2=' || public.is_group_admin('$G2');" "")
+expect "is_group_admin: active admin is admin of their group" "$out" "alice=true"
+expect "  ...but not of a group they're not in" "$out" "alice_g2=false"
+out=$(as_user $B "select 'bob=' || public.is_group_admin('$G');" "")
+expect "is_group_admin: plain member is false" "$out" "bob=false"
+out=$(as_user $A "reset role; update groups set admin_id = null where id = '$G'; set local role authenticated; select 'nulladmin=' || public.is_group_admin('$G');" "")
+expect "is_group_admin: NULL admin_id is false" "$out" "nulladmin=false"
+out=$(as_user $A "reset role; update group_members set active = false where id = '$MA'; set local role authenticated; select 'inactive=' || public.is_group_admin('$G');" "")
+expect "is_group_admin: inactive admin membership is false" "$out" "inactive=false"
+
+# The switch (set_group_budgets_enabled + direct UPDATE)
+out=$(as_user $A "savepoint s; update groups set group_budgets_enabled = true where id = '$G'; rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
+expect "direct UPDATE of group_budgets_enabled by admin is blocked by column privileges" "$out" "permission denied"
+expect "  ...and stays off" "$out" "on=false"
+
+out=$(as_user $B "savepoint s; update groups set group_budgets_enabled = true where id = '$G'; rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
+expect "direct UPDATE of group_budgets_enabled by non-admin stays off" "$out" "on=false"
 
 out=$(as_user $A "select 'r=' || public.set_group_budgets_enabled('$G', true)::text;" "select 'col=' || group_budgets_enabled::text from groups where id = '$G';")
 expect "set_group_budgets_enabled: admin can turn budgets on" "$out" "^r=true\$"
 expect "  ...and persists on groups" "$out" "^col=true\$"
+reject "  ...without an error" "$out" "ERROR"
 
-out=$(as_user $B "select public.set_group_budgets_enabled('$G', true);" "")
+out=$(as_user $A "$gb_on select 'ret=' || public.set_group_budgets_enabled('$G', null);" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
+expect "set_group_budgets_enabled: null means off" "$out" "on=false"
+
+out=$(as_user $B "savepoint s; select public.set_group_budgets_enabled('$G', true); rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
 expect "set_group_budgets_enabled: non-admin member is rejected" "$out" "Only the group admin"
+expect "  ...and stays off" "$out" "on=false"
+out=$(as_user $B "$gb_on savepoint s; select public.set_group_budgets_enabled('$G', false); rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
+expect "set_group_budgets_enabled: non-admin member can't turn budgets off either" "$out" "on=true"
 out=$(as_user $CU "select public.set_group_budgets_enabled('$G', true);" "")
 expect "set_group_budgets_enabled: departed member is rejected" "$out" "Only the group admin"
 out=$(as_user $D "select public.set_group_budgets_enabled('$G', true);" "")
 expect "set_group_budgets_enabled: non-member is rejected" "$out" "Only the group admin"
-out=$(as_user $E "select public.set_group_budgets_enabled('$G', true);" "")
+out=$(as_user $E "savepoint s; select public.set_group_budgets_enabled('$G', true); rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
 expect "set_group_budgets_enabled: admin of another group is rejected" "$out" "Only the group admin"
+expect "  ...and stays off" "$out" "on=false"
 out=$(as_postgres "set local role anon; select public.set_group_budgets_enabled('$G', true);")
 expect "set_group_budgets_enabled: anon is permission denied" "$out" "permission denied"
 
-out=$(as_user $B "reset role; update groups set admin_id = null where id = '$G'; set local role authenticated; select public.set_group_budgets_enabled('$G', true);" "")
+out=$(as_user $B "reset role; update groups set admin_id = null where id = '$G'; set local role authenticated; savepoint s; select public.set_group_budgets_enabled('$G', true); rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
 expect "set_group_budgets_enabled: NULL admin_id rejects non-admin" "$out" "Only the group admin"
+expect "  ...and stays off" "$out" "on=false"
+out=$(as_user $A "reset role; update groups set admin_id = null where id = '$G'; set local role authenticated; savepoint s; select public.set_group_budgets_enabled('$G', true); rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
+expect "set_group_budgets_enabled: NULL admin_id rejects former admin too" "$out" "on=false"
 
-out=$(as_user $A "do \$\$ declare pg uuid; begin select id into pg from public.get_or_create_personal_group(); perform public.set_group_budgets_enabled(pg, true); end \$\$;" "")
+out=$(as_user $A "select id from public.get_or_create_personal_group() \gset pg_
+savepoint s; select public.set_group_budgets_enabled(:'pg_id', true); rollback to savepoint s;" "select 'pers=' || bool_or(group_budgets_enabled) from groups where is_personal;")
 expect "set_group_budgets_enabled: personal group is rejected" "$out" "Personal spaces use your own budgets"
+expect "  ...and stays off" "$out" "pers=false"
 
+# Admin writes & constraints
 out=$(as_user $A "$gb_seed
 insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 250.00);
 update group_budgets set amount = 300.00 where group_id = '$G' and category_id = '$CAT_G1';
 select 'amt=' || amount::text from group_budgets where group_id = '$G';" "")
 expect "group_budgets RLS: admin can insert, update and select" "$out" "^amt=300.00\$"
+reject "  ...without an error" "$out" "ERROR"
 
 out=$(as_user $A "$gb_seed
 insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 250.00);
@@ -443,197 +488,91 @@ delete from group_budgets where group_id = '$G' and category_id = '$CAT_G1';
 select 'n=' || count(*) from group_budgets where group_id = '$G';" "")
 expect "group_budgets RLS: admin can delete" "$out" "^n=0\$"
 
-out=$(as_user $A "$gb_seed
-insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 0);" "")
-expect "group_budgets CHECK rejects non-positive amount" "$out" "violates check constraint"
+out=$(as_user $A "$gb_seed $gb_row $gb_on
+select public.set_group_budgets_enabled('$G', false);" "select 'on=' || group_budgets_enabled from groups where id = '$G'; $gb_state")
+expect "turning group budgets off keeps saved amounts" "$out" "on=false"
+expect "  ...row kept" "$out" "rows=1"
+expect "  ...amount kept" "$out" "amount=100.00"
 
-out=$(as_user $A "$gb_seed
-insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G2', 100);" "")
-expect "group_budgets RLS rejects category_id from another group" "$out" "row-level security"
+for amt in 0 -5; do
+  out=$(as_user $A "$gb_seed $gb_on savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', $amt); rollback to savepoint s;" "$gb_state")
+  expect "group_budgets CHECK rejects amount $amt" "$out" "violates check constraint"
+  expect "  ...nothing stored for $amt" "$out" "rows=0"
+done
 
-out=$(as_user $B "$gb_seed
-reset role; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
+out=$(as_user $A "$gb_seed $gb_row $gb_on savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 70); rollback to savepoint s;" "$gb_state")
+expect "group_budgets enforces one budget per category per group" "$out" "rows=1"
+expect "  ...original amount kept" "$out" "amount=100.00"
+
+out=$(as_user $A "$gb_seed $gb_on savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G2', 100); rollback to savepoint s;" "$gb_state")
+expect "group_budgets RLS rejects category_id from another group on insert" "$out" "row-level security"
+expect "  ...nothing stored" "$out" "rows=0"
+
+out=$(as_user $A "$gb_seed $gb_row $gb_on savepoint s; update group_budgets set category_id = '$CAT_G2' where id = '$GB_ROW_ID'; rollback to savepoint s;" "select 'cat=' || category_id from group_budgets where id = '$GB_ROW_ID';")
+expect "group_budgets RLS rejects moving a budget onto another group's category" "$out" "cat=$CAT_G1"
+
+out=$(as_user $E "$gb_seed savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G2', '$CAT_G1', 50); rollback to savepoint s;" "select 'g2rows=' || count(*) from group_budgets where group_id = '$G2';")
+expect "group_budgets RLS: group admin can't budget a category from a group they don't run" "$out" "g2rows=0"
+
+# Reads
+out=$(as_user $B "$gb_seed $gb_row
 select 'off_count=' || count(*) from group_budgets where group_id = '$G';" "")
 expect "group_budgets RLS: non-admin sees 0 rows while budgets are disabled" "$out" "^off_count=0\$"
 
-out=$(as_user $B "$gb_seed
-reset role; update groups set group_budgets_enabled = true where id = '$G'; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
+out=$(as_user $A "$gb_seed $gb_row
+select 'admin_off=' || count(*) from group_budgets where group_id = '$G';" "")
+expect "group_budgets RLS: admin still sees budgets while disabled" "$out" "^admin_off=1\$"
+
+out=$(as_user $B "$gb_seed $gb_row $gb_on
 select 'on_amt=' || amount::text from group_budgets where group_id = '$G';" "")
-expect "group_budgets RLS: non-admin member sees budgets once enabled" "$out" "^on_amt=200.00\$"
+expect "group_budgets RLS: non-admin member sees budgets once enabled" "$out" "^on_amt=100.00\$"
 
-out=$(as_user $B "$gb_seed
-reset role; update groups set group_budgets_enabled = true where id = '$G'; set local role authenticated;
-insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 150.00);" "")
-expect "group_budgets RLS: non-admin cannot insert" "$out" "row-level security"
-
-out=$(as_user $B "$gb_seed
-reset role; update groups set group_budgets_enabled = true where id = '$G'; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
-update group_budgets set amount = 999 where group_id = '$G';" "select 'after=' || amount::text from group_budgets where group_id = '$G';")
-expect "group_budgets RLS: non-admin cannot update" "$out" "^after=200.00\$"
-
-out=$(as_user $B "$gb_seed
-reset role; update groups set group_budgets_enabled = true where id = '$G'; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
-delete from group_budgets where group_id = '$G';" "select 'left=' || count(*) from group_budgets where group_id = '$G';")
-expect "group_budgets RLS: non-admin cannot delete" "$out" "^left=1\$"
-
-out=$(as_user $D "$gb_seed
-reset role; update groups set group_budgets_enabled = true where id = '$G'; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
-select 'nonmem=' || count(*) from group_budgets where group_id = '$G';" "")
-expect "group_budgets RLS: non-member sees 0 rows even when enabled" "$out" "^nonmem=0\$"
-
-out=$(as_user $CU "$gb_seed
-reset role; update groups set group_budgets_enabled = true where id = '$G'; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 200.00); set local role authenticated;
-select 'leftmem=' || count(*) from group_budgets where group_id = '$G';" "")
-expect "group_budgets RLS: departed member sees 0 rows even when enabled" "$out" "^leftmem=0\$"
+for pair in "$CU:departed" "$D:non-member" "$E:other-group-admin"; do
+  who=${pair%%:*}; label=${pair#*:}
+  out=$(as_user "$who" "$gb_seed $gb_row $gb_on
+select 'seen=' || count(*) from group_budgets;" "")
+  expect "group_budgets RLS: $label sees 0 rows even when enabled" "$out" "^seen=0\$"
+done
 
 out=$(as_postgres "set local role anon; select * from group_budgets;")
 expect "group_budgets: anon is permission denied" "$out" "permission denied"
 
-# =============================================================================
-# BLACK-BOX cases for Section 4b (shared group budgets), written by Claude from
-# docs/brief/shared-group-budgets.md + decisions #77 only, without reading the
-# implementation or the cases above. Fold into the section above before merge.
-# =============================================================================
-bb_as_user() { # user setup-as-postgres sql-as-user check-as-postgres
-  docker exec -i $C psql -U postgres -X -q -tA -v ON_ERROR_STOP=0 <<SQL 2>&1
-begin;
-$2
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"$1","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '$1', true) \g /dev/null
-$3
-reset role;
-$4
-rollback;
-SQL
-}
-BBC1=50000000-0000-0000-0000-0000000000b1 # category in Trip (G)
-BBC2=50000000-0000-0000-0000-0000000000b2 # category in Other (G2)
-BBC3=50000000-0000-0000-0000-0000000000b3 # second category in Trip (G)
-BBGB=60000000-0000-0000-0000-0000000000b1 # existing budget row in Trip
-BB_CATS="insert into categories (id, group_id, name) values ('$BBC1', '$G', 'Groceries'), ('$BBC2', '$G2', 'Fuel'), ('$BBC3', '$G', 'Rent');"
-BB_ROW="insert into group_budgets (id, group_id, category_id, amount) values ('$BBGB', '$G', '$BBC1', 100);"
-BB_ON="update groups set group_budgets_enabled = true where id = '$G';"
-BB_COUNT="select 'rows=' || count(*) from group_budgets where group_id = '$G'; select 'amount=' || coalesce((select amount::text from group_budgets where id = '$BBGB'), 'none');"
+# Non-admin writes
+out=$(as_user $B "$gb_seed $gb_on savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1B', 150.00); rollback to savepoint s;" "$gb_state")
+expect "group_budgets RLS: non-admin cannot insert" "$out" "row-level security"
+expect "  ...nothing stored" "$out" "rows=0"
 
-echo "== [black-box 4b] defaults"
-out=$(as_postgres "select 'seeded=' || bool_or(group_budgets_enabled) from groups;
-insert into groups (id, name, invite_code, created_by) values ('10000000-0000-0000-0000-0000000000b9', 'Fresh', 'FRESHBB1', '$A');
-select 'new=' || group_budgets_enabled from groups where id = '10000000-0000-0000-0000-0000000000b9';")
-expect "[bb] existing groups start with group budgets off" "$out" "seeded=false"
-expect "[bb] a new group starts with group budgets off" "$out" "new=false"
-reject "[bb]   ...without an error" "$out" "ERROR"
+out=$(as_user $B "$gb_seed $gb_row $gb_on savepoint s; update group_budgets set amount = 999 where id = '$GB_ROW_ID'; rollback to savepoint s;" "$gb_state")
+expect "group_budgets RLS: non-admin cannot update" "$out" "amount=100.00"
 
-echo "== [black-box 4b] is_group_admin"
-out=$(bb_as_user $A "" "select 'alice=' || public.is_group_admin('$G'); select 'alice_g2=' || public.is_group_admin('$G2');" "")
-expect "[bb] the active admin is admin of their group" "$out" "alice=true"
-expect "[bb]   ...but not of a group they're not in" "$out" "alice_g2=false"
-out=$(bb_as_user $B "" "select 'bob=' || public.is_group_admin('$G');" "")
-expect "[bb] a plain member isn't admin" "$out" "bob=false"
-out=$(bb_as_user $A "update groups set admin_id = null where id = '$G';" "select 'nulladmin=' || public.is_group_admin('$G');" "")
-expect "[bb] nobody is admin when admin_id is null" "$out" "nulladmin=false"
-out=$(bb_as_user $A "update group_members set active = false where id = '$MA';" "select 'inactive=' || public.is_group_admin('$G');" "")
-expect "[bb] an admin whose membership is inactive isn't admin" "$out" "inactive=false"
+out=$(as_user $B "$gb_seed $gb_row $gb_on savepoint s; delete from group_budgets where id = '$GB_ROW_ID'; rollback to savepoint s;" "$gb_state")
+expect "group_budgets RLS: non-admin cannot delete" "$out" "rows=1"
 
-echo "== [black-box 4b] the switch"
-out=$(bb_as_user $B "" "savepoint s; select public.set_group_budgets_enabled('$G', true); rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
-expect "[bb] a non-admin member can't turn group budgets on via the RPC" "$out" "ERROR"
-expect "[bb]   ...and they stay off" "$out" "on=false"
-out=$(bb_as_user $B "" "savepoint s; update groups set group_budgets_enabled = true where id = '$G'; rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
-expect "[bb] a non-admin member can't turn group budgets on with a direct update" "$out" "on=false"
-out=$(bb_as_user $A "" "savepoint s; update groups set group_budgets_enabled = true where id = '$G'; rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
-expect "[bb] even the admin can't flip it with a direct table update" "$out" "on=false"
-out=$(bb_as_user $B "$BB_ON" "savepoint s; select public.set_group_budgets_enabled('$G', false); rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
-expect "[bb] a non-admin member can't turn group budgets off either" "$out" "on=true"
-out=$(bb_as_user $E "" "savepoint s; select public.set_group_budgets_enabled('$G', true); rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
-expect "[bb] another group's admin can't turn them on here" "$out" "on=false"
-out=$(bb_as_user $A "" "select 'ret=' || public.set_group_budgets_enabled('$G', true);" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
-expect "[bb] the admin turns group budgets on" "$out" "ret=true"
-expect "[bb]   ...and it's stored" "$out" "on=true"
-reject "[bb]   ...without an error" "$out" "ERROR"
-out=$(bb_as_user $A "$BB_ON" "select 'ret=' || public.set_group_budgets_enabled('$G', null);" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
-expect "[bb] enabled = null means off" "$out" "on=false"
-out=$(bb_as_user $A "update groups set admin_id = null where id = '$G';" "savepoint s; select public.set_group_budgets_enabled('$G', true); rollback to savepoint s;" "select 'on=' || group_budgets_enabled from groups where id = '$G';")
-expect "[bb] with admin_id null nobody can turn them on" "$out" "on=false"
-PERS=10000000-0000-0000-0000-0000000000b8
-out=$(bb_as_user $D "insert into groups (id, name, invite_code, created_by, is_personal) values ('$PERS', 'Me', 'PERSBB01', '$D', true);
-insert into group_members (id, group_id, user_id, active) values ('20000000-0000-0000-0000-0000000000b8', '$PERS', '$D', true);
-update groups set admin_id = '20000000-0000-0000-0000-0000000000b8' where id = '$PERS';" \
-  "savepoint s; select public.set_group_budgets_enabled('$PERS', true); rollback to savepoint s;" "select 'pers=' || group_budgets_enabled from groups where id = '$PERS';")
-expect "[bb] a personal space can't turn group budgets on" "$out" "ERROR"
-expect "[bb]   ...and stays off" "$out" "pers=false"
-out=$(docker exec -i $C psql -U postgres -X -q -tA <<SQL 2>&1
-begin; set local role anon;
+out=$(as_user $B "$gb_seed $gb_row savepoint s; update group_budgets set amount = 999 where id = '$GB_ROW_ID'; delete from group_budgets where id = '$GB_ROW_ID'; rollback to savepoint s;" "$gb_state")
+expect "group_budgets RLS: non-admin cannot update or delete while disabled" "$out" "rows=1"
+expect "  ...amount kept" "$out" "amount=100.00"
+
+out=$(as_user $E "$gb_seed $gb_on savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 50); rollback to savepoint s;" "$gb_state")
+expect "group_budgets RLS: another group's admin cannot insert here" "$out" "rows=0"
+
+out=$(as_user $CU "$gb_seed $gb_on savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 50); rollback to savepoint s;" "$gb_state")
+expect "group_budgets RLS: departed member cannot insert" "$out" "rows=0"
+
+# Separation from personal budgets & cascades
+out=$(as_user $A "$gb_seed
 select public.set_group_budgets_enabled('$G', true);
-rollback;
-SQL
-)
-expect "[bb] anon can't call the RPC" "$out" "permission denied"
-
-echo "== [black-box 4b] non-admin can't write budgets"
-out=$(bb_as_user $B "$BB_CATS $BB_ON" "savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$BBC3', 50); rollback to savepoint s;" "$BB_COUNT")
-expect "[bb] a non-admin member can't insert a budget" "$out" "row-level security|permission denied"
-expect "[bb]   ...nothing was stored" "$out" "rows=0"
-out=$(bb_as_user $B "$BB_CATS $BB_ROW $BB_ON" "savepoint s; update group_budgets set amount = 999 where id = '$BBGB'; rollback to savepoint s;" "$BB_COUNT")
-expect "[bb] a non-admin member can't update a budget" "$out" "amount=100.00"
-out=$(bb_as_user $B "$BB_CATS $BB_ROW $BB_ON" "savepoint s; delete from group_budgets where id = '$BBGB'; rollback to savepoint s;" "$BB_COUNT")
-expect "[bb] a non-admin member can't delete a budget" "$out" "rows=1"
-out=$(bb_as_user $B "$BB_CATS $BB_ROW" "savepoint s; update group_budgets set amount = 999 where id = '$BBGB'; delete from group_budgets where id = '$BBGB'; rollback to savepoint s;" "$BB_COUNT")
-expect "[bb]   ...nor update/delete while the switch is off" "$out" "rows=1"
-expect "[bb]   ...nor update/delete while the switch is off (amount kept)" "$out" "amount=100.00"
-out=$(bb_as_user $E "$BB_CATS $BB_ON" "savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$BBC1', 50); rollback to savepoint s;" "$BB_COUNT")
-expect "[bb] another group's admin can't insert a budget here" "$out" "rows=0"
-out=$(bb_as_user $CU "$BB_CATS $BB_ON" "savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$BBC1', 50); rollback to savepoint s;" "$BB_COUNT")
-expect "[bb] a departed member can't insert a budget" "$out" "rows=0"
-
-echo "== [black-box 4b] who can read budgets"
-out=$(bb_as_user $B "$BB_CATS $BB_ROW $BB_ON" "select 'seen=' || count(*) from group_budgets where group_id = '$G';" "")
-expect "[bb] a non-admin member reads the budgets when they're on" "$out" "seen=1"
-out=$(bb_as_user $B "$BB_CATS $BB_ROW" "select 'seen=' || count(*) from group_budgets where group_id = '$G';" "")
-expect "[bb] a non-admin member sees none while they're off" "$out" "seen=0"
-out=$(bb_as_user $A "$BB_CATS $BB_ROW" "select 'seen=' || count(*) from group_budgets where group_id = '$G';" "")
-expect "[bb] the admin still sees them while they're off" "$out" "seen=1"
-for who in CU D E; do
-  out=$(bb_as_user ${!who} "$BB_CATS $BB_ROW $BB_ON" "select 'seen=' || count(*) from group_budgets;" "")
-  expect "[bb] $who (departed / non-member / other group) sees none even when on" "$out" "seen=0"
-done
-out=$(docker exec -i $C psql -U postgres -X -q -tA <<SQL 2>&1
-begin; $BB_CATS $BB_ROW $BB_ON set local role anon;
-select 'seen=' || count(*) from group_budgets;
-rollback;
-SQL
-)
-expect "[bb] anon can't read group budgets" "$out" "permission denied"
-
-echo "== [black-box 4b] the admin writes budgets"
-out=$(bb_as_user $A "$BB_CATS $BB_ON" "insert into group_budgets (group_id, category_id, amount) values ('$G', '$BBC1', 120.5);
-update group_budgets set amount = 130 where group_id = '$G' and category_id = '$BBC1';" \
-  "select 'amt=' || amount from group_budgets where group_id = '$G' and category_id = '$BBC1';")
-expect "[bb] the admin can insert and update a budget" "$out" "amt=130.00"
-reject "[bb]   ...without an error" "$out" "ERROR"
-out=$(bb_as_user $A "$BB_CATS $BB_ROW" "delete from group_budgets where id = '$BBGB';" "$BB_COUNT")
-expect "[bb] the admin can delete a budget" "$out" "rows=0"
-out=$(bb_as_user $A "$BB_CATS $BB_ROW" "update groups set name = name where id = '$G'; select public.set_group_budgets_enabled('$G', false);" "$BB_COUNT")
-expect "[bb] turning budgets off keeps the saved amounts" "$out" "rows=1"
-expect "[bb] turning budgets off keeps the saved amounts (amount kept)" "$out" "amount=100.00"
-out=$(bb_as_user $A "$BB_CATS $BB_ON" "savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$BBC2', 50); rollback to savepoint s;" "$BB_COUNT")
-expect "[bb] the admin can't attach another group's category" "$out" "rows=0"
-out=$(bb_as_user $A "$BB_CATS $BB_ROW $BB_ON" "savepoint s; update group_budgets set category_id = '$BBC2' where id = '$BBGB'; rollback to savepoint s;" "select 'cat=' || category_id from group_budgets where id = '$BBGB';")
-expect "[bb]   ...nor move a budget onto one" "$out" "cat=$BBC1"
-out=$(bb_as_user $E "$BB_CATS" "savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G2', '$BBC1', 50); rollback to savepoint s;" "select 'g2rows=' || count(*) from group_budgets where group_id = '$G2';")
-expect "[bb] a group admin can't budget a category from a group they don't run" "$out" "g2rows=0"
-for amt in 0 -5; do
-  out=$(bb_as_user $A "$BB_CATS $BB_ON" "savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$BBC1', $amt); rollback to savepoint s;" "$BB_COUNT")
-  expect "[bb] amount $amt is rejected" "$out" "rows=0"
-done
-out=$(bb_as_user $A "$BB_CATS $BB_ROW $BB_ON" "savepoint s; insert into group_budgets (group_id, category_id, amount) values ('$G', '$BBC1', 70); rollback to savepoint s;" "$BB_COUNT")
-expect "[bb] one budget per category per group" "$out" "rows=1"
-expect "[bb] one budget per category per group (amount kept)" "$out" "amount=100.00"
-
-echo "== [black-box 4b] separate from personal budgets, cascades"
-out=$(bb_as_user $A "$BB_CATS" "select public.set_group_budgets_enabled('$G', true); insert into group_budgets (group_id, category_id, amount) values ('$G', '$BBC1', 80);" \
+insert into group_budgets (group_id, category_id, amount) values ('$G', '$CAT_G1', 80);" \
   "select 'thresholds=' || count(*) from spending_thresholds;")
-expect "[bb] group budgets don't write personal spending_thresholds" "$out" "thresholds=0"
-out=$(as_postgres "$BB_CATS $BB_ROW delete from categories where id = '$BBC1'; $BB_COUNT")
-expect "[bb] deleting the category removes its group budget" "$out" "rows=0"
-out=$(as_postgres "$BB_CATS insert into group_budgets (group_id, category_id, amount) values ('$G2', '$BBC2', 10); delete from groups where id = '$G2'; select 'g2rows=' || count(*) from group_budgets where group_id = '$G2';")
-expect "[bb] deleting the group removes its group budgets" "$out" "g2rows=0"
+expect "group_budgets don't write personal spending_thresholds" "$out" "thresholds=0"
+
+out=$(as_postgres "insert into categories (id, group_id, name, color) values ('$CAT_G1', '$G', 'Groceries', '#3B6E8C');
+insert into group_budgets (id, group_id, category_id, amount) values ('$GB_ROW_ID', '$G', '$CAT_G1', 100.00);
+delete from categories where id = '$CAT_G1';
+$gb_state")
+expect "deleting the category cascades and removes its group budget" "$out" "rows=0"
+
+out=$(as_postgres "insert into categories (id, group_id, name, color) values ('$CAT_G2', '$G2', 'OtherGroupCat', '#8C5B3B');
+insert into group_budgets (group_id, category_id, amount) values ('$G2', '$CAT_G2', 10);
+delete from groups where id = '$G2';
+select 'g2rows=' || count(*) from group_budgets where group_id = '$G2';")
+expect "deleting the group cascades and removes its group budgets" "$out" "g2rows=0"

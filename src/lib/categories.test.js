@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('../supabaseClient', () => ({ supabase: {} }))
+
 import { mergeCategoriesByName } from './categories'
 
 describe('mergeCategoriesByName (category hygiene)', () => {

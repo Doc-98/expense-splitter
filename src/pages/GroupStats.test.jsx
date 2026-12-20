@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupStats from './GroupStats'
 import GroupGraphs from './GroupGraphs'
+import { AuthContext } from '../context/AuthContext'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { deviceTimeZone } from '../lib/statsApi'
@@ -46,6 +47,9 @@ const MEMBERS = [
 const GROUP = { id: 'group-1', name: 'Beach Trip', is_personal: false, admin_id: 'member-alice' }
 
 let serverStats
+let serverGroup
+let serverGroupBudgets
+let serverGroupBudgetsError
 
 // What get_group_stats returns (integer cents): Feb 2026 has two bills
 // (€45.00), March one (€900.00) fronted entirely by Bob.
@@ -95,13 +99,25 @@ beforeEach(() => {
     document.body.appendChild(printRoot)
   }
   serverStats = makeStatsPayload()
+  serverGroup = GROUP
+  serverGroupBudgets = []
+  serverGroupBudgetsError = null
   mockRpc.mockReset().mockImplementation(async (fn) => {
     if (fn === 'get_group_stats') return { data: serverStats, error: null }
     throw new Error(`unexpected rpc: ${fn}`)
   })
   mockFrom.mockReset().mockImplementation((table) => {
-    if (table !== 'groups') throw new Error(`unexpected table: ${table}`)
-    return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: GROUP, error: null }) }) }) }
+    if (table === 'groups') {
+      return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: serverGroup, error: null }) }) }) }
+    }
+    if (table === 'group_budgets') {
+      return {
+        select: () => ({
+          eq: () => Promise.resolve({ data: serverGroupBudgets, error: serverGroupBudgetsError }),
+        }),
+      }
+    }
+    throw new Error(`unexpected table: ${table}`)
   })
   mockFetchAllGroupMembers.mockReset().mockResolvedValue(MEMBERS)
   mockNavigate.mockReset()
@@ -121,12 +137,13 @@ function fillStatsCache(payload = serverStats) {
   })
 }
 
-function renderPage(Page) {
-  return render(
+function renderPage(Page, auth = null) {
+  const page = (
     <CurrencyProvider>
       <Page />
     </CurrencyProvider>
   )
+  return render(auth ? <AuthContext.Provider value={auth}>{page}</AuthContext.Provider> : page)
 }
 
 describe('Group Stats', () => {
@@ -293,6 +310,127 @@ describe('Group Stats', () => {
     for (const fill of fills) {
       expect(fill.style.width).toBe('0%')
     }
+  })
+
+  describe('shared group budgets', () => {
+    const CATEGORIES = [{ id: 'cat-food', name: 'Food', color: '#aa0000', group_id: 'group-1' }]
+    const AUTH = { user: { id: 'user-me' }, session: { user: { id: 'user-me' } }, loading: false }
+    // Feb 2026: group total in Food is EUR 450.00, Alice (the viewer) consumed
+    // only 100.00 of it and Bob 350.00.
+    const BUDGET_STATS = {
+      version: 1,
+      time_zone: 'UTC',
+      days: [
+        {
+          day: '2026-02-10',
+          bill_count: 1,
+          total: 45000,
+          categories: { 'cat-food': 45000 },
+          members: {
+            'member-alice': { paid: 45000, consumed: 10000 },
+            'member-bob': { paid: 0, consumed: 35000 },
+          },
+          top_bills: [
+            { id: 'b1', title: 'Big shop', created_at: '2026-02-10T09:00:00+00:00', total: 45000, payer_ids: ['member-alice'] },
+          ],
+        },
+      ],
+    }
+
+    const heading = () => screen.queryByRole('heading', { name: 'Group budgets' }) ?? screen.queryByText('Group budgets')
+
+    function setupSharedBudgets({
+      admin,
+      enabled,
+      budgets = [{ id: 'gb1', group_id: 'group-1', category_id: 'cat-food', amount: 1000 }],
+      budgetsError = null,
+    }) {
+      serverStats = BUDGET_STATS
+      serverGroup = {
+        id: 'group-1',
+        name: 'Casa',
+        is_personal: false,
+        admin_id: admin ? 'member-alice' : 'member-bob',
+        group_budgets_enabled: enabled,
+      }
+      serverGroupBudgets = budgets
+      serverGroupBudgetsError = budgetsError
+      mockFetchCategories.mockResolvedValue(CATEGORIES)
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-02-15T12:00:00Z') })
+      setStatsPreferences({ defaultGranularity: 'all' })
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it.each([
+      ['admin', true],
+      ['non-admin', false],
+    ])('shows "Group budgets" to the %s when enabled with at least one budget', async (_label, admin) => {
+      setupSharedBudgets({ admin, enabled: true })
+      renderPage(GroupStats, AUTH)
+      expect(await screen.findByText('Group budgets')).toBeInTheDocument()
+    })
+
+    it.each([
+      ['admin', true],
+      ['non-admin', false],
+    ])('shows nothing to the %s when group budgets are off', async (_label, admin) => {
+      setupSharedBudgets({ admin, enabled: false })
+      renderPage(GroupStats, AUTH)
+      await screen.findByText(/Your budgets/)
+      await screen.findByRole('link', { name: 'Big shop' })
+      expect(heading()).not.toBeInTheDocument()
+    })
+
+    it('shows nothing when enabled but no budget exists yet', async () => {
+      setupSharedBudgets({ admin: true, enabled: true, budgets: [] })
+      renderPage(GroupStats, AUTH)
+      await screen.findByRole('link', { name: 'Big shop' })
+      expect(heading()).not.toBeInTheDocument()
+    })
+
+    it('keeps personal "Your budgets" separate from "Group budgets"', async () => {
+      setupSharedBudgets({ admin: false, enabled: true })
+      renderPage(GroupStats, AUTH)
+      await screen.findByText('Group budgets')
+      expect(screen.getByText(/Your budgets/)).toBeInTheDocument()
+    })
+
+    it("measures progress against the group's total (450), not the viewer's share (100)", async () => {
+      setupSharedBudgets({ admin: false, enabled: true })
+      renderPage(GroupStats, AUTH)
+      const title = await screen.findByText('Group budgets')
+      const section = title.closest('section') ?? title.parentElement
+      await waitFor(() => expect(section.textContent).toMatch(/450([.,]00)?/))
+      expect(section.textContent).not.toMatch(/(^|[^\d.,])100[.,]00(?!\d)\s*(\/|of)/i)
+      // Spent 450 against a 1000 limit: not flagged as over.
+      expect(within(section).queryByText(/over/i)).not.toBeInTheDocument()
+    })
+
+    it('shows the group total against a limit the viewer share alone would not exceed', async () => {
+      setupSharedBudgets({
+        admin: false,
+        enabled: true,
+        budgets: [{ id: 'gb1', group_id: 'group-1', category_id: 'cat-food', amount: 300 }],
+      })
+      renderPage(GroupStats, AUTH)
+      const title = await screen.findByText('Group budgets')
+      const section = title.closest('section') ?? title.parentElement
+      await waitFor(() => expect(section.textContent).toMatch(/450[.,]00\s*\/\s*\D*300[.,]00/))
+      expect(section.textContent).not.toMatch(/100[.,]00\s*\/\s*\D*300/)
+    })
+
+    it('logs a warning and hides Group budgets when fetching group budgets fails', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      setupSharedBudgets({ admin: true, enabled: true, budgetsError: { message: 'rls boom' } })
+      renderPage(GroupStats, AUTH)
+      await screen.findByRole('link', { name: 'Big shop' })
+      expect(heading()).not.toBeInTheDocument()
+      expect(warn).toHaveBeenCalledWith('Could not load group budgets:', expect.any(Error))
+      warn.mockRestore()
+    })
   })
 })
 
