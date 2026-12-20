@@ -22,6 +22,7 @@ const monthDesc = (monthly) =>
     .sort(([a], [b]) => (a > b ? -1 : 1))
     .map(([key, cents]) => [key, toEuros(cents)])
 
+// Mirrors the SQL `order by total desc, created_at desc, id desc` in get_group_stats.
 function compareBiggest(a, b) {
   if (a.total !== b.total) return b.total - a.total
   const ta = new Date(a.created_at).getTime()
