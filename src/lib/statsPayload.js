@@ -22,11 +22,15 @@ const monthDesc = (monthly) =>
     .sort(([a], [b]) => (a > b ? -1 : 1))
     .map(([key, cents]) => [key, toEuros(cents)])
 
+// Mirrors the SQL `order by total desc, created_at desc, id desc` in get_group_stats.
 function compareBiggest(a, b) {
   if (a.total !== b.total) return b.total - a.total
   const ta = new Date(a.created_at).getTime()
   const tb = new Date(b.created_at).getTime()
   if (ta !== tb) return tb - ta
+  // Sub-millisecond tie-break when both timestamps are UTC ISO-8601 strings
+  // emitted by Postgres (.US microsecond precision).
+  if (a.created_at !== b.created_at) return a.created_at < b.created_at ? 1 : -1
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
 }
 

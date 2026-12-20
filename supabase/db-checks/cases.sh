@@ -362,6 +362,18 @@ select 'paid=' || (public.get_account_stats('UTC')->'departed'->0->'days'->0->>'
     || ' consumed=' || (public.get_account_stats('UTC')->'departed'->0->'days'->0->>'consumed');" "")
 expect "get_account_stats: non-numeric snapshot paid/consumed falls back to 0 instead of 22P02" "$out" "^paid=0 consumed=0\$"
 
+out=$(as_user $A "reset role;
+insert into bills (id, group_id, title, paid_by, created_at) values
+  ('50000000-0000-0000-0000-0000000000a2', '$G', 'Earlier higher UUID', '$MA', '2026-06-01T10:00:00.200000Z'),
+  ('50000000-0000-0000-0000-0000000000a1', '$G', 'Later lower UUID', '$MA', '2026-06-01T10:00:00.800000Z');
+insert into items (bill_id, name, total_price) values
+  ('50000000-0000-0000-0000-0000000000a2', 'X', 20.00),
+  ('50000000-0000-0000-0000-0000000000a1', 'Y', 20.00);
+set local role authenticated;
+select 'order=' || (select string_agg((b->>'title') || '@' || (b->>'created_at'), '|' )
+  from jsonb_array_elements(public.get_group_stats('$G', 'UTC')->'days'->0->'top_bills') b);" "")
+expect "get_group_stats: day_top preserves sub-second precision for same-second equal-total bills" "$out" "order=Later lower UUID@2026-06-01T10:00:00\.800000\+00:00\|Earlier higher UUID@2026-06-01T10:00:00\.200000\+00:00"
+
 echo "== stats parity"
 if [ "${STATS_FIXTURE:-0}" != 1 ]; then
   echo "SKIP  no supabase/db-checks/fixtures/stats-parity.json yet"

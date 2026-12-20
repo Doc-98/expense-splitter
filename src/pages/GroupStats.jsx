@@ -89,62 +89,68 @@ export default function GroupStats() {
   // per day, so there is no recent-window/backfill step: members,
   // categories, the group's own name and the stats don't depend on each
   // other and are fetched at once.
-  const load = useCallback(async () => {
-    try {
-      const [membersData, categoriesData, groupResult, statsData] = await Promise.all([
-        fetchAllGroupMembers(groupId),
-        fetchCategories(groupId),
-        supabase.from('groups').select('name, is_personal, admin_id, group_budgets_enabled').eq('id', groupId).single(),
-        fetchGroupStats(supabase, groupId, timeZone),
-      ])
-      // Already gone (deleted elsewhere while this page was open, or no
-      // longer a member — the RPC answers null for both) — bounce back
-      // rather than sink the rest of this load into a page with nothing
-      // left to show stats for.
-      if (isNotFoundError(groupResult.error) || (!groupResult.error && statsData === null)) {
-        navigate('/', { state: { notice: 'This group is no longer available.' } })
-        return
-      }
-      if (groupResult.error) throw groupResult.error
-      const nextName = groupResult.data?.name ?? ''
-      const nextPersonal = groupResult.data?.is_personal ?? false
-      const nextAdminId = groupResult.data?.admin_id ?? null
-      const nextGroupBudgetsEnabled = !nextPersonal && Boolean(groupResult.data?.group_budgets_enabled)
-      let nextGroupBudgets = []
-      if (nextGroupBudgetsEnabled) {
-        try {
-          nextGroupBudgets = await fetchGroupBudgets(groupId)
-        } catch (err) {
-          console.warn('Could not load group budgets:', err)
-          nextGroupBudgets = []
+  const load = useCallback(
+    async (isCancelled = () => false) => {
+      try {
+        const [membersData, categoriesData, groupResult, statsData] = await Promise.all([
+          fetchAllGroupMembers(groupId),
+          fetchCategories(groupId),
+          supabase.from('groups').select('name, is_personal, admin_id, group_budgets_enabled').eq('id', groupId).single(),
+          fetchGroupStats(supabase, groupId, timeZone),
+        ])
+        if (isCancelled()) return
+        // Already gone (deleted elsewhere while this page was open, or no
+        // longer a member — the RPC answers null for both) — bounce back
+        // rather than sink the rest of this load into a page with nothing
+        // left to show stats for.
+        if (isNotFoundError(groupResult.error) || (!groupResult.error && statsData === null)) {
+          navigate('/', { state: { notice: 'This group is no longer available.' } })
+          return
         }
+        if (groupResult.error) throw groupResult.error
+        const nextName = groupResult.data?.name ?? ''
+        const nextPersonal = groupResult.data?.is_personal ?? false
+        const nextAdminId = groupResult.data?.admin_id ?? null
+        const nextGroupBudgetsEnabled = !nextPersonal && Boolean(groupResult.data?.group_budgets_enabled)
+        let nextGroupBudgets = []
+        if (nextGroupBudgetsEnabled) {
+          try {
+            nextGroupBudgets = await fetchGroupBudgets(groupId)
+          } catch (err) {
+            console.warn('Could not load group budgets:', err)
+            nextGroupBudgets = []
+          }
+          if (isCancelled()) return
+        }
+        setMembers(membersData)
+        setCategories(categoriesData)
+        setGroupName(nextName)
+        setIsPersonal(nextPersonal)
+        setAdminId(nextAdminId)
+        setGroupBudgetsEnabled(nextGroupBudgetsEnabled)
+        setGroupBudgets(nextGroupBudgets)
+        setPayload(statsData)
+        groupStatsPayloadCache.set(statsCacheKey(groupId, timeZone), {
+          payload: statsData,
+          members: membersData,
+          categories: categoriesData,
+          groupName: nextName,
+          isPersonal: nextPersonal,
+          adminId: nextAdminId,
+          groupBudgetsEnabled: nextGroupBudgetsEnabled,
+          groupBudgets: nextGroupBudgets,
+        })
+        setError(null)
+        setLoaded(true)
+      } catch (err) {
+        if (isCancelled()) return
+        setError(loadErrorMessage(err))
+      } finally {
+        if (!isCancelled()) setLoaded(true)
       }
-      setMembers(membersData)
-      setCategories(categoriesData)
-      setGroupName(nextName)
-      setIsPersonal(nextPersonal)
-      setAdminId(nextAdminId)
-      setGroupBudgetsEnabled(nextGroupBudgetsEnabled)
-      setGroupBudgets(nextGroupBudgets)
-      setPayload(statsData)
-      groupStatsPayloadCache.set(statsCacheKey(groupId, timeZone), {
-        payload: statsData,
-        members: membersData,
-        categories: categoriesData,
-        groupName: nextName,
-        isPersonal: nextPersonal,
-        adminId: nextAdminId,
-        groupBudgetsEnabled: nextGroupBudgetsEnabled,
-        groupBudgets: nextGroupBudgets,
-      })
-      setError(null)
-      setLoaded(true)
-    } catch (err) {
-      setError(loadErrorMessage(err))
-    } finally {
-      setLoaded(true)
-    }
-  }, [groupId, navigate, timeZone])
+    },
+    [groupId, navigate, timeZone]
+  )
 
   // Same cache-then-revalidate pattern as GroupView.jsx: paint instantly
   // from whatever this group's stats looked like last time this page was
@@ -154,6 +160,7 @@ export default function GroupStats() {
   // mirrored to sessionStorage, so it survives a refresh but not the tab. Depends
   // only on [groupId, timeZone, load] so this fires once per group visit.
   useEffect(() => {
+    let cancelled = false
     const cached = groupStatsPayloadCache.get(statsCacheKey(groupId, timeZone))
     if (cached) {
       setGroupName(cached.groupName || '')
@@ -173,7 +180,10 @@ export default function GroupStats() {
       }
       return
     }
-    load()
+    load(() => cancelled)
+    return () => {
+      cancelled = true
+    }
   }, [groupId, timeZone, isOnline, load])
 
   // Derived from the payload and the selected period, memoized so a

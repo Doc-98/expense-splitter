@@ -18,9 +18,12 @@ import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { toDateInputValue } from './billDate'
 import { mergeCategoriesByName } from './categories'
-import { computeMyCategorySpend, computeDailyTotalsForGroup } from './categoryStats'
-import { computeBalances, computeDailyTotalsForUser } from './settlement'
+import { computeMyCategorySpend, computeCategoryTotals, computeDailyTotalsForGroup } from './categoryStats'
+import { computeBalances, computeDailyTotalsForUser, computeSpendingTotals } from './settlement'
 import { totalsByBill } from './accountStatsMath'
+import { filterByDateRange } from './timeRange'
+import { groupStatsForRange, overallBalance } from './statsPayload'
+import { roundCents } from './money'
 
 // categories.js pulls in the Supabase client, which needs env vars a pure maths test doesn't have.
 vi.mock('../supabaseClient', () => ({ supabase: {} }))
@@ -482,14 +485,24 @@ describe('stats parity: edge cases land where the brief says', () => {
     expect(noShares.members[ma].consumed).toBe(150)
   })
 
-  it('counts itemless bills, bills nobody paid, and negative bills', () => {
+  it('counts itemless bills, bills nobody paid, negative bills, and multi-payer refunds', () => {
     const mix = read()['group_stats:mix:rome']
+    const ma = memberOf('Mix', 0)
     const mb = memberOf('Mix', 1)
     expect(day(mix, '2026-04-05')).toMatchObject({ bill_count: 1, total: 0, categories: {}, members: { [mb]: { paid: 0, consumed: 0 } } })
     expect(day(mix, '2026-04-06').top_bills[0].payer_ids).toEqual([])
     expect(day(mix, '2026-04-06').categories).toEqual({ [cat('Food')]: 450 })
     expect(day(mix, '2026-04-03')).toMatchObject({ total: -800, members: { [mb]: { paid: -800, consumed: -400 } } })
     expect(day(mix, '2026-04-07').categories).toEqual({ uncategorized: 600 })
+    expect(day(mix, '2026-04-10')).toMatchObject({
+      bill_count: 1,
+      total: -1000,
+      categories: { uncategorized: -1000 },
+      members: {
+        [ma]: { paid: -600, consumed: -500 },
+        [mb]: { paid: -400, consumed: -500 },
+      },
+    })
   })
 
   it('keeps five bills per day, ordered by total, then created_at, then id', () => {
@@ -542,5 +555,99 @@ describe('stats parity: edge cases land where the brief says', () => {
     expect(ue.groups.map((g) => g.name)).toEqual(['Elsewhere'])
     expect(ue.days).toHaveLength(1)
     expect(read()['group_stats:gone:rome'].days).toEqual([])
+  })
+})
+
+// ----------------------------------------- brief page-maths parity (TZ=UTC)
+// Loops every group's UTC golden payload over every month of 2025-2026,
+// Monday-start weekly windows across the fixture's span, and `all`, comparing
+// groupStatsForRange() against legacy filterByDateRange + computeSpendingTotals
+// + computeCategoryTotals (see docs/brief/stats-rpcs.md "Page parity").
+describe('stats parity: golden page maths across all groups and ranges (TZ=UTC)', () => {
+  it('matches legacy maths across every month (2025-2026), weekly windows, and all time for all 10 groups', () => {
+    if (UPDATE) return
+    useTimeZone('UTC')
+    const goldenNow = readJson(GOLDEN_FILE)
+    const utcCases = fixture.cases.filter((c) => c.fn === 'get_group_stats' && c.name.endsWith(':utc'))
+    expect(utcCases).toHaveLength(10)
+
+    const ranges = [{ label: 'all', start: null, end: null }]
+    for (const year of [2025, 2026]) {
+      for (let m = 0; m < 12; m++) {
+        ranges.push({
+          label: `${year}-${String(m + 1).padStart(2, '0')}`,
+          start: new Date(year, m, 1),
+          end: new Date(year, m + 1, 1),
+        })
+      }
+    }
+    // Monday-start weekly windows covering Dec 2025 through Jan 2027 (~58 weeks)
+    let weekStart = new Date(2025, 11, 1) // Mon 2025-12-01
+    const weekLimit = new Date(2027, 0, 11)
+    while (weekStart < weekLimit) {
+      const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 7)
+      ranges.push({ label: `week:${weekStart.toISOString().slice(0, 10)}`, start: weekStart, end: weekEnd })
+      weekStart = weekEnd
+    }
+
+    for (const testCase of utcCases) {
+      const groupId = testCase.args.target_group_id
+      const isRounds = testCase.name === 'group_stats:rounds:utc'
+      const payload = goldenNow[testCase.name]
+      const slice = groupSlice(groupId)
+
+      for (const range of ranges) {
+        const fromPayload = groupStatsForRange(payload, range)
+        const filtered =
+          range.start || range.end
+            ? filterByDateRange(slice.bills, slice.items, slice.itemShares, range.start, range.end)
+            : { bills: slice.bills, items: slice.items, itemShares: slice.itemShares }
+        const legacyTotals = computeSpendingTotals(filtered)
+        const legacyCategories = computeCategoryTotals(filtered)
+
+        expect(fromPayload.billCount, `${testCase.name} [${range.label}] billCount`).toBe(filtered.bills.length)
+        expect(fromPayload.categories, `${testCase.name} [${range.label}] categories`).toEqual(legacyCategories)
+
+        const memberIds = new Set([...Object.keys(legacyTotals), ...Object.keys(fromPayload.members)])
+        for (const memberId of memberIds) {
+          const got = fromPayload.members[memberId] || { paid: 0, consumed: 0 }
+          const want = legacyTotals[memberId] || { paid: 0, consumed: 0 }
+          expect(got.paid, `${testCase.name} [${range.label}] ${memberId} paid`).toBe(want.paid)
+          if (isRounds) {
+            // `rounds` deliberately places fractional splits on multiple days in the
+            // same period, breaking the brief's precondition (docs/brief/stats-rpcs.md)
+            // so once-per-day rounding can differ from once-per-period rounding by 1 cent.
+            expect(Math.abs(got.consumed - want.consumed), `${testCase.name} [${range.label}] ${memberId} consumed`).toBeLessThanOrEqual(0.011)
+          } else {
+            expect(got.consumed, `${testCase.name} [${range.label}] ${memberId} consumed`).toBe(want.consumed)
+          }
+        }
+      }
+    }
+  })
+
+  it('matches overallBalance(payload) against independent legacy fixture balance maths for every user', () => {
+    if (UPDATE) return
+    const goldenNow = readJson(GOLDEN_FILE)
+    for (const userKey of ['a', 'b', 'c', 'd', 'e', 'f']) {
+      const caseDef = fixture.cases.find((c) => c.name === `account_stats:${userKey}:utc`)
+      const me = caseDef.as_user
+      const payload = goldenNow[caseDef.name]
+
+      const myActiveRows = fixture.group_members.filter((m) => m.user_id === me && m.active)
+      const liveIds = new Set(myActiveRows.map((m) => m.group_id))
+      let legacySum = 0
+      for (const m of myActiveRows) {
+        const balances = computeBalances(groupSlice(m.group_id))
+        legacySum += balances[m.id] || 0
+      }
+      for (const snap of fixture.departure_snapshots) {
+        if (snap.user_id === me && !liveIds.has(snap.group_id) && !snap.balance_settled) {
+          legacySum += Number(snap.balance)
+        }
+      }
+
+      expect(overallBalance(payload), `user ${userKey}`).toBe(roundCents(legacySum) / 100)
+    }
   })
 })

@@ -14,12 +14,13 @@ import { setStatsPreferences } from '../lib/statsPreferences'
 // they revalidate; neither ever asks for the bill lists. Bill titles are
 // found as Stats' "Biggest bills" links (the printable recap repeats them as
 // plain text).
-const { mockFrom, mockRpc, mockNavigate, mockFetchAllGroupMembers, mockFetchCategories } = vi.hoisted(() => ({
+const { mockFrom, mockRpc, mockNavigate, mockFetchAllGroupMembers, mockFetchCategories, paramsState } = vi.hoisted(() => ({
   mockFetchCategories: vi.fn(),
   mockFrom: vi.fn(),
   mockRpc: vi.fn(),
   mockNavigate: vi.fn(),
   mockFetchAllGroupMembers: vi.fn(),
+  paramsState: { groupId: 'group-1' },
 }))
 
 vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom, rpc: mockRpc } }))
@@ -31,7 +32,7 @@ vi.mock('../components/GroupBudgetsSection', () => ({
   default: ({ budgetPeriod }) => <section>Your budgets ({budgetPeriod})</section>,
 }))
 vi.mock('react-router-dom', () => ({
-  useParams: () => ({ groupId: 'group-1' }),
+  useParams: () => ({ groupId: paramsState.groupId }),
   useNavigate: () => mockNavigate,
   Link: ({ to, children, ...props }) => (
     <a href={to} {...props}>
@@ -93,6 +94,7 @@ function statsRequests() {
 }
 
 beforeEach(() => {
+  paramsState.groupId = 'group-1'
   if (!document.getElementById('print-root')) {
     const printRoot = document.createElement('div')
     printRoot.id = 'print-root'
@@ -184,6 +186,7 @@ describe('Group Stats', () => {
 
   describe('with a fixed month', () => {
     beforeEach(() => {
+  paramsState.groupId = 'group-1'
       vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 1, 15, 12) })
       setStatsPreferences({ defaultGranularity: 'month' })
     })
@@ -432,6 +435,48 @@ describe('Group Stats', () => {
       warn.mockRestore()
     })
   })
+
+  it('ignores a slow response from a previous group after switching groups', async () => {
+    let resolveSlowStats
+    const slowPromise = new Promise((resolve) => {
+      resolveSlowStats = resolve
+    })
+    mockRpc.mockImplementation((_fn, args) => {
+      if (args.target_group_id === 'group-1') return slowPromise
+      return Promise.resolve({
+        data: {
+          version: 1,
+          time_zone: deviceTimeZone(),
+          days: [
+            {
+              day: '2026-02-05',
+              bill_count: 1,
+              total: 7700,
+              categories: {},
+              members: { 'member-alice': { paid: 7700, consumed: 7700 } },
+              top_bills: [{ id: 'b2', title: 'Group Two Bill', created_at: '2026-02-05T12:00:00+00:00', total: 7700, payer_ids: ['member-alice'] }],
+            },
+          ],
+        },
+        error: null,
+      })
+    })
+
+    const { rerender } = renderPage(GroupStats)
+    paramsState.groupId = 'group-2'
+    rerender(
+      <CurrencyProvider>
+        <GroupStats />
+      </CurrencyProvider>
+    )
+
+    expect(await screen.findByRole('link', { name: 'Group Two Bill' })).toBeInTheDocument()
+
+    // Now resolve the stale group-1 response — must NOT overwrite group-2 on screen.
+    resolveSlowStats({ data: makeStatsPayload(), error: null })
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Group Two Bill' })).toBeInTheDocument())
+    expect(screen.queryByRole('link', { name: 'Dinner' })).not.toBeInTheDocument()
+  })
 })
 
 describe('Group Graphs', () => {
@@ -476,6 +521,7 @@ describe('Group Graphs', () => {
 
   describe('by category', () => {
     beforeEach(() => {
+  paramsState.groupId = 'group-1'
       mockFetchCategories.mockResolvedValue([{ id: 'cat-food', name: 'Food', color: '#534195' }])
       serverStats = makeStatsPayload()
       serverStats.days[0].categories = { 'cat-food': 3000, uncategorized: 1500 }
