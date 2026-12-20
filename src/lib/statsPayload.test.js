@@ -11,7 +11,7 @@ import {
   overallBalance,
   restrictAccountPayloadToGroup,
 } from './statsPayload'
-import { computeSpendingTotals } from './settlement'
+import { computeBalances, computeSpendingTotals } from './settlement'
 import { computeCategoryTotals } from './categoryStats'
 import { roundCents } from './money'
 
@@ -533,51 +533,106 @@ describe('golden fixture page-maths parity (stats-parity.expected.json)', () => 
   const fixture = JSON.parse(fs.readFileSync(path.join(fixtureDir, 'stats-parity.json'), 'utf8'))
   const golden = JSON.parse(fs.readFileSync(path.join(fixtureDir, 'stats-parity.expected.json'), 'utf8'))
 
-  it('groupStatsForRange on UTC golden payloads matches legacy settlement/category maths on single-day-fractional groups', () => {
+  function rawGroupSlice(groupId) {
     const payersByBill = new Map()
     for (const p of fixture.bill_payers) {
       const list = payersByBill.get(p.bill_id) || []
       list.push(p)
       payersByBill.set(p.bill_id, list)
     }
+    const bills = fixture.bills
+      .filter((b) => b.group_id === groupId)
+      .map((b) => ({ ...b, payers: payersByBill.get(b.id) || [] }))
+    const billIds = new Set(bills.map((b) => b.id))
+    const items = fixture.items.filter((i) => billIds.has(i.bill_id))
+    const itemIds = new Set(items.map((i) => i.id))
+    const itemShares = fixture.item_shares
+      .filter((s) => itemIds.has(s.item_id))
+      .map((s) => ({ item_id: s.item_id, user_id: s.member_id, shares: s.shares }))
+    const payments = fixture.payments
+      .filter((p) => p.group_id === groupId)
+      .map((p) => ({ from_user: p.from_member, to_user: p.to_member, amount: p.amount }))
+    return { bills, items, itemShares, payments }
+  }
 
-    for (const groupSlug of ['flat', 'me', 'mix', 'busy']) {
-      const caseDef = fixture.cases.find((c) => c.name === `group_stats:${groupSlug}:utc`)
-      const groupId = caseDef?.args?.target_group_id
-      const payload = golden[`group_stats:${groupSlug}:utc`]
-      expect(payload, `missing golden for ${groupSlug}`).toBeTruthy()
+  it('groupStatsForRange on ALL UTC golden payloads matches legacy settlement/category maths across all 10 groups', () => {
+    const utcCases = fixture.cases.filter((c) => c.fn === 'get_group_stats' && c.name.endsWith(':utc'))
+    expect(utcCases).toHaveLength(10)
 
-      const bills = fixture.bills
-        .filter((b) => b.group_id === groupId)
-        .map((b) => ({ ...b, payers: payersByBill.get(b.id) || [] }))
-      const billIds = new Set(bills.map((b) => b.id))
-      const items = fixture.items.filter((i) => billIds.has(i.bill_id))
-      const itemIds = new Set(items.map((i) => i.id))
-      const shares = fixture.item_shares
-        .filter((s) => itemIds.has(s.item_id))
-        .map((s) => ({ item_id: s.item_id, user_id: s.member_id, shares: s.shares }))
+    for (const caseDef of utcCases) {
+      const groupId = caseDef.args.target_group_id
+      const isRounds = caseDef.name === 'group_stats:rounds:utc'
+      const payload = golden[caseDef.name]
+      expect(payload, `missing golden for ${caseDef.name}`).toBeTruthy()
 
+      const slice = rawGroupSlice(groupId)
       const fromPayload = groupStatsForRange(payload, ALL)
-      const legacyTotals = computeSpendingTotals({ bills, items, itemShares: shares })
-      const legacyCategories = computeCategoryTotals({ bills, items })
+      const legacyTotals = computeSpendingTotals(slice)
+      const legacyCategories = computeCategoryTotals(slice)
 
-      expect(fromPayload.billCount, `${groupSlug} billCount`).toBe(bills.length)
-      expect(fromPayload.categories, `${groupSlug} categories`).toEqual(legacyCategories)
-      for (const [memberId, expected] of Object.entries(legacyTotals)) {
-        expect(fromPayload.members[memberId]?.paid, `${groupSlug}:${memberId} paid`).toBe(expected.paid)
+      expect(fromPayload.billCount, `${caseDef.name} billCount`).toBe(slice.bills.length)
+      expect(fromPayload.categories, `${caseDef.name} categories`).toEqual(legacyCategories)
+      const memberIds = new Set([...Object.keys(legacyTotals), ...Object.keys(fromPayload.members)])
+      for (const memberId of memberIds) {
+        const got = fromPayload.members[memberId] || { paid: 0, consumed: 0 }
+        const want = legacyTotals[memberId] || { paid: 0, consumed: 0 }
+        expect(got.paid, `${caseDef.name}:${memberId} paid`).toBe(want.paid)
+        if (isRounds) {
+          // Per docs/brief/stats-rpcs.md, `rounds` deliberately breaks the
+          // single-fractional-day-per-period precondition (1-cent rounding gap).
+          expect(Math.abs(got.consumed - want.consumed), `${caseDef.name}:${memberId} consumed`).toBeLessThanOrEqual(0.011)
+        } else {
+          expect(got.consumed, `${caseDef.name}:${memberId} consumed`).toBe(want.consumed)
+        }
       }
     }
   })
 
-  it('overallBalance on golden account payloads matches direct sum of live + unsettled departed balances across every fixture user', () => {
+  it('overallBalance on golden account payloads matches independent legacy computeBalances + unsettled snapshots across every fixture user', () => {
     for (const userKey of ['a', 'b', 'c', 'd', 'e', 'f']) {
-      const payload = golden[`account_stats:${userKey}:utc`]
+      const caseDef = fixture.cases.find((c) => c.name === `account_stats:${userKey}:utc`)
+      const me = caseDef.as_user
+      const payload = golden[caseDef.name]
       expect(payload, `missing golden for user ${userKey}`).toBeTruthy()
-      const liveSum = payload.groups.reduce((sum, g) => sum + g.balance / 100, 0)
-      const departedSum = payload.departed
-        .filter((d) => !d.balance_settled)
-        .reduce((sum, d) => sum + d.balance / 100, 0)
-      expect(overallBalance(payload), `user ${userKey}`).toBe(roundCents(liveSum + departedSum) / 100)
+
+      const myActiveRows = fixture.group_members.filter((m) => m.user_id === me && m.active)
+      const liveIds = new Set(myActiveRows.map((m) => m.group_id))
+      let legacySum = 0
+      for (const m of myActiveRows) {
+        const balances = computeBalances(rawGroupSlice(m.group_id))
+        legacySum += balances[m.id] || 0
+      }
+      for (const snap of fixture.departure_snapshots) {
+        if (snap.user_id === me && !liveIds.has(snap.group_id) && !snap.balance_settled) {
+          legacySum += Number(snap.balance)
+        }
+      }
+
+      expect(overallBalance(payload), `user ${userKey}`).toBe(roundCents(legacySum) / 100)
     }
+  })
+
+  it('preserves sub-second ordering in biggestBills for equal-total bills within the same second', () => {
+    const payload = {
+      version: 1,
+      time_zone: 'UTC',
+      days: [
+        {
+          day: '2026-06-01',
+          bill_count: 2,
+          total: 4000,
+          categories: {},
+          members: {},
+          top_bills: [
+            { id: '00000000-0000-0000-0000-000000000009', title: 'Earlier higher UUID', created_at: '2026-06-01T10:00:00.200100+00:00', total: 2000, payer_ids: [] },
+            { id: '00000000-0000-0000-0000-000000000001', title: 'Later lower UUID', created_at: '2026-06-01T10:00:00.200900+00:00', total: 2000, payer_ids: [] },
+          ],
+        },
+      ],
+    }
+    expect(groupStatsForRange(payload, ALL).biggestBills.map((b) => b.title)).toEqual([
+      'Later lower UUID',
+      'Earlier higher UUID',
+    ])
   })
 })

@@ -1739,7 +1739,11 @@ begin
                jsonb_build_object(
                  'id', r.id,
                  'title', r.title,
-                 'created_at', to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"+00:00"'),
+                 'created_at', case
+                   when r.created_at = date_trunc('second', r.created_at)
+                     then to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"+00:00"')
+                   else to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"')
+                 end,
                  'total', (round(r.total, 2) * 100)::bigint,
                  'payer_ids', coalesce(
                    (select jsonb_agg(bp.member_id order by bp.member_id)
