@@ -564,6 +564,9 @@
   min-width: 0;
   padding: 0 var(--space-md);
 }
+@media (max-width: 359px) {
+  .settings-content .time-range-tabs { flex-wrap: wrap; }
+}
 
 /* A row-count-scale "budget" glyph next to Settings' own version pill —
    see version-row below — reusing the same font-family as everywhere else

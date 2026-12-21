@@ -16,5 +16,5 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Small visual polish in Settings → Notifications: removed the duplicate "Lock-screen privacy" label and raised notification action buttons to a full 44px touch height',
+  'Tidier Settings → Notifications (no repeated label, easier-to-tap buttons) and a single-line "All time" period tab on narrow screens in Settings → Layout',
 ]

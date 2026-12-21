@@ -47,7 +47,7 @@ The latest releases (PRs #82–#98) rounded out the core roadmap and both Wave 4
   Notifications** for new bills, recorded payments, recurring bills, and 80%/100%
   monthly budget alerts (with a per-group mute toggle in Group Settings).
   Includes private-by-default lock-screen copy, opt-in quiet hours in your
-  account time zone, a 2-minute outbox debounce (`private.push_outbox` +
+  account time zone, a 2-minute outbox debounce (`push_outbox` +
   `send-push` Edge Function), actor exclusion on group alerts, and a
   "Send test notification" button.
 - **Offline drafts & atomic idempotent sync (PR #97).** Create new bills and

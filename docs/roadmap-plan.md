@@ -123,7 +123,7 @@ Both tracks shipped after PR #96 (v1.94 visual QA polish) with independent black
 - Brief: [`docs/brief/offline-drafts-sync.md`](brief/offline-drafts-sync.md).
 
 ### Track B — Push Notifications (Shipped — PR #98, `ad8df74`)
-- Opt-in Web Push notifications (`injectManifest` SW in `src/sw.js` + `src/swPush.js`, `private.push_outbox`, `supabase/functions/send-push`, **Settings → Notifications**, and per-group mute toggle) for new bills, recorded payments, recurring bills, and 80%/100% monthly budget alerts (private by default, opt-in quiet hours, 2-minute debounce, actor excluded on group alerts).
+- Opt-in Web Push notifications (`injectManifest` SW in `src/sw.js` + `src/swPush.js`, `public.push_outbox`, `supabase/functions/send-push`, **Settings → Notifications**, and per-group mute toggle) for new bills, recorded payments, recurring bills, and 80%/100% monthly budget alerts (private by default, opt-in quiet hours, 2-minute debounce, actor excluded on group alerts).
 - Brief: [`docs/brief/push-notifications.md`](brief/push-notifications.md).
 - Migration `20261221020000_push_notifications.sql` sequenced after `20261221010000_offline_draft_rpcs.sql`.
 
