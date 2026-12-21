@@ -7,7 +7,10 @@
 --                                       categories, recurring_bills, bills, items,
 --                                       item_shares, bill_payers, payments,
 --                                       departure_snapshots, spending_thresholds,
---                                       bank_import_drafts)
+--                                       group_budgets, bank_import_drafts,
+--                                       push_subscriptions, notification_preferences,
+--                                       group_notification_settings, push_outbox,
+--                                       budget_alert_sent)
 --   "-- Row Level Security"           — RLS enable + policies on all tables
 --   "-- remove_group_member:"         — Member & group lifecycle RPCs (remove,
 --                                       transfer_admin, set_member_avatar,
@@ -476,6 +479,78 @@ create table bank_import_drafts (
 );
 
 -- ---------------------------------------------------------------------------
+-- Push notifications: user-owned Web Push device endpoints, account-level
+-- notification preferences, per-group mutes, plus internal outbox & monthly
+-- budget-alert dedupe tables (locked down from Data API via RLS + REVOKE ALL).
+-- ---------------------------------------------------------------------------
+create table push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  endpoint text not null unique
+    constraint push_subscriptions_endpoint_https check (endpoint ~ '^https://.+'),
+  p256dh text not null
+    constraint push_subscriptions_p256dh_not_blank check (char_length(btrim(p256dh)) > 0),
+  auth text not null
+    constraint push_subscriptions_auth_not_blank check (char_length(btrim(auth)) > 0),
+  device_label text not null default 'Browser'
+    constraint push_subscriptions_label_not_blank check (char_length(btrim(device_label)) > 0),
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz,
+  last_error_at timestamptz
+);
+
+create table notification_preferences (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  bills_enabled boolean not null default true,
+  payments_enabled boolean not null default true,
+  subscriptions_enabled boolean not null default true,
+  budget_alerts_enabled boolean not null default true,
+  content_privacy text not null default 'private'
+    constraint notification_preferences_privacy_valid check (content_privacy in ('private', 'detailed')),
+  quiet_hours_enabled boolean not null default false,
+  quiet_hours_start time not null default time '22:00',
+  quiet_hours_end time not null default time '08:00',
+  updated_at timestamptz not null default now()
+);
+
+create table group_notification_settings (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  group_id uuid not null references groups(id) on delete cascade,
+  muted boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, group_id)
+);
+
+create table push_outbox (
+  id uuid primary key default gen_random_uuid(),
+  event_type text not null
+    constraint push_outbox_event_type_valid
+      check (event_type in ('bill_created', 'payment_recorded', 'recurring_bill_created', 'budget_alert', 'test_push')),
+  group_id uuid references groups(id) on delete cascade,
+  actor_user_id uuid references auth.users(id) on delete set null,
+  target_user_id uuid references auth.users(id) on delete cascade,
+  entity_id uuid not null,
+  payload_meta jsonb not null default '{}'::jsonb,
+  deliver_after timestamptz not null default now(),
+  attempts integer not null default 0 constraint push_outbox_attempts_non_negative check (attempts >= 0),
+  last_error text,
+  locked_at timestamptz,
+  processed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table budget_alert_sent (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  scope text not null constraint budget_alert_sent_scope_valid check (scope in ('personal', 'group')),
+  scope_id uuid references groups(id) on delete cascade,
+  category_key text not null constraint budget_alert_sent_category_not_blank check (char_length(btrim(category_key)) > 0),
+  month_key text not null constraint budget_alert_sent_month_valid check (month_key ~ '^\d{4}-\d{2}$'),
+  threshold_pct integer not null constraint budget_alert_sent_threshold_valid check (threshold_pct in (80, 100)),
+  sent_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
 -- Indexes: Postgres never auto-indexes a foreign key column, only primary
 -- keys and explicit unique constraints — item_shares/bill_payers already
 -- get one for free since their own primary keys lead with item_id/bill_id,
@@ -530,6 +605,25 @@ create unique index groups_one_personal_per_user_idx on groups (created_by) wher
 create index groups_admin_id_idx on groups (admin_id) where admin_id is not null;
 create index group_budgets_group_id_idx on group_budgets (group_id);
 create index group_budgets_category_id_idx on group_budgets (category_id);
+create index push_subscriptions_user_id_idx on push_subscriptions (user_id);
+create index group_notification_settings_group_id_idx on group_notification_settings (group_id);
+create unique index push_outbox_pending_dedupe_idx
+  on push_outbox (
+    event_type,
+    entity_id,
+    coalesce(target_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+  )
+  where processed_at is null;
+create index push_outbox_due_idx on push_outbox (deliver_after) where processed_at is null;
+create unique index budget_alert_sent_unique_idx
+  on budget_alert_sent (
+    user_id,
+    scope,
+    coalesce(scope_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    category_key,
+    month_key,
+    threshold_pct
+  );
 
 -- ============================================================================
 -- Row Level Security — every table is locked to "active [real-account]
@@ -554,6 +648,11 @@ alter table departure_snapshots enable row level security;
 alter table spending_thresholds enable row level security;
 alter table group_budgets enable row level security;
 alter table bank_import_drafts enable row level security;
+alter table push_subscriptions enable row level security;
+alter table notification_preferences enable row level security;
+alter table group_notification_settings enable row level security;
+alter table push_outbox enable row level security;
+alter table budget_alert_sent enable row level security;
 
 -- Helper: checks *active* group membership from inside a SECURITY DEFINER
 -- function, so it runs with the function owner's privileges and doesn't
@@ -898,6 +997,56 @@ create policy "admins can update group budgets" on group_budgets
 
 create policy "admins can delete group budgets" on group_budgets
   for delete to authenticated using (public.is_group_admin(group_id));
+
+-- push_subscriptions: strictly owner-only; endpoints & encryption keys are
+-- never visible to groupmates or admins.
+create policy "users can view their own push subscriptions" on push_subscriptions
+  for select to authenticated using (user_id = (select auth.uid()));
+
+create policy "users can add their own push subscriptions" on push_subscriptions
+  for insert to authenticated with check (user_id = (select auth.uid()));
+
+create policy "users can update their own push subscriptions" on push_subscriptions
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+create policy "users can delete their own push subscriptions" on push_subscriptions
+  for delete to authenticated using (user_id = (select auth.uid()));
+
+-- notification_preferences: strictly owner-only.
+create policy "users can view their own notification preferences" on notification_preferences
+  for select to authenticated using (user_id = (select auth.uid()));
+
+create policy "users can add their own notification preferences" on notification_preferences
+  for insert to authenticated with check (user_id = (select auth.uid()));
+
+create policy "users can update their own notification preferences" on notification_preferences
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+create policy "users can delete their own notification preferences" on notification_preferences
+  for delete to authenticated using (user_id = (select auth.uid()));
+
+-- group_notification_settings: personal per-group mute, only for active
+-- members of that group; invisible to other members and admins.
+create policy "users can view their own group notification settings" on group_notification_settings
+  for select to authenticated using (user_id = (select auth.uid()));
+
+create policy "users can add their own group notification settings" on group_notification_settings
+  for insert to authenticated with check (
+    user_id = (select auth.uid())
+    and private.is_group_member(group_id)
+  );
+
+create policy "users can update their own group notification settings" on group_notification_settings
+  for update to authenticated
+  using (user_id = (select auth.uid()) and private.is_group_member(group_id))
+  with check (user_id = (select auth.uid()) and private.is_group_member(group_id));
+
+create policy "users can delete their own group notification settings" on group_notification_settings
+  for delete to authenticated using (user_id = (select auth.uid()));
 
 -- ============================================================================
 -- remove_group_member: deactivates a *real account's* membership AND writes
@@ -2955,6 +3104,583 @@ end;
 $$;
 
 -- ============================================================================
+-- Push notifications: user RPCs, service-role worker RPCs, outbox triggers,
+-- and pg_cron dispatcher (see 20261221020000_push_notifications.sql).
+-- ============================================================================
+create function public.upsert_push_subscription(
+  p_endpoint text,
+  p_p256dh text,
+  p_auth text,
+  p_device_label text default 'Browser'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller_id uuid := auth.uid();
+  clean_endpoint text := btrim(coalesce(p_endpoint, ''));
+  clean_p256dh text := btrim(coalesce(p_p256dh, ''));
+  clean_auth text := btrim(coalesce(p_auth, ''));
+  clean_label text := coalesce(nullif(btrim(coalesce(p_device_label, '')), ''), 'Browser');
+  sub_id uuid;
+begin
+  if caller_id is null then
+    raise exception 'Authentication required';
+  end if;
+  if clean_endpoint !~ '^https://.+' then
+    raise exception 'Push endpoint must be a valid https URL' using errcode = '22023';
+  end if;
+  if char_length(clean_p256dh) = 0 or char_length(clean_auth) = 0 then
+    raise exception 'Push encryption keys are required' using errcode = '22023';
+  end if;
+
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth, device_label, last_error_at)
+  values (caller_id, clean_endpoint, clean_p256dh, clean_auth, left(clean_label, 120), null)
+  on conflict (endpoint) do update
+    set user_id = excluded.user_id,
+        p256dh = excluded.p256dh,
+        auth = excluded.auth,
+        device_label = excluded.device_label,
+        last_error_at = null
+  returning id into sub_id;
+
+  insert into public.notification_preferences (user_id)
+  values (caller_id)
+  on conflict (user_id) do nothing;
+
+  return sub_id;
+end;
+$$;
+
+create function public.enqueue_test_push()
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller_id uuid := auth.uid();
+  outbox_id uuid;
+begin
+  if caller_id is null then
+    raise exception 'Authentication required';
+  end if;
+
+  if not exists (select 1 from public.push_subscriptions where user_id = caller_id) then
+    raise exception 'Enable notifications on this device before sending a test';
+  end if;
+
+  if exists (
+    select 1 from public.push_outbox
+    where event_type = 'test_push'
+      and target_user_id = caller_id
+      and created_at > now() - interval '30 seconds'
+  ) then
+    raise exception 'Please wait 30 seconds before sending another test notification';
+  end if;
+
+  insert into public.push_outbox (event_type, actor_user_id, target_user_id, entity_id, deliver_after)
+  values ('test_push', caller_id, caller_id, gen_random_uuid(), now())
+  returning id into outbox_id;
+
+  return outbox_id;
+end;
+$$;
+
+-- Service-role worker RPCs: live in `public` rather than `private` solely
+-- because PostgREST only exposes RPCs in `public` (invoked by `send-push`
+-- using the service-role key). Access is restricted by REVOKE ALL FROM PUBLIC,
+-- anon, authenticated plus GRANT EXECUTE TO service_role.
+create function public.claim_push_outbox(
+  p_limit integer default 50,
+  p_only_id uuid default null,
+  p_only_user_id uuid default null
+)
+returns setof public.push_outbox
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  capped_limit integer := greatest(1, least(coalesce(p_limit, 50), 100));
+begin
+  if current_user not in ('postgres', 'service_role')
+     and coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role' then
+    raise exception 'Forbidden';
+  end if;
+
+  return query
+  with due as (
+    select po.id
+    from public.push_outbox po
+    where po.processed_at is null
+      and po.deliver_after <= now()
+      and (po.locked_at is null or po.locked_at < now() - interval '5 minutes')
+      and (p_only_id is null or po.id = p_only_id)
+      and (p_only_user_id is null or (po.event_type = 'test_push' and po.target_user_id = p_only_user_id))
+    order by po.deliver_after asc, po.created_at asc
+    limit capped_limit
+    for update skip locked
+  )
+  update public.push_outbox po
+  set locked_at = now()
+  from due
+  where po.id = due.id
+  returning po.*;
+end;
+$$;
+
+create function public.evaluate_group_budget_alerts(p_group_id uuid)
+returns table (
+  scope text,
+  group_id uuid,
+  group_name text,
+  currency_code text,
+  target_user_id uuid,
+  category_key text,
+  category_name text,
+  spent_amount numeric,
+  limit_amount numeric,
+  threshold_pct integer,
+  actual_pct integer
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  g record;
+  group_tz text := 'Europe/Rome';
+  group_month text;
+  gb_row record;
+  m_row record;
+  st_row record;
+  member_tz text;
+  member_month text;
+  actual integer;
+  trigger_pct integer;
+  inserted_id uuid;
+begin
+  if current_user not in ('postgres', 'service_role')
+     and coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role' then
+    raise exception 'Forbidden';
+  end if;
+
+  if p_group_id is null then
+    return;
+  end if;
+
+  select grp.id, grp.name, grp.is_personal, grp.group_budgets_enabled,
+         coalesce(grp.currency_code, 'EUR') as currency_code,
+         grp.admin_id
+    into g
+  from public.groups grp
+  where grp.id = p_group_id;
+
+  if not found then
+    return;
+  end if;
+
+  if g.group_budgets_enabled and not g.is_personal then
+    select case
+      when p.time_zone is not null and exists (select 1 from pg_timezone_names tz where tz.name = p.time_zone)
+        then p.time_zone
+      else 'Europe/Rome'
+    end into group_tz
+    from public.group_members gm
+    join public.profiles p on p.id = gm.user_id
+    where gm.id = g.admin_id;
+
+    group_tz := coalesce(group_tz, 'Europe/Rome');
+    group_month := to_char((now() at time zone group_tz)::date, 'YYYY-MM');
+
+    for gb_row in
+      select
+        gb.category_id,
+        c.name as cat_name,
+        gb.amount as cap_amount,
+        coalesce((
+          select round(sum(i.total_price)::numeric, 2)
+          from public.bills b
+          join public.items i on i.bill_id = b.id
+          where b.group_id = g.id
+            and to_char((b.created_at at time zone group_tz)::date, 'YYYY-MM') = group_month
+            and coalesce(i.category_id, b.category_id) = gb.category_id
+        ), 0) as spent
+      from public.group_budgets gb
+      join public.categories c on c.id = gb.category_id
+      where gb.group_id = g.id
+    loop
+      if gb_row.cap_amount <= 0 or gb_row.spent <= 0 then
+        continue;
+      end if;
+      actual := floor((gb_row.spent * 100.0) / gb_row.cap_amount)::integer;
+      if actual < 80 then
+        continue;
+      end if;
+      trigger_pct := case when actual >= 100 then 100 else 80 end;
+
+      for m_row in
+        select distinct gm.user_id
+        from public.group_members gm
+        where gm.group_id = g.id and gm.active and gm.user_id is not null
+      loop
+        if trigger_pct = 100 then
+          insert into public.budget_alert_sent (user_id, scope, scope_id, category_key, month_key, threshold_pct)
+          values (m_row.user_id, 'group', g.id, gb_row.category_id::text, group_month, 80)
+          on conflict do nothing;
+        end if;
+
+        inserted_id := null;
+        insert into public.budget_alert_sent (user_id, scope, scope_id, category_key, month_key, threshold_pct)
+        values (m_row.user_id, 'group', g.id, gb_row.category_id::text, group_month, trigger_pct)
+        on conflict do nothing
+        returning id into inserted_id;
+
+        if inserted_id is not null then
+          scope := 'group';
+          group_id := g.id;
+          group_name := g.name;
+          currency_code := g.currency_code;
+          target_user_id := m_row.user_id;
+          category_key := gb_row.category_id::text;
+          category_name := gb_row.cat_name;
+          spent_amount := gb_row.spent;
+          limit_amount := gb_row.cap_amount;
+          threshold_pct := trigger_pct;
+          actual_pct := actual;
+          return next;
+        end if;
+      end loop;
+    end loop;
+  end if;
+
+  for m_row in
+    select distinct gm.user_id, p.time_zone
+    from public.group_members gm
+    left join public.profiles p on p.id = gm.user_id
+    where gm.group_id = g.id
+      and gm.active
+      and gm.user_id is not null
+      and exists (select 1 from public.spending_thresholds st where st.user_id = gm.user_id)
+  loop
+    member_tz := case
+      when m_row.time_zone is not null and exists (select 1 from pg_timezone_names tz where tz.name = m_row.time_zone)
+        then m_row.time_zone
+      else 'Europe/Rome'
+    end;
+    member_month := to_char((now() at time zone member_tz)::date, 'YYYY-MM');
+
+    for st_row in
+      select
+        st.category_name as cat_name,
+        lower(btrim(st.category_name)) as cat_key,
+        st.amount as cap_amount,
+        coalesce((
+          with my_memberships as (
+            select gm2.id as member_id, gm2.group_id
+            from public.group_members gm2
+            join public.groups g2 on g2.id = gm2.group_id
+            where gm2.user_id = m_row.user_id
+              and gm2.active
+              and coalesce(g2.currency_code, 'EUR') = g.currency_code
+          ),
+          item_totals as (
+            select
+              i.id as item_id,
+              i.total_price,
+              coalesce(ic.name, bc.name) as eff_cat_name,
+              (select sum(s2.shares) from public.item_shares s2 where s2.item_id = i.id) as total_shares,
+              s.shares as my_shares
+            from my_memberships mm
+            join public.bills b on b.group_id = mm.group_id
+            join public.items i on i.bill_id = b.id
+            join public.item_shares s on s.item_id = i.id and s.member_id = mm.member_id
+            left join public.categories ic on ic.id = i.category_id
+            left join public.categories bc on bc.id = b.category_id
+            where to_char((b.created_at at time zone member_tz)::date, 'YYYY-MM') = member_month
+          )
+          select round(sum(
+            case when total_shares > 0 then (total_price * my_shares) / total_shares else 0 end
+          )::numeric, 2)
+          from item_totals
+          where eff_cat_name is not null
+            and lower(btrim(eff_cat_name)) = lower(btrim(st.category_name))
+        ), 0) as spent
+      from public.spending_thresholds st
+      where st.user_id = m_row.user_id
+    loop
+      if st_row.cap_amount <= 0 or st_row.spent <= 0 then
+        continue;
+      end if;
+      actual := floor((st_row.spent * 100.0) / st_row.cap_amount)::integer;
+      if actual < 80 then
+        continue;
+      end if;
+      trigger_pct := case when actual >= 100 then 100 else 80 end;
+
+      if trigger_pct = 100 then
+        insert into public.budget_alert_sent (user_id, scope, scope_id, category_key, month_key, threshold_pct)
+        values (m_row.user_id, 'personal', null, st_row.cat_key, member_month, 80)
+        on conflict do nothing;
+      end if;
+
+      inserted_id := null;
+      insert into public.budget_alert_sent (user_id, scope, scope_id, category_key, month_key, threshold_pct)
+      values (m_row.user_id, 'personal', null, st_row.cat_key, member_month, trigger_pct)
+      on conflict do nothing
+      returning id into inserted_id;
+
+      if inserted_id is not null then
+        scope := 'personal';
+        group_id := g.id;
+        group_name := g.name;
+        currency_code := g.currency_code;
+        target_user_id := m_row.user_id;
+        category_key := st_row.cat_key;
+        category_name := st_row.cat_name;
+        spent_amount := st_row.spent;
+        limit_amount := st_row.cap_amount;
+        threshold_pct := trigger_pct;
+        actual_pct := actual;
+        return next;
+      end if;
+    end loop;
+  end loop;
+end;
+$$;
+
+create function private.enqueue_budget_check_for_group(
+  p_group_id uuid,
+  p_actor_user_id uuid default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  has_budgets boolean;
+begin
+  if p_group_id is null then
+    return;
+  end if;
+
+  select (
+    exists (
+      select 1 from public.groups g
+      join public.group_budgets gb on gb.group_id = g.id
+      where g.id = p_group_id and g.group_budgets_enabled and not g.is_personal
+    )
+    or exists (
+      select 1 from public.group_members gm
+      join public.spending_thresholds st on st.user_id = gm.user_id
+      where gm.group_id = p_group_id and gm.active and gm.user_id is not null
+    )
+  ) into has_budgets;
+
+  if not has_budgets then
+    return;
+  end if;
+
+  insert into public.push_outbox (event_type, group_id, actor_user_id, entity_id, deliver_after)
+  values ('budget_alert', p_group_id, p_actor_user_id, p_group_id, now() + interval '2 minutes')
+  on conflict (event_type, entity_id, coalesce(target_user_id, '00000000-0000-0000-0000-000000000000'::uuid))
+    where processed_at is null
+  do update set
+    actor_user_id = coalesce(excluded.actor_user_id, public.push_outbox.actor_user_id),
+    deliver_after = least(
+      public.push_outbox.created_at + interval '10 minutes',
+      now() + interval '2 minutes'
+    );
+end;
+$$;
+
+revoke execute on function private.enqueue_budget_check_for_group(uuid, uuid) from public, anon, authenticated;
+
+create function private.enqueue_bill_push()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  g_is_personal boolean;
+  actor_id uuid;
+begin
+  select is_personal into g_is_personal from public.groups where id = new.group_id;
+  if not found then
+    return new;
+  end if;
+
+  if new.recurring_bill_id is not null then
+    insert into public.push_outbox (event_type, group_id, actor_user_id, entity_id, deliver_after)
+    values ('recurring_bill_created', new.group_id, new.created_by, new.id, now())
+    on conflict do nothing;
+
+    perform private.enqueue_budget_check_for_group(new.group_id, null);
+    return new;
+  end if;
+
+  if new.created_at < now() - interval '24 hours' then
+    return new;
+  end if;
+
+  actor_id := coalesce(auth.uid(), new.created_by);
+
+  if not g_is_personal then
+    insert into public.push_outbox (event_type, group_id, actor_user_id, entity_id, deliver_after)
+    values ('bill_created', new.group_id, actor_id, new.id, now() + interval '2 minutes')
+    on conflict do nothing;
+  end if;
+
+  perform private.enqueue_budget_check_for_group(new.group_id, actor_id);
+  return new;
+end;
+$$;
+
+revoke execute on function private.enqueue_bill_push() from public, anon, authenticated;
+
+create function private.bump_bill_push_debounce()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target_bill_id uuid := coalesce(new.bill_id, old.bill_id);
+  b_group_id uuid;
+  b_created_at timestamptz;
+  b_created_by uuid;
+  b_recurring_bill_id uuid;
+  actor_id uuid;
+begin
+  if target_bill_id is null then
+    return coalesce(new, old);
+  end if;
+
+  update public.push_outbox
+  set deliver_after = least(created_at + interval '10 minutes', now() + interval '2 minutes')
+  where event_type = 'bill_created'
+    and entity_id = target_bill_id
+    and target_user_id is null
+    and processed_at is null
+    and created_at > now() - interval '10 minutes';
+
+  select group_id, created_at, created_by, recurring_bill_id
+    into b_group_id, b_created_at, b_created_by, b_recurring_bill_id
+  from public.bills where id = target_bill_id;
+
+  if found and b_created_at >= now() - interval '24 hours' then
+    actor_id := coalesce(auth.uid(), case when b_recurring_bill_id is null then b_created_by else null end);
+    perform private.enqueue_budget_check_for_group(b_group_id, actor_id);
+  end if;
+
+  return coalesce(new, old);
+end;
+$$;
+
+revoke execute on function private.bump_bill_push_debounce() from public, anon, authenticated;
+
+create function private.enqueue_payment_push()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  g_is_personal boolean;
+begin
+  select is_personal into g_is_personal from public.groups where id = new.group_id;
+  if not found or g_is_personal then
+    return new;
+  end if;
+
+  if new.created_at < now() - interval '24 hours' then
+    return new;
+  end if;
+
+  insert into public.push_outbox (event_type, group_id, actor_user_id, entity_id, deliver_after)
+  values ('payment_recorded', new.group_id, new.created_by, new.id, now() + interval '15 seconds')
+  on conflict do nothing;
+
+  return new;
+end;
+$$;
+
+revoke execute on function private.enqueue_payment_push() from public, anon, authenticated;
+
+create trigger trg_enqueue_bill_push
+  after insert on public.bills
+  for each row execute function private.enqueue_bill_push();
+
+create trigger trg_bump_bill_push_debounce
+  after insert or update or delete on public.items
+  for each row execute function private.bump_bill_push_debounce();
+
+create trigger trg_enqueue_payment_push
+  after insert on public.payments
+  for each row execute function private.enqueue_payment_push();
+
+create function private.dispatch_push_outbox()
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  base_url text;
+  worker_secret text;
+begin
+  delete from public.push_outbox
+  where processed_at is not null
+    and processed_at < now() - interval '7 days';
+
+  if not exists (
+    select 1 from public.push_outbox
+    where processed_at is null
+      and deliver_after <= now()
+      and (locked_at is null or locked_at < now() - interval '5 minutes')
+  ) then
+    return false;
+  end if;
+
+  if not exists (select 1 from pg_extension where extname = 'pg_net') then
+    return false;
+  end if;
+
+  if to_regclass('vault.decrypted_secrets') is null then
+    return false;
+  end if;
+
+  execute 'select decrypted_secret from vault.decrypted_secrets where name = $1 limit 1'
+    into base_url using 'project_url';
+  execute 'select decrypted_secret from vault.decrypted_secrets where name = $1 limit 1'
+    into worker_secret using 'push_worker_secret';
+
+  if base_url is null or btrim(base_url) = '' or worker_secret is null or btrim(worker_secret) = '' then
+    return false;
+  end if;
+
+  execute
+    'select net.http_post(url := $1, headers := $2, body := $3)'
+  using
+    rtrim(btrim(base_url), '/') || '/functions/v1/send-push',
+    jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-push-worker-secret', btrim(worker_secret)
+    ),
+    jsonb_build_object('trigger', 'pg_cron');
+
+  return true;
+end;
+$$;
+
+revoke execute on function private.dispatch_push_outbox() from public, anon, authenticated;
+
+-- ============================================================================
 -- API privileges. Nothing is callable signed out: every page is behind a
 -- login, and the functions that act "as the caller" assume there is one.
 -- Trigger functions aren't API endpoints at all (a trigger fires regardless
@@ -2999,10 +3725,23 @@ grant update (name) on groups to authenticated;
 revoke update on group_members from anon, authenticated;
 grant update (display_name, active, avatar_icon) on group_members to authenticated;
 
+revoke all on table public.push_outbox from public, anon, authenticated;
+revoke all on table public.budget_alert_sent from public, anon, authenticated;
+revoke execute on function public.claim_push_outbox(integer, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.claim_push_outbox(integer, uuid, uuid) to service_role;
+revoke execute on function public.evaluate_group_budget_alerts(uuid) from public, anon, authenticated;
+grant execute on function public.evaluate_group_budget_alerts(uuid) to service_role;
+
 select cron.schedule(
   'generate-due-subscriptions',
   '5 * * * *',
   $$select private.generate_due_recurring_bills()$$
+);
+
+select cron.schedule(
+  'dispatch-push-outbox',
+  '*/2 * * * *',
+  $$select private.dispatch_push_outbox()$$
 );
 
 -- ============================================================================

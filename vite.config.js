@@ -67,33 +67,24 @@ export default defineConfig({
       // rather than almost always just reporting "up to date" because the
       // update had already silently applied before anyone looked.
       registerType: 'prompt',
+      // Custom service worker (src/sw.js) so we can attach Web Push (`push`
+      // and `notificationclick`) listeners alongside Workbox precaching.
+      // Preserves `registerType: 'prompt'` semantics: src/sw.js only calls
+      // self.skipWaiting() upon receiving a `SKIP_WAITING` message from
+      // Settings > Updates, paired with clientsClaim() so controllerchange
+      // still fires and reloads open tabs.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.js',
       includeAssets: ['favicon.svg'],
-      workbox: {
-        // clientsClaim: without this, calling skipWaiting() (which is what
-        // "Reload to update" below does) only moves the new service worker
-        // into the active state — it does NOT hand it control of tabs that
-        // are already open. The browser only fires 'controllerchange' (what
-        // useRegisterSW's built-in reload-after-update is waiting on) once
-        // control actually changes hands, so without this, clicking
-        // "Reload to update" quietly did nothing: the new worker activated
-        // in the background, but the open tab kept being served by the old
-        // one until someone closed and reopened it by hand. clientsClaim
-        // makes the newly-active worker claim already-open tabs too, which
-        // is what actually fires that event and lets the reload happen.
-        clientsClaim: true,
+      injectManifest: {
         // Default globPatterns only picks up .js, not .mjs — which is
         // exactly what pdfText.js's `?url` import of pdfjs-dist's worker
         // script emits as its own separate built asset (referenced only by
         // URL string, so it's invisible to the default JS-module scan).
-        // Without this, that ~1.3MB worker file never gets precached: it
-        // still works the very first time (fetched live over the network
-        // the moment a PDF scan actually needs it), but going offline
-        // before ever scanning a PDF once would leave that one path broken
-        // — everything else in the app stays fully precached regardless.
         // woff2: the self-hosted fonts (src/fonts.css) — precached so the
         // installed app keeps its typefaces offline instead of falling back
-        // to Georgia and the system font (they used to load from Google
-        // Fonts, which the service worker never cached).
+        // to Georgia and the system font.
         globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webmanifest,woff2}'],
       },
       manifest: {

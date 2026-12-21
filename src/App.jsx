@@ -13,6 +13,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import GroupCurrencyRoute from './components/GroupCurrencyRoute'
 import { PageSkeleton } from './components/Skeleton'
 import { savePendingRedirect, takePendingRedirect } from './lib/pendingRedirect'
+import { sanitizeNotificationUrl } from './swPush'
 // The core of the app — signing in, the groups list, a group and its bills
 // (GroupSplit lays the bill out beside the list) — stays in the main bundle
 // so opening the app and moving between groups and bills never waits on a
@@ -108,6 +109,21 @@ function Shell() {
     if (next) navigate(next, { replace: true })
     else if (location.pathname === '/login') navigate('/', { replace: true })
   }, [session, navigate, location.pathname])
+
+  // Clicking a Web Push notification while Spesa is already open sends a
+  // PUSH_NAVIGATE message from src/sw.js so React Router transitions smoothly
+  // without a full page reload.
+  useEffect(() => {
+    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : null
+    if (!sw || typeof sw.addEventListener !== 'function') return undefined
+    function onServiceWorkerMessage(event) {
+      const data = event?.data
+      if (data?.type !== 'PUSH_NAVIGATE' || typeof data.url !== 'string') return
+      navigate(sanitizeNotificationUrl(data.url))
+    }
+    sw.addEventListener('message', onServiceWorkerMessage)
+    return () => sw.removeEventListener('message', onServiceWorkerMessage)
+  }, [navigate])
 
   return (
     <>

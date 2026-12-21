@@ -16,6 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Add new bills and record payments while offline — drafts save on your device, can be edited or discarded, and sync automatically without duplicates when you reconnect',
-  "Pending, syncing, and needs-attention status indicators appear in the banner, group's bill list, and payment history, with a review queue and sign-out safeguard for unsynced drafts",
+  'Opt-in Web Push notifications (Settings → Notifications) for new bills, recorded payments, scheduled subscriptions, and monthly budget alerts (80% and 100%)',
+  'Lock-screen privacy (minimal by default, hiding amounts and titles), quiet hours in your account time zone, and per-group mute in Group Settings',
 ]

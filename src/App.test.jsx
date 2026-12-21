@@ -121,3 +121,44 @@ describe('signing in with nothing pending', () => {
     expect(window.location.pathname).toBe('/')
   })
 })
+
+describe('PUSH_NAVIGATE service worker messages', () => {
+  it('navigates on a safe relative URL and falls back to / on disguised open redirects', async () => {
+    const listeners = []
+    const originalSw = Object.getOwnPropertyDescriptor(window.navigator, 'serviceWorker')
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        addEventListener: (type, fn) => {
+          if (type === 'message') listeners.push(fn)
+        },
+        removeEventListener: (type, fn) => {
+          const idx = listeners.indexOf(fn)
+          if (idx >= 0) listeners.splice(idx, 1)
+        },
+      },
+    })
+    try {
+      auth.session = SESSION
+      window.history.pushState({}, '', '/')
+      render(<App />)
+      await screen.findByText('Groups page')
+      expect(listeners).toHaveLength(1)
+
+      await act(async () => {
+        listeners[0]({ data: { type: 'PUSH_NAVIGATE', url: '/join/push-test' } })
+      })
+      expect(await screen.findByText('Join page')).toBeInTheDocument()
+      expect(window.location.pathname).toBe('/join/push-test')
+
+      await act(async () => {
+        listeners[0]({ data: { type: 'PUSH_NAVIGATE', url: '/\\evil.example' } })
+      })
+      expect(await screen.findByText('Groups page')).toBeInTheDocument()
+      expect(window.location.pathname).toBe('/')
+    } finally {
+      if (originalSw) Object.defineProperty(window.navigator, 'serviceWorker', originalSw)
+      else delete window.navigator.serviceWorker
+    }
+  })
+})

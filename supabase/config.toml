@@ -1,0 +1,9 @@
+# Supabase project configuration (Edge Functions).
+# Local/live deployment config for Spesa's Web Push worker.
+
+[functions.send-push]
+# Authorization is verified explicitly inside index.ts:
+# - cron/pg_net calls pass `x-push-worker-secret` (matched against PUSH_WORKER_SECRET)
+# - interactive "Send test notification" calls pass a signed-in user's JWT
+#   verified via supabase.auth.getUser(token), restricted to their own test_push row.
+verify_jwt = false

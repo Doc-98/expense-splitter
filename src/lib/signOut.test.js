@@ -224,4 +224,94 @@ describe('signOutAndClearCaches', () => {
       globalThis.indexedDB = originalIdb
     }
   })
+
+  it('unsubscribes this device push endpoint BEFORE wiping caches and signing out, and never blocks sign-out on push errors', async () => {
+    let personalDuringUnsub = 'unset'
+    let signOutCallsDuringUnsub = -1
+    const unsubscribe = vi.fn().mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 15))
+      personalDuringUnsub = getCachedPersonalGroupId()
+      signOutCallsDuringUnsub = mockSignOut.mock.calls.length
+      return true
+    })
+    const originalSw = Object.getOwnPropertyDescriptor(window.navigator, 'serviceWorker')
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn().mockResolvedValue({
+          pushManager: {
+            getSubscription: vi.fn().mockResolvedValue({
+              endpoint: 'https://push.example/device-signout',
+              unsubscribe,
+            }),
+          },
+        }),
+      },
+    })
+    try {
+      setCachedPersonalGroupId('personal-before-signout')
+      await signOutAndClearCaches()
+      expect(unsubscribe).toHaveBeenCalledTimes(1)
+      expect(personalDuringUnsub).toBe('personal-before-signout')
+      expect(signOutCallsDuringUnsub).toBe(0)
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+      expect(getCachedPersonalGroupId()).toBeNull()
+
+      // Rejecting or synchronously throwing during push cleanup still completes sign-out
+      mockSignOut.mockClear()
+      unsubscribe.mockRejectedValueOnce(new Error('push boom'))
+      await expect(signOutAndClearCaches()).resolves.not.toThrow()
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+
+      mockSignOut.mockClear()
+      Object.defineProperty(window.navigator, 'serviceWorker', {
+        configurable: true,
+        value: {
+          getRegistration: () => {
+            throw new Error('sync boom')
+          },
+        },
+      })
+      await expect(signOutAndClearCaches()).resolves.not.toThrow()
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    } finally {
+      if (originalSw) Object.defineProperty(window.navigator, 'serviceWorker', originalSw)
+      else delete window.navigator.serviceWorker
+    }
+  })
+
+  it('never hangs sign-out when no service worker is registered and container.ready never resolves', async () => {
+    const originalSw = Object.getOwnPropertyDescriptor(window.navigator, 'serviceWorker')
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn().mockResolvedValue(undefined),
+        ready: new Promise(() => {}),
+      },
+    })
+    try {
+      await signOutAndClearCaches({ pushTimeoutMs: 50 })
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    } finally {
+      if (originalSw) Object.defineProperty(window.navigator, 'serviceWorker', originalSw)
+      else delete window.navigator.serviceWorker
+    }
+  })
+
+  it('time-boxes a stalled push cleanup so sign-out still finishes promptly', async () => {
+    const originalSw = Object.getOwnPropertyDescriptor(window.navigator, 'serviceWorker')
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn().mockImplementation(() => new Promise(() => {})),
+      },
+    })
+    try {
+      await signOutAndClearCaches({ pushTimeoutMs: 25 })
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    } finally {
+      if (originalSw) Object.defineProperty(window.navigator, 'serviceWorker', originalSw)
+      else delete window.navigator.serviceWorker
+    }
+  })
 })

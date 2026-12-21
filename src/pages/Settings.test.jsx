@@ -25,6 +25,7 @@ vi.mock('../components/GuideSection', () => ({ default: () => <div /> }))
 vi.mock('../components/AboutSection', () => ({ default: () => <div /> }))
 vi.mock('../components/SettingsGroupsSection', () => ({ default: () => <div /> }))
 vi.mock('../components/SettingsLayoutSection', () => ({ default: () => <div /> }))
+vi.mock('../components/SettingsNotificationsSection', () => ({ default: () => <div>notifications body</div> }))
 vi.mock('../components/SettingsUpdatesSection', () => ({ default: () => <div /> }))
 
 function Where() {
@@ -56,6 +57,12 @@ describe('Settings ?section= sync', () => {
   it('opens the section named in ?section=', async () => {
     renderAt('/settings?section=budgets')
     expect(await screen.findByRole('heading', { level: 1, name: 'Budgets' })).toBeInTheDocument()
+  })
+
+  it('deep-links to the Notifications section via ?section=notifications', async () => {
+    renderAt('/settings?section=notifications')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Notifications' })).toBeInTheDocument()
+    expect(await screen.findByText('notifications body')).toBeInTheDocument()
   })
 
   it('shows the default (Profile) section with no ?section=', () => {

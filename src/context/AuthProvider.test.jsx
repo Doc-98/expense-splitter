@@ -386,4 +386,43 @@ describe('AuthProvider offline session restoration', () => {
       else delete window.navigator.onLine
     }
   })
+
+  it('unsubscribes push locally when SIGNED_OUT fires (e.g. remote sign-out)', async () => {
+    let authCallback = null
+    mockOnAuthStateChange.mockImplementation((cb) => {
+      authCallback = cb
+      return { data: { subscription: { unsubscribe: vi.fn() } } }
+    })
+    const unsubscribe = vi.fn().mockResolvedValue(true)
+    const originalSw = Object.getOwnPropertyDescriptor(window.navigator, 'serviceWorker')
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn().mockResolvedValue({
+          pushManager: {
+            getSubscription: vi.fn().mockResolvedValue({
+              endpoint: 'https://push.example/remote-revoked',
+              unsubscribe,
+            }),
+          },
+        }),
+      },
+    })
+
+    try {
+      render(
+        <AuthProvider>
+          <span />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(authCallback).toBeTypeOf('function'))
+      await act(async () => {
+        authCallback('SIGNED_OUT', null)
+      })
+      await waitFor(() => expect(unsubscribe).toHaveBeenCalledTimes(1))
+    } finally {
+      if (originalSw) Object.defineProperty(window.navigator, 'serviceWorker', originalSw)
+      else delete window.navigator.serviceWorker
+    }
+  })
 })

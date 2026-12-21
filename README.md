@@ -146,6 +146,7 @@ fixes that came straight out of real use:
 - [Group settings page](#group-settings-page)
 - [Updates section, and the service worker](#updates-section-and-the-service-worker)
 - [Offline mode](#offline-mode)
+- [Push notifications](#push-notifications)
 - [Add to home screen](#add-to-home-screen)
 - [Currency](#currency)
 - [Categories](#categories)
@@ -206,6 +207,8 @@ expense-splitter/
 │   ├── pages/                  # One file per top-level route — see the <Route> table in App.jsx
 │   ├── App.jsx                 # The route table itself, plus top-level providers; secondary pages are React.lazy chunks
 │   ├── main.jsx                # Entry point — mounts <App>, nothing else
+│   ├── sw.js                   # Custom service worker (Workbox precaching + SPA fallback + Web Push handlers)
+│   ├── swPush.js               # Pure Web Push SW handlers (payload parsing, URL sanitization, notification click)
 │   ├── supabaseClient.js       # The one Supabase client instance, imported wherever it's needed
 │   ├── styles.css              # The app's CSS entry: the cascade-layer order plus one @import per file
 │   ├── styles/                 # The app's CSS, split by area (tokens, base, layout, components/, pages/,
@@ -863,6 +866,39 @@ bills and payments:
   expired session on reconnect likewise wipes both stores and displays a
   generic, non-identifying notice on `/login`.
 
+## Push notifications
+
+Spesa supports opt-in **Web Push** notifications on desktop browsers, Android,
+and iOS/iPadOS 16.4+ when installed to the Home Screen:
+
+- **Opt-in & controls (`Settings → Notifications`)**: enable or disable this
+  device, manage subscribed devices, send a test notification, toggle each of
+  the 4 event types (**New bills**, **Recorded payments**, **Scheduled
+  subscriptions**, **Budget alerts** at 80% and 100% monthly crossings), pick
+  **Lock-screen privacy** (**Private** by default — hides bill titles,
+  categories, and amounts from OS notifications — or **Detailed**), and turn on
+  **Quiet hours** using your time zone from `Settings → Profile`.
+- **Per-group mute (`Group Settings → General`)**: silence any shared group for
+  your own account without other members or admins seeing it.
+- **Calm delivery**: new bills wait in a 2-minute server outbox (`push_outbox`,
+  extended up to 10 minutes while items are being added) so the notification
+  carries the final title and total rather than an empty `€0.00` draft.
+  Backdated/imported bills (>24 hours old) and personal-space manual bills are
+  skipped. Signing out unsubscribes the current device locally (even offline)
+  and deletes its server row when online.
+- **Deployment setup (optional for self-hosters)**: if `VITE_VAPID_PUBLIC_KEY`
+  is unset, push UI degrades cleanly without errors. To enable push on your
+  Supabase + Vercel project:
+  1. Generate a VAPID keypair (`npx web-push generate-vapid-keys`) and a random
+     `PUSH_WORKER_SECRET`.
+  2. Add `VITE_VAPID_PUBLIC_KEY` to Vercel environment variables (and local `.env`).
+  3. Set Supabase Edge Function secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+     `VAPID_SUBJECT` (e.g. `mailto:you@example.com`), and `PUSH_WORKER_SECRET`.
+  4. Enable the `pg_net` extension in Supabase and store `project_url`
+     (`https://<project-ref>.supabase.co`) and `push_worker_secret` in Supabase
+     Vault so the `dispatch-push-outbox` `pg_cron` job can wake `send-push`.
+  5. Deploy the Edge Function: `supabase functions deploy send-push`.
+
 ## Updates section, and the service worker
 
 `registerType` in `vite.config.js` is `'prompt'`, not `'autoUpdate'` — a
@@ -878,18 +914,13 @@ component self-contained. `"Check for updates"` calls
 `registration.update()` to force an on-demand check rather than waiting
 for the browser's own infrequent one.
 
-`workbox.clientsClaim: true` in the `VitePWA()` config is what makes
-"Reload to update" actually reload. `skipWaiting()` (sent as a
-`SKIP_WAITING` message when that button is clicked) only moves the new
-service worker into the active state — on its own it does *not* hand it
-control of tabs that are already open, so the browser never fires
-`controllerchange`, which is the event `useRegisterSW`'s built-in
-reload-after-update logic is waiting on. Without `clientsClaim`, clicking
-the button silently did nothing: the new worker activated in the
-background, but the open tab kept being served by the old one until
-someone closed and reopened it by hand. `clientsClaim` makes the
-newly-active worker claim already-open tabs too, which is what actually
-fires that event and lets the reload happen.
+`vite.config.js` compiles a custom service worker (`src/sw.js` +
+`src/swPush.js`) using `vite-plugin-pwa`'s `injectManifest` strategy so Web
+Push (`push` and `notificationclick`) listeners run alongside Workbox
+precaching and SPA navigation fallback. `src/sw.js` calls `clientsClaim()` and
+only calls `self.skipWaiting()` upon receiving a `SKIP_WAITING` message from
+Settings → Updates — preserving `registerType: 'prompt'` so "Reload to update"
+hands control to the new worker and triggers `controllerchange` cleanly.
 
 `src/lib/appVersion.js` holds `APP_VERSION` and a short `WHATS_NEW` list —
 read by the version chip in `AppHeader.jsx` and by the Settings > Updates
@@ -1610,6 +1641,10 @@ future run rather than retyped per group.
 | `departure_snapshots` | A frozen personal record (day-by-day, with a category breakdown) for someone who left a group |
 | `spending_thresholds` | A profile-level monthly budget per category *name* |
 | `bank_import_drafts` | An in-progress bank-statement import's still-unreviewed transactions, one row per group, so it survives a closed tab (see "Importing a bank statement" above) |
+| `push_subscriptions` | Per-device Web Push endpoints & encryption keys, strictly owner-only |
+| `notification_preferences` | Per-account event toggles, lock-screen privacy (`private`/`detailed`), and quiet hours |
+| `group_notification_settings` | Personal per-group notification mute (`(user_id, group_id)`), invisible to other members |
+| `push_outbox` / `budget_alert_sent` | Internal server outbox & monthly budget-alert dedupe ledger (inaccessible via Data API; drained by `send-push`) |
 
 The bill list groups under month/day date dividers, styled after Splitwise's
 own activity feed (`groupItemsByDate()` in `src/lib/dateGroups.js`).
@@ -1764,6 +1799,13 @@ project, built as time and interest allow.
   avatar there, and nothing else, through `set_member_avatar()`). Joining, leaving, claiming a guest,
   and admin changes all go through the functions above — see
   `supabase/migrations/20260925040000_security_hardening.sql`.
+- Push endpoints, encryption keys, preferences, and per-group mutes are
+  strictly owner-only under RLS; `push_outbox`, `budget_alert_sent`,
+  `claim_push_outbox()`, and `evaluate_group_budget_alerts()` have all
+  privileges revoked from `public`, `anon`, and `authenticated`. The
+  `send-push` Edge Function verifies either `x-push-worker-secret`
+  (constant-time compare against `PUSH_WORKER_SECRET`) for cron dispatch or a
+  valid user JWT restricted strictly to that caller's own `test_push` row.
 - Supabase's leaked-password protection (checking new passwords against
   HaveIBeenPwned) needs the Pro plan; on the Free plan, the minimum
   password length and character rules under **Authentication → Providers →

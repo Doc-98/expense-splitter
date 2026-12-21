@@ -5,6 +5,7 @@ import { clearAllLruCaches } from './lruCache'
 import { clearAllOfflineData } from './offlineDb'
 import { clearOutboxMemoryState } from './offlineOutbox'
 import { isNavigatorOnline, isNetworkAuthError } from './onlineStatus'
+import { unsubscribeCurrentDevice } from './pushNotifications'
 
 // Shared by the Settings page's Sign Out confirm — pulled out of
 // AppHeader.jsx (which used to hold the whole account dropdown, sign-out
@@ -29,8 +30,33 @@ export function clearIntentionalSignOut() {
   intentionalSignOut = false
 }
 
-export async function signOutAndClearCaches() {
+const PUSH_UNSUBSCRIBE_TIMEOUT_MS = 3000
+
+async function unsubscribePushBestEffort(online, timeoutMs) {
+  let timerId = null
+  try {
+    await Promise.race([
+      Promise.resolve().then(() => unsubscribeCurrentDevice({ supabase, isOnline: online })),
+      new Promise((resolve) => {
+        timerId = setTimeout(resolve, timeoutMs)
+      }),
+    ])
+  } catch {
+    // Never block sign-out.
+  } finally {
+    if (timerId !== null) clearTimeout(timerId)
+  }
+}
+
+export async function signOutAndClearCaches({ pushTimeoutMs = PUSH_UNSUBSCRIBE_TIMEOUT_MS } = {}) {
   intentionalSignOut = true
+  const online = isNavigatorOnline()
+  // Unsubscribe this device's push endpoint while the session is still valid
+  // (online: removes DB row + browser subscription; offline: revokes browser
+  // subscription locally so the push service returns 410 Gone). Time-boxed and
+  // best-effort — must never block signing out on a shared device.
+  await unsubscribePushBestEffort(online, pushTimeoutMs)
+
   clearCachedPersonalGroupId()
   clearGroupCurrencyCache()
   clearAllLruCaches()
@@ -38,7 +64,7 @@ export async function signOutAndClearCaches() {
   await clearAllOfflineData()
 
   try {
-    if (!isNavigatorOnline()) {
+    if (!online) {
       const { error } = await supabase.auth.signOut({ scope: 'local' })
       if (error) throw error
       return

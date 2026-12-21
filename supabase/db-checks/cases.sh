@@ -1164,3 +1164,160 @@ select 'secdef=' || prosecdef || ' path=' || array_to_string(proconfig, ',') fro
   expect "  ...not PUBLIC" "$out" "public=false"
   expect "  ...SECURITY DEFINER with search_path=public" "$out" "secdef=true path=search_path=public"
 done
+
+echo "== push notifications: subscriptions, preferences, RLS, outbox, budget alerts"
+out=$(as_user $A "select public.upsert_push_subscription('https://push.example/sub-a1', 'p256dh-key-a', 'auth-key-a', 'Chrome on Android');" \
+  "select 'subs=' || count(*) from push_subscriptions where user_id = '$A';
+   select 'privacy=' || content_privacy from notification_preferences where user_id = '$A';")
+expect "upsert_push_subscription inserts device and default private prefs" "$out" "subs=1"
+expect "  ...default content_privacy is private" "$out" "privacy=private"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(as_user $A "savepoint s; select public.upsert_push_subscription('http://insecure.example/sub', 'k', 'a', 'Browser'); rollback to savepoint s;" "")
+expect "upsert_push_subscription rejects non-https endpoint" "$out" "valid https URL"
+
+out=$(as_postgres "
+insert into push_subscriptions (user_id, endpoint, p256dh, auth, device_label)
+values ('$A', 'https://push.example/shared-browser', 'key-a', 'auth-a', 'Chrome');
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true),
+       set_config('request.jwt.claim.sub', '$B', true) \g /dev/null
+select 'bob_sees_a=' || count(*) from push_subscriptions where user_id = '$A';
+select public.upsert_push_subscription('https://push.example/shared-browser', 'key-b', 'auth-b', 'Chrome');
+reset role;
+select 'owner=' || user_id from push_subscriptions where endpoint = 'https://push.example/shared-browser';")
+expect "user B cannot view user A's push subscriptions" "$out" "bob_sees_a=0"
+expect "shared-device endpoint takeover reassigns endpoint to caller" "$out" "owner=$B"
+
+out=$(as_user $D "savepoint s; insert into group_notification_settings (user_id, group_id, muted) values ('$D', '$G', true); rollback to savepoint s;" \
+  "select 'rows=' || count(*) from group_notification_settings where user_id = '$D';")
+expect "non-member cannot mute a group they do not belong to" "$out" "rows=0"
+
+out=$(as_user $A "insert into group_notification_settings (user_id, group_id, muted) values ('$A', '$G', true);" \
+  "select 'muted=' || muted from group_notification_settings where user_id = '$A' and group_id = '$G';")
+expect "active member can mute their own group notifications" "$out" "muted=t"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(as_user $A "savepoint s1; select count(*) from push_outbox; rollback to savepoint s1;
+savepoint s2; select count(*) from budget_alert_sent; rollback to savepoint s2;
+savepoint s3; select * from public.claim_push_outbox(5, null, null); rollback to savepoint s3;
+savepoint s4; select * from public.evaluate_group_budget_alerts('$G'); rollback to savepoint s4;" "")
+expect "authenticated cannot read push_outbox or call service-role worker RPCs" "$out" "permission denied"
+
+out=$(as_user $A "savepoint s; select public.enqueue_test_push(); rollback to savepoint s;" "")
+expect "enqueue_test_push rejects user without subscriptions" "$out" "Enable notifications on this device"
+
+out=$(as_user $A "select public.upsert_push_subscription('https://push.example/test-a', 'k', 'a', 'Safari');
+select public.enqueue_test_push();
+savepoint s; select public.enqueue_test_push(); rollback to savepoint s;" \
+  "select 'queued=' || count(*) from push_outbox where event_type = 'test_push' and target_user_id = '$A';")
+expect "enqueue_test_push queues test_push once subscribed" "$out" "queued=1"
+expect "  ...and rate-limits immediate repeat within 30s" "$out" "wait 30 seconds"
+
+out=$(as_postgres "
+insert into bills (id, group_id, title, paid_by, created_by, created_at)
+values ('50000000-0000-0000-0000-000000000001', '$G', 'Fresh dinner', '$MA', '$A', now());
+insert into bills (id, group_id, title, paid_by, created_by, created_at)
+values ('50000000-0000-0000-0000-000000000002', '$G', 'Old import', '$MA', '$A', now() - interval '3 days');
+insert into payments (id, group_id, from_member, to_member, amount, created_by, created_at)
+values ('50000000-0000-0000-0000-000000000003', '$G', '$MB', '$MA', 12.50, '$B', now());
+insert into payments (id, group_id, from_member, to_member, amount, created_by, created_at)
+values ('50000000-0000-0000-0000-000000000004', '$G', '$MB', '$MA', 9.00, '$B', now() - interval '3 days');
+select 'bills_queued=' || count(*) from push_outbox where event_type = 'bill_created' and group_id = '$G';
+select 'payments_queued=' || count(*) from push_outbox where event_type = 'payment_recorded' and group_id = '$G';
+select 'dispatched=' || private.dispatch_push_outbox();")
+expect "fresh shared bill enqueues bill_created and ignores >24h backdated bill" "$out" "bills_queued=1"
+expect "fresh shared payment enqueues payment_recorded and ignores >24h backdated payment" "$out" "payments_queued=1"
+expect "dispatch_push_outbox degrades cleanly without Vault/pg_net" "$out" "dispatched=false"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(as_postgres "
+update groups set group_budgets_enabled = true where id = '$G';
+insert into categories (id, group_id, name, color) values ('60000000-0000-0000-0000-000000000001', '$G', 'Groceries', '#4338ca');
+insert into group_budgets (group_id, category_id, amount) values ('$G', '60000000-0000-0000-0000-000000000001', 100.00);
+insert into bills (id, group_id, title, paid_by, category_id, created_by, created_at)
+values ('60000000-0000-0000-0000-000000000010', '$G', 'Lidl', '$MA', '60000000-0000-0000-0000-000000000001', '$A', now());
+insert into items (id, bill_id, name, unit_price, quantity, total_price)
+values ('60000000-0000-0000-0000-000000000011', '60000000-0000-0000-0000-000000000010', 'Shop', 120.00, 1, 120.00);
+select 'run1=' || count(*) || ',pcts=' || coalesce(string_agg(distinct threshold_pct::text, ',' order by threshold_pct::text), '')
+  from public.evaluate_group_budget_alerts('$G');
+select 'run2=' || count(*) from public.evaluate_group_budget_alerts('$G');
+select 'budget_actor=' || coalesce(actor_user_id::text, 'NULL')
+  from public.push_outbox
+  where event_type = 'budget_alert' and group_id = '$G' and target_user_id is null and processed_at is null;
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true),
+       set_config('request.jwt.claim.sub', '$B', true) \g /dev/null
+insert into items (id, bill_id, name, unit_price, quantity, total_price)
+values ('60000000-0000-0000-0000-000000000012', '60000000-0000-0000-0000-000000000010', 'Milk', 5.00, 1, 5.00);
+reset role;
+select 'budget_actor_after_b=' || coalesce(actor_user_id::text, 'NULL')
+  from public.push_outbox
+  where event_type = 'budget_alert' and group_id = '$G' and target_user_id is null and processed_at is null;")
+expect "budget jump >100% notifies active real members (A, B) with 100% only" "$out" "run1=2,pcts=100"
+expect "  ...repeat evaluation in same month deduplicates to 0" "$out" "run2=0"
+expect "  ...coalesced budget-check outbox row records actor_user_id (A)" "$out" "budget_actor=$A"
+expect "  ...item edit by B updates coalesced budget-check actor_user_id to B" "$out" "budget_actor_after_b=$B"
+reject "  ...without an error" "$out" "ERROR"
+
+PUSH_SUB_A="insert into push_subscriptions (user_id, endpoint, p256dh, auth) values ('$A', 'https://push.test/sub-a', 'k', 'a');"
+PUSH_ALL_A="$PUSH_SUB_A
+insert into notification_preferences (user_id) values ('$A');
+insert into group_notification_settings (user_id, group_id, muted) values ('$A', '$G', true);"
+
+out=$(as_user $A "$PUSH_ALL_A
+select 'own=' || (select count(*) from push_subscriptions) || '/' || (select count(*) from notification_preferences) || '/' || (select count(*) from group_notification_settings);" "")
+expect "owner can create and read own push rows across all 3 tables" "$out" "own=1/1/1"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(as_user $B "reset role; $PUSH_ALL_A set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \g /dev/null
+select 'seen=' || (select count(*) from push_subscriptions) || '/' || (select count(*) from notification_preferences) || '/' || (select count(*) from group_notification_settings);
+update push_subscriptions set device_label = 'hacked';
+update notification_preferences set content_privacy = 'detailed';
+update group_notification_settings set muted = false;
+delete from push_subscriptions; delete from notification_preferences; delete from group_notification_settings;" \
+"select 'left=' || (select count(*) from push_subscriptions where device_label <> 'hacked') || '/' || (select count(*) from notification_preferences where content_privacy = 'private') || '/' || (select count(*) from group_notification_settings where muted);")
+expect "user B sees none of user A's push rows across all 3 tables" "$out" "seen=0/0/0"
+expect "user B cannot update or delete user A's push rows" "$out" "left=1/1/1"
+
+for t in push_outbox budget_alert_sent; do
+  out=$(as_user $A "select count(*) from $t;" "")
+  expect "authenticated cannot select $t" "$out" "permission denied"
+  out=$(as_user $A "insert into $t default values;" "")
+  expect "authenticated cannot insert into $t" "$out" "permission denied"
+done
+
+for args in "'https://push.test/x', ' ', 'a'" "'https://push.test/x', 'k', ''" "'', 'k', 'a'"; do
+  out=$(as_user $A "savepoint s; select public.upsert_push_subscription($args, 'L'); rollback to savepoint s;" "select 'n=' || count(*) from push_subscriptions;")
+  expect "upsert_push_subscription rejects blank input ($args)" "$out" "ERROR"
+  expect "  ...and stores nothing" "$out" "n=0"
+done
+
+out=$(as_user $B "reset role; $PUSH_SUB_A set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \g /dev/null
+select public.upsert_push_subscription('https://push.test/sub-a', 'k2', 'a2', 'Shared laptop') \g /dev/null
+select 'bsees=' || count(*) from push_subscriptions;
+select set_config('request.jwt.claims', '{\"sub\":\"$A\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$A', true) \g /dev/null
+select 'asees=' || count(*) from push_subscriptions;" \
+"select 'owner=' || user_id from push_subscriptions where endpoint = 'https://push.test/sub-a';")
+expect "reassigned endpoint is owned by new account" "$out" "owner=$B"
+expect "  ...new owner sees it" "$out" "bsees=1"
+expect "  ...old owner no longer does" "$out" "asees=0"
+
+PUSH_BILL=60000000-0000-0000-0000-0000000000bb
+out=$(as_user $A "insert into bills (id, group_id, title, paid_by, created_by) values ('$PUSH_BILL', '$G', 'Dinner', '$MA', '$A');" \
+"select 'pending=' || count(*) || ' delay=' || bool_and(deliver_after between now() + interval '110 seconds' and now() + interval '130 seconds') from push_outbox where event_type = 'bill_created' and entity_id = '$PUSH_BILL' and processed_at is null;")
+expect "new shared bill queues one push about 2 minutes out" "$out" "pending=1 delay=true"
+
+out=$(as_user $A "insert into bills (id, group_id, title, paid_by, created_by, created_at) values ('$PUSH_BILL', '$G', 'Old', '$MA', '$A', now() - interval '25 hours');
+insert into items (bill_id, name, total_price) values ('$PUSH_BILL', 'x', 5);" \
+"select 'rows=' || count(*) || ' ' || coalesce(string_agg(event_type, ','), '') from push_outbox where created_at >= now();")
+expect "backdated bill and its items queue nothing" "$out" "rows=0( |$)"
+
+out=$(as_user $A "insert into payments (group_id, from_member, to_member, amount, created_by, created_at) values ('$G', '$MA', '$MB', 12.34, '$A', now() - interval '25 hours');" \
+"select 'rows=' || count(*) || ' ' || coalesce(string_agg(event_type, ','), '') from push_outbox where created_at >= now();")
+expect "backdated payment queues nothing" "$out" "rows=0( |$)"
+
+out=$(as_user $A "select private.dispatch_push_outbox();" "")
+expect "authenticated cannot run private.dispatch_push_outbox" "$out" "permission denied"
