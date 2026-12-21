@@ -3189,6 +3189,9 @@ begin
 end;
 $$;
 
+-- Service-role worker RPCs: live in `public` rather than `private` solely
+-- because PostgREST only exposes RPCs in `public` (invoked by `send-push`
+-- using the service-role key). Locked down by REVOKE/GRANT and role guard.
 create function public.claim_push_outbox(
   p_limit integer default 50,
   p_only_id uuid default null,
@@ -3448,7 +3451,10 @@ begin
 end;
 $$;
 
-create function private.enqueue_budget_check_for_group(p_group_id uuid)
+create function private.enqueue_budget_check_for_group(
+  p_group_id uuid,
+  p_actor_user_id uuid default null
+)
 returns void
 language plpgsql
 security definer
@@ -3478,18 +3484,20 @@ begin
     return;
   end if;
 
-  insert into public.push_outbox (event_type, group_id, entity_id, deliver_after)
-  values ('budget_alert', p_group_id, p_group_id, now() + interval '2 minutes')
+  insert into public.push_outbox (event_type, group_id, actor_user_id, entity_id, deliver_after)
+  values ('budget_alert', p_group_id, p_actor_user_id, p_group_id, now() + interval '2 minutes')
   on conflict (event_type, entity_id, coalesce(target_user_id, '00000000-0000-0000-0000-000000000000'::uuid))
     where processed_at is null
-  do update set deliver_after = least(
-    public.push_outbox.created_at + interval '10 minutes',
-    now() + interval '2 minutes'
-  );
+  do update set
+    actor_user_id = coalesce(excluded.actor_user_id, public.push_outbox.actor_user_id),
+    deliver_after = least(
+      public.push_outbox.created_at + interval '10 minutes',
+      now() + interval '2 minutes'
+    );
 end;
 $$;
 
-revoke execute on function private.enqueue_budget_check_for_group(uuid) from public, anon, authenticated;
+revoke execute on function private.enqueue_budget_check_for_group(uuid, uuid) from public, anon, authenticated;
 
 create function private.enqueue_bill_push()
 returns trigger
@@ -3499,6 +3507,7 @@ set search_path = public
 as $$
 declare
   g_is_personal boolean;
+  actor_id uuid;
 begin
   select is_personal into g_is_personal from public.groups where id = new.group_id;
   if not found then
@@ -3510,7 +3519,7 @@ begin
     values ('recurring_bill_created', new.group_id, new.created_by, new.id, now())
     on conflict do nothing;
 
-    perform private.enqueue_budget_check_for_group(new.group_id);
+    perform private.enqueue_budget_check_for_group(new.group_id, null);
     return new;
   end if;
 
@@ -3518,13 +3527,15 @@ begin
     return new;
   end if;
 
+  actor_id := coalesce(auth.uid(), new.created_by);
+
   if not g_is_personal then
     insert into public.push_outbox (event_type, group_id, actor_user_id, entity_id, deliver_after)
-    values ('bill_created', new.group_id, new.created_by, new.id, now() + interval '2 minutes')
+    values ('bill_created', new.group_id, actor_id, new.id, now() + interval '2 minutes')
     on conflict do nothing;
   end if;
 
-  perform private.enqueue_budget_check_for_group(new.group_id);
+  perform private.enqueue_budget_check_for_group(new.group_id, actor_id);
   return new;
 end;
 $$;
@@ -3541,6 +3552,9 @@ declare
   target_bill_id uuid := coalesce(new.bill_id, old.bill_id);
   b_group_id uuid;
   b_created_at timestamptz;
+  b_created_by uuid;
+  b_recurring_bill_id uuid;
+  actor_id uuid;
 begin
   if target_bill_id is null then
     return coalesce(new, old);
@@ -3554,11 +3568,13 @@ begin
     and processed_at is null
     and created_at > now() - interval '10 minutes';
 
-  select group_id, created_at into b_group_id, b_created_at
+  select group_id, created_at, created_by, recurring_bill_id
+    into b_group_id, b_created_at, b_created_by, b_recurring_bill_id
   from public.bills where id = target_bill_id;
 
   if found and b_created_at >= now() - interval '24 hours' then
-    perform private.enqueue_budget_check_for_group(b_group_id);
+    actor_id := coalesce(auth.uid(), case when b_recurring_bill_id is null then b_created_by else null end);
+    perform private.enqueue_budget_check_for_group(b_group_id, actor_id);
   end if;
 
   return coalesce(new, old);

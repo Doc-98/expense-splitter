@@ -250,4 +250,39 @@ describe('signOutAndClearCaches', () => {
       else delete window.navigator.serviceWorker
     }
   })
+
+  it('never hangs sign-out when no service worker is registered and container.ready never resolves', async () => {
+    const originalSw = Object.getOwnPropertyDescriptor(window.navigator, 'serviceWorker')
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn().mockResolvedValue(undefined),
+        ready: new Promise(() => {}),
+      },
+    })
+    try {
+      await signOutAndClearCaches({ pushTimeoutMs: 50 })
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    } finally {
+      if (originalSw) Object.defineProperty(window.navigator, 'serviceWorker', originalSw)
+      else delete window.navigator.serviceWorker
+    }
+  })
+
+  it('time-boxes a stalled push cleanup so sign-out still finishes promptly', async () => {
+    const originalSw = Object.getOwnPropertyDescriptor(window.navigator, 'serviceWorker')
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn().mockImplementation(() => new Promise(() => {})),
+      },
+    })
+    try {
+      await signOutAndClearCaches({ pushTimeoutMs: 25 })
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    } finally {
+      if (originalSw) Object.defineProperty(window.navigator, 'serviceWorker', originalSw)
+      else delete window.navigator.serviceWorker
+    }
+  })
 })

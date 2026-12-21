@@ -108,22 +108,70 @@ export function getPushEnvironment(deps = {}) {
   }
 }
 
-async function getSwRegistration(swContainer) {
+const SW_READY_TIMEOUT_MS = 4000
+
+// Read-only / cleanup lookup: NEVER awaits `container.ready`, because `ready`
+// never resolves when no service worker is registered (dev mode, blocked SW,
+// or unregistered worker) and would hang sign-out or settings load forever.
+async function getExistingSwRegistration(swContainer) {
   const container = swContainer ?? (typeof navigator !== 'undefined' ? navigator.serviceWorker : null)
   if (!container) return null
   if (typeof container.getRegistration === 'function') {
     const existing = await container.getRegistration()
-    if (existing) return existing
-  }
-  if (container.ready) {
-    return container.ready
+    return existing || null
   }
   return null
 }
 
+// Subscribe-only lookup: checks `getRegistration()` first and falls back to
+// `container.ready` raced against a short timeout so a newly-installing SW can
+// finish activating without ever hanging indefinitely.
+async function waitForSwRegistration(swContainer, timeoutMs = SW_READY_TIMEOUT_MS) {
+  const container = swContainer ?? (typeof navigator !== 'undefined' ? navigator.serviceWorker : null)
+  if (!container) return null
+  const existing = await getExistingSwRegistration(container)
+  if (existing) return existing
+  if (!container.ready) return null
+
+  let timerId = null
+  try {
+    return await Promise.race([
+      Promise.resolve(container.ready).catch(() => null),
+      new Promise((resolve) => {
+        timerId = setTimeout(() => resolve(null), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timerId !== null) clearTimeout(timerId)
+  }
+}
+
+function toUint8Array(keyBuffer) {
+  if (!keyBuffer) return null
+  if (keyBuffer instanceof Uint8Array) return keyBuffer
+  if (ArrayBuffer.isView(keyBuffer)) {
+    return new Uint8Array(keyBuffer.buffer, keyBuffer.byteOffset, keyBuffer.byteLength)
+  }
+  if (keyBuffer instanceof ArrayBuffer) {
+    return new Uint8Array(keyBuffer)
+  }
+  return null
+}
+
+function applicationServerKeysMatch(existingKey, targetKey) {
+  const a = toUint8Array(existingKey)
+  const b = toUint8Array(targetKey)
+  if (!a || !b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
+
 export async function getCurrentDeviceEndpoint(swContainer) {
   try {
-    const reg = await getSwRegistration(swContainer)
+    const reg = await getExistingSwRegistration(swContainer)
     if (!reg?.pushManager || typeof reg.pushManager.getSubscription !== 'function') return null
     const sub = await reg.pushManager.getSubscription()
     return sub?.endpoint || null
@@ -139,6 +187,7 @@ export async function subscribeCurrentDevice({
   notificationApi = typeof Notification !== 'undefined' ? Notification : null,
   userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '',
   isOnline = true,
+  readyTimeoutMs = SW_READY_TIMEOUT_MS,
 } = {}) {
   if (!isOnline) {
     throw new Error("You're offline — reconnect to enable notifications.")
@@ -163,16 +212,28 @@ export async function subscribeCurrentDevice({
     )
   }
 
-  const reg = await getSwRegistration(swContainer)
+  const reg = await waitForSwRegistration(swContainer, readyTimeoutMs)
   if (!reg?.pushManager) {
     throw new Error('Service worker is not active yet — reload the app and try again.')
   }
 
+  const targetServerKey = urlBase64ToUint8Array(vapidPublicKey)
   let sub = await reg.pushManager.getSubscription()
+  if (sub && sub.options?.applicationServerKey && !applicationServerKeysMatch(sub.options.applicationServerKey, targetServerKey)) {
+    // VAPID key rotated since this browser originally subscribed: revoke the
+    // stale subscription and create a fresh one under the current key.
+    try {
+      if (typeof sub.unsubscribe === 'function') await sub.unsubscribe()
+    } catch {
+      // Proceed to subscribe with the new key even if local revoke failed.
+    }
+    sub = null
+  }
+
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+      applicationServerKey: targetServerKey,
     })
   }
 
@@ -200,9 +261,14 @@ export async function subscribeCurrentDevice({
 // Removes this device's push subscription both from Supabase (when online) and
 // from the browser's PushManager (even when offline, so the push service returns
 // 410 Gone and the server auto-cleans the dead endpoint).
-export async function unsubscribeCurrentDevice({ supabase = null, swContainer, isOnline = true } = {}) {
+export async function unsubscribeCurrentDevice({
+  supabase = null,
+  swContainer,
+  isOnline = true,
+  userId = null,
+} = {}) {
   try {
-    const reg = await getSwRegistration(swContainer)
+    const reg = await getExistingSwRegistration(swContainer)
     if (!reg?.pushManager || typeof reg.pushManager.getSubscription !== 'function') return false
     const sub = await reg.pushManager.getSubscription()
     if (!sub) return false
@@ -210,7 +276,16 @@ export async function unsubscribeCurrentDevice({ supabase = null, swContainer, i
     const endpoint = sub.endpoint
     if (isOnline && supabase && endpoint) {
       try {
-        await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint)
+        let resolvedUserId = userId
+        if (!resolvedUserId && typeof supabase.auth?.getSession === 'function') {
+          const { data } = await supabase.auth.getSession()
+          resolvedUserId = data?.session?.user?.id || null
+        }
+        let query = supabase.from('push_subscriptions').delete().eq('endpoint', endpoint)
+        if (resolvedUserId && typeof query?.eq === 'function') {
+          query = query.eq('user_id', resolvedUserId)
+        }
+        await query
       } catch {
         // Still unsubscribe locally so the endpoint becomes invalid at the push service.
       }
@@ -262,14 +337,18 @@ export async function saveNotificationPreferences(supabase, userId, patch) {
 export async function removePushSubscription(
   supabase,
   subscriptionId,
-  { currentEndpoint = null, subscriptionEndpoint = null, swContainer } = {}
+  { userId = null, currentEndpoint = null, subscriptionEndpoint = null, swContainer } = {}
 ) {
-  const { error } = await supabase.from('push_subscriptions').delete().eq('id', subscriptionId)
+  let query = supabase.from('push_subscriptions').delete().eq('id', subscriptionId)
+  if (userId && typeof query?.eq === 'function') {
+    query = query.eq('user_id', userId)
+  }
+  const { error } = await query
   if (error) throw error
 
   if (currentEndpoint && subscriptionEndpoint && currentEndpoint === subscriptionEndpoint) {
     try {
-      const reg = await getSwRegistration(swContainer)
+      const reg = await getExistingSwRegistration(swContainer)
       const sub = await reg?.pushManager?.getSubscription?.()
       if (sub && sub.endpoint === currentEndpoint && typeof sub.unsubscribe === 'function') {
         await sub.unsubscribe()
@@ -315,9 +394,19 @@ export async function sendTestPush(supabase) {
       body: { test_outbox_id: outboxId },
     })
     if (fnError) {
-      return { ok: true, queued: true, outboxId }
+      throw new Error(
+        fnError.message || 'Could not reach the push notification service. Please try again later.'
+      )
     }
-    return { ok: true, sent: data?.sent ?? 0, outboxId }
+    if (data?.error || data?.ok === false) {
+      throw new Error(data?.error || 'Push notification delivery failed on the server.')
+    }
+    return {
+      ok: true,
+      sent: Number(data?.sent ?? 0),
+      claimed: Number(data?.claimed ?? 0),
+      outboxId,
+    }
   }
 
   return { ok: true, queued: true, outboxId }

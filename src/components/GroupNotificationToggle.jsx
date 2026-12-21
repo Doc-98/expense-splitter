@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -11,19 +11,45 @@ import { fetchGroupMuted, setGroupMuted } from '../lib/pushNotifications'
 export default function GroupNotificationToggle({ groupId }) {
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
-  const [muted, setMuted] = useState(false)
+  const [muted, setMuted] = useState(null)
+  const [loaded, setLoaded] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const loadedKeyRef = useRef(null)
+  const userTouchedRef = useRef(false)
 
   useEffect(() => {
-    if (!user?.id || !groupId || !isOnline) return undefined
+    const key = `${user?.id || ''}:${groupId || ''}`
+    if (loadedKeyRef.current !== key) {
+      loadedKeyRef.current = key
+      userTouchedRef.current = false
+      setLoaded(false)
+      setMuted(null)
+      setError(null)
+    }
+
+    if (!user?.id || !groupId || !isOnline) {
+      setLoading(false)
+      return undefined
+    }
+
     let active = true
+    setLoading(true)
+    setError(null)
     fetchGroupMuted(supabase, user.id, groupId)
       .then((value) => {
-        if (active) setMuted(value)
+        if (!active) return
+        setLoading(false)
+        setLoaded(true)
+        if (!userTouchedRef.current) {
+          setMuted(value)
+        }
       })
       .catch((err) => {
-        if (active) setError(err.message || 'Could not load notification setting.')
+        if (!active) return
+        setLoading(false)
+        setError(err.message || 'Could not load notification setting.')
       })
     return () => {
       active = false
@@ -35,8 +61,9 @@ export default function GroupNotificationToggle({ groupId }) {
       setError(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
-    if (!user?.id || !groupId) return
-    const previous = muted
+    if (!user?.id || !groupId || !loaded) return
+    userTouchedRef.current = true
+    const previous = Boolean(muted)
     setMuted(nextMuted)
     setSaving(true)
     setError(null)
@@ -54,14 +81,19 @@ export default function GroupNotificationToggle({ groupId }) {
   return (
     <>
       <h2 className="settings-section-title">Notifications</h2>
-      <div className="settings-row">
+      {!isOnline && (
+        <p className="status-offline" role="status">
+          {OFFLINE_READ_ONLY_MESSAGE}
+        </p>
+      )}
+      <div className="settings-row" aria-busy={loading && !loaded && isOnline ? 'true' : undefined}>
         <span>Mute notifications for this group</span>
         <label className="switch">
           <input
             type="checkbox"
             aria-label="Mute notifications for this group"
-            checked={muted}
-            disabled={!isOnline || saving}
+            checked={loaded ? Boolean(muted) : false}
+            disabled={!isOnline || !loaded || saving}
             onChange={(e) => toggleMute(e.target.checked)}
           />
           <span className="switch-slider" />

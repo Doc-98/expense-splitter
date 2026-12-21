@@ -1241,9 +1241,23 @@ insert into items (id, bill_id, name, unit_price, quantity, total_price)
 values ('60000000-0000-0000-0000-000000000011', '60000000-0000-0000-0000-000000000010', 'Shop', 120.00, 1, 120.00);
 select 'run1=' || count(*) || ',pcts=' || coalesce(string_agg(distinct threshold_pct::text, ',' order by threshold_pct::text), '')
   from public.evaluate_group_budget_alerts('$G');
-select 'run2=' || count(*) from public.evaluate_group_budget_alerts('$G');")
+select 'run2=' || count(*) from public.evaluate_group_budget_alerts('$G');
+select 'budget_actor=' || coalesce(actor_user_id::text, 'NULL')
+  from public.push_outbox
+  where event_type = 'budget_alert' and group_id = '$G' and target_user_id is null and processed_at is null;
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true),
+       set_config('request.jwt.claim.sub', '$B', true) \g /dev/null
+insert into items (id, bill_id, name, unit_price, quantity, total_price)
+values ('60000000-0000-0000-0000-000000000012', '60000000-0000-0000-0000-000000000010', 'Milk', 5.00, 1, 5.00);
+reset role;
+select 'budget_actor_after_b=' || coalesce(actor_user_id::text, 'NULL')
+  from public.push_outbox
+  where event_type = 'budget_alert' and group_id = '$G' and target_user_id is null and processed_at is null;")
 expect "budget jump >100% notifies active real members (A, B) with 100% only" "$out" "run1=2,pcts=100"
 expect "  ...repeat evaluation in same month deduplicates to 0" "$out" "run2=0"
+expect "  ...coalesced budget-check outbox row records actor_user_id (A)" "$out" "budget_actor=$A"
+expect "  ...item edit by B updates coalesced budget-check actor_user_id to B" "$out" "budget_actor_after_b=$B"
 reject "  ...without an error" "$out" "ERROR"
 
 echo "== [bb] push notifications"

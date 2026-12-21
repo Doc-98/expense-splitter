@@ -15,9 +15,12 @@ describe('swPush', () => {
       expect(sanitizeNotificationUrl('/')).toBe('/')
     })
 
-    it('rejects external, protocol-relative, and non-string URLs', () => {
+    it('rejects external, protocol-relative, backslash, control-char, and non-string URLs', () => {
       expect(sanitizeNotificationUrl('https://evil.example/phish')).toBe('/')
       expect(sanitizeNotificationUrl('//evil.example/phish')).toBe('/')
+      expect(sanitizeNotificationUrl('/\\evil.example')).toBe('/')
+      expect(sanitizeNotificationUrl('/\t/evil.example')).toBe('/')
+      expect(sanitizeNotificationUrl('/\n/evil.example')).toBe('/')
       expect(sanitizeNotificationUrl('javascript:alert(1)')).toBe('/')
       expect(sanitizeNotificationUrl('')).toBe('/')
       expect(sanitizeNotificationUrl(null)).toBe('/')

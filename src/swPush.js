@@ -5,17 +5,30 @@
 const DEFAULT_TITLE = 'Spesa'
 const DEFAULT_BODY = 'New activity in Spesa'
 const DEFAULT_ICON = '/icon-192.png'
+const SANITIZE_BASE_ORIGIN = 'https://spesa.invalid'
+// Reject ASCII control chars (tabs, newlines, NUL, DEL) before URL parsing:
+// WHATWG URL strips tabs/newlines, turning "/\t/evil.example" into "//evil.example".
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
 
 /**
  * Only allow same-origin relative paths starting with a single '/'.
- * Rejects protocol-relative URLs ('//evil.example'), external schemes,
- * and empty/non-string values to prevent open redirects from push data.
+ * Rejects protocol-relative URLs ('//evil.example'), backslash-disguised URLs
+ * ('/\evil.example'), control-char bypasses ('/\t/evil.example'), external
+ * schemes, and empty/non-string values to prevent open redirects from push data.
  */
 export function sanitizeNotificationUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return '/'
+  if (CONTROL_CHAR_RE.test(rawUrl)) return '/'
   const trimmed = rawUrl.trim()
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return '/'
-  return trimmed
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return '/'
+  try {
+    const parsed = new URL(trimmed, SANITIZE_BASE_ORIGIN)
+    if (parsed.origin !== SANITIZE_BASE_ORIGIN) return '/'
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`
+  } catch {
+    return '/'
+  }
 }
 
 export function parsePushPayload(eventData) {
@@ -47,10 +60,8 @@ export function parsePushPayload(eventData) {
   const body = typeof parsed?.body === 'string' && parsed.body.trim() ? parsed.body.trim() : DEFAULT_BODY
   const url = sanitizeNotificationUrl(parsed?.url)
   const tag = typeof parsed?.tag === 'string' && parsed.tag.trim() ? parsed.tag.trim() : 'spesa-activity'
-  const icon =
-    typeof parsed?.icon === 'string' && parsed.icon.startsWith('/') && !parsed.icon.startsWith('//')
-      ? parsed.icon
-      : DEFAULT_ICON
+  const sanitizedIcon = typeof parsed?.icon === 'string' ? sanitizeNotificationUrl(parsed.icon) : '/'
+  const icon = sanitizedIcon !== '/' ? sanitizedIcon : DEFAULT_ICON
 
   return { title, body, url, tag, icon }
 }

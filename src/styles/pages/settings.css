@@ -617,5 +617,6 @@
 .push-device-remove { flex-shrink: 0; }
 .push-preview-title { margin: 0 0 2px; font-weight: 600; font-size: var(--text-md); color: var(--ink); }
 .push-preview-body { margin: 0; font-size: var(--text-sm); color: var(--ink-soft); }
+.push-privacy-tabs { margin-bottom: var(--space-sm); }
 .push-quiet-row { margin-bottom: var(--space-sm); }
-.push-quiet-row input[type='time'] { font-size: var(--text-lg); }
+.push-quiet-row input[type='time'] { font-size: var(--text-lg); min-height: 44px; }

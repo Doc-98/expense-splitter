@@ -8,6 +8,7 @@ import { hydrateOfflineCachesForUser, persistOfflineDisplayName } from '../lib/o
 import { clearOutboxMemoryState, markOfflineDraftsWipedNotice } from '../lib/offlineOutbox'
 import { clearIntentionalSignOut, isIntentionalSignOut } from '../lib/signOut'
 import { isNavigatorOnline, isNetworkAuthError } from '../lib/onlineStatus'
+import { unsubscribeCurrentDevice } from '../lib/pushNotifications'
 import { syncUserTimeZone } from '../lib/timeZone'
 
 export function AuthProvider({ children }) {
@@ -39,6 +40,11 @@ export function AuthProvider({ children }) {
         clearAllLruCaches()
         clearOutboxMemoryState()
         await clearAllOfflineData()
+        // Best-effort local push unsubscribe so a device whose session was
+        // revoked remotely stops receiving pushes without blocking sign-out.
+        Promise.resolve()
+          .then(() => unsubscribeCurrentDevice({ supabase: null, isOnline: false }))
+          .catch(() => {})
         if (!isCancelled?.()) {
           setDisplayNameState('')
           setSession(null)
@@ -126,6 +132,9 @@ export function AuthProvider({ children }) {
           clearAllLruCaches()
           clearOutboxMemoryState()
           clearAllOfflineData()
+          Promise.resolve()
+            .then(() => unsubscribeCurrentDevice({ supabase: null, isOnline: false }))
+            .catch(() => {})
           setDisplayNameState('')
           setSession(null)
         } else {

@@ -13,6 +13,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import GroupCurrencyRoute from './components/GroupCurrencyRoute'
 import { PageSkeleton } from './components/Skeleton'
 import { savePendingRedirect, takePendingRedirect } from './lib/pendingRedirect'
+import { sanitizeNotificationUrl } from './swPush'
 // The core of the app — signing in, the groups list, a group and its bills
 // (GroupSplit lays the bill out beside the list) — stays in the main bundle
 // so opening the app and moving between groups and bills never waits on a
@@ -118,9 +119,7 @@ function Shell() {
     function onServiceWorkerMessage(event) {
       const data = event?.data
       if (data?.type !== 'PUSH_NAVIGATE' || typeof data.url !== 'string') return
-      const target = data.url.trim()
-      if (!target.startsWith('/') || target.startsWith('//')) return
-      navigate(target)
+      navigate(sanitizeNotificationUrl(data.url))
     }
     sw.addEventListener('message', onServiceWorkerMessage)
     return () => sw.removeEventListener('message', onServiceWorkerMessage)

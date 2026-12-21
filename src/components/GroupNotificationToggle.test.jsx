@@ -38,6 +38,7 @@ describe('GroupNotificationToggle', () => {
     )
 
     const toggle = await screen.findByRole('checkbox', { name: 'Mute notifications for this group' })
+    await waitFor(() => expect(toggle).toBeEnabled())
     expect(toggle).not.toBeChecked()
 
     await user.click(toggle)
@@ -47,7 +48,30 @@ describe('GroupNotificationToggle', () => {
     expect(toggle).toBeChecked()
   })
 
-  it('disables toggle when offline', async () => {
+  it('stays disabled while loading and after a failed load', async () => {
+    let rejectFetch
+    mockFetchGroupMuted.mockImplementation(
+      () =>
+        new Promise((_res, rej) => {
+          rejectFetch = rej
+        })
+    )
+    render(
+      <MemoryRouter>
+        <GroupNotificationToggle groupId="g1" />
+      </MemoryRouter>
+    )
+
+    const toggle = screen.getByRole('checkbox', { name: 'Mute notifications for this group' })
+    expect(toggle).toBeDisabled()
+
+    rejectFetch(new Error('DB offline'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/DB offline/i)
+    expect(toggle).toBeDisabled()
+    expect(mockSetGroupMuted).not.toHaveBeenCalled()
+  })
+
+  it('disables toggle and shows offline message when offline', async () => {
     mockUseOnlineStatus.mockReturnValue({ isOnline: false })
     render(
       <MemoryRouter>
@@ -56,5 +80,6 @@ describe('GroupNotificationToggle', () => {
     )
 
     expect(screen.getByRole('checkbox', { name: 'Mute notifications for this group' })).toBeDisabled()
+    expect(screen.getByText(/reconnect to make changes/i)).toBeInTheDocument()
   })
 })

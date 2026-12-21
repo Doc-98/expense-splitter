@@ -108,9 +108,11 @@ export function formatCurrencyAmount(amount, currencyCode = 'EUR') {
     ? currencyCode.trim().toUpperCase()
     : 'EUR'
   const num = Number(amount)
-  const safe = Number.isFinite(num) ? Math.abs(Math.round(num * 100) / 100) : 0
+  const rounded = Number.isFinite(num) ? Math.round(num * 100) / 100 : 0
+  const normalized = Math.abs(rounded) < 0.005 ? 0 : rounded
+  const sign = normalized < 0 ? '-' : ''
   const symbol = CURRENCY_SYMBOLS[code] ?? `${code} `
-  return `${symbol}${safe.toFixed(2)}`
+  return `${sign}${symbol}${Math.abs(normalized).toFixed(2)}`
 }
 
 function prefKeyForEvent(eventType) {
@@ -199,7 +201,7 @@ export function buildNotificationPayload(event, privacyMode = 'private') {
           : ''
       return {
         title: groupName,
-        body: `${actor} added ${title} (${total}${shareSuffix})`,
+        body: `${actor} added ${title} (${total})${shareSuffix}`,
         url,
         tag,
       }

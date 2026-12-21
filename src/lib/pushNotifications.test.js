@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   detectDeviceLabel,
+  getCurrentDeviceEndpoint,
   getPushEnvironment,
   urlBase64ToUint8Array,
   subscribeCurrentDevice,
@@ -248,6 +249,105 @@ describe('pushNotifications', () => {
     )
 
     const testRes = await sendTestPush(supabase)
-    expect(testRes).toEqual({ ok: true, sent: 1, outboxId: 'outbox-1' })
+    expect(testRes).toEqual({ ok: true, sent: 1, claimed: 0, outboxId: 'outbox-1' })
+  })
+
+  it('never hangs on a never-resolving container.ready in read/unsubscribe paths and times out in subscribe', async () => {
+    const swContainer = {
+      getRegistration: vi.fn().mockResolvedValue(undefined),
+      ready: new Promise(() => {}),
+    }
+
+    await expect(getCurrentDeviceEndpoint(swContainer)).resolves.toBeNull()
+    await expect(unsubscribeCurrentDevice({ supabase: {}, swContainer, isOnline: true })).resolves.toBe(false)
+    await expect(
+      subscribeCurrentDevice({
+        supabase: { rpc: vi.fn() },
+        vapidPublicKey: 'AQIDBA',
+        swContainer,
+        notificationApi: { permission: 'granted', requestPermission: vi.fn() },
+        isOnline: true,
+        readyTimeoutMs: 25,
+      })
+    ).rejects.toThrow(/Service worker is not active/i)
+  })
+
+  it('resubscribes when the existing browser subscription uses a rotated VAPID key', async () => {
+    const oldUnsubscribe = vi.fn().mockResolvedValue(true)
+    const oldSub = {
+      endpoint: 'https://push.example/old',
+      options: { applicationServerKey: new Uint8Array([9, 9, 9, 9]).buffer },
+      unsubscribe: oldUnsubscribe,
+    }
+    const newSub = {
+      endpoint: 'https://push.example/new',
+      toJSON: () => ({
+        endpoint: 'https://push.example/new',
+        keys: { p256dh: 'new-p256', auth: 'new-auth' },
+      }),
+    }
+    const subscribe = vi.fn().mockResolvedValue(newSub)
+    const rpc = vi.fn().mockResolvedValue({ data: 'sub-new', error: null })
+    const swContainer = {
+      getRegistration: vi.fn().mockResolvedValue({
+        pushManager: {
+          getSubscription: vi.fn().mockResolvedValue(oldSub),
+          subscribe,
+        },
+      }),
+    }
+
+    const res = await subscribeCurrentDevice({
+      supabase: { rpc },
+      vapidPublicKey: 'AQIDBA',
+      swContainer,
+      notificationApi: { permission: 'granted', requestPermission: vi.fn() },
+      isOnline: true,
+    })
+
+    expect(oldUnsubscribe).toHaveBeenCalledTimes(1)
+    expect(subscribe).toHaveBeenCalledTimes(1)
+    expect(res.endpoint).toBe('https://push.example/new')
+  })
+
+  it('adds defence-in-depth user_id filter on subscription deletes when userId is known', async () => {
+    const eqCalls = []
+    const chain = {
+      eq: vi.fn((col, val) => {
+        eqCalls.push([col, val])
+        return chain
+      }),
+      then: (resolve) => Promise.resolve({ error: null }).then(resolve),
+    }
+    const supabase = { from: vi.fn(() => ({ delete: () => chain })) }
+
+    await removePushSubscription(supabase, 'sub-9', { userId: 'u-42' })
+    expect(eqCalls).toEqual([
+      ['id', 'sub-9'],
+      ['user_id', 'u-42'],
+    ])
+  })
+
+  it('surfaces Edge Function errors and zero-sent results honestly in sendTestPush', async () => {
+    const failingSupabase = {
+      rpc: vi.fn().mockResolvedValue({ data: 'outbox-err', error: null }),
+      functions: {
+        invoke: vi.fn().mockResolvedValue({ data: null, error: { message: 'FunctionsHttpError: 500' } }),
+      },
+    }
+    await expect(sendTestPush(failingSupabase)).rejects.toThrow(/500/)
+
+    const zeroSentSupabase = {
+      rpc: vi.fn().mockResolvedValue({ data: 'outbox-0', error: null }),
+      functions: {
+        invoke: vi.fn().mockResolvedValue({ data: { ok: true, claimed: 1, sent: 0 }, error: null }),
+      },
+    }
+    await expect(sendTestPush(zeroSentSupabase)).resolves.toEqual({
+      ok: true,
+      sent: 0,
+      claimed: 1,
+      outboxId: 'outbox-0',
+    })
   })
 })

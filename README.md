@@ -207,6 +207,8 @@ expense-splitter/
 │   ├── pages/                  # One file per top-level route — see the <Route> table in App.jsx
 │   ├── App.jsx                 # The route table itself, plus top-level providers; secondary pages are React.lazy chunks
 │   ├── main.jsx                # Entry point — mounts <App>, nothing else
+│   ├── sw.js                   # Custom service worker (Workbox precaching + SPA fallback + Web Push handlers)
+│   ├── swPush.js               # Pure Web Push SW handlers (payload parsing, URL sanitization, notification click)
 │   ├── supabaseClient.js       # The one Supabase client instance, imported wherever it's needed
 │   ├── styles.css              # The app's CSS entry: the cascade-layer order plus one @import per file
 │   ├── styles/                 # The app's CSS, split by area (tokens, base, layout, components/, pages/,
