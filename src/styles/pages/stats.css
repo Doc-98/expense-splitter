@@ -23,8 +23,10 @@
     column-gap: 40px;
     align-items: start;
   }
-  /* The first row sits right under the summary tiles: no divider. */
-  .stats-grid > .stats-section:nth-child(-n + 2) { margin-top: 0; padding-top: 0; border-top: none; }
+  /* The first row sits right under the summary tiles: no divider, even when
+     a Budgets or Shared Group Budgets section precedes the grid. */
+  .stats-grid > .stats-section:nth-child(-n + 2),
+  .stats-section ~ .stats-grid > .stats-section:first-child { margin-top: 0; padding-top: 0; border-top: none; }
   /* The line chart scales with its width; past this height its labels
      would grow oversized, so the drawing stays centred at this size. */
   .page-wide .line-chart { max-height: 320px; }
@@ -38,11 +40,14 @@
   gap: var(--space-sm);
   margin-bottom: var(--space-lg);
 }
-/* A 6em basis (not 0): at the default text size the tiles still share one
-   row equally, but with a large browser text size they wrap onto a second
-   row instead of pushing past the screen edge. */
+/* A 7.5em basis gives each tile room for "+€1,234.56" without splitting
+   the sign off the amount on a 360px phone (two tiles share row 1 and the
+   third wraps full-width below), while staying 3-up on larger phones and
+   desktop. Multi-currency tiles stack full-width below 520px so "{amount} ISO"
+   pairs never wrap mid-line. */
 .stats-summary-item {
-  flex: 1 1 6em;
+  flex: 1 1 7.5em;
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -55,6 +60,12 @@
 .stats-summary-value {
   font-size: var(--text-2xl);
   font-weight: 600;
+  white-space: nowrap;
+}
+.stats-summary-item .comparison-badge { text-align: center; }
+.stats-summary.is-multi-currency .stats-summary-item { flex: 1 1 11em; }
+@media (max-width: 519px) {
+  .stats-summary.is-multi-currency .stats-summary-item { flex-basis: 100%; }
 }
 
 /* GroupView.jsx's "Quick stats" preview only — a smaller, tighter variant
@@ -63,7 +74,7 @@
    compete with the title/balance/actions above it rather than sit
    quietly underneath them. */
 .stats-summary.is-slim { margin-bottom: var(--space-md); }
-.stats-summary.is-slim .stats-summary-item { padding: 10px 12px; gap: 2px; }
+.stats-summary.is-slim .stats-summary-item { flex: 1 1 6em; padding: 10px 12px; gap: 2px; }
 .stats-summary.is-slim .stats-summary-value { font-size: var(--text-lg); }
 .stats-summary.is-slim .muted { font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: 0.03em; }
 
@@ -143,6 +154,9 @@
    (not plain .tab-row, shared with the sign-in/sign-up toggle on the login
    screen) so that page's tabs are unaffected. */
 .time-range-tabs { margin-bottom: var(--space-sm); gap: var(--space-xs); }
+/* Keep "All time" on one line down to 320px instead of stretching all four
+   period tabs to two lines. */
+.time-range-tabs .tab { flex: 1 1 auto; white-space: nowrap; padding-inline: var(--space-xs); }
 .time-range-nav {
   display: flex;
   align-items: center;
@@ -167,6 +181,14 @@
    natural width and only the height goes to 44px. Month view (four
    arrows, ~310px) keeps the full 44×44. */
 .time-range-nav:has(> .btn-icon:nth-of-type(6)) .btn-icon { min-width: 0; }
+/* At 320px even the 4-arrow Month row (~310px) would push ›› onto a second
+   line inside a 288px column — narrow the arrows horizontally while keeping
+   the full 44px tap height. */
+@media (max-width: 359px) {
+  .time-range-nav { gap: 4px; }
+  .time-range-nav .btn-icon { min-width: 32px; }
+  .time-range-label-stack { min-width: 0; }
+}
 .time-range-nav .btn-icon:disabled { opacity: 0.3; cursor: default; }
 /* The extra "jump ~1 month" / "jump ~1 year" tiers — smaller and softer
    than the ordinary single-step ‹ / ›, which stays the biggest/clearest

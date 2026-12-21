@@ -47,9 +47,9 @@ a:hover { text-decoration-thickness: 2px; }
    to at least 44×44 without changing how it looks. Links and tabs grow
    vertically only (they sit side by side). Tight clusters get real 44px
    boxes instead (avatar rows via their 44px pitch). */
-.icon-btn, .btn-link, .account-chip, .tab, .avatar, .install-banner-dismiss, .avatar-clash-dismiss { position: relative; }
+.icon-btn, .btn-link, .account-chip, .tab, .avatar, .install-banner-dismiss, .avatar-clash-dismiss, .avatar-picker-trigger { position: relative; }
 .icon-btn::after, .input-submit-btn::after, .account-chip::after, .avatar::after, .install-banner-dismiss::after,
-.avatar-clash-dismiss::after {
+.avatar-clash-dismiss::after, .avatar-picker-trigger::after {
   content: ''; position: absolute; left: 50%; top: 50%;
   width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
 }
@@ -64,6 +64,7 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color:
 input[type="text"], input[type="email"], input[type="password"], input[type="date"], input:not([type]), select {
   border: 1px solid var(--border-strong); border-radius: 8px; padding: 10px 12px; background: var(--surface); color: var(--ink);
 }
+select { min-height: 44px; }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .field-hint { margin: 4px 0 0; font-size: 12px; }
 .input-with-submit { position: relative; }
@@ -172,15 +173,22 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1p
 /* Stats */
 .stats-summary { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-bottom: var(--space-lg); }
 .stats-grid > .stats-section > .settings-section-title { margin-top: 0; padding-top: 0; border-top: none; }
-.stats-grid > .stats-section + .stats-section { margin-top: var(--space-lg); padding-top: var(--space-lg); border-top: 1px solid var(--border); }
+.stats-grid > .stats-section + .stats-section,
+.stats-section ~ .stats-grid > .stats-section:first-child { margin-top: var(--space-lg); padding-top: var(--space-lg); border-top: 1px solid var(--border); }
 @media (min-width: 768px) {
   .stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; align-items: start; }
-  .stats-grid > .stats-section:nth-child(-n + 2) { margin-top: 0; padding-top: 0; border-top: none; }
+  .stats-grid > .stats-section:nth-child(-n + 2),
+  .stats-section ~ .stats-grid > .stats-section:first-child { margin-top: 0; padding-top: 0; border-top: none; }
 }
-.stats-summary-item { flex: 1 1 6em; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-md); display: flex; flex-direction: column; gap: 4px; text-align: center; }
-.stats-summary-value { font-size: 20px; font-weight: 600; }
+.stats-summary-item { flex: 1 1 7.5em; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-md); display: flex; flex-direction: column; gap: 4px; text-align: center; }
+.stats-summary-value { font-size: 20px; font-weight: 600; white-space: nowrap; }
+.stats-summary-item .comparison-badge { text-align: center; }
+.stats-summary.is-multi-currency .stats-summary-item { flex: 1 1 11em; }
+@media (max-width: 519px) {
+  .stats-summary.is-multi-currency .stats-summary-item { flex-basis: 100%; }
+}
 .stats-summary.is-slim { margin-bottom: var(--space-md); }
-.stats-summary.is-slim .stats-summary-item { padding: 10px 12px; gap: 2px; }
+.stats-summary.is-slim .stats-summary-item { flex: 1 1 6em; padding: 10px 12px; gap: 2px; }
 .stats-summary.is-slim .stats-summary-value { font-size: 16px; }
 .stats-summary.is-slim .muted { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
 .stats-bars { display: flex; flex-direction: column; gap: 8px; }
@@ -268,7 +276,7 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1p
 .empty-card-text { font-size: 14px; line-height: 1.45; color: var(--ink-soft); margin: 0; max-width: 32ch; overflow-wrap: anywhere; }
 .empty-card-action { margin-top: 8px; display: flex; flex-wrap: wrap; gap: var(--space-sm); justify-content: center; }
 .empty-card-action .btn-primary,
-.empty-card-action .btn-secondary { padding: 10px 16px; font-size: 14px; }
+.empty-card-action .btn-secondary { padding: 10px 16px; font-size: 14px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 .empty-card-note { font-size: 13px; color: var(--ink-soft); margin: 6px 0 0; }
 
 /* ---------- Loading placeholders (Skeleton.jsx) ----------

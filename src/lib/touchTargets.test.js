@@ -12,7 +12,7 @@ const css = readStylesheet().replace(/\/\*[\s\S]*?\*\//g, '')
 
 function ruleFor(selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const re = new RegExp(`(?:^|[},])\\s*(?:[^{}]*,\\s*)?${escaped}\\s*(?:,[^{}]*)?\\{([^}]*)\\}`, 'g')
+  const re = new RegExp(`(?<=^|[},])\\s*(?:[^{}]*,\\s*)?${escaped}\\s*(?:,[^{}]*)?\\{([^}]*)\\}`, 'g')
   return [...css.matchAll(re)].map((m) => m[1]).join(';')
 }
 
@@ -39,5 +39,15 @@ describe('icon button touch targets', () => {
     const gap = parseFloat(css.match(new RegExp(`--${gapVar}:\\s*([\\d.]+)px`))?.[1])
     // 32px button (20px icon + 6px padding each side) → 6px of ::after past each edge.
     expect(gap).toBeGreaterThanOrEqual(2 * ((44 - 32) / 2))
+  })
+
+  it('keeps selects, settings nav items, empty-state buttons, and avatar picker trigger at >= 44px', () => {
+    expect(ruleFor('select')).toMatch(/min-height:\s*44px/)
+    expect(ruleFor('.nav-item')).toMatch(/min-height:\s*44px/)
+    expect(ruleFor('.empty-card-action .btn-primary')).toMatch(/min-height:\s*44px/)
+    expect(ruleFor('.avatar-picker-trigger')).toMatch(/position:\s*relative/)
+    const after = ruleFor('.avatar-picker-trigger::after')
+    expect(after).toMatch(/width:\s*max\(100%,\s*44px\)/)
+    expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
   })
 })

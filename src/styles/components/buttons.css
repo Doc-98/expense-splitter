@@ -93,10 +93,10 @@
    .input-submit-btn is absolutely positioned already, which is all the
    ::after needs; the rest get position: relative for it. */
 .icon-btn, .btn-icon, .btn-link, .row-submit-btn, .install-banner-dismiss, .avatar-clash-dismiss,
-.account-chip, .app-header-brand, .tab, .avatar, .avatar-picker-option { position: relative; }
+.account-chip, .app-header-brand, .tab, .avatar, .avatar-picker-option, .avatar-picker-trigger { position: relative; }
 .icon-btn::after, .btn-icon::after, .row-submit-btn::after, .input-submit-btn::after,
 .install-banner-dismiss::after, .avatar-clash-dismiss::after, .account-chip::after, .app-header-brand::after, .avatar::after,
-.avatar-picker-option::after {
+.avatar-picker-option::after, .avatar-picker-trigger::after {
   content: '';
   position: absolute;
   left: 50%;

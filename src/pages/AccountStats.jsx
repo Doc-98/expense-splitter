@@ -139,12 +139,21 @@ export default function AccountStats() {
   const departedCount = (payload?.departed || []).length
   const currencies = useMemo(() => accountCurrencies(payload), [payload])
   const isMultiCurrency = currencies.length > 1
+  const personalCurrency = useMemo(
+    () => (payload?.groups || []).find((g) => g.is_personal)?.currency_code || defaultCurrency,
+    [payload, defaultCurrency]
+  )
   const activeCurrency =
     selectedCurrency && currencies.includes(selectedCurrency)
       ? selectedCurrency
       : currencies.includes(defaultCurrency)
         ? defaultCurrency
         : currencies[0] || defaultCurrency
+  // Personal budgets (spending_thresholds) store caps in the user's own
+  // currency without a per-row currency_code, so only display them on the
+  // personal/home currency tab in multi-currency accounts (never format e.g.
+  // a €60 limit as ¥60.00).
+  const showPersonalBudgets = !isMultiCurrency || activeCurrency === personalCurrency
 
   // Single-currency accounts render identically to before; multi-currency
   // accounts keep summary tiles and balances stacked per currency (never
@@ -305,7 +314,7 @@ export default function AccountStats() {
   // built but never actually placed anywhere on the page.
   // (Variable/preference names here stay "threshold" — see
   // statsPreferences.js — only the heading and links say "Budgets" now.)
-  const thresholdsSection = thresholdRows.length > 0 && (
+  const thresholdsSection = showPersonalBudgets && thresholdRows.length > 0 && (
     <section className="stats-section">
       <h2 className="settings-section-title">Budgets</h2>
       <div className="time-range-nav">
@@ -427,7 +436,7 @@ export default function AccountStats() {
             yearLabel={yearLabel}
           />
 
-          <div className="stats-summary">
+          <div className={`stats-summary${isMultiCurrency ? ' is-multi-currency' : ''}`}>
             <div className="stats-summary-item">
               {isMultiCurrency ? (
                 totalsByCurrency.map((row) => {

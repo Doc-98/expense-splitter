@@ -16,6 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Each group now has its own currency (set in Group Settings by the admin), with Your Stats and Graphs keeping totals separate per currency',
-  'Subscriptions now follow your account time zone (auto-detected on sign-in and editable in Settings → Profile) instead of Europe/Rome',
+  'Cleaner mobile layout on Your Stats (multi-currency summary tiles stack cleanly at 360px, period tabs stay single-line, and personal budgets only show on your home currency tab)',
+  'Aligned Group Stats shared budget navigation, fixed desktop 2-column stats grid alignment, widened budget input boxes, and brought Settings controls up to 44px touch targets',
 ]

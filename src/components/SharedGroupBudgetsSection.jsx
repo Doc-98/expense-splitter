@@ -44,31 +44,32 @@ export default function SharedGroupBudgetsSection({
 
   return (
     <section className="stats-section">
-      <div className="stats-section-head">
-        <h2 className="settings-section-title">Group budgets</h2>
-        <div className="budget-history-nav">
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setBudgetOffset((o) => Math.max(-maxBack, o - 1))}
-            disabled={budgetOffset <= -maxBack}
-            aria-label={`Previous ${budgetUnit}`}
-            title={`Previous ${budgetUnit}`}
-          >
-            ‹
-          </button>
-          <span className="budget-history-label">{budgetRange.label}</span>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setBudgetOffset((o) => Math.min(0, o + 1))}
-            disabled={budgetOffset >= 0}
-            aria-label={`Next ${budgetUnit}`}
-            title={`Next ${budgetUnit}`}
-          >
-            ›
-          </button>
-        </div>
+      <h2 className="settings-section-title">Group budgets</h2>
+      <div className="time-range-nav">
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={() => setBudgetOffset((o) => Math.max(-maxBack, o - 1))}
+          disabled={budgetOffset <= -maxBack}
+          aria-label={`Previous ${budgetUnit}`}
+          title={`Previous ${budgetUnit}`}
+        >
+          ‹
+        </button>
+        <span className="time-range-label-stack">
+          {budgetRange.yearLabel && <span className="time-range-year mono">{budgetRange.yearLabel}</span>}
+          <span className="time-range-label">{budgetRange.label}</span>
+        </span>
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={() => setBudgetOffset((o) => Math.min(0, o + 1))}
+          disabled={budgetOffset >= 0}
+          aria-label={`Next ${budgetUnit}`}
+          title={`Next ${budgetUnit}`}
+        >
+          ›
+        </button>
       </div>
 
       <BudgetBars rows={rows} />
@@ -98,7 +99,7 @@ export default function SharedGroupBudgetsSection({
       </table>
 
       <p className="muted stats-note">
-        Total group spending (all members combined) for {budgetRange.label.toLowerCase()}.
+        Total group spending (all members combined) for {budgetRange.label}.
         {isAdmin && (
           <>
             {' '}
