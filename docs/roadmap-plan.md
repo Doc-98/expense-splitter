@@ -4,7 +4,7 @@ This is our internal working plan for coordinating work between the project owne
 
 Product and architectural decisions live in pinned GitHub issue **[#77 — Decisions](https://github.com/Doc-98/expense-splitter/issues/77)** (the discussion history); settled decisions are copied here and into each feature's `docs/brief/<feature>.md` so agents work from the repo copy. Only the project owner decides.
 
-*(Scope cuts — [Decided in #77](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848691996): Section 5 from the initial draft was removed — bank statement import stays in Personal space only, receipt photo storage is deferred to the README Roadmap as a later idea due to Supabase free-tier limits, and Trello is no longer used. Section 6 keeps its number to match `#77` references.)*
+*(Scope cuts — [Section 5 cut in #77](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848691996): bank statement import stays in Personal space only, receipt photo storage is deferred to the README Roadmap as a later idea due to Supabase free-tier limits, and Trello is no longer used. [Section 3 cut in #77](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7892929923): unequal per-item shares UI dropped because Spesa's itemized bill model already covers uneven splits cleanly without the extra UI/edge-case complexity — `item_shares.shares` proportional math stays intact under the hood for Splitwise imports. Sections 4 and 6 keep their numbers to match `#77` references.)*
 
 ---
 
@@ -35,21 +35,6 @@ Product and architectural decisions live in pinned GitHub issue **[#77 — Decis
 **Decided:**
 - Read-only offline mode in IndexedDB, keyed by `user.id`, deleted on sign-out, with "last updated" banner; offline drafts deferred as future work ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848693717)).
 - Runs **after Section 4a**, never in parallel with 4a ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411)).
-
----
-
-## Section 3 — Unequal Item Shares in the UI (Medium)
-
-**Why:** `item_shares.shares` (`numeric(10,2)`) in Postgres and `settlement.js` / `get_group_balances` already split proportionally to weights — only the UI restricts users to `0` or `1`, forcing duplicate-item workarounds on uneven splits.
-
-- **Exact amounts, zero migration:** Users can enter exact amounts (e.g. `€12` / `€8`), saved directly as share weights (`12` and `8` split `€20` into `€12` / `€8`), so **no database migration is needed**.
-- **Validation & live remainder:** Amounts must add up to the item's price before saving, with a live remaining-amount indicator (e.g. `"€3.50 left to assign"`).
-- **Scaling on price edit:** If the item's price is edited later, custom amounts scale proportionally (`€12` / `€8` on `€20` → `€15` / `€10` on `€25`) with a small note explaining the custom split was adjusted.
-- **One-item bills included:** Both simple one-item bills and itemized bills support exact-amount splits.
-- **Design first:** Current one-tap toggle and double-tap ("only this person") stay untouched. The `designer` role prepares 2–3 mockups first (clear display on `ItemRow` and recaps, never colour-only, 44px targets).
-
-**Decided:**
-- Exact amounts stored as `item_shares.shares` weights (no migration), must sum to item price with live remainder, scale on price change with note, one-item bills included, `designer` mockups first ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692872)).
 
 ---
 
@@ -131,6 +116,6 @@ Follow-up batches from reviewing `supabase/schema.sql`, migrations, app queries,
 |---|---|---|---|
 | **Now (in flight)** | `chore/db-hardening-batch-1` — Database Hardening Batch 1 | — | PRs #76, #78, #79, #80, #81 merged to `master`; land Batch 1 (and cross-review) before Wave 1 touches `supabase/schema.sql` |
 | **Wave 1** | **Section 4a** — Stats in Postgres (with SQL vs JS parity tests) | **Section 1** — Quick UX polish & navigation hygiene | Zero file overlap (`supabase/` + stats RPCs vs header/Settings/InstallPrompt) |
-| **Wave 2** | **Section 2** — Read-only offline mode (IndexedDB, after 4a lands) | **Section 3** — Unequal item shares (`designer` mockups → UI, no migration) | Section 2 strictly after 4a; Section 3 touches `BillView`/`ItemRow`/`BuyerPicker` only |
+| **Wave 2** | **Section 2** — Read-only offline mode (IndexedDB, after 4a lands) | — *(Section 3 cut — see `#77`)* | Section 2 strictly after 4a |
 | **Wave 3** | **Section 4b** — Shared group budgets (RLS + admin toggle) | **Section 6** — Per-group currency + user account/device time zones | Coordinate `supabase/schema.sql` migrations sequentially via `#74` |
 | **Hardening follow-up** | **Database Hardening Batch 2** — composite FKs, atomic RPCs, `private` schema helpers | — | Can slot between waves via `#74` (`supabase/schema.sql`) |

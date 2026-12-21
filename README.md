@@ -1650,8 +1650,9 @@ project, built as time and interest allow.
 
 ## What's intentionally left simple (v1)
 
-- No partial-share stepper UI ("I only had half a portion") — the `shares`
-  column already supports it, just needs a control in `ItemRow`
+- No unequal-share UI on a single item — itemized bills already cover uneven
+  splits by adding one item per person or group (`item_shares.shares` stays
+  proportional under the hood for Splitwise imports)
 - No push notifications for a group-mate's new bill (realtime *within* an
   open app already works)
 - No receipt photo is kept after scanning, only the extracted items
