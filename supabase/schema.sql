@@ -3105,7 +3105,7 @@ $$;
 
 -- ============================================================================
 -- Push notifications: user RPCs, service-role worker RPCs, outbox triggers,
--- and pg_cron dispatcher (see 20261221010000_push_notifications.sql).
+-- and pg_cron dispatcher (see 20261221020000_push_notifications.sql).
 -- ============================================================================
 create function public.upsert_push_subscription(
   p_endpoint text,
