@@ -16,6 +16,5 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Opt-in Web Push notifications (Settings → Notifications) for new bills, recorded payments, scheduled subscriptions, and monthly budget alerts (80% and 100%)',
-  'Lock-screen privacy (minimal by default, hiding amounts and titles), quiet hours in your account time zone, and per-group mute in Group Settings',
+  'Small visual polish in Settings → Notifications: removed the duplicate "Lock-screen privacy" label and raised notification action buttons to a full 44px touch height',
 ]

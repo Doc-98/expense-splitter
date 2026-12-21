@@ -475,9 +475,6 @@ export default function SettingsNotificationsSection() {
           </p>
 
           <h2 className="settings-section-title">Lock-screen privacy</h2>
-          <div className="settings-row">
-            <span>Lock-screen privacy</span>
-          </div>
           <div className="tab-row push-privacy-tabs" role="group" aria-label="Lock-screen privacy">
             <button
               type="button"
