@@ -18,6 +18,7 @@ const AUTH_RECORD_ID = `${AUTH_USER_KEY}:session:current`
 
 let activeUserId = null
 let cachedLastUpdated = null
+let offlineDataEpoch = 0
 const lastUpdatedListeners = new Set()
 
 let openedIndexedDb = null
@@ -55,11 +56,21 @@ export function setActiveOfflineUser(userId) {
   const next = userId || null
   if (next === activeUserId) return
   activeUserId = next
+  offlineDataEpoch++
   setCachedOfflineLastUpdated(null)
 }
 
 export function getActiveOfflineUser() {
   return activeUserId
+}
+
+export function getOfflineDataEpoch() {
+  return offlineDataEpoch
+}
+
+export function bumpOfflineDataEpoch() {
+  offlineDataEpoch++
+  return offlineDataEpoch
 }
 
 function getIndexedDb() {
@@ -149,24 +160,38 @@ async function readStoreByUser(db, storeName, userId) {
   return records.filter((r) => r && r.userId === String(userId))
 }
 
-async function deleteStoreByUser(db, storeName, userId) {
-  if (!db.objectStoreNames.contains(storeName)) return
-  const tx = db.transaction(storeName, 'readwrite')
-  const store = tx.objectStore(storeName)
-  let keysToDelete = []
-  if (store.indexNames && store.indexNames.contains('by_user')) {
-    const index = store.index('by_user')
-    const range = typeof IDBKeyRange !== 'undefined' ? IDBKeyRange.only(String(userId)) : String(userId)
-    keysToDelete = await requestToPromise(index.getAllKeys(range))
-  } else {
-    const all = await requestToPromise(store.getAll())
-    keysToDelete = (all || []).filter((r) => r && r.userId === String(userId)).map((r) => r.id)
-  }
-  if (!keysToDelete || keysToDelete.length === 0) return
-  for (const id of keysToDelete) {
-    store.delete(id)
-  }
-  await txDone(tx)
+function deleteStoreByUser(db, storeName, userId) {
+  if (!db.objectStoreNames.contains(storeName)) return Promise.resolve()
+  const uid = String(userId)
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite')
+    const store = tx.objectStore(storeName)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error || new Error('Transaction aborted'))
+
+    if (store.indexNames && store.indexNames.contains('by_user')) {
+      const index = store.index('by_user')
+      const range = typeof IDBKeyRange !== 'undefined' ? IDBKeyRange.only(uid) : uid
+      const req = index.getAllKeys(range)
+      req.onsuccess = () => {
+        const keys = req.result || []
+        for (const id of keys) {
+          store.delete(id)
+        }
+      }
+      req.onerror = () => reject(req.error)
+    } else {
+      const req = store.getAll()
+      req.onsuccess = () => {
+        const all = req.result || []
+        for (const r of all) {
+          if (r && r.userId === uid) store.delete(r.id)
+        }
+      }
+      req.onerror = () => reject(req.error)
+    }
+  })
 }
 
 export async function writeOfflineSnapshot(userId, namespace, key, value, updatedAt = Date.now()) {
@@ -309,36 +334,95 @@ export async function readOutboxEntry(userId, id) {
 
 export async function updateOutboxEntry(userId, id, patch) {
   if (!userId || !id || !patch) return null
-  const existing = await readOutboxEntry(userId, id)
-  if (!existing) return null
+  const db = await openOfflineDb()
+  if (!db || !db.objectStoreNames.contains(OFFLINE_OUTBOX_STORE_NAME)) return null
 
-  const next = {
-    ...existing,
-    ...patch,
-    id: existing.id,
-    userId: existing.userId,
-    groupId: existing.groupId,
-    type: existing.type,
-    updatedAt: typeof patch.updatedAt === 'number' ? patch.updatedAt : Date.now(),
-  }
-  const ok = await putOutboxEntry(next)
-  return ok ? next : null
+  const uid = String(userId)
+  const key = String(id)
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(OFFLINE_OUTBOX_STORE_NAME, 'readwrite')
+      const store = tx.objectStore(OFFLINE_OUTBOX_STORE_NAME)
+      let result = null
+
+      tx.oncomplete = () => resolve(result)
+      tx.onerror = () => resolve(null)
+      tx.onabort = () => resolve(null)
+
+      const getReq = store.get(key)
+      getReq.onsuccess = () => {
+        const existing = getReq.result
+        if (!existing || existing.userId !== uid) return
+        const resolvedPatch = typeof patch === 'function' ? patch(existing) : patch
+        if (!resolvedPatch) return
+        const next = {
+          ...existing,
+          ...resolvedPatch,
+          id: existing.id,
+          userId: existing.userId,
+          groupId: existing.groupId,
+          type: existing.type,
+          updatedAt: typeof resolvedPatch.updatedAt === 'number' ? resolvedPatch.updatedAt : Date.now(),
+        }
+        result = next
+        store.put(next)
+      }
+      getReq.onerror = () => resolve(null)
+    } catch {
+      resolve(null)
+    }
+  })
+}
+
+export async function claimPendingOutboxEntry(userId, id, { nowMs = Date.now(), force = false } = {}) {
+  return updateOutboxEntry(userId, id, (existing) => {
+    if (existing.status !== 'pending') return null
+    if (!force && typeof existing.nextRetryAt === 'number' && existing.nextRetryAt > nowMs) return null
+    return { status: 'syncing' }
+  })
+}
+
+function deleteOutboxEntryInternal(db, userId, id, { disallowSyncing = false } = {}) {
+  const uid = String(userId)
+  const key = String(id)
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(OFFLINE_OUTBOX_STORE_NAME, 'readwrite')
+      const store = tx.objectStore(OFFLINE_OUTBOX_STORE_NAME)
+      let deleted = false
+
+      tx.oncomplete = () => resolve(deleted)
+      tx.onerror = () => resolve(false)
+      tx.onabort = () => resolve(false)
+
+      const getReq = store.get(key)
+      getReq.onsuccess = () => {
+        const existing = getReq.result
+        if (!existing || existing.userId !== uid) return
+        if (disallowSyncing && existing.status === 'syncing') return
+        deleted = true
+        store.delete(key)
+      }
+      getReq.onerror = () => resolve(false)
+    } catch {
+      resolve(false)
+    }
+  })
 }
 
 export async function deleteOutboxEntry(userId, id) {
   if (!userId || !id) return
-  const existing = await readOutboxEntry(userId, id)
-  if (!existing) return
   const db = await openOfflineDb()
   if (!db || !db.objectStoreNames.contains(OFFLINE_OUTBOX_STORE_NAME)) return
+  await deleteOutboxEntryInternal(db, userId, id, { disallowSyncing: false })
+}
 
-  try {
-    const tx = db.transaction(OFFLINE_OUTBOX_STORE_NAME, 'readwrite')
-    tx.objectStore(OFFLINE_OUTBOX_STORE_NAME).delete(String(id))
-    await txDone(tx)
-  } catch {
-    // Best-effort cleanup.
-  }
+export async function deleteIdleOutboxEntry(userId, id) {
+  if (!userId || !id) return false
+  const db = await openOfflineDb()
+  if (!db || !db.objectStoreNames.contains(OFFLINE_OUTBOX_STORE_NAME)) return false
+  return deleteOutboxEntryInternal(db, userId, id, { disallowSyncing: true })
 }
 
 export async function countOutboxEntries(userId) {
@@ -356,6 +440,7 @@ export async function countOutboxEntries(userId) {
 
 export async function deleteOfflineDataForUser(userId) {
   if (!userId) return
+  offlineDataEpoch++
   if (activeUserId === userId) setCachedOfflineLastUpdated(null)
   const db = await openOfflineDb()
   if (!db) return
@@ -369,6 +454,7 @@ export async function deleteOfflineDataForUser(userId) {
 }
 
 export async function clearAllOfflineData() {
+  offlineDataEpoch++
   activeUserId = null
   setCachedOfflineLastUpdated(null)
   const db = await openOfflineDb()

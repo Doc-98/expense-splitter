@@ -108,9 +108,10 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   useEscapeKey(() => toggleSelectMode(), selectMode && !isConfirming)
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [shareStatus, setShareStatus] = useState(null)
-  const [editingDraft, setEditingDraft] = useState(null)
+  const [editingDraftId, setEditingDraftId] = useState(null)
   const groupOutbox = useOutboxStatus(groupId)
   const draftBills = groupOutbox.entries.filter((e) => e.type === 'create_bill')
+  const editingDraft = editingDraftId ? draftBills.find((e) => e.id === editingDraftId) || null : null
 
   useEffect(() => {
     return subscribeOutboxSynced((syncedGroupIds) => {
@@ -466,7 +467,8 @@ export default function GroupView({ activeBillId = null, printable = true }) {
                   <button
                     type="button"
                     className={`card-list-item is-draft ${isFailed ? 'is-draft-failed' : ''}`}
-                    onClick={() => setEditingDraft(draft)}
+                    disabled={isSyncing}
+                    onClick={() => !isSyncing && setEditingDraftId(draft.id)}
                   >
                     <span className="card-list-item-main">
                       <span className="card-list-item-title">{p.title}</span>
@@ -609,7 +611,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
           group={group}
           members={allMembers}
           categories={categories}
-          onClose={() => setEditingDraft(null)}
+          onClose={() => setEditingDraftId(null)}
         />
       )}
     </div>

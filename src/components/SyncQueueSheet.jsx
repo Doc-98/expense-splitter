@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { supabase } from '../supabaseClient'
+import { useAuth } from '../context/AuthContext'
+import { useConfirm } from '../lib/useConfirm'
 import { useEscapeKey } from '../lib/useEscapeKey'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import {
@@ -12,6 +15,7 @@ import { groupViewCache } from '../lib/groupViewCache'
 import { getCachedGroupCurrency } from '../lib/groupCurrencyCache'
 import { formatMoney } from '../lib/currency'
 import { DangerIcon, OfflineIcon } from './icons'
+import ConfirmSheet from './ConfirmSheet'
 import DraftBillSheet from './DraftBillSheet'
 
 function resolveGroupMeta(groupId) {
@@ -28,39 +32,46 @@ function resolveGroupMeta(groupId) {
 
 // Inspects every queued offline draft (pending, syncing, or failed), letting
 // the person retry, fix a deleted category, edit a bill draft, or discard.
-export default function SyncQueueSheet({ open, onClose, groupId = null }) {
+export default function SyncQueueSheet({ open, onClose, groupId = null, onEditBillDraft = null }) {
+  const auth = useAuth()
+  const session = auth?.session ?? null
   const { isOnline } = useOnlineStatus()
+  const canSync = Boolean(isOnline && !session?.isOfflineFallback)
   const { entries, pending, syncing, failed, syncNow } = useOutboxStatus(groupId)
-  const [editingEntry, setEditingEntry] = useState(null)
+  const { confirm, sheetProps: confirmSheet, isConfirming } = useConfirm()
+  const [editingEntryId, setEditingEntryId] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [syncingAll, setSyncingAll] = useState(false)
   const panelRef = useRef(null)
 
-  useEscapeKey(onClose, open && !editingEntry)
+  const editingEntry = editingEntryId ? entries.find((e) => e.id === editingEntryId) || null : null
+
+  useEscapeKey(onClose, open && !editingEntry && !isConfirming)
   useEffect(() => {
-    if (open && !editingEntry) panelRef.current?.focus()
-  }, [open, editingEntry])
+    if (open && !editingEntry && !isConfirming) panelRef.current?.focus()
+  }, [open, editingEntry, isConfirming])
 
   if (!open) return null
 
   const editingMeta = editingEntry ? resolveGroupMeta(editingEntry.groupId) : null
 
   async function handleSyncAll() {
-    if (!isOnline || syncingAll) return
+    if (!canSync || syncingAll) return
     setSyncingAll(true)
     try {
-      await syncNow({ force: true })
+      await syncNow({ force: true, supabaseClient: supabase })
     } finally {
       setSyncingAll(false)
     }
   }
 
   async function handleRetry(entry, { clearCategory = false } = {}) {
+    if (entry.status === 'syncing') return
     setBusyId(entry.id)
     try {
-      await retryOutboxDraft(entry.userId, entry.id, { clearCategory })
-      if (isOnline) {
-        await syncOutboxForUser(entry.userId, null, { force: true })
+      const res = await retryOutboxDraft(entry.userId, entry.id, { clearCategory })
+      if (res.ok && canSync) {
+        await syncOutboxForUser(entry.userId, supabase, { force: true })
       }
     } finally {
       setBusyId(null)
@@ -68,6 +79,14 @@ export default function SyncQueueSheet({ open, onClose, groupId = null }) {
   }
 
   async function handleDiscard(entry) {
+    if (entry.status === 'syncing') return
+    const isBill = entry.type === 'create_bill'
+    const confirmed = await confirm({
+      title: isBill ? `Discard "${entry.payload?.title || 'Untitled bill'}"?` : 'Discard offline payment draft?',
+      body: "This permanently removes the unsynced draft from this device. It won't be saved to the group.",
+      confirmLabel: 'Discard draft',
+    })
+    if (!confirmed) return
     setBusyId(entry.id)
     try {
       await discardOutboxDraft(entry.userId, entry.id)
@@ -76,9 +95,18 @@ export default function SyncQueueSheet({ open, onClose, groupId = null }) {
     }
   }
 
+  function handleEdit(entry) {
+    if (entry.status === 'syncing') return
+    if (typeof onEditBillDraft === 'function') {
+      onEditBillDraft(entry)
+      return
+    }
+    setEditingEntryId(entry.id)
+  }
+
   return (
     <>
-      <div className="modal-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && !isConfirming && onClose()}>
         <div
           className="modal-panel sync-queue-panel"
           role="dialog"
@@ -90,7 +118,7 @@ export default function SyncQueueSheet({ open, onClose, groupId = null }) {
         >
           <div className="sync-queue-header">
             <h2 id="sync-queue-title">Offline drafts</h2>
-            {isOnline && pending + failed > 0 && (
+            {canSync && pending + failed > 0 && (
               <button
                 type="button"
                 className="btn-secondary sync-queue-sync-btn"
@@ -190,12 +218,12 @@ export default function SyncQueueSheet({ open, onClose, groupId = null }) {
                           type="button"
                           className="btn-secondary"
                           disabled={isBusy}
-                          onClick={() => setEditingEntry(entry)}
+                          onClick={() => handleEdit(entry)}
                         >
                           Edit
                         </button>
                       )}
-                      {entry.status === 'failed' && isOnline && (
+                      {entry.status === 'failed' && (
                         <button
                           type="button"
                           className="btn-secondary"
@@ -234,9 +262,11 @@ export default function SyncQueueSheet({ open, onClose, groupId = null }) {
           group={editingMeta?.group}
           members={editingMeta?.members}
           categories={editingMeta?.categories}
-          onClose={() => setEditingEntry(null)}
+          onClose={() => setEditingEntryId(null)}
         />
       )}
+
+      {confirmSheet && <ConfirmSheet {...confirmSheet} />}
     </>
   )
 }

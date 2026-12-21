@@ -1,0 +1,25 @@
+<!-- @dsCard group="Overlays" height=470 -->
+<!doctype html><html><body>
+<div style="background:var(--scrim);display:flex;align-items:center;justify-content:center;height:470px;padding:16px">
+  <div class="modal-panel">
+    <h2>Edit offline draft</h2>
+    <p class="status-error">The selected category was deleted from this group.</p>
+    <div class="sync-queue-actions draft-sheet-quick-actions">
+      <button type="button" class="btn-primary">Save as Uncategorized &amp; retry</button>
+      <button type="button" class="btn-secondary">Retry</button>
+    </div>
+    <form class="stacked-form" style="margin-top:12px">
+      <label>Title<input type="text" value="Gelato"></label>
+      <label>Amount (optional)<input type="text" value="9.50"></label>
+      <label>Category<select><option>Uncategorized</option><option>Eating out</option></select></label>
+      <div class="draft-sheet-actions">
+        <button type="button" class="btn-danger">Discard</button>
+        <div class="draft-sheet-actions-right">
+          <button type="button" class="btn-secondary">Cancel</button>
+          <button type="button" class="btn-primary">Save draft</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+</body></html>

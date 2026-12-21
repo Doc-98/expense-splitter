@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import OfflineBanner from './OfflineBanner'
+import { AuthContext } from '../context/AuthContext'
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
 import {
   clearAllOfflineData,
@@ -12,9 +13,15 @@ import {
 import { hydrateOfflineCachesForUser } from '../lib/offlineHydration'
 import { clearOutboxMemoryState, enqueueBillDraft, hydrateOutboxForUser } from '../lib/offlineOutbox'
 
+const { mockRpc, mockGetSession } = vi.hoisted(() => ({
+  mockRpc: vi.fn(),
+  mockGetSession: vi.fn(),
+}))
+
 vi.mock('../supabaseClient', () => ({
   supabase: {
-    rpc: vi.fn(async () => ({ data: { id: 'x', created: true }, error: null })),
+    auth: { getSession: mockGetSession },
+    rpc: mockRpc,
   },
 }))
 
@@ -34,9 +41,16 @@ beforeEach(() => {
   clearOutboxMemoryState()
   setOnline(true)
   setCachedOfflineLastUpdated(null)
+  mockRpc.mockReset().mockResolvedValue({ data: { id: 'x', created: true }, error: null, status: 200 })
+  mockGetSession.mockReset().mockResolvedValue({
+    data: { session: { user: { id: 'user-a' }, access_token: 'tok' } },
+    error: null,
+  })
 })
 
 afterEach(async () => {
+  cleanup()
+  await new Promise((r) => setTimeout(r, 10))
   await clearAllOfflineData()
   clearOutboxMemoryState()
   globalThis.indexedDB = originalIndexedDb
@@ -138,6 +152,59 @@ describe('OfflineBanner', () => {
     expect(screen.getByRole('button', { name: /Save as Uncategorized & retry/i })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard draft' }))
     await waitFor(() => expect(screen.getByText('All offline drafts have synced.')).toBeInTheDocument())
+  })
+
+  it('shows syncing progress online, triggers sync on mount and reconnect, and skips sync on offline-fallback sessions', async () => {
+    setActiveOfflineUser('user-a')
+    setOnline(false)
+    await enqueueBillDraft({ userId: 'user-a', groupId: 'g1', title: 'Reconnect coffee', amount: 3.5 })
+
+    // 1. Offline-fallback session must NOT sync even while online
+    setOnline(true)
+    const fallbackView = render(
+      <AuthContext.Provider value={{ user: { id: 'user-a' }, session: { user: { id: 'user-a' }, isOfflineFallback: true } }}>
+        <OfflineBanner />
+      </AuthContext.Provider>
+    )
+    expect(await screen.findByText(/Syncing 1 change…/)).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 40))
+    expect(mockRpc).not.toHaveBeenCalled()
+    fallbackView.unmount()
+
+    // 2. Starting offline then reconnecting triggers sync via the online listener,
+    // and keeps SyncQueueSheet mounted cleanly when sync completes.
+    setOnline(false)
+    let resolveRpc
+    mockRpc.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRpc = resolve
+        })
+    )
+
+    render(
+      <AuthContext.Provider value={{ user: { id: 'user-a' }, session: { user: { id: 'user-a' }, access_token: 'tok' } }}>
+        <OfflineBanner />
+      </AuthContext.Provider>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'View drafts' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Offline drafts' })
+
+    await act(async () => {
+      setOnline(true)
+      window.dispatchEvent(new Event('online'))
+    })
+
+    await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('create_bill_draft', expect.anything()))
+    await act(async () => {
+      resolveRpc({ data: { id: 'x', created: true }, error: null, status: 200 })
+    })
+
+    // SyncQueueSheet stayed open and was not remounted when the banner cleared
+    await waitFor(() => expect(screen.getByText('All offline drafts have synced.')).toBeInTheDocument())
+    expect(screen.getByRole('dialog', { name: 'Offline drafts' })).toBe(dialog)
   })
 })

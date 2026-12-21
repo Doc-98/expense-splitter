@@ -19,34 +19,50 @@ import { isNavigatorOnline, isNetworkAuthError } from './onlineStatus'
 // online sign-out hits a network error — sign-out falls back to
 // `{ scope: 'local' }` so a user on a borrowed device can always clear their
 // session and offline data without needing a network round-trip.
+let intentionalSignOut = false
+
+export function isIntentionalSignOut() {
+  return intentionalSignOut
+}
+
+export function clearIntentionalSignOut() {
+  intentionalSignOut = false
+}
+
 export async function signOutAndClearCaches() {
+  intentionalSignOut = true
   clearCachedPersonalGroupId()
   clearGroupCurrencyCache()
   clearAllLruCaches()
   clearOutboxMemoryState()
   await clearAllOfflineData()
 
-  if (!isNavigatorOnline()) {
-    const { error } = await supabase.auth.signOut({ scope: 'local' })
-    if (error) throw error
-    return
-  }
-
-  let primaryError = null
   try {
-    const { error } = await supabase.auth.signOut()
-    primaryError = error
+    if (!isNavigatorOnline()) {
+      const { error } = await supabase.auth.signOut({ scope: 'local' })
+      if (error) throw error
+      return
+    }
+
+    let primaryError = null
+    try {
+      const { error } = await supabase.auth.signOut()
+      primaryError = error
+    } catch (err) {
+      primaryError = err
+    }
+
+    if (!primaryError) return
+
+    if (isNetworkAuthError(primaryError)) {
+      const { error: localError } = await supabase.auth.signOut({ scope: 'local' })
+      if (localError) throw localError
+      return
+    }
+
+    throw primaryError
   } catch (err) {
-    primaryError = err
+    intentionalSignOut = false
+    throw err
   }
-
-  if (!primaryError) return
-
-  if (isNetworkAuthError(primaryError)) {
-    const { error: localError } = await supabase.auth.signOut({ scope: 'local' })
-    if (localError) throw localError
-    return
-  }
-
-  throw primaryError
 }

@@ -380,6 +380,7 @@ function SignOutWithDraftsSheet({
 
 export default function Settings() {
   const goBack = useSafeBack('/')
+  const { session } = useAuth()
   const { isOnline } = useOnlineStatus()
   const outbox = useOutboxStatus()
   // ?section=budgets (etc.) — see useSectionParam.js; unknown → Profile.
@@ -417,7 +418,7 @@ export default function Settings() {
     setSyncingBeforeSignOut(true)
     setSignOutError(null)
     try {
-      const res = await outbox.syncNow({ force: true })
+      const res = await outbox.syncNow({ force: true, supabaseClient: supabase })
       if (res.pending > 0 || res.failed > 0) {
         setSyncingBeforeSignOut(false)
         setSignOutError("Some drafts couldn't sync yet — review them or delete them to sign out.")
@@ -469,7 +470,7 @@ export default function Settings() {
       {confirmingSignOut && outbox.total > 0 && (
         <SignOutWithDraftsSheet
           count={outbox.total}
-          canSyncFirst={isOnline && outbox.failed === 0}
+          canSyncFirst={isOnline && !session?.isOfflineFallback && outbox.failed === 0}
           busy={signingOut || syncingBeforeSignOut}
           syncingFirst={syncingBeforeSignOut}
           error={signOutError}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -39,6 +39,7 @@ export default function RecordPayment() {
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
   const [error, setError] = useState(null)
+  const submittingRef = useRef(false)
   const [submitting, setSubmitting] = useState(false)
   const [layout] = useState(() => getGroupViewPreferences().paymentFormLayout)
   // Current members only by default; people who've left (members and
@@ -114,40 +115,44 @@ export default function RecordPayment() {
       return
     }
     const amt = parseNumber(amount)
-    if (!from || !to || from === to || !(amt > 0) || submitting) return
+    if (!from || !to || from === to || !(amt > 0) || submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(true)
     setError(null)
-    if (!isOnline) {
-      const res = await enqueuePaymentDraft({
-        userId: user.id,
-        groupId,
-        fromMember: from,
-        toMember: to,
-        amount: amt,
-      })
-      setSubmitting(false)
-      if (!res.ok) {
-        setError(res.error)
+    try {
+      if (!isOnline) {
+        const res = await enqueuePaymentDraft({
+          userId: user.id,
+          groupId,
+          fromMember: from,
+          toMember: to,
+          amount: amt,
+        })
+        if (!res.ok) {
+          setError(res.error)
+          return
+        }
+        navigate(`/groups/${groupId}`, {
+          state: { notice: 'Payment saved offline — will sync when you reconnect.' },
+        })
         return
       }
-      navigate(`/groups/${groupId}`, {
-        state: { notice: 'Payment saved offline — will sync when you reconnect.' },
+      const { error: paymentError } = await supabase.from('payments').insert({
+        group_id: groupId,
+        from_member: from,
+        to_member: to,
+        amount: amt,
+        created_by: user.id,
       })
-      return
+      if (paymentError) {
+        setError(paymentError.message)
+        return
+      }
+      navigate(`/groups/${groupId}`)
+    } finally {
+      submittingRef.current = false
+      setSubmitting(false)
     }
-    const { error: paymentError } = await supabase.from('payments').insert({
-      group_id: groupId,
-      from_member: from,
-      to_member: to,
-      amount: amt,
-      created_by: user.id,
-    })
-    setSubmitting(false)
-    if (paymentError) {
-      setError(paymentError.message)
-      return
-    }
-    navigate(`/groups/${groupId}`)
   }
 
   const canSubmit = !formDisabled && from && to && from !== to && parseNumber(amount) > 0 && !submitting

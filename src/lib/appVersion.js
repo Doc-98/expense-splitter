@@ -17,5 +17,5 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
   'Add new bills and record payments while offline — drafts save on your device, can be edited or discarded, and sync automatically without duplicates when you reconnect',
-  'Pending, syncing, and needs-attention status indicators appear in the banner, group list, and payment history, with a review queue and sign-out safeguard for unsynced drafts',
+  "Pending, syncing, and needs-attention status indicators appear in the banner, group's bill list, and payment history, with a review queue and sign-out safeguard for unsynced drafts",
 ]

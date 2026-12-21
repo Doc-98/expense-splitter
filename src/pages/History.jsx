@@ -42,10 +42,12 @@ const PAGE_SIZE = 15
 export default function History() {
   const { groupId } = useParams()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, session } = useAuth()
   const { isOnline } = useOnlineStatus()
+  const canSync = Boolean(isOnline && !session?.isOfflineFallback)
   const { format } = useCurrency()
   const { confirm, sheetProps: confirmSheet } = useConfirm()
+  const [busyDraftId, setBusyDraftId] = useState(null)
 
   const cachedHistory = groupHistoryCache.get(groupId)
   const cachedGroupView = groupViewCache.get(groupId)
@@ -178,6 +180,35 @@ export default function History() {
     paymentsRunner.now()
   }
 
+  async function retryDraftPayment(draft) {
+    if (draft.status === 'syncing' || busyDraftId === draft.id) return
+    setBusyDraftId(draft.id)
+    try {
+      const res = await retryOutboxDraft(draft.userId, draft.id)
+      if (res.ok && canSync) {
+        await syncOutboxForUser(draft.userId, supabase, { force: true })
+      }
+    } finally {
+      setBusyDraftId(null)
+    }
+  }
+
+  async function discardDraftPayment(draft) {
+    if (draft.status === 'syncing' || busyDraftId === draft.id) return
+    const confirmed = await confirm({
+      title: 'Discard offline payment draft?',
+      body: "This permanently removes the unsynced payment draft from this device. It won't be saved to the group.",
+      confirmLabel: 'Discard draft',
+    })
+    if (!confirmed) return
+    setBusyDraftId(draft.id)
+    try {
+      await discardOutboxDraft(draft.userId, draft.id)
+    } finally {
+      setBusyDraftId(null)
+    }
+  }
+
   const { bind: bindSwipe } = useSwipeToDelete()
 
   const visiblePayments = (payments || []).slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
@@ -207,6 +238,7 @@ export default function History() {
                   : `${nameOf(p.fromMember)} → ${nameOf(p.toMember)}`
               const isFailed = draft.status === 'failed'
               const isSyncing = draft.status === 'syncing'
+              const isBusy = isSyncing || busyDraftId === draft.id
               return (
                 <li key={draft.id} className={`sync-queue-card ${isFailed ? 'is-failed' : ''}`}>
                   <div className="sync-queue-card-top">
@@ -253,15 +285,12 @@ export default function History() {
                     <p className="status-error sync-queue-error">{draft.lastError}</p>
                   )}
                   <div className="sync-queue-actions">
-                    {isFailed && isOnline && (
+                    {isFailed && (
                       <button
                         type="button"
                         className="btn-secondary"
-                        disabled={isSyncing}
-                        onClick={async () => {
-                          await retryOutboxDraft(draft.userId, draft.id)
-                          await syncOutboxForUser(draft.userId, null, { force: true })
-                        }}
+                        disabled={isBusy}
+                        onClick={() => retryDraftPayment(draft)}
                       >
                         Retry
                       </button>
@@ -269,8 +298,8 @@ export default function History() {
                     <button
                       type="button"
                       className="btn-secondary"
-                      disabled={isSyncing}
-                      onClick={() => discardOutboxDraft(draft.userId, draft.id)}
+                      disabled={isBusy}
+                      onClick={() => discardDraftPayment(draft)}
                     >
                       Discard
                     </button>

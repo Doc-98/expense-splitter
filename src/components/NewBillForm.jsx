@@ -60,14 +60,16 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
       onError('Enter a valid amount or leave it blank.')
       return
     }
+    // Match online NewBillForm: a 0 amount creates no 0-priced item.
+    const normalizedAmount = parsedAmount === 0 ? null : parsedAmount
     const buyerIds = (members || []).filter((m) => m.active).map((m) => m.id)
     const res = await enqueueBillDraft({
       userId,
       groupId,
       title: trimmed,
-      amount: parsedAmount,
+      amount: normalizedAmount,
       paidBy: myParticipantId,
-      buyerIds: hasAmountText ? buyerIds : [],
+      buyerIds: normalizedAmount !== null ? buyerIds : [],
     })
     if (!res.ok) {
       onError(res.error)

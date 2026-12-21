@@ -255,6 +255,17 @@
   font: inherit;
   color: inherit;
 }
+.card-list-item.is-draft:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.card-list-item.is-draft:active:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-light);
+}
+.card-list-item.is-draft:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .card-list-item.is-draft-failed {
   border-style: solid;
   border-color: var(--warn);
@@ -273,9 +284,6 @@
 }
 
 /* ---------- Sync queue & draft editor ---------- */
-.sync-queue-panel {
-  max-width: 480px;
-}
 .sync-queue-header {
   display: flex;
   align-items: center;
@@ -353,6 +361,9 @@
 .sync-queue-actions button {
   min-height: 44px;
 }
+.draft-sheet-quick-actions {
+  margin-top: var(--space-sm);
+}
 .draft-sheet-actions {
   display: flex;
   align-items: center;
@@ -368,7 +379,4 @@
 }
 .draft-sheet-actions button {
   min-height: 44px;
-}
-.sheet-actions-wrap {
-  flex-wrap: wrap;
 }

@@ -67,61 +67,103 @@ export function createFakeIndexedDb({ openMode = 'ok' } = {}) {
           close: () => {},
           transaction: (storeName) => {
             const entry = stores.get(storeName)
+            let pending = 0
+            let completeScheduled = false
+            let done = false
             const tx = {
               oncomplete: null,
               onerror: null,
               onabort: null,
-              objectStore: () => ({
-                indexNames: {
-                  contains: (idxName) => entry.indexes.has(idxName),
-                },
-                put: (value) => {
-                  entry.storeMap.set(value.id, structuredClone(value))
-                  queueMicrotask(() => tx.oncomplete?.())
-                },
-                delete: (id) => {
-                  entry.storeMap.delete(id)
-                  queueMicrotask(() => tx.oncomplete?.())
-                },
-                clear: () => {
-                  entry.storeMap.clear()
-                  queueMicrotask(() => tx.oncomplete?.())
-                },
-                get: (id) =>
-                  makeReq((r) => {
-                    const hit = entry.storeMap.get(id)
-                    r.result = hit === undefined ? undefined : structuredClone(hit)
-                    r.onsuccess?.({ target: r })
-                  }),
-                getAll: () =>
-                  makeReq((r) => {
-                    r.result = Array.from(entry.storeMap.values()).map((v) => structuredClone(v))
-                    r.onsuccess?.({ target: r })
-                  }),
-                index: (idxName) => {
-                  const field = entry.indexes.get(idxName)
-                  const match = (range) => {
-                    const target = range && typeof range === 'object' && 'lower' in range ? range.lower : range
-                    return Array.from(entry.storeMap.values())
-                      .filter((v) => v[field] === target)
-                      .map((v) => structuredClone(v))
-                  }
-                  return {
-                    getAll: (range) =>
-                      makeReq((r) => {
-                        r.result = match(range)
-                        r.onsuccess?.({ target: r })
-                      }),
-                    getAllKeys: (range) =>
-                      makeReq((r) => {
-                        r.result = match(range).map((v) => v.id)
-                        r.onsuccess?.({ target: r })
-                      }),
-                  }
-                },
-              }),
+              error: null,
             }
-            queueMicrotask(() => tx.oncomplete?.())
+            const finishIfIdle = () => {
+              if (completeScheduled || done) return
+              completeScheduled = true
+              queueMicrotask(() => {
+                completeScheduled = false
+                if (!done && pending === 0) {
+                  done = true
+                  tx.oncomplete?.()
+                }
+              })
+            }
+            const runReq = (executor) => {
+              pending++
+              const r = { result: undefined, error: null, onsuccess: null, onerror: null }
+              queueMicrotask(() => {
+                try {
+                  executor(r)
+                } catch (err) {
+                  r.error = err
+                  tx.error = err
+                  r.onerror?.({ target: r })
+                  if (!done) {
+                    done = true
+                    tx.onerror?.({ target: tx })
+                  }
+                } finally {
+                  pending--
+                  finishIfIdle()
+                }
+              })
+              return r
+            }
+            tx.objectStore = () => ({
+              indexNames: {
+                contains: (idxName) => entry.indexes.has(idxName),
+              },
+              put: (value) =>
+                runReq((r) => {
+                  entry.storeMap.set(value.id, structuredClone(value))
+                  r.result = value.id
+                  r.onsuccess?.({ target: r })
+                }),
+              delete: (id) =>
+                runReq((r) => {
+                  entry.storeMap.delete(id)
+                  r.result = undefined
+                  r.onsuccess?.({ target: r })
+                }),
+              clear: () =>
+                runReq((r) => {
+                  entry.storeMap.clear()
+                  r.result = undefined
+                  r.onsuccess?.({ target: r })
+                }),
+              get: (id) =>
+                runReq((r) => {
+                  const hit = entry.storeMap.get(id)
+                  r.result = hit === undefined ? undefined : structuredClone(hit)
+                  r.onsuccess?.({ target: r })
+                }),
+              getAll: () =>
+                runReq((r) => {
+                  r.result = Array.from(entry.storeMap.values()).map((v) => structuredClone(v))
+                  r.onsuccess?.({ target: r })
+                }),
+              index: (idxName) => {
+                const field = entry.indexes.get(idxName)
+                const match = (range) => {
+                  const target = range && typeof range === 'object' && 'lower' in range ? range.lower : range
+                  return Array.from(entry.storeMap.values())
+                    .filter((v) => v[field] === target)
+                    .map((v) => structuredClone(v))
+                }
+                return {
+                  getAll: (range) =>
+                    runReq((r) => {
+                      r.result = match(range)
+                      r.onsuccess?.({ target: r })
+                    }),
+                  getAllKeys: (range) =>
+                    runReq((r) => {
+                      r.result = match(range).map((v) => v.id)
+                      r.onsuccess?.({ target: r })
+                    }),
+                }
+              },
+            })
+            finishIfIdle()
             return tx
           },
         }

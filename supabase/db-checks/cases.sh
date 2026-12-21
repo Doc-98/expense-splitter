@@ -1031,138 +1031,136 @@ select set_config('request.jwt.claims', '{\"sub\":\"$E\",\"role\":\"authenticate
 select public.create_payment_draft('$DPAY', '$G2', '$ME', '$ME', 15);")
 expect "create_payment_draft: cross-group id collision rejected" "$out" "Payment id conflict"
 
-echo "== [bb] offline draft RPCs"
-# Black-box cases from docs/brief/offline-drafts-sync.md B3.
-BB=bb000000-0000-4000-8000-0000000000
-BBCAT=${BB}c1; BBCAT2=${BB}c2
-BBCATS="insert into categories (id, group_id, name) values ('$BBCAT', '$G', 'bb Food'), ('$BBCAT2', '$G2', 'bb Elsewhere');"
+# Detailed SQLSTATE / rounding / cross-group / privilege checks for offline draft RPCs
+OD=bb000000-0000-4000-8000-0000000000
+ODCAT=${OD}c1; ODCAT2=${OD}c2
+ODCATS="insert into categories (id, group_id, name) values ('$ODCAT', '$G', 'Food'), ('$ODCAT2', '$G2', 'Elsewhere');"
 V='\set VERBOSITY verbose'
-# as_postgres setup, then act as a signed-in user.
-bb_as() { printf 'set local role authenticated;\nselect set_config('"'"'request.jwt.claims'"'"', '"'"'{"sub":"%s","role":"authenticated"}'"'"', true), set_config('"'"'request.jwt.claim.sub'"'"', '"'"'%s'"'"', true) \\g /dev/null\n' "$1" "$1"; }
-bill() { echo "public.create_bill_draft(p_id => '$1', p_group_id => '$G', p_title => ${2}, p_paid_by => ${3}, p_category_id => ${4}, p_item_id => ${5}, p_amount => ${6}, p_buyer_ids => ${7})"; }
-pay() { echo "public.create_payment_draft('$1', '$G', $2, $3, $4)"; }
-I1="'${BB}f1'"; I2="'${BB}f2'"
-BUYERS="array['$MA','$MB','$GUEST']::uuid[]"
+od_as() { printf 'set local role authenticated;\nselect set_config('"'"'request.jwt.claims'"'"', '"'"'{"sub":"%s","role":"authenticated"}'"'"', true), set_config('"'"'request.jwt.claim.sub'"'"', '"'"'%s'"'"', true) \\g /dev/null\n' "$1" "$1"; }
+od_bill() { echo "public.create_bill_draft(p_id => '$1', p_group_id => '$G', p_title => ${2}, p_paid_by => ${3}, p_category_id => ${4}, p_item_id => ${5}, p_amount => ${6}, p_buyer_ids => ${7})"; }
+od_pay() { echo "public.create_payment_draft('$1', '$G', $2, $3, $4)"; }
+ODI1="'${OD}f1'"; ODI2="'${OD}f2'"
+OD_BUYERS="array['$MA','$MB','$GUEST']::uuid[]"
 
 out=$(as_postgres "$V
 set local role authenticated;
-select $(bill ${BB}01 "'x'" null null null null null);")
-expect "[bb] no auth.uid: create_bill_draft refused 42501" "$out" "ERROR:  42501"
+select $(od_bill ${OD}01 "'x'" null null null null null);")
+expect "create_bill_draft: missing auth.uid refused with 42501" "$out" "ERROR:  42501"
 out=$(as_postgres "$V
 set local role authenticated;
-select $(pay ${BB}02 "'$MA'" "'$MB'" 1);")
-expect "[bb] no auth.uid: create_payment_draft refused 42501" "$out" "ERROR:  42501"
+select $(od_pay ${OD}02 "'$MA'" "'$MB'" 1);")
+expect "create_payment_draft: missing auth.uid refused with 42501" "$out" "ERROR:  42501"
 
 for who in $D $E; do
   out=$(as_user $who "$V
-select $(bill ${BB}03 "'x'" null null null null null);" "")
-  expect "[bb] non-member $who cannot create a bill" "$out" "ERROR:  42501"
+select $(od_bill ${OD}03 "'x'" null null null null null);" "")
+  expect "create_bill_draft: non-member $who refused with 42501" "$out" "ERROR:  42501"
   out=$(as_user $who "$V
-select $(pay ${BB}04 "'$MA'" "'$MB'" 1);" "")
-  expect "[bb] non-member $who cannot create a payment" "$out" "ERROR:  42501"
+select $(od_pay ${OD}04 "'$MA'" "'$MB'" 1);" "")
+  expect "create_payment_draft: non-member $who refused with 42501" "$out" "ERROR:  42501"
 done
 
-out=$(as_postgres "$BBCATS
-$(bb_as $B)
-select 'r=' || public.create_bill_draft('${BB}10', '$G', '  Market  ', 'cash', '$MA', '$BBCAT', '2026-01-31T23:30:00Z', $I1, 10.006, array['$MA','$MB','$MB','$GUEST']::uuid[])::text;
+out=$(as_postgres "$ODCATS
+$(od_as $B)
+select 'r=' || public.create_bill_draft('${OD}10', '$G', '  Market  ', 'cash', '$MA', '$ODCAT', '2026-01-31T23:30:00Z', $ODI1, 10.006, array['$MA','$MB','$MB','$GUEST']::uuid[])::text;
 reset role;
-select 'title=[' || title || '] note=' || note || ' by=' || (created_by = '$B') || ' at=' || (created_at = '2026-01-31T23:30:00Z') || ' payer=' || (paid_by = '$MA') || ' cat=' || (category_id = '$BBCAT') from bills where id = '${BB}10';
-select 'item=' || name || '/' || quantity || '/' || total_price || '/' || unit_price || '/nocat=' || (category_id is null) from items where bill_id = '${BB}10';
-select 'items=' || count(*) from items where bill_id = '${BB}10';
-select 'shares=' || count(*) || '/' || sum(shares) from item_shares s join items i on i.id = s.item_id where i.bill_id = '${BB}10';")
-expect "[bb] create returns created true" "$out" '"created": true'
-expect "[bb] bill row: trimmed title, caller, created_at, payer, category" "$out" "title=\[Market\] note=cash by=true at=true payer=true cat=true"
-expect "[bb] one rounded item named after the title" "$out" "item=Market/1.00/10.01/10.01/nocat=true"
-expect "[bb]   ...only one" "$out" "items=1"
-expect "[bb] distinct buyers, one share each" "$out" "shares=3/3.00"
+select 'title=[' || title || '] note=' || note || ' by=' || (created_by = '$B') || ' at=' || (created_at = '2026-01-31T23:30:00Z') || ' payer=' || (paid_by = '$MA') || ' cat=' || (category_id = '$ODCAT') from bills where id = '${OD}10';
+select 'item=' || name || '/' || quantity || '/' || total_price || '/' || unit_price || '/nocat=' || (category_id is null) from items where bill_id = '${OD}10';
+select 'items=' || count(*) from items where bill_id = '${OD}10';
+select 'shares=' || count(*) || '/' || sum(shares) from item_shares s join items i on i.id = s.item_id where i.bill_id = '${OD}10';")
+expect "create_bill_draft: trims title, rounds amount, deduplicates buyers" "$out" '"created": true'
+expect "  ...stores trimmed title, note, caller, created_at, payer, category" "$out" "title=\[Market\] note=cash by=true at=true payer=true cat=true"
+expect "  ...creates one rounded item named after title with null category" "$out" "item=Market/1.00/10.01/10.01/nocat=true"
+expect "  ...exactly one item" "$out" "items=1"
+expect "  ...distinct buyers with 1 share each" "$out" "shares=3/3.00"
 
-first="select $(bill ${BB}11 "'Twice'" "'$MA'" null $I1 12 "$BUYERS") \g /dev/null"
+first="select $(od_bill ${OD}11 "'Twice'" "'$MA'" null $ODI1 12 "$OD_BUYERS") \g /dev/null"
 out=$(as_user $A "$first
-select 'r=' || $(bill ${BB}11 "'Changed'" "'$MB'" null $I2 99 "$BUYERS")::text;" "
-select 'bills=' || count(*) || ' title=' || min(title) from bills where id = '${BB}11';
-select 'items=' || count(*) || ' total=' || sum(total_price) from items where bill_id = '${BB}11';
-select 'shares=' || count(*) from item_shares s join items i on i.id = s.item_id where i.bill_id = '${BB}11';")
-expect "[bb] retry returns created false" "$out" '"created": false'
-expect "[bb]   ...original bill untouched" "$out" "bills=1 title=Twice"
-expect "[bb]   ...no duplicate item" "$out" "items=1 total=12.00"
-expect "[bb]   ...no duplicate shares" "$out" "shares=3"
+select 'r=' || $(od_bill ${OD}11 "'Changed'" "'$MB'" null $ODI2 99 "$OD_BUYERS")::text;" "
+select 'bills=' || count(*) || ' title=' || min(title) from bills where id = '${OD}11';
+select 'items=' || count(*) || ' total=' || sum(total_price) from items where bill_id = '${OD}11';
+select 'shares=' || count(*) from item_shares s join items i on i.id = s.item_id where i.bill_id = '${OD}11';")
+expect "create_bill_draft: retry returns created false without overwriting" "$out" '"created": false'
+expect "  ...original bill untouched" "$out" "bills=1 title=Twice"
+expect "  ...no duplicate item" "$out" "items=1 total=12.00"
+expect "  ...no duplicate shares" "$out" "shares=3"
 
 out=$(as_postgres "$V
-insert into bills (id, group_id, title, created_by) values ('${BB}12', '$G', 'Secret', '$A');
-$(bb_as $E)
-select public.create_bill_draft('${BB}12', '$G2', 'Spoof');")
-expect "[bb] same bill id in another group: 23505 conflict" "$out" "ERROR:  23505: Bill id conflict"
-reject "[bb]   ...leaks nothing" "$out" "Secret"
+insert into bills (id, group_id, title, created_by) values ('${OD}12', '$G', 'Secret', '$A');
+$(od_as $E)
+select public.create_bill_draft('${OD}12', '$G2', 'Spoof');")
+expect "create_bill_draft: same bill id in another group raises 23505" "$out" "ERROR:  23505: Bill id conflict"
+reject "  ...and leaks nothing" "$out" "Secret"
 
 out=$(as_user $A "$V
-select $(bill ${BB}13 "'   '" null null null null null);" "")
-expect "[bb] blank title: 22023" "$out" "ERROR:  22023"
+select $(od_bill ${OD}13 "'   '" null null null null null);" "")
+expect "create_bill_draft: blank title raises 22023" "$out" "ERROR:  22023"
 out=$(as_user $A "$V
 select public.create_bill_draft(null, '$G', 'x');" "")
-expect "[bb] null id: 22023" "$out" "ERROR:  22023"
+expect "create_bill_draft: null id raises 22023" "$out" "ERROR:  22023"
 
 out=$(as_user $A "$V
-select $(bill ${BB}14 "'x'" "'$ME'" null null null null);" "")
-expect "[bb] payer from another group: 23503" "$out" "ERROR:  23503"
-expect "[bb]   ...detail member_missing" "$out" "DETAIL:  member_missing"
+select $(od_bill ${OD}14 "'x'" "'$ME'" null null null null);" "")
+expect "create_bill_draft: cross-group payer raises 23503" "$out" "ERROR:  23503"
+expect "  ...with detail member_missing" "$out" "DETAIL:  member_missing"
 out=$(as_postgres "$V
-$BBCATS
-$(bb_as $A)
-select $(bill ${BB}15 "'x'" null "'$BBCAT2'" null null null);")
-expect "[bb] category from another group: 23503" "$out" "ERROR:  23503"
-expect "[bb]   ...detail category_missing" "$out" "DETAIL:  category_missing"
+$ODCATS
+$(od_as $A)
+select $(od_bill ${OD}15 "'x'" null "'$ODCAT2'" null null null);")
+expect "create_bill_draft: cross-group category raises 23503" "$out" "ERROR:  23503"
+expect "  ...with detail category_missing" "$out" "DETAIL:  category_missing"
 out=$(as_user $A "$V
-select $(bill ${BB}16 "'x'" null null $I1 5 "array['$MA','$ME']::uuid[]");" "")
-expect "[bb] buyer from another group: 23503" "$out" "ERROR:  23503"
-expect "[bb]   ...detail member_missing" "$out" "DETAIL:  member_missing"
+select $(od_bill ${OD}16 "'x'" null null $ODI1 5 "array['$MA','$ME']::uuid[]");" "")
+expect "create_bill_draft: cross-group buyer raises 23503" "$out" "ERROR:  23503"
+expect "  ...with detail member_missing" "$out" "DETAIL:  member_missing"
 
-out=$(as_user $A "select 'r=' || $(bill ${BB}17 "'Later'" null null null null "$BUYERS")::text;" "
-select 'bills=' || count(*) from bills where id = '${BB}17';
-select 'items=' || count(*) from items where bill_id = '${BB}17';
-select 'at=' || (created_at > now() - interval '1 minute') from bills where id = '${BB}17';")
-expect "[bb] null amount: bill created" "$out" "bills=1"
-expect "[bb]   ...with no items" "$out" "items=0"
-expect "[bb]   ...created_at defaults to now" "$out" "at=true"
+out=$(as_user $A "select 'r=' || $(od_bill ${OD}17 "'Later'" null null null null "$OD_BUYERS")::text;" "
+select 'bills=' || count(*) from bills where id = '${OD}17';
+select 'items=' || count(*) from items where bill_id = '${OD}17';
+select 'at=' || (created_at > now() - interval '1 minute') from bills where id = '${OD}17';")
+expect "create_bill_draft: null amount creates bill with 0 items" "$out" "bills=1"
+expect "  ...zero items" "$out" "items=0"
+expect "  ...created_at defaults to now" "$out" "at=true"
 
-out=$(as_user $A "select $(bill ${BB}18 "'Discount'" null null $I1 -3.456 "$BUYERS") \g /dev/null" "
-select 'amt=' || total_price from items where bill_id = '${BB}18';")
-expect "[bb] negative amount allowed and rounded" "$out" "amt=-3.46"
+out=$(as_user $A "select $(od_bill ${OD}18 "'Discount'" null null $ODI1 -3.456 "$OD_BUYERS") \g /dev/null" "
+select 'amt=' || total_price from items where bill_id = '${OD}18';")
+expect "create_bill_draft: negative amount allowed and rounded" "$out" "amt=-3.46"
 
-out=$(as_user $A "select 'p1=' || public.create_payment_draft('${BB}20', '$G', '$MA', '$GUEST', 7.005, '2026-02-28T23:00:00Z')::text;
-select 'p2=' || public.create_payment_draft('${BB}20', '$G', '$MA', '$GUEST', 99)::text;" "
-select 'n=' || count(*) || ' amt=' || min(amount) from payments where id = '${BB}20';
-select 'by=' || (created_by = '$A') || ' at=' || (created_at = '2026-02-28T23:00:00Z') from payments where id = '${BB}20';")
-expect "[bb] payment created" "$out" 'p1=.*"created": true'
-expect "[bb]   ...retry is a no-op" "$out" 'p2=.*"created": false'
-expect "[bb]   ...one rounded row" "$out" "n=1 amt=7.01"
-expect "[bb]   ...caller and created_at kept" "$out" "by=true at=true"
+out=$(as_user $A "select 'p1=' || public.create_payment_draft('${OD}20', '$G', '$MA', '$GUEST', 7.005, '2026-02-28T23:00:00Z')::text;
+select 'p2=' || public.create_payment_draft('${OD}20', '$G', '$MA', '$GUEST', 99)::text;" "
+select 'n=' || count(*) || ' amt=' || min(amount) from payments where id = '${OD}20';
+select 'by=' || (created_by = '$A') || ' at=' || (created_at = '2026-02-28T23:00:00Z') from payments where id = '${OD}20';")
+expect "create_payment_draft: rounds amount and preserves caller/created_at" "$out" 'p1=.*"created": true'
+expect "  ...retry returns created false" "$out" 'p2=.*"created": false'
+expect "  ...one rounded payment row" "$out" "n=1 amt=7.01"
+expect "  ...caller and created_at kept" "$out" "by=true at=true"
 
 out=$(as_postgres "$V
-insert into payments (id, group_id, from_member, to_member, amount, created_by) values ('${BB}21', '$G', '$MA', '$MB', 15, '$A');
-$(bb_as $E)
-select public.create_payment_draft('${BB}21', '$G2', '$ME', '$ME', 15);")
-expect "[bb] same payment id in another group: 23505 conflict" "$out" "ERROR:  23505: Payment id conflict"
+insert into payments (id, group_id, from_member, to_member, amount, created_by) values ('${OD}21', '$G', '$MA', '$MB', 15, '$A');
+$(od_as $E)
+select public.create_payment_draft('${OD}21', '$G2', '$ME', '$ME', 15);")
+expect "create_payment_draft: same payment id in another group raises 23505" "$out" "ERROR:  23505: Payment id conflict"
 
 for amt in 0 -1; do
   out=$(as_user $A "$V
-select $(pay ${BB}22 "'$MA'" "'$MB'" $amt);" "")
-  expect "[bb] payment amount $amt rejected 22023" "$out" "ERROR:  22023"
+select $(od_pay ${OD}22 "'$MA'" "'$MB'" $amt);" "")
+  expect "create_payment_draft: amount $amt raises 22023" "$out" "ERROR:  22023"
 done
 out=$(as_user $A "$V
-select $(pay ${BB}23 "'$MA'" "'$MA'" 5);" "")
-expect "[bb] self-payment rejected 22023" "$out" "ERROR:  22023"
+select $(od_pay ${OD}23 "'$MA'" "'$MA'" 5);" "")
+expect "create_payment_draft: self-payment raises 22023" "$out" "ERROR:  22023"
 out=$(as_user $A "$V
-select $(pay ${BB}24 "'$MA'" "'$ME'" 5);" "")
-expect "[bb] payment to another group's member: 23503" "$out" "ERROR:  23503"
-expect "[bb]   ...detail member_missing" "$out" "DETAIL:  member_missing"
+select $(od_pay ${OD}24 "'$MA'" "'$ME'" 5);" "")
+expect "create_payment_draft: cross-group member raises 23503" "$out" "ERROR:  23503"
+expect "  ...with detail member_missing" "$out" "DETAIL:  member_missing"
 
-BBSIG_B="public.create_bill_draft(uuid,uuid,text,text,uuid,uuid,timestamptz,uuid,numeric,uuid[])"
-BBSIG_P="public.create_payment_draft(uuid,uuid,uuid,uuid,numeric,timestamptz)"
-for sig in "$BBSIG_B" "$BBSIG_P"; do
+ODSIG_B="public.create_bill_draft(uuid,uuid,text,text,uuid,uuid,timestamptz,uuid,numeric,uuid[])"
+ODSIG_P="public.create_payment_draft(uuid,uuid,uuid,uuid,numeric,timestamptz)"
+for sig in "$ODSIG_B" "$ODSIG_P"; do
   out=$(as_postgres "select 'anon=' || has_function_privilege('anon', '$sig', 'execute') || ' auth=' || has_function_privilege('authenticated', '$sig', 'execute');
 select 'public=' || exists(select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where p.oid = '$sig'::regprocedure and a.grantee = 0 and a.privilege_type = 'EXECUTE');
 select 'secdef=' || prosecdef || ' path=' || array_to_string(proconfig, ',') from pg_proc where oid = '$sig'::regprocedure;")
-  expect "[bb] EXECUTE: authenticated only ($sig)" "$out" "anon=false auth=true"
-  expect "[bb]   ...not PUBLIC" "$out" "public=false"
-  expect "[bb]   ...security definer with search_path=public" "$out" "secdef=true path=search_path=public"
+  expect "offline draft RPC EXECUTE: authenticated only ($sig)" "$out" "anon=false auth=true"
+  expect "  ...not PUBLIC" "$out" "public=false"
+  expect "  ...SECURITY DEFINER with search_path=public" "$out" "secdef=true path=search_path=public"
 done

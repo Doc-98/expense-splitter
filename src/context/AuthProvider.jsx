@@ -6,6 +6,7 @@ import { clearCachedPersonalGroupId } from '../lib/personalGroupCache'
 import { clearAllOfflineData, countOutboxEntries, readOfflineSession, saveOfflineSession } from '../lib/offlineDb'
 import { hydrateOfflineCachesForUser, persistOfflineDisplayName } from '../lib/offlineHydration'
 import { clearOutboxMemoryState, markOfflineDraftsWipedNotice } from '../lib/offlineOutbox'
+import { clearIntentionalSignOut, isIntentionalSignOut } from '../lib/signOut'
 import { isNavigatorOnline, isNetworkAuthError } from '../lib/onlineStatus'
 import { syncUserTimeZone } from '../lib/timeZone'
 
@@ -20,6 +21,35 @@ export function AuthProvider({ children }) {
   const [displayName, setDisplayNameState] = useState('')
   const user = session?.user ?? null
   const activeUserIdRef = useRef(null)
+  const wipeInFlightRef = useRef(null)
+
+  // Consolidates unexpected/revoked sign-out cleanup so both GoTrue's
+  // SIGNED_OUT event (which fires *before* getSession() resolves on a revoked
+  // refresh token) and revalidateOnOnline() share one idempotent wipe path.
+  const wipeAndSignOut = useCallback(async ({ uid, deliberate, isCancelled }) => {
+    if (wipeInFlightRef.current) return wipeInFlightRef.current
+    const run = (async () => {
+      try {
+        if (!deliberate && uid) {
+          const counts = await countOutboxEntries(uid)
+          if (counts.total > 0) markOfflineDraftsWipedNotice()
+        }
+        activeUserIdRef.current = null
+        clearCachedPersonalGroupId()
+        clearAllLruCaches()
+        clearOutboxMemoryState()
+        await clearAllOfflineData()
+        if (!isCancelled?.()) {
+          setDisplayNameState('')
+          setSession(null)
+        }
+      } finally {
+        wipeInFlightRef.current = null
+      }
+    })()
+    wipeInFlightRef.current = run
+    return run
+  }, [])
 
   const setDisplayName = useCallback(
     (next) => {
@@ -51,6 +81,7 @@ export function AuthProvider({ children }) {
       activeUserIdRef.current = nextUserId
 
       if (nextSession?.user) {
+        clearIntentionalSignOut()
         if (persistSession) saveOfflineSession(nextSession.user)
         const hydrated = await hydrateOfflineCachesForUser(nextSession.user.id)
         if (cancelled) return
@@ -86,13 +117,20 @@ export function AuthProvider({ children }) {
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, newSession) => {
       if (event === 'SIGNED_OUT') {
-        activeUserIdRef.current = null
-        clearCachedPersonalGroupId()
-        clearAllLruCaches()
-        clearOutboxMemoryState()
-        clearAllOfflineData()
-        setDisplayNameState('')
-        setSession(null)
+        const deliberate = isIntentionalSignOut()
+        clearIntentionalSignOut()
+        const prevUid = activeUserIdRef.current
+        if (deliberate || !prevUid) {
+          activeUserIdRef.current = null
+          clearCachedPersonalGroupId()
+          clearAllLruCaches()
+          clearOutboxMemoryState()
+          clearAllOfflineData()
+          setDisplayNameState('')
+          setSession(null)
+        } else {
+          wipeAndSignOut({ uid: prevUid, deliberate: false, isCancelled: () => cancelled })
+        }
         return
       }
       if (newSession) {
@@ -106,7 +144,7 @@ export function AuthProvider({ children }) {
       cancelled = true
       listener.subscription.unsubscribe()
     }
-  }, [])
+  }, [wipeAndSignOut])
 
   // If the app booted from an offline fallback session (expired JWT while
   // offline), re-validate with Supabase the moment connectivity returns so
@@ -119,23 +157,15 @@ export function AuthProvider({ children }) {
       const { data, error } = await supabase.auth.getSession()
       if (cancelled) return
       if (data.session) {
+        clearIntentionalSignOut()
         saveOfflineSession(data.session.user)
         setSession(data.session)
       } else if (!isNetworkAuthError(error)) {
-        const uid = session?.user?.id
-        if (uid) {
-          const counts = await countOutboxEntries(uid)
-          if (counts.total > 0) markOfflineDraftsWipedNotice()
-        }
-        activeUserIdRef.current = null
-        clearCachedPersonalGroupId()
-        clearAllLruCaches()
-        clearOutboxMemoryState()
-        await clearAllOfflineData()
-        if (!cancelled) {
-          setDisplayNameState('')
-          setSession(null)
-        }
+        await wipeAndSignOut({
+          uid: session?.user?.id,
+          deliberate: isIntentionalSignOut(),
+          isCancelled: () => cancelled,
+        })
       }
     }
     window.addEventListener('online', revalidateOnOnline)
@@ -143,12 +173,12 @@ export function AuthProvider({ children }) {
       cancelled = true
       window.removeEventListener('online', revalidateOnOnline)
     }
-  }, [session?.isOfflineFallback, session?.user?.id])
+  }, [session?.isOfflineFallback, session?.user?.id, wipeAndSignOut])
 
   useEffect(() => {
     let cancelled = false
     async function loadProfile() {
-      if (!user || !isNavigatorOnline()) return
+      if (!user || session?.isOfflineFallback || !isNavigatorOnline()) return
       const { data, error } = await supabase.from('profiles').select('display_name').eq('id', user.id).single()
       if (cancelled) return
       if (error) {
@@ -174,7 +204,7 @@ export function AuthProvider({ children }) {
     return () => {
       cancelled = true
     }
-  }, [user])
+  }, [user, session?.isOfflineFallback])
 
   // Memoized so every useAuth() consumer doesn't re-render whenever this
   // provider does — only when one of these values actually changes.

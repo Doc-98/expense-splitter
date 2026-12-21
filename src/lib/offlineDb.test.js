@@ -7,7 +7,9 @@ import {
   OFFLINE_STORE_NAME,
   clearAllOfflineData,
   clearOfflineSession,
+  claimPendingOutboxEntry,
   countOutboxEntries,
+  deleteIdleOutboxEntry,
   deleteOfflineDataForUser,
   deleteOutboxEntry,
   getActiveOfflineUser,
@@ -259,5 +261,115 @@ describe('offlineDb', () => {
     // clearAllOfflineData clears outbox for all users
     await clearAllOfflineData()
     expect(await readOutboxEntries('user-b')).toEqual([])
+  })
+
+  it('creates outbox with by_user index, preserves snapshots across v1→v2 upgrade, and tie-breaks FIFO by id', async () => {
+    const fake = globalThis.indexedDB
+    const snapshots = {
+      storeMap: new Map([['u1:ns:k', { id: 'u1:ns:k', userId: 'u1', namespace: 'ns', key: 'k', value: 1 }]]),
+      indexes: new Map([['by_user', 'userId']]),
+    }
+    fake._databases.set('spesa-offline', new Map([['snapshots', snapshots]]))
+    const open = fake.open.bind(fake)
+    const versions = []
+    fake.open = (name, version) => {
+      versions.push(version)
+      const req = open(name, version)
+      let handler = null
+      Object.defineProperty(req, 'onsuccess', {
+        set: (fn) => (handler = fn),
+        get: () => (event) => {
+          req.onupgradeneeded?.({ target: req, oldVersion: 1, newVersion: 2 })
+          handler?.(event)
+        },
+      })
+      return req
+    }
+
+    const t1 = '2026-12-01T10:00:00.000Z'
+    const t2 = '2026-12-02T10:00:00.000Z'
+    expect(await putOutboxEntry({ id: 'c', userId: 'u1', groupId: 'g1', type: 'create_bill', status: 'pending', createdAt: t2 })).toBe(true)
+    expect(await putOutboxEntry({ id: 'b', userId: 'u1', groupId: 'g1', type: 'create_bill', status: 'pending', createdAt: t1 })).toBe(true)
+    expect(await putOutboxEntry({ id: 'a', userId: 'u1', groupId: 'g1', type: 'create_bill', status: 'pending', createdAt: t1 })).toBe(true)
+
+    expect(versions[0]).toBe(2)
+    const stores = fake._databases.get('spesa-offline')
+    expect(stores.get('snapshots').storeMap.size).toBe(1)
+    expect(stores.get('outbox').indexes.get('by_user')).toBe('userId')
+    expect((await readOutboxEntries('u1')).map((e) => e.id)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('putOutboxEntry returns false when a write throws QuotaExceededError or the transaction aborts', async () => {
+    function withBrokenWrites(makeStore) {
+      const broken = createFakeIndexedDb()
+      const open = broken.open.bind(broken)
+      broken.open = (name, version) => {
+        const req = open(name, version)
+        let handler = null
+        Object.defineProperty(req, 'onsuccess', {
+          set: (fn) => (handler = fn),
+          get: () => (event) => {
+            req.result.transaction = () => {
+              const tx = { oncomplete: null, onerror: null, onabort: null, error: null }
+              tx.objectStore = () => makeStore(tx)
+              return tx
+            }
+            handler?.(event)
+          },
+        })
+        return req
+      }
+      return broken
+    }
+
+    const sample = { id: 'a', userId: 'u1', groupId: 'g1', type: 'create_bill', status: 'pending', createdAt: '2026-12-01T10:00:00Z' }
+    globalThis.indexedDB = withBrokenWrites(() => ({
+      put: () => {
+        throw new DOMException('quota', 'QuotaExceededError')
+      },
+    }))
+    expect(await putOutboxEntry(sample)).toBe(false)
+
+    globalThis.indexedDB = withBrokenWrites((tx) => ({
+      put: () => {
+        const request = {}
+        setTimeout(() => {
+          tx.error = new DOMException('quota', 'QuotaExceededError')
+          tx.onabort?.({ target: tx })
+        }, 0)
+        return request
+      },
+    }))
+    expect(await putOutboxEntry(sample)).toBe(false)
+  })
+
+  it('atomically claims pending entries, refuses resurrecting deleted entries, and protects syncing entries from idle delete', async () => {
+    await putOutboxEntry({
+      id: 'd1',
+      userId: 'user-a',
+      groupId: 'g1',
+      type: 'create_bill',
+      status: 'pending',
+      createdAt: '2026-12-20T10:00:00.000Z',
+      nextRetryAt: 5000,
+    })
+
+    // Not due yet without force
+    expect(await claimPendingOutboxEntry('user-a', 'd1', { nowMs: 4000, force: false })).toBeNull()
+    // Wrong user cannot claim
+    expect(await claimPendingOutboxEntry('user-b', 'd1', { nowMs: 6000, force: true })).toBeNull()
+    // Atomic claim transitions pending -> syncing once
+    const claimed = await claimPendingOutboxEntry('user-a', 'd1', { nowMs: 6000, force: false })
+    expect(claimed?.status).toBe('syncing')
+    // Second claim while syncing returns null
+    expect(await claimPendingOutboxEntry('user-a', 'd1', { nowMs: 6000, force: true })).toBeNull()
+    // Idle delete refuses while syncing
+    expect(await deleteIdleOutboxEntry('user-a', 'd1')).toBe(false)
+    expect(await readOutboxEntry('user-a', 'd1')).not.toBeNull()
+
+    // Deleting via deleteOutboxEntry prevents updateOutboxEntry from resurrecting it
+    await deleteOutboxEntry('user-a', 'd1')
+    expect(await updateOutboxEntry('user-a', 'd1', { status: 'failed' })).toBeNull()
+    expect(await readOutboxEntry('user-a', 'd1')).toBeNull()
   })
 })

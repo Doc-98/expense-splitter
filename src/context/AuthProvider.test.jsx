@@ -5,9 +5,10 @@ import userEvent from '@testing-library/user-event'
 import { AuthProvider } from './AuthProvider'
 import { useAuth } from './AuthContext'
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
-import { clearAllOfflineData, saveOfflineSession, writeOfflineSnapshot } from '../lib/offlineDb'
+import { clearAllOfflineData, readOutboxEntries, saveOfflineSession, writeOfflineSnapshot } from '../lib/offlineDb'
 import { OFFLINE_PROFILE_NS } from '../lib/offlineHydration'
 import { clearOutboxMemoryState, enqueueBillDraft, OFFLINE_WIPED_NOTICE_KEY } from '../lib/offlineOutbox'
+import { signOutAndClearCaches } from '../lib/signOut'
 import { clearAllLruCaches } from '../lib/lruCache'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 
@@ -227,10 +228,158 @@ describe('AuthProvider offline session restoration', () => {
       expect(globalThis.indexedDB._rawRecords('spesa-offline', 'snapshots')).toEqual([])
       expect(globalThis.indexedDB._rawRecords('spesa-offline', 'outbox')).toEqual([])
       expect(sessionStorage.getItem(OFFLINE_WIPED_NOTICE_KEY)).toBe('1')
+      expect(sessionStorage.getItem(OFFLINE_WIPED_NOTICE_KEY)).not.toMatch(/user-revoked|rev@|Draft lost/i)
     } finally {
       await clearAllOfflineData()
       clearOutboxMemoryState()
       sessionStorage.removeItem(OFFLINE_WIPED_NOTICE_KEY)
+      clearAllLruCaches()
+      globalThis.indexedDB = originalIdb
+      if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+      else delete window.navigator.onLine
+    }
+  })
+
+  it('sets no wiped notice when revoked with zero drafts and keeps drafts on a network error', async () => {
+    const originalIdb = globalThis.indexedDB
+    const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+    globalThis.indexedDB = createFakeIndexedDb()
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false })
+    sessionStorage.clear()
+    clearAllLruCaches()
+
+    const NETWORK = { name: 'AuthRetryableFetchError', message: 'Failed to fetch', status: 0 }
+    const REVOKED = { name: 'AuthApiError', message: 'Invalid Refresh Token: Refresh Token Not Found', status: 400 }
+
+    function Who() {
+      const { user } = useAuth()
+      return <span data-testid="who">{user ? `in:${user.id}` : 'out'}</span>
+    }
+
+    try {
+      // 1. Revoked with NO drafts -> no notice flag
+      await saveOfflineSession({ id: 'u-empty', email: 'empty@example.com' })
+      mockGetSession
+        .mockResolvedValueOnce({ data: { session: null }, error: NETWORK })
+        .mockResolvedValueOnce({ data: { session: null }, error: REVOKED })
+
+      const first = render(
+        <AuthProvider>
+          <Who />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('who')).toHaveTextContent('in:u-empty'))
+      await act(async () => {
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true })
+        window.dispatchEvent(new Event('online'))
+      })
+      await waitFor(() => expect(screen.getByTestId('who')).toHaveTextContent('out'))
+      expect(sessionStorage.getItem(OFFLINE_WIPED_NOTICE_KEY)).toBeNull()
+      first.unmount()
+
+      // 2. Network error on reconnect -> keeps drafts and offline session
+      Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false })
+      await saveOfflineSession({ id: 'u-net', email: 'net@example.com' })
+      await enqueueBillDraft({ userId: 'u-net', groupId: 'g1', title: 'Keep me' })
+      mockGetSession
+        .mockResolvedValueOnce({ data: { session: null }, error: NETWORK })
+        .mockResolvedValueOnce({ data: { session: null }, error: NETWORK })
+
+      render(
+        <AuthProvider>
+          <Who />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('who')).toHaveTextContent('in:u-net'))
+      await act(async () => {
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true })
+        window.dispatchEvent(new Event('online'))
+      })
+      await new Promise((r) => setTimeout(r, 30))
+      expect(screen.getByTestId('who')).toHaveTextContent('in:u-net')
+      expect(await readOutboxEntries('u-net')).toHaveLength(1)
+      expect(sessionStorage.getItem(OFFLINE_WIPED_NOTICE_KEY)).toBeNull()
+    } finally {
+      await clearAllOfflineData()
+      clearOutboxMemoryState()
+      sessionStorage.clear()
+      clearAllLruCaches()
+      globalThis.indexedDB = originalIdb
+      if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+      else delete window.navigator.onLine
+    }
+  })
+
+  it('sets wiped notice when GoTrue emits SIGNED_OUT before getSession resolves on a revoked token, but skips notice on deliberate sign-out', async () => {
+    const originalIdb = globalThis.indexedDB
+    const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+    globalThis.indexedDB = createFakeIndexedDb()
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false })
+    sessionStorage.clear()
+    clearAllLruCaches()
+
+    let authCallback = null
+    mockOnAuthStateChange.mockImplementation((cb) => {
+      authCallback = cb
+      return { data: { subscription: { unsubscribe: vi.fn() } } }
+    })
+
+    function Who() {
+      const { user } = useAuth()
+      return <span data-testid="who-ev">{user ? `in:${user.id}` : 'out'}</span>
+    }
+
+    try {
+      // 1. Unexpected revocation: SIGNED_OUT fires BEFORE getSession() resolves
+      await saveOfflineSession({ id: 'u-so', email: 'so@example.com' })
+      await enqueueBillDraft({ userId: 'u-so', groupId: 'g1', title: 'Lost on SIGNED_OUT' })
+      mockGetSession
+        .mockResolvedValueOnce({ data: { session: null }, error: { name: 'AuthRetryableFetchError', message: 'Failed to fetch' } })
+        .mockImplementationOnce(async () => {
+          authCallback?.('SIGNED_OUT', null)
+          return { data: { session: null }, error: { name: 'AuthApiError', message: 'Invalid Refresh Token', status: 400 } }
+        })
+
+      const view = render(
+        <AuthProvider>
+          <Who />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('who-ev')).toHaveTextContent('in:u-so'))
+
+      await act(async () => {
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true })
+        window.dispatchEvent(new Event('online'))
+      })
+      await waitFor(() => expect(screen.getByTestId('who-ev')).toHaveTextContent('out'))
+      await waitFor(() => expect(sessionStorage.getItem(OFFLINE_WIPED_NOTICE_KEY)).toBe('1'))
+      expect(await readOutboxEntries('u-so')).toEqual([])
+      view.unmount()
+
+      // 2. Deliberate sign-out via signOutAndClearCaches must NOT set the notice
+      sessionStorage.clear()
+      mockGetSession.mockResolvedValueOnce({ data: { session: { user: { id: 'u-delib', email: 'd@example.com' } } }, error: null })
+      mockSignOut.mockImplementationOnce(async () => {
+        authCallback?.('SIGNED_OUT', null)
+        return { error: null }
+      })
+
+      render(
+        <AuthProvider>
+          <Who />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('who-ev')).toHaveTextContent('in:u-delib'))
+      await enqueueBillDraft({ userId: 'u-delib', groupId: 'g1', title: 'Deliberately deleted' })
+      await act(async () => {
+        await signOutAndClearCaches()
+      })
+      await waitFor(() => expect(screen.getByTestId('who-ev')).toHaveTextContent('out'))
+      expect(sessionStorage.getItem(OFFLINE_WIPED_NOTICE_KEY)).toBeNull()
+    } finally {
+      await clearAllOfflineData()
+      clearOutboxMemoryState()
+      sessionStorage.clear()
       clearAllLruCaches()
       globalThis.indexedDB = originalIdb
       if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)

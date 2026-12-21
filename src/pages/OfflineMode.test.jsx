@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext } from '../context/AuthContext'
@@ -13,8 +13,15 @@ import { accountStatsPayloadCache, groupStatsPayloadCache, statsCacheKey } from 
 import { deviceTimeZone } from '../lib/statsApi'
 import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
-import { clearAllOfflineData, readOutboxEntries, setActiveOfflineUser } from '../lib/offlineDb'
-import { clearOutboxMemoryState, enqueuePaymentDraft, markOfflineDraftsWipedNotice, OFFLINE_WIPED_NOTICE_MESSAGE } from '../lib/offlineOutbox'
+import { clearAllOfflineData, readOutboxEntries, setActiveOfflineUser, updateOutboxEntry } from '../lib/offlineDb'
+import {
+  clearOutboxMemoryState,
+  enqueueBillDraft,
+  enqueuePaymentDraft,
+  hydrateOutboxForUser,
+  markOfflineDraftsWipedNotice,
+  OFFLINE_WIPED_NOTICE_MESSAGE,
+} from '../lib/offlineOutbox'
 import Groups from './Groups'
 import Login from './Login'
 import GroupView from './GroupView'
@@ -29,11 +36,13 @@ import JoinGroup from './JoinGroup'
 import ImportBills from './ImportBills'
 import ImportBankStatement from './ImportBankStatement'
 
-const { mockFrom, mockRpc, mockChannel, mockRemoveChannel } = vi.hoisted(() => ({
+const { mockFrom, mockRpc, mockChannel, mockRemoveChannel, mockGetSession, mockSignOut } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
   mockRpc: vi.fn(),
   mockChannel: vi.fn(),
   mockRemoveChannel: vi.fn(),
+  mockGetSession: vi.fn(),
+  mockSignOut: vi.fn(),
 }))
 
 vi.mock('../supabaseClient', () => ({
@@ -42,6 +51,10 @@ vi.mock('../supabaseClient', () => ({
     rpc: mockRpc,
     channel: mockChannel,
     removeChannel: mockRemoveChannel,
+    auth: {
+      getSession: mockGetSession,
+      signOut: mockSignOut,
+    },
   },
 }))
 
@@ -90,6 +103,11 @@ beforeEach(() => {
   mockRpc.mockReset()
   mockChannel.mockReset()
   mockRemoveChannel.mockReset()
+  mockGetSession.mockReset().mockResolvedValue({
+    data: { session: { user: TEST_USER, access_token: 'tok' } },
+    error: null,
+  })
+  mockSignOut.mockReset().mockResolvedValue({ error: null })
   // If any test unexpectedly calls Supabase while offline, fail loudly with Failed to fetch
   mockFrom.mockImplementation(() => {
     throw new Error('Failed to fetch')
@@ -382,31 +400,88 @@ describe('Read-only offline mode across pages', () => {
     expect(mockFrom).not.toHaveBeenCalled()
   })
 
-  it('Settings warns before signing out when unsynced offline drafts exist', async () => {
-    await enqueuePaymentDraft({
+  it('Settings warns before signing out when unsynced offline drafts exist, supports Sync & sign out, and hides sync when offline/failed/fallback', async () => {
+    // 1. No drafts -> ordinary confirm without draft wording
+    const plain = renderAt('/settings', '/settings', <Settings />)
+    fireEvent.click(screen.getByRole('button', { name: /Sign out/i }))
+    const plainDialog = await screen.findByRole('dialog')
+    expect(plainDialog.textContent).not.toMatch(/draft/i)
+    fireEvent.click(within(plainDialog).getByRole('button', { name: 'Cancel' }))
+    plain.unmount()
+
+    // 2. Offline with 1 pending draft -> Cancel + Sign out and delete drafts (danger), no Sync & sign out
+    const { entry: p1 } = await enqueuePaymentDraft({
       userId: TEST_USER.id,
       groupId: 'g1',
       fromMember: 'm1',
       toMember: 'm2',
       amount: 12,
     })
+    const offlineView = renderAt('/settings', '/settings', <Settings />)
+    fireEvent.click(screen.getByRole('button', { name: /Sign out/i }))
+    const offlineDialog = await screen.findByRole('dialog', { name: /Sign out with unsynced drafts/i })
+    expect(offlineDialog.textContent).toMatch(/1 unsynced offline draft/i)
+    expect(within(offlineDialog).getByRole('button', { name: 'Sign out and delete drafts' })).toHaveClass('btn-danger')
+    expect(within(offlineDialog).queryByRole('button', { name: 'Sync & sign out' })).toBeNull()
+    fireEvent.click(within(offlineDialog).getByRole('button', { name: 'Cancel' }))
+    expect(mockSignOut).not.toHaveBeenCalled()
+    offlineView.unmount()
 
+    // 3. Online with any failed draft -> hides Sync & sign out
+    setOnline(true)
+    mockRpc.mockResolvedValue({ data: null, error: null })
+    const { entry: f1 } = await enqueueBillDraft({ userId: TEST_USER.id, groupId: 'g1', title: 'Bad' })
+    await updateOutboxEntry(TEST_USER.id, f1.id, { status: 'failed', lastError: 'x' })
+    await hydrateOutboxForUser(TEST_USER.id)
+    mockFrom.mockImplementation(() => {
+      const chain = new Proxy(
+        {},
+        { get: (_t, prop) => (prop === 'then' ? (r) => Promise.resolve({ data: null, error: null }).then(r) : () => chain) }
+      )
+      return chain
+    })
+    const failedView = renderAt('/settings', '/settings', <Settings />)
+    fireEvent.click(screen.getByRole('button', { name: /Sign out/i }))
+    const failedDialog = await screen.findByRole('dialog')
+    expect(failedDialog.textContent).toMatch(/2 unsynced offline drafts/i)
+    expect(within(failedDialog).queryByRole('button', { name: 'Sync & sign out' })).toBeNull()
+    failedView.unmount()
+
+    // 4. Online with only pending drafts: Sync & sign out aborts if sync fails, succeeds & signs out if sync succeeds
+    await updateOutboxEntry(TEST_USER.id, f1.id, { status: 'pending', lastError: null })
+    await hydrateOutboxForUser(TEST_USER.id)
+    mockRpc.mockImplementation(async (name) =>
+      name === 'get_my_time_zone'
+        ? { data: null, error: null }
+        : { data: null, error: { message: 'Failed to fetch' }, status: 0 }
+    )
     renderAt('/settings', '/settings', <Settings />)
     fireEvent.click(screen.getByRole('button', { name: /Sign out/i }))
-    expect(await screen.findByRole('dialog', { name: /Sign out with unsynced drafts/i })).toBeInTheDocument()
-    expect(screen.getByText(/1 unsynced offline draft/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Sign out and delete drafts/i })).toBeInTheDocument()
-    // Offline: Sync & sign out is hidden
-    expect(screen.queryByRole('button', { name: /Sync & sign out/i })).toBeNull()
+    const syncDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(syncDialog).getByRole('button', { name: 'Sync & sign out' }))
+    await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('create_payment_draft', expect.anything()))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(mockSignOut).not.toHaveBeenCalled()
+
+    // Now RPC succeeds -> signs out
+    mockRpc.mockResolvedValue({ data: { id: p1.id, created: true }, error: null, status: 200 })
+    fireEvent.click(within(syncDialog).getByRole('button', { name: 'Sync & sign out' }))
+    await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1))
   })
 
-  it('History displays pending offline payment drafts with Pending sync badge and Discard action', async () => {
+  it('GroupView isolates drafts by group, counts payment drafts in balance note, and History shows Retry & Discard on failed payment drafts offline', async () => {
     groupViewCache.set('g1', {
-      group: { id: 'g1', name: 'Rome Trip' },
+      group: { id: 'g1', name: 'Rome Trip', is_personal: false, admin_id: 'm1' },
       allMembers: [
         { id: 'm1', userId: 'user-1', name: 'Alice', active: true },
         { id: 'm2', userId: 'user-2', name: 'Bob', active: true },
       ],
+      categories: [],
+      bills: [],
+      billPersonalTotals: {},
+      settlement: [{ from: 'm2', to: 'm1', amount: 12 }],
+      weekTotal: 0,
+      monthTotal: 0,
     })
     groupHistoryCache.set('g1', {
       group: { id: 'g1', name: 'Rome Trip' },
@@ -416,22 +491,59 @@ describe('Read-only offline mode across pages', () => {
       ],
       payments: [],
     })
-    await enqueuePaymentDraft({
+
+    // No drafts -> no balance note
+    const emptyGroup = renderAt('/groups/g1', '/groups/:groupId', <GroupView />)
+    expect(screen.getByText('Rome Trip')).toBeInTheDocument()
+    expect(screen.queryByText(/unsynced offline draft/)).toBeNull()
+    emptyGroup.unmount()
+
+    // Seed pending + failed bill in g1, bill in g2, and failed payment in g1
+    await enqueueBillDraft({ userId: TEST_USER.id, groupId: 'g1', title: 'Pending pizza', amount: 9 })
+    const { entry: failedBill } = await enqueueBillDraft({ userId: TEST_USER.id, groupId: 'g1', title: 'Broken taxi', amount: 15 })
+    await updateOutboxEntry(TEST_USER.id, failedBill.id, { status: 'failed', lastError: 'bad', lastErrorCode: 'validation' })
+    await enqueueBillDraft({ userId: TEST_USER.id, groupId: 'g2', title: 'Other group bill', amount: 5 })
+    const { entry: failedPay } = await enqueuePaymentDraft({
       userId: TEST_USER.id,
       groupId: 'g1',
       fromMember: 'm1',
       toMember: 'm2',
       amount: 20,
     })
+    await updateOutboxEntry(TEST_USER.id, failedPay.id, { status: 'failed', lastError: 'member gone', lastErrorCode: 'member_missing' })
+    await hydrateOutboxForUser(TEST_USER.id)
 
-    renderAt('/groups/g1/history', '/groups/:groupId/history', <History />)
+    const gv = renderAt('/groups/g1', '/groups/:groupId', <GroupView />)
+    expect(screen.getByText('Pending pizza')).toBeInTheDocument()
+    expect(screen.getByText('Broken taxi')).toBeInTheDocument()
     expect(screen.getByText('Pending sync')).toBeInTheDocument()
+    expect(screen.getByText('Needs attention')).toBeInTheDocument()
+    expect(screen.queryByText('Other group bill')).toBeNull()
+    // 2 bill drafts + 1 payment draft = 3 unsynced offline drafts
+    expect(screen.getByText(/Balances don['’]t include 3 unsynced offline drafts yet\./)).toBeInTheDocument()
+    gv.unmount()
+
+    // History shows failed payment draft with Retry & Discard even offline, and confirms Discard
+    renderAt('/groups/g1/history', '/groups/:groupId/history', <History />)
+    expect(screen.getByText('Needs attention')).toBeInTheDocument()
     expect(screen.getByText('Bob')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+
+    // Clicking Retry offline resets status to Pending sync
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(screen.getByText('Pending sync')).toBeInTheDocument())
+
+    // Clicking Discard asks for confirmation, then removes the draft
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard draft' }))
     await waitFor(() => expect(screen.queryByText('Pending sync')).toBeNull())
   })
 
-  it('Login shows the generic one-time wiped-drafts notice after a revoked session clears drafts', () => {
+  it('Login shows the generic one-time wiped-drafts notice only when flagged', () => {
+    const clean = renderAt('/login', '/login', <Login />)
+    expect(screen.queryByText(OFFLINE_WIPED_NOTICE_MESSAGE)).toBeNull()
+    clean.unmount()
+
     markOfflineDraftsWipedNotice()
     const first = renderAt('/login', '/login', <Login />)
     expect(screen.getByText(OFFLINE_WIPED_NOTICE_MESSAGE)).toBeInTheDocument()
