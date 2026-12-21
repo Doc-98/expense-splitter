@@ -109,6 +109,23 @@ function Shell() {
     else if (location.pathname === '/login') navigate('/', { replace: true })
   }, [session, navigate, location.pathname])
 
+  // Clicking a Web Push notification while Spesa is already open sends a
+  // PUSH_NAVIGATE message from src/sw.js so React Router transitions smoothly
+  // without a full page reload.
+  useEffect(() => {
+    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : null
+    if (!sw || typeof sw.addEventListener !== 'function') return undefined
+    function onServiceWorkerMessage(event) {
+      const data = event?.data
+      if (data?.type !== 'PUSH_NAVIGATE' || typeof data.url !== 'string') return
+      const target = data.url.trim()
+      if (!target.startsWith('/') || target.startsWith('//')) return
+      navigate(target)
+    }
+    sw.addEventListener('message', onServiceWorkerMessage)
+    return () => sw.removeEventListener('message', onServiceWorkerMessage)
+  }, [navigate])
+
   return (
     <>
       {/* Both mounted above the routes, not inside RequireAuth — active on

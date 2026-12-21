@@ -18,6 +18,7 @@ import GuideSection from '../components/GuideSection'
 import AboutSection from '../components/AboutSection'
 import SettingsGroupsSection from '../components/SettingsGroupsSection'
 import SettingsLayoutSection from '../components/SettingsLayoutSection'
+import SettingsNotificationsSection from '../components/SettingsNotificationsSection'
 import SettingsUpdatesSection from '../components/SettingsUpdatesSection'
 import SettingsNav from '../components/SettingsNav'
 import AvatarPicker from '../components/AvatarPicker'
@@ -28,6 +29,7 @@ import {
   ProfileIcon,
   GroupsNavIcon,
   LayoutIcon,
+  BellIcon,
   BudgetIcon,
   ScanIcon,
   GuideIcon,
@@ -43,6 +45,7 @@ const SECTIONS = [
   { id: 'profile', label: 'Profile', Icon: ProfileIcon },
   { id: 'groups', label: 'Groups', Icon: GroupsNavIcon },
   { id: 'layout', label: 'Layout', Icon: LayoutIcon },
+  { id: 'notifications', label: 'Notifications', Icon: BellIcon },
   { id: 'budgets', label: 'Budgets', Icon: BudgetIcon },
   { id: 'scan', label: 'Scan', Icon: ScanIcon },
   { id: 'guide', label: 'How to Use', Icon: GuideIcon },
@@ -321,6 +324,7 @@ const CONTENT = {
   profile: ProfileSection,
   groups: SettingsGroupsSection,
   layout: SettingsLayoutSection,
+  notifications: SettingsNotificationsSection,
   budgets: BudgetsSection,
   scan: ScanSettingsSection,
   guide: GuideSection,

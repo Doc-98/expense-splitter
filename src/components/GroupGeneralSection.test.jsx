@@ -15,6 +15,11 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-m
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ groupId: 'group-1' }),
   useNavigate: () => mockNavigate,
+  Link: ({ to, children, ...props }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
 }))
 
 function query(result) {
@@ -68,5 +73,18 @@ describe('GroupGeneralSection currency', () => {
     expect(await screen.findByText(/¥ JPY/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Group currency')).not.toBeInTheDocument()
     expect(screen.getByText(/Only the group admin can change the group currency/)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Mute notifications for this group' })).toBeInTheDocument()
+  })
+
+  it('hides group mute toggle on personal space', async () => {
+    mockFrom.mockImplementation((table) => {
+      if (table === 'groups') return query({ data: { name: 'Personal', admin_id: 'm-me', currency_code: 'EUR' }, error: null })
+      if (table === 'group_members') return query({ data: { id: 'm-me' }, error: null })
+      return query({ data: null, error: null })
+    })
+
+    render(<GroupGeneralSection isPersonal />)
+    await screen.findByDisplayValue('Personal')
+    expect(screen.queryByRole('checkbox', { name: 'Mute notifications for this group' })).not.toBeInTheDocument()
   })
 })

@@ -1,0 +1,253 @@
+import { describe, it, expect, vi } from 'vitest'
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  detectDeviceLabel,
+  getPushEnvironment,
+  urlBase64ToUint8Array,
+  subscribeCurrentDevice,
+  unsubscribeCurrentDevice,
+  fetchNotificationSettings,
+  saveNotificationPreferences,
+  removePushSubscription,
+  fetchGroupMuted,
+  setGroupMuted,
+  sendTestPush,
+} from './pushNotifications'
+
+describe('pushNotifications', () => {
+  it('converts base64url VAPID public keys to Uint8Array', () => {
+    const bytes = urlBase64ToUint8Array('AQIDBA')
+    expect(Array.from(bytes)).toEqual([1, 2, 3, 4])
+    expect(() => urlBase64ToUint8Array('')).toThrow()
+  })
+
+  it('detects friendly device labels from user agents', () => {
+    expect(
+      detectDeviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile Safari/604.1')
+    ).toBe('Safari on iPhone')
+    expect(
+      detectDeviceLabel('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36')
+    ).toBe('Chrome on Android')
+    expect(
+      detectDeviceLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0')
+    ).toBe('Firefox on Windows')
+    expect(detectDeviceLabel('')).toBe('Browser')
+  })
+
+  it('detects unconfigured, iOS non-standalone, and supported push environments', () => {
+    const unconfigured = getPushEnvironment({
+      env: { VITE_VAPID_PUBLIC_KEY: '' },
+      windowObj: { PushManager: {} },
+      navigatorObj: { userAgent: 'Chrome/125', serviceWorker: {} },
+      notificationApi: { permission: 'default', requestPermission: vi.fn() },
+    })
+    expect(unconfigured.configured).toBe(false)
+
+    const iosTab = getPushEnvironment({
+      env: { VITE_VAPID_PUBLIC_KEY: 'BEl6...' },
+      windowObj: { matchMedia: () => ({ matches: false }) },
+      navigatorObj: {
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile Safari/604.1',
+        maxTouchPoints: 5,
+        standalone: false,
+        serviceWorker: {},
+      },
+      notificationApi: null,
+    })
+    expect(iosTab.configured).toBe(true)
+    expect(iosTab.isIosNonStandalone).toBe(true)
+    expect(iosTab.supported).toBe(false)
+
+    const iosStandalone = getPushEnvironment({
+      env: { VITE_VAPID_PUBLIC_KEY: 'BEl6...' },
+      windowObj: { PushManager: {}, matchMedia: () => ({ matches: true }) },
+      navigatorObj: {
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile Safari/604.1',
+        maxTouchPoints: 5,
+        standalone: true,
+        serviceWorker: {},
+      },
+      notificationApi: { permission: 'default', requestPermission: vi.fn() },
+    })
+    expect(iosStandalone.isIosNonStandalone).toBe(false)
+    expect(iosStandalone.supported).toBe(true)
+  })
+
+  it('subscribes current device and calls upsert_push_subscription RPC', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: 'sub-uuid-1', error: null })
+    const subscribe = vi.fn().mockResolvedValue({
+      endpoint: 'https://push.example/abc',
+      toJSON: () => ({
+        endpoint: 'https://push.example/abc',
+        keys: { p256dh: 'p256-key', auth: 'auth-key' },
+      }),
+    })
+    const swContainer = {
+      getRegistration: vi.fn().mockResolvedValue({
+        pushManager: {
+          getSubscription: vi.fn().mockResolvedValue(null),
+          subscribe,
+        },
+      }),
+    }
+    const notificationApi = {
+      permission: 'default',
+      requestPermission: vi.fn().mockResolvedValue('granted'),
+    }
+
+    const res = await subscribeCurrentDevice({
+      supabase: { rpc },
+      vapidPublicKey: 'AQIDBA',
+      swContainer,
+      notificationApi,
+      userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/125.0',
+      isOnline: true,
+    })
+
+    expect(res).toEqual({
+      id: 'sub-uuid-1',
+      endpoint: 'https://push.example/abc',
+      deviceLabel: 'Chrome on Android',
+    })
+    expect(subscribe).toHaveBeenCalledWith({
+      userVisibleOnly: true,
+      applicationServerKey: new Uint8Array([1, 2, 3, 4]),
+    })
+    expect(rpc).toHaveBeenCalledWith('upsert_push_subscription', {
+      p_endpoint: 'https://push.example/abc',
+      p_p256dh: 'p256-key',
+      p_auth: 'auth-key',
+      p_device_label: 'Chrome on Android',
+    })
+  })
+
+  it('rejects subscribing when offline or permission is denied', async () => {
+    await expect(
+      subscribeCurrentDevice({ supabase: {}, vapidPublicKey: 'AQID', isOnline: false })
+    ).rejects.toThrow(/offline/i)
+
+    await expect(
+      subscribeCurrentDevice({
+        supabase: {},
+        vapidPublicKey: 'AQID',
+        isOnline: true,
+        notificationApi: {
+          permission: 'default',
+          requestPermission: vi.fn().mockResolvedValue('denied'),
+        },
+      })
+    ).rejects.toThrow(/blocked/i)
+  })
+
+  it('unsubscribes locally even when offline, and deletes server row when online', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true)
+    const swContainer = {
+      getRegistration: vi.fn().mockResolvedValue({
+        pushManager: {
+          getSubscription: vi.fn().mockResolvedValue({
+            endpoint: 'https://push.example/dev1',
+            unsubscribe,
+          }),
+        },
+      }),
+    }
+
+    const eq = vi.fn().mockResolvedValue({ error: null })
+    const del = vi.fn(() => ({ eq }))
+    const supabase = { from: vi.fn(() => ({ delete: del })) }
+
+    await expect(unsubscribeCurrentDevice({ supabase, swContainer, isOnline: false })).resolves.toBe(true)
+    expect(supabase.from).not.toHaveBeenCalled()
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+
+    await expect(unsubscribeCurrentDevice({ supabase, swContainer, isOnline: true })).resolves.toBe(true)
+    expect(supabase.from).toHaveBeenCalledWith('push_subscriptions')
+    expect(eq).toHaveBeenCalledWith('endpoint', 'https://push.example/dev1')
+    expect(unsubscribe).toHaveBeenCalledTimes(2)
+  })
+
+  it('loads default preferences when no row exists and saves upserted preferences', async () => {
+    const supabase = {
+      from: vi.fn((table) => {
+        if (table === 'notification_preferences') {
+          return {
+            select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }),
+            upsert: (payload) => ({
+              select: () => ({ single: () => Promise.resolve({ data: payload, error: null }) }),
+            }),
+          }
+        }
+        return {
+          select: () => ({
+            eq: () => ({
+              order: () => Promise.resolve({ data: [{ id: 's1', endpoint: 'https://p/1', device_label: 'Safari on iPhone' }], error: null }),
+            }),
+          }),
+        }
+      }),
+    }
+
+    const loaded = await fetchNotificationSettings(supabase, 'u1')
+    expect(loaded.preferences).toEqual(DEFAULT_NOTIFICATION_PREFERENCES)
+    expect(loaded.subscriptions).toHaveLength(1)
+
+    const saved = await saveNotificationPreferences(supabase, 'u1', {
+      ...DEFAULT_NOTIFICATION_PREFERENCES,
+      content_privacy: 'detailed',
+      quiet_hours_enabled: true,
+      quiet_hours_start: '23:00:00',
+    })
+    expect(saved.content_privacy).toBe('detailed')
+    expect(saved.quiet_hours_enabled).toBe(true)
+    expect(saved.quiet_hours_start).toBe('23:00')
+  })
+
+  it('removes a subscription and unsubscribes browser when removing current device', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true)
+    const swContainer = {
+      getRegistration: vi.fn().mockResolvedValue({
+        pushManager: {
+          getSubscription: vi.fn().mockResolvedValue({ endpoint: 'https://p/cur', unsubscribe }),
+        },
+      }),
+    }
+    const eq = vi.fn().mockResolvedValue({ error: null })
+    const supabase = { from: vi.fn(() => ({ delete: () => ({ eq }) })) }
+
+    await removePushSubscription(supabase, 'sub-1', {
+      currentEndpoint: 'https://p/cur',
+      subscriptionEndpoint: 'https://p/cur',
+      swContainer,
+    })
+    expect(eq).toHaveBeenCalledWith('id', 'sub-1')
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads and updates per-group mute setting and sends test push', async () => {
+    const upsert = vi.fn().mockResolvedValue({ error: null })
+    const supabase = {
+      from: vi.fn(() => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({ maybeSingle: () => Promise.resolve({ data: { muted: true }, error: null }) }),
+          }),
+        }),
+        upsert,
+      })),
+      rpc: vi.fn().mockResolvedValue({ data: 'outbox-1', error: null }),
+      functions: {
+        invoke: vi.fn().mockResolvedValue({ data: { ok: true, sent: 1 }, error: null }),
+      },
+    }
+
+    await expect(fetchGroupMuted(supabase, 'u1', 'g1')).resolves.toBe(true)
+    await expect(setGroupMuted(supabase, 'u1', 'g1', false)).resolves.toBe(false)
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ user_id: 'u1', group_id: 'g1', muted: false }),
+      { onConflict: 'user_id,group_id' }
+    )
+
+    const testRes = await sendTestPush(supabase)
+    expect(testRes).toEqual({ ok: true, sent: 1, outboxId: 'outbox-1' })
+  })
+})

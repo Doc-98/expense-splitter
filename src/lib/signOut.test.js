@@ -224,4 +224,30 @@ describe('signOutAndClearCaches', () => {
       globalThis.indexedDB = originalIdb
     }
   })
+
+  it('unsubscribes this device push endpoint before signing out and never blocks sign-out on push errors', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true)
+    const originalSw = Object.getOwnPropertyDescriptor(window.navigator, 'serviceWorker')
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn().mockResolvedValue({
+          pushManager: {
+            getSubscription: vi.fn().mockResolvedValue({
+              endpoint: 'https://push.example/device-signout',
+              unsubscribe,
+            }),
+          },
+        }),
+      },
+    })
+    try {
+      await signOutAndClearCaches()
+      expect(unsubscribe).toHaveBeenCalledTimes(1)
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    } finally {
+      if (originalSw) Object.defineProperty(window.navigator, 'serviceWorker', originalSw)
+      else delete window.navigator.serviceWorker
+    }
+  })
 })

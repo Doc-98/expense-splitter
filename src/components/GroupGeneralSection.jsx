@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { ArrowRightIcon } from './icons'
+import GroupNotificationToggle from './GroupNotificationToggle'
 import { isNotFoundError } from '../lib/notFound'
 import { groupViewCache } from '../lib/groupViewCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
@@ -18,7 +19,7 @@ import { getCachedGroupCurrency, setCachedGroupCurrency } from '../lib/groupCurr
 // text, Danger Zone's typed-name confirmations) — those each read the
 // group's name fresh themselves rather than through this component, so
 // there's nothing to keep in sync here beyond this one field.
-export default function GroupGeneralSection() {
+export default function GroupGeneralSection({ isPersonal = false } = {}) {
   const { groupId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -170,6 +171,8 @@ export default function GroupGeneralSection() {
           : 'Only the group admin can change the group currency.'}
       </p>
       {currencyError && <p className="status-error">{currencyError}</p>}
+
+      {!isPersonal && <GroupNotificationToggle groupId={groupId} />}
     </>
   )
 }

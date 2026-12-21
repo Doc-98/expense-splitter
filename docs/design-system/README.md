@@ -51,7 +51,7 @@ Spesa splits receipts and shared expenses between friends, live, on a phone. The
 
 ## Iconography
 
-A small hand-drawn set of 32 inline SVG icons (`assets/Icons`): 24×24 viewBox, 2px round-capped strokes, occasional 35%-opacity fills, drawn to `currentColor` so they inherit the button's colour. Default size 20px (16px inside buttons). They are always `aria-hidden` — the button carries the label. Don't mix in an icon library; draw new glyphs to the same grid and stroke. No emoji as icons.
+A small hand-drawn set of 33 inline SVG icons (`assets/Icons`): 24×24 viewBox, 2px round-capped strokes, occasional 35%-opacity fills, drawn to `currentColor` so they inherit the button's colour. Default size 20px (16px inside buttons). They are always `aria-hidden` — the button carries the label. Don't mix in an icon library; draw new glyphs to the same grid and stroke. No emoji as icons.
 
 ## Logo
 
