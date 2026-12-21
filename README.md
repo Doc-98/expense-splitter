@@ -40,7 +40,47 @@ the (tiny) hosting bill. Setup takes about 20 minutes.
 
 ## Latest update
 
-**A design pass over the whole app.** The last three releases were about
+**Through v1.94: per-group currencies, user time zones, shared group budgets, offline mode, server-side stats, and hardening.**
+The latest releases (PRs #82–#94) rounded out the core roadmap:
+
+- **Per-group currency & account time zones (PR #94).** Each group now carries
+  its own ISO currency (admin-only change in Group Settings; default `EUR` or
+  your Settings default). **Your Stats**, **Your Graphs**, and recaps keep
+  totals strictly separate per currency with no mixed sums. Subscriptions now
+  follow each creator's `profiles.time_zone` (auto-detected on sign-in,
+  editable in **Settings → Profile**, `Europe/Rome` fallback, kept private via
+  column-level grants and `get_my_time_zone()`).
+- **Shared group budgets & category hygiene (PR #90).** Group admins can turn
+  on shared budgets in **Group settings → Budgets** (off by default, tracked
+  against the group's total spend, admin-only edits enforced by RLS, visible
+  to all members when enabled). Cross-group categories merge case-insensitively
+  across Your Stats and personal budgets.
+- **Read-only offline PWA mode (PR #89; offline icon mirror PR #92).** Your
+  groups, recent bills, balances, and stats mirror to IndexedDB per user (wiped
+  on sign-out), with an offline banner showing when data was last updated and
+  write controls disabled with clear messages instead of raw fetch errors.
+- **Server-side stats & graphs (PRs #83, #86, #87, #91).** **Your Stats**,
+  **Group Stats**, both Graphs pages, and budgets load compact per-day
+  integer-cent payloads from Postgres (`get_group_stats`, `get_account_stats`)
+  with shared half-away-from-zero rounding and SQL-vs-JS golden parity tests,
+  plus snapshot cast guards, negative-bar clamping, sub-second `day_top`
+  precision, and request-cancel guards.
+- **UX polish & input/filter fixes (PRs #84, #85).** Unified `"Spesa"` header
+  wordmark with a 44px tap area; deep-linkable `?section=` tabs in Settings and
+  Group Settings; clickable links from Your Stats and the Guide into Settings;
+  safe `BackButton` fallback when landing directly on a subpage; dismissible
+  iOS Safari *Add to Home Screen* hint; fixed regex `v`-flag amount input
+  validation and stale price-filter bounds hiding newly growing bills.
+- **Database hardening Batches 1 & 2 (PRs #82, #93).** Explicit
+  `TO authenticated` RLS policies with `anon` DML revoked, uniqueness/race
+  guards, `CHECK` constraints, FK `ON DELETE` rules, a non-exposed `private`
+  schema for internal `SECURITY DEFINER` helpers, same-group composite FKs and
+  immutable `group_id` triggers, server-side guest `claim_token` generation,
+  wider invite codes, atomic `set_bill_payers()` / `delete_recurring_bill()`
+  RPCs, deterministic `.order('id')` pagination, and a pinned
+  `@supabase/supabase-js` version.
+
+**Before that: a design pass over the whole app.** Those releases established
 how Spesa looks and reads, written down as a [design system](#design-system)
 so it stays that way:
 
@@ -1627,23 +1667,22 @@ resumes using live data, snapshot included.
 Roughly in likely order, nothing promised on a timeline — a personal
 project, built as time and interest allow.
 
-- Database hardening pass — same-group foreign-key guards, atomic RPCs for
-  multi-payer edits and bulk imports, moving internal helper functions out
-  of `public`, and group-scoped Realtime updates at scale
+- **Offline drafts & sync** *(active next wave — brief in drafting)* — adding
+  and editing bills offline and syncing them back with conflict handling,
+  building on today's read-only offline mode
+- **Push notifications** *(active next wave — brief in drafting)* — Web Push
+  alerts for group activity, complementing realtime sync within an open app
+- Group-scoped Realtime updates for `items` / `item_shares` and chunked bulk
+  import RPCs (the remaining at-scale follow-ups after Database Hardening
+  Batches 1 & 2)
 - Credits in the About section
-- Category-totals math moved into a Postgres function too, the way group
-  balances and bill history already were, if a genuinely large group ever
-  needs it beyond what client-side computation and caching already handle
-- Group-level (shared) budgets, alongside the personal ones that
-  exist today
-- Push notifications, once usage patterns make them worth the noise
 - Receipt photo storage alongside scanned bills (later — kept off the free
   tier for now)
 - Item price tracking across visits — a real fuzzy-matching problem (item
   names from a scan aren't perfectly consistent between visits), not a
   simple lookup
-- True multi-currency support (conversion within a bill/group), distinct
-  from today's display-only currency picker
+- Per-bill currencies and exchange-rate conversion (beyond today's per-group
+  currency with separate totals per currency)
 - More avatar icons added to the picker over time, beyond today's 16
 - Let people upload their own SVG and turn it into an avatar icon, instead
   of picking only from the built-in set
@@ -1653,8 +1692,9 @@ project, built as time and interest allow.
 - No unequal-share UI on a single item — itemized bills already cover uneven
   splits by adding one item per person or group (`item_shares.shares` stays
   proportional under the hood for Splitwise imports)
-- No push notifications for a group-mate's new bill (realtime *within* an
-  open app already works)
+- Offline mode is read-only for now (offline drafts and sync are planned next)
+- No push notifications for a group-mate's new bill yet (realtime *within* an
+  open app already works; Web Push is in brief drafting)
 - No receipt photo is kept after scanning, only the extracted items
 - A departure snapshot's day-by-day totals are trusted from the client
   (its balance is computed server-side) — reasonable for a personal-use
@@ -1665,8 +1705,8 @@ project, built as time and interest allow.
   `ReceiptParserStrategy` shape
 - A subscription covers one payer and a fixed split only — switch a
   specific generated occurrence to Multiple payers by hand if needed
-- Subscriptions follow one time zone (Europe/Rome) for "today", whoever's
-  phone is in another
+- A user without a stored `profiles.time_zone` falls back to `Europe/Rome`
+  for scheduled subscriptions until they sign in or set one in Settings
 - Claim-guest links trust possession of the link, same model as the general
   group invite link
 - PDF export goes through the browser's print dialog, not a one-tap download
@@ -1674,9 +1714,6 @@ project, built as time and interest allow.
   to a budget isn't recorded
 - A snapshot recorded before category tracking existed has no category
   breakdown for its days, only the original totals
-- Cross-group category merging can rarely split into two entries if a
-  category's exact casing changes elsewhere *after* a budget's been saved
-  for it — re-saving it under the new casing fixes it
 
 ## Security notes
 

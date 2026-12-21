@@ -6,9 +6,11 @@ Product and architectural decisions live in pinned GitHub issue **[#77 — Decis
 
 *(Scope cuts — [Section 5 cut in #77](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848691996): bank statement import stays in Personal space only, receipt photo storage is deferred to the README Roadmap as a later idea due to Supabase free-tier limits, and Trello is no longer used. [Section 3 cut in #77](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7892929923): unequal per-item shares UI dropped because Spesa's itemized bill model already covers uneven splits cleanly without the extra UI/edge-case complexity — `item_shares.shares` proportional math stays intact under the hood for Splitwise imports. Sections 4 and 6 keep their numbers to match `#77` references.)*
 
+*(Progress through v1.94: Sections 1, 2, 4a, 4b, 6 and Database Hardening Batches 1 & 2 are merged — PRs #82–#94. **Next wave (briefs in drafting):** **Offline drafts & sync** and **Push notifications**.)*
+
 ---
 
-## Section 1 — Quick UX Polish & Navigation Hygiene (Small / Low Risk)
+## Section 1 — Quick UX Polish & Navigation Hygiene (Shipped — PR #84)
 
 **Why:** Removes day-to-day paper cuts with minimal architectural risk and zero overlap with backend stats work.
 
@@ -17,12 +19,13 @@ Product and architectural decisions live in pinned GitHub issue **[#77 — Decis
 - **Safe `BackButton` fallback:** Pages using `navigate(-1)` (`Settings`, `Guide`, `About`, `ScanSettings`) fall back to `/` (or the parent group) when `window.history.state?.idx === 0`.
 - **iOS Safari install hint:** Add a dismissible iOS Safari standalone-detection banner in `InstallPrompt.jsx` explaining Share → *Add to Home Screen*, matching the design system's `InstallPrompt` styling.
 
-**Decided:**
+**Decided & shipped:**
 - `AppHeader` says `"Spesa"` and `AppHeader.test.jsx` updates with it ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848943112)).
+- Merged as PR #84 (`845ac80`), including in-text link styling (`--accent-dark`, underlined), Guide links into `/settings?section=...`, and a 44×44 touch-target guard (`touchTargets.test.js`). Follow-up fixes for regex `v`-flag amount input validation and sticky price filter bounds shipped in PR #85 (`3deb431`).
 
 ---
 
-## Section 2 — Read-Only Offline PWA Mode (Medium — Runs After Section 4a)
+## Section 2 — Read-Only Offline PWA Mode (Shipped — PR #89; icon mirror PR #92)
 
 **Why:** Spesa already precaches its app shell, fonts, and PDF worker via Workbox, yet closing and reopening the PWA offline wipes `sessionStorage` caches and shows empty screens + raw Supabase fetch errors.
 
@@ -32,56 +35,58 @@ Product and architectural decisions live in pinned GitHub issue **[#77 — Decis
 - **Storage & privacy:** Stored in **IndexedDB** (not `localStorage` — more room, non-blocking writes; a tiny helper library is fine), keyed by **`user.id`**, and **deleted on sign-out** so financial data never stays readable on a shared or borrowed device.
 - **Future work (out of scope here):** Offline drafts (adding bills offline and syncing later with conflict handling) stay on the list for a later phase.
 
-**Decided:**
-- Read-only offline mode in IndexedDB, keyed by `user.id`, deleted on sign-out, with "last updated" banner; offline drafts deferred as future work ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848693717)).
-- Runs **after Section 4a**, never in parallel with 4a ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411)).
+**Decided & shipped:**
+- Read-only offline mode in IndexedDB, keyed by `user.id`, deleted on sign-out, with "last updated" banner; offline drafts deferred to the next wave ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848693717)).
+- Ran **after Section 4a**, never in parallel with 4a ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411)).
+- Merged as PR #89 (`2675415`), with the design-system `offline` icon mirror in PR #92 (`5d77861`).
 
 ---
 
-## Section 4 — Server-Side Stats RPCs (4a) & Group Budgets (4b) (Medium-Large)
+## Section 4 — Server-Side Stats RPCs (4a) & Group Budgets (4b) (Shipped)
 
-### Phase 4a — Stats in Postgres (First in Wave 1)
+### Phase 4a — Stats in Postgres (Shipped — PRs #83, #86, #87, #91)
 
-**Why:** `AccountStats` and `GroupStats` currently download full bill/item/share histories across all groups just to aggregate client-side. Moving stats aggregation to Postgres solves scaling and establishes the compact payload shape before Section 2 caches it in IndexedDB.
+**Why:** `AccountStats` and `GroupStats` previously downloaded full bill/item/share histories across all groups just to aggregate client-side. Moving stats aggregation to Postgres solved scaling and established the compact payload shape before Section 2 cached it in IndexedDB.
 
-- Add Postgres RPCs (`get_group_stats`, `get_account_stats`) computing per-category, per-month, and paid-vs-consumed totals server-side (incorporating `departure_snapshots` for departed groups).
+- Added Postgres RPCs (`get_group_stats`, `get_account_stats`) computing per-category, per-month, and paid-vs-consumed totals server-side (incorporating `departure_snapshots` for departed groups).
 - **Parity tests required:** Run identical fixtures through the SQL functions and existing JS (`settlement.js` / `categoryStats.js`) and assert identical numbers so the two versions of the money maths cannot drift apart.
+- **Merged:** PR #83 (`eea1191`, core RPCs & parity fixture), PR #86 (`fb3be5e`, Graphs pages & personal group budgets moved to the per-day payloads), PR #87 (`c8ecbf9`, snapshot cast guard, negative bar clamp, golden parity test), and PR #91 (`2f3d68d`, wider golden parity, independent balance check, sub-second `day_top` precision, `GroupStats` cancel guard).
 
-### Phase 4b — Shared Group Budgets & Category Hygiene
+### Phase 4b — Shared Group Budgets & Category Hygiene (Shipped — PR #90)
 
 - **Group-level budgets:** Separate from personal budgets (`spending_thresholds`), tracked against the **group's total spending** (not each member's share).
 - **Admin-only controls, enforced by RLS:** An admin-only switch in Group settings turns budgets on (**off** by default for every new group; only admins see the switch). Only admins can edit group budgets — enforced in Postgres RLS, not just in the UI.
 - **Member visibility:** When budgets are turned on, every member of the group sees the budgets and their progress.
-- **Category hygiene:** Normalize cross-group category merging case-insensitively (`Groceries` = `groceries`) in `AccountStats`.
+- **Category hygiene:** Normalize cross-group category merging case-insensitively (`Groceries` = `groceries`, trimmed) across `AccountStats`, `budgets.js`, and `BudgetsSection.jsx`.
 
-**Decided:**
-- 4a comes first with SQL-vs-JS fixture parity tests; Section 2 runs after 4a ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411)).
-- Group budgets track group total, admin-only toggle (off by default) & edit enforced by RLS, visible with progress to all members when enabled, separate from `spending_thresholds` ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848694243)).
+**Decided & shipped:**
+- 4a came first with SQL-vs-JS fixture parity tests; Section 2 ran after 4a ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411)).
+- Group budgets track group total, admin-only toggle (off by default) & edit enforced by RLS, visible with progress to all members when enabled, separate from `spending_thresholds` ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848694243)). Merged as PR #90 (`f37d0fd`).
 
 ---
 
-## Section 6 — Per-Group Currency & User Time Zones for Subscriptions (Large)
+## Section 6 — Per-Group Currency & User Time Zones for Subscriptions (Shipped — PR #94)
 
 *(Numbered Section 6 to match `#77` comments; Section 5 was cut per `#77`.)*
 
 ### Per-Group Currency
-- Add a currency per group (`groups.currency_code`, e.g. a trip group in `JPY` alongside a home group in `EUR`) with no currency conversion.
-- Wherever figures from groups in different currencies meet (`AccountStats`, personal totals), display **separate totals per currency** — never add mixed currencies together.
-- Per-bill currencies and exchange rates stay out of scope (`domain-research` first if ever picked up).
+- Added a currency per group (`groups.currency_code`, e.g. a trip group in `JPY` alongside a home group in `EUR`, defaulting to `'EUR'` or the creator's Settings → Currency default) with no currency conversion.
+- Only group admins can change a group's currency (`set_group_currency(target_group_id, currency_code)`).
+- Wherever figures from groups in different currencies meet (`AccountStats`, `AccountGraphs`, recaps), Spesa displays **separate totals per currency** — never adding mixed currencies together. Personal budgets filter by the active currency tab.
+- Per-bill currencies and exchange rates remain out of scope (`domain-research` first if ever picked up).
 
 ### Subscriptions Time Zones (User Account / Device, Not Per Group)
 - Time zone belongs to the **user** (their account and device), not to the group.
-- **Proposal to confirm when writing the brief:**
-  - Add `profiles.time_zone` (IANA name), auto-populated from the device (`Intl.DateTimeFormat().resolvedOptions().timeZone`) and editable in Settings.
-  - Server-side subscription generation (`pg_cron` → `generate_due_recurring_bills()`) uses the subscription creator's stored time zone, falling back to `Europe/Rome` if unset.
-  - Dates and times display in each viewer's own time zone.
-  - Generation stays idempotent so a time zone change cannot create the same recurring bill twice.
-- **Deferred:** Multi-payer recurring bills and push notifications stay deferred (push notifications remain on the public README Roadmap as a later item).
+- Added `profiles.time_zone` (validated against `pg_timezone_names`), auto-populated once from the device on sign-in if null (`set_profile_time_zone(tz, only_if_null)`) and editable in Settings → Profile.
+- Server-side subscription generation (`pg_cron` → `private.generate_due_recurring_bills()`) uses the subscription creator's stored time zone, falling back to `Europe/Rome` if unset, and stays idempotent across time-zone changes.
+- Dates and times display in each viewer's own time zone.
+- `profiles.time_zone` is kept private from groupmates via column-level `SELECT` grants + `public.get_my_time_zone()` (note: #77 earlier recorded that past groupmates could keep reading it; the stricter column grant shipped in PR #94).
+- **Still deferred:** Multi-payer recurring bills remain deferred until someone asks for them. Push notifications have moved into the next wave (brief in drafting).
 
-**Decided:**
+**Decided & shipped:**
 - Per-group currency with separate totals per currency wherever groups meet; no mixed-currency sums or FX ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848693308)).
-- Time zone follows user account/device (not group); multi-payer recurring bills deferred; `profiles.time_zone` mechanics to confirm in brief ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848943507)).
-- Push notifications stay deferred ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848943965)).
+- Time zone follows user account/device (not group); multi-payer recurring bills deferred ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848943507)).
+- Section 6 Q1–Q4 confirmed and merged as PR #94 (`5119614`).
 
 ---
 
@@ -89,18 +94,18 @@ Product and architectural decisions live in pinned GitHub issue **[#77 — Decis
 
 Follow-up batches from reviewing `supabase/schema.sql`, migrations, app queries, and live Supabase advisors against `supabase` and `supabase-postgres-best-practices` (negative `items` prices and `bill_payers` amounts stay unconstrained so receipt discounts/refunds and multi-payer edge cases remain supported; HaveIBeenPwned leaked-password protection is skipped as a Pro-plan feature).
 
-### Batch 1 — Quick Hardening Wins (In Progress: `chore/db-hardening-batch-1`)
-- Scope every RLS policy explicitly with `TO authenticated` and revoke table DML privileges from `anon`.
-- Add `groups_one_personal_per_user_idx` (unique partial index) + race-safe handling in `get_or_create_personal_group()`, replace `group_members_claim_token_idx` with a `UNIQUE` partial index, add `FOR UPDATE` in `claim_guest_profile()`, and add explicit `auth.uid() is null` guards in user-acting `SECURITY DEFINER` RPCs.
-- Add core `CHECK` constraints (`payments.amount > 0`, `payments.from_member <> to_member`, `item_shares.shares > 0`, `recurring_bills.amount > 0`, `recurring_bills.day_of_month between 1 and 31`, non-blank names where required).
-- Fix FK `ON DELETE` rules (`created_by` FKs and `groups.admin_id` → `ON DELETE SET NULL`; `item_shares.member_id` → `ON DELETE NO ACTION` while keeping `item_shares.item_id` `ON DELETE CASCADE`, plus an index on `groups(admin_id)`).
+### Batch 1 — Quick Hardening Wins (Shipped — PR #82)
+- Scoped every RLS policy explicitly with `TO authenticated` and revoked table DML privileges from `anon`.
+- Added `groups_one_personal_per_user_idx` (unique partial index) + race-safe handling in `get_or_create_personal_group()`, replaced `group_members_claim_token_idx` with a `UNIQUE` partial index, added `FOR UPDATE` in `claim_guest_profile()`, and added explicit `auth.uid() is null` guards in user-acting `SECURITY DEFINER` RPCs.
+- Added core `CHECK` constraints (`payments.amount > 0`, `payments.from_member <> to_member`, `item_shares.shares > 0`, `recurring_bills.amount > 0`, `recurring_bills.day_of_month between 1 and 31`, non-blank names where required).
+- Fixed FK `ON DELETE` rules (`created_by` FKs and `groups.admin_id` → `ON DELETE SET NULL`; `item_shares.member_id` → `ON DELETE NO ACTION` while keeping `item_shares.item_id` `ON DELETE CASCADE`, plus an index on `groups(admin_id)`). Merged as PR #82 (`e565b6f`).
 
-### Batch 2 — Structural Integrity & Atomic RPCs (Next Hardening Pass)
-- Enforce same-group FK integrity (`UNIQUE (group_id, id)` + composite FKs on `bills`, `payments`, `recurring_bills`) and block `group_id` mutation.
-- Move guest `claim_token` generation into a server RPC (dropping `claim_token` from direct `UPDATE` grants) and widen new `groups.invite_code` entropy.
-- Wrap multi-step writes (`set_bill_payers` in `BillView.jsx`, `delete_recurring_bill`) in atomic Postgres RPCs.
-- Move internal `SECURITY DEFINER` helpers (`is_group_member`, `generate_due_recurring_bills`, `recurring_next_due`, `guard_member_active_change`, `handle_new_user`) into a non-exposed `private` schema.
-- Add deterministic `.order('id')` to `fetchAllRows()` call sites and pin `@supabase/supabase-js`.
+### Batch 2 — Structural Integrity & Atomic RPCs (Shipped — PR #93)
+- Enforced same-group FK integrity (`UNIQUE (group_id, id)` + composite FKs on `bills`, `payments`, `recurring_bills`, and `group_budgets.category_id` per #77 approval) and blocked `group_id` mutation across group-scoped tables.
+- Moved guest `claim_token` generation into `get_or_create_guest_claim_token()` (dropping `claim_token` from direct `UPDATE` grants) and widened new `groups.invite_code` entropy to 16 hex chars.
+- Wrapped multi-step writes (`set_bill_payers()`, `delete_recurring_bill()`) in atomic Postgres RPCs.
+- Moved internal `SECURITY DEFINER` helpers (`is_group_member`, `generate_due_recurring_bills`, `recurring_next_due`, `guard_member_active_change`, `prevent_group_id_change`, `handle_new_user`) into a non-exposed `private` schema and rebound all RLS policies, triggers, RPCs, and `pg_cron`.
+- Added deterministic `.order('id')` tie-breakers to `fetchAllRows()` call sites and pinned `@supabase/supabase-js` to `2.110.8`. Merged as PR #93 (`aaa4824`).
 
 ### Later (At Scale)
 - Replace unfiltered Realtime subscriptions on `items` / `item_shares` with group-scoped Broadcast or denormalized `group_id`.
@@ -108,14 +113,31 @@ Follow-up batches from reviewing `supabase/schema.sql`, migrations, app queries,
 
 ---
 
+## Next Wave (Active — Briefs in Drafting)
+
+Two parallel tracks kicked off after v1.94 (briefs are being drafted separately; implementation waits on owner approval of each brief and its open questions on `#77`):
+
+### Track A — Offline Drafts & Sync
+- Builds on Section 2's read-only IndexedDB mode (PR #89).
+- Allows creating/editing bills while offline, storing queued drafts per `user.id` (wiped on sign-out), and syncing them back automatically when online with clear conflict handling and retry states.
+- **Status:** Brief being drafted in a parallel session.
+
+### Track B — Push Notifications
+- Adds Web Push notifications for group activity (complementing live realtime sync within an open app), moving forward from the earlier deferral in `#77` (`issuecomment-7848943965`).
+- Covers notification service / subscription management, user permission prompts, and per-account/per-event controls within free-tier constraints.
+- **Status:** Brief being drafted in a parallel session (`docs/brief/push-notifications.md`).
+
+---
+
 ## Wave Order & Work Division
 
-*(Agreed wave order — [#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411); do not brief or start any wave until the owner gives the go-ahead.)*
+*(Agreed wave order — [#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411); coordinate hot files and brief approvals via `#74` and `#77`.)*
 
-| Wave | Track A | Track B | Hot-file / ordering notes |
+| Wave | Track A | Track B | Status / ordering notes |
 |---|---|---|---|
-| **Now (in flight)** | `chore/db-hardening-batch-1` — Database Hardening Batch 1 | — | PRs #76, #78, #79, #80, #81 merged to `master`; land Batch 1 (and cross-review) before Wave 1 touches `supabase/schema.sql` |
-| **Wave 1** | **Section 4a** — Stats in Postgres (with SQL vs JS parity tests) | **Section 1** — Quick UX polish & navigation hygiene | Zero file overlap (`supabase/` + stats RPCs vs header/Settings/InstallPrompt) |
-| **Wave 2** | **Section 2** — Read-only offline mode (IndexedDB, after 4a lands) | — *(Section 3 cut — see `#77`)* | Section 2 strictly after 4a |
-| **Wave 3** | **Section 4b** — Shared group budgets (RLS + admin toggle) | **Section 6** — Per-group currency + user account/device time zones | Coordinate `supabase/schema.sql` migrations sequentially via `#74` |
-| **Hardening follow-up** | **Database Hardening Batch 2** — composite FKs, atomic RPCs, `private` schema helpers | — | Can slot between waves via `#74` (`supabase/schema.sql`) |
+| **Batch 1 (shipped)** | **DB Hardening Batch 1** (`PR #82`) | — | Merged (`e565b6f`); PRs #76–#81 merged earlier |
+| **Wave 1 (shipped)** | **Section 4a** — Stats in Postgres (`PRs #83, #86, #87, #91`) | **Section 1** — Quick UX polish (`PR #84`) + input/filter fixes (`PR #85`) | Merged; SQL-vs-JS parity pinned |
+| **Wave 2 (shipped)** | **Section 2** — Read-only offline mode (`PR #89`, icon mirror `PR #92`) | — *(Section 3 cut — see `#77` / `PR #88`)* | Merged after Section 4a |
+| **Wave 3 (shipped)** | **Section 4b** — Shared group budgets & category hygiene (`PR #90`) | **Section 6** — Per-group currency & user time zones (`PR #94`) | Merged |
+| **Batch 2 (shipped)** | **DB Hardening Batch 2** (`PR #93`) | — | Merged (`aaa4824`) before PR #94 |
+| **Next Wave (drafting)** | **Offline drafts & sync** *(brief in drafting)* | **Push notifications** *(brief in drafting)* | Parallel brief drafting in progress; wait for owner approval of briefs/open questions on `#77` before implementing |
