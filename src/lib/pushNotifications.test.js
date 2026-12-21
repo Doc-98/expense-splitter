@@ -4,6 +4,7 @@ import {
   detectDeviceLabel,
   getCurrentDeviceEndpoint,
   getPushEnvironment,
+  getVapidPublicKey,
   urlBase64ToUint8Array,
   subscribeCurrentDevice,
   unsubscribeCurrentDevice,
@@ -16,10 +17,22 @@ import {
 } from './pushNotifications'
 
 describe('pushNotifications', () => {
-  it('converts base64url VAPID public keys to Uint8Array', () => {
-    const bytes = urlBase64ToUint8Array('AQIDBA')
-    expect(Array.from(bytes)).toEqual([1, 2, 3, 4])
+  it('converts base64url VAPID public keys to Uint8Array and reads VAPID env', () => {
+    expect(Array.from(urlBase64ToUint8Array('AQIDBA'))).toEqual([1, 2, 3, 4])
+    expect(Array.from(urlBase64ToUint8Array('-_8'))).toEqual([251, 255])
     expect(() => urlBase64ToUint8Array('')).toThrow()
+    expect(getVapidPublicKey({ VITE_VAPID_PUBLIC_KEY: '  KEY123  ' })).toBe('KEY123')
+    expect(getVapidPublicKey({})).toBe('')
+    expect(DEFAULT_NOTIFICATION_PREFERENCES).toMatchObject({
+      bills_enabled: true,
+      payments_enabled: true,
+      subscriptions_enabled: true,
+      budget_alerts_enabled: true,
+      content_privacy: 'private',
+      quiet_hours_enabled: false,
+      quiet_hours_start: '22:00',
+      quiet_hours_end: '08:00',
+    })
   })
 
   it('detects friendly device labels from user agents', () => {
@@ -72,6 +85,24 @@ describe('pushNotifications', () => {
     })
     expect(iosStandalone.isIosNonStandalone).toBe(false)
     expect(iosStandalone.supported).toBe(true)
+
+    const bare = getPushEnvironment({ env: {}, windowObj: {}, navigatorObj: {}, notificationApi: null })
+    expect(bare).toMatchObject({ configured: false, supported: false, isIosNonStandalone: false })
+  })
+
+  it('reads current device endpoint or null without a subscription', async () => {
+    const withSub = {
+      getRegistration: vi.fn().mockResolvedValue({
+        pushManager: { getSubscription: vi.fn().mockResolvedValue({ endpoint: 'https://push.example/e1' }) },
+      }),
+    }
+    const withoutSub = {
+      getRegistration: vi.fn().mockResolvedValue({
+        pushManager: { getSubscription: vi.fn().mockResolvedValue(null) },
+      }),
+    }
+    await expect(getCurrentDeviceEndpoint(withSub)).resolves.toBe('https://push.example/e1')
+    await expect(getCurrentDeviceEndpoint(withoutSub)).resolves.toBeNull()
   })
 
   it('subscribes current device and calls upsert_push_subscription RPC', async () => {
@@ -122,15 +153,39 @@ describe('pushNotifications', () => {
     })
   })
 
-  it('rejects subscribing when offline or permission is denied', async () => {
-    await expect(
-      subscribeCurrentDevice({ supabase: {}, vapidPublicKey: 'AQID', isOnline: false })
-    ).rejects.toThrow(/offline/i)
+  it('rejects subscribing when offline, unconfigured, or permission is denied without touching PushManager', async () => {
+    const requestPermission = vi.fn().mockResolvedValue('granted')
+    const subscribe = vi.fn()
+    const swContainer = { getRegistration: vi.fn().mockResolvedValue({ pushManager: { subscribe } }) }
 
     await expect(
       subscribeCurrentDevice({
         supabase: {},
         vapidPublicKey: 'AQID',
+        swContainer,
+        notificationApi: { permission: 'default', requestPermission },
+        isOnline: false,
+      })
+    ).rejects.toThrow(/offline/i)
+    expect(requestPermission).not.toHaveBeenCalled()
+
+    await expect(
+      subscribeCurrentDevice({
+        supabase: {},
+        vapidPublicKey: '',
+        swContainer,
+        notificationApi: { permission: 'default', requestPermission },
+        isOnline: true,
+      })
+    ).rejects.toThrow(/not configured/i)
+    expect(requestPermission).not.toHaveBeenCalled()
+    expect(subscribe).not.toHaveBeenCalled()
+
+    await expect(
+      subscribeCurrentDevice({
+        supabase: {},
+        vapidPublicKey: 'AQID',
+        swContainer,
         isOnline: true,
         notificationApi: {
           permission: 'default',
@@ -138,6 +193,7 @@ describe('pushNotifications', () => {
         },
       })
     ).rejects.toThrow(/blocked/i)
+    expect(subscribe).not.toHaveBeenCalled()
   })
 
   it('unsubscribes locally even when offline, and deletes server row when online', async () => {
@@ -165,6 +221,21 @@ describe('pushNotifications', () => {
     expect(supabase.from).toHaveBeenCalledWith('push_subscriptions')
     expect(eq).toHaveBeenCalledWith('endpoint', 'https://push.example/dev1')
     expect(unsubscribe).toHaveBeenCalledTimes(2)
+
+    const failingDb = {
+      from: vi.fn(() => {
+        throw new TypeError('Failed to fetch')
+      }),
+    }
+    await expect(unsubscribeCurrentDevice({ supabase: failingDb, swContainer, isOnline: true })).resolves.toBe(true)
+    expect(unsubscribe).toHaveBeenCalledTimes(3)
+
+    const noSubContainer = {
+      getRegistration: vi.fn().mockResolvedValue({
+        pushManager: { getSubscription: vi.fn().mockResolvedValue(null) },
+      }),
+    }
+    await expect(unsubscribeCurrentDevice({ supabase, swContainer: noSubContainer, isOnline: true })).resolves.toBe(false)
   })
 
   it('loads default preferences when no row exists and saves upserted preferences', async () => {
@@ -348,6 +419,22 @@ describe('pushNotifications', () => {
       sent: 0,
       claimed: 1,
       outboxId: 'outbox-0',
+    })
+
+    const rpcErrSupabase = {
+      rpc: vi.fn().mockResolvedValue({ data: null, error: { message: 'rate limited' } }),
+    }
+    await expect(sendTestPush(rpcErrSupabase)).rejects.toEqual({ message: 'rate limited' })
+
+    const prefErrSupabase = {
+      from: () => ({
+        upsert: () => ({
+          select: () => ({ single: () => Promise.resolve({ data: null, error: { message: 'db error' } }) }),
+        }),
+      }),
+    }
+    await expect(saveNotificationPreferences(prefErrSupabase, 'u1', { bills_enabled: false })).rejects.toEqual({
+      message: 'db error',
     })
   })
 })

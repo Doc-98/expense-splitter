@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import SettingsNotificationsSection from './SettingsNotificationsSection'
+import { BellIcon } from './icons'
 
 const mockUseAuth = vi.fn()
 const mockUseOnlineStatus = vi.fn()
@@ -94,6 +95,18 @@ describe('SettingsNotificationsSection', () => {
     })
     renderSection()
     expect(await screen.findByText(/Add to Home Screen/i)).toBeInTheDocument()
+  })
+
+  it('shows unsupported notice when Web Push is not supported', async () => {
+    mockGetPushEnvironment.mockReturnValue({
+      configured: true,
+      supported: false,
+      isIosNonStandalone: false,
+      permission: 'unsupported',
+    })
+    renderSection()
+    expect(await screen.findByText(/doesn’t support Web Push/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enable notifications' })).not.toBeInTheDocument()
   })
 
   it('shows blocked notice when browser permission is denied', async () => {
@@ -215,11 +228,98 @@ describe('SettingsNotificationsSection', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/No active device received/i)
   })
 
+  it('shows error when enabling fails', async () => {
+    const user = userEvent.setup()
+    mockSubscribeCurrentDevice.mockRejectedValue(new Error('Push service unreachable'))
+    renderSection()
+    await user.click(await screen.findByRole('button', { name: 'Enable notifications' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Push service unreachable/i)
+  })
+
+  it('marks only the current device "(this device)", removes another device, and turns off this device', async () => {
+    const user = userEvent.setup()
+    mockGetCurrentDeviceEndpoint.mockResolvedValue('https://push.example/here')
+    mockFetchNotificationSettings.mockResolvedValue({
+      preferences: { ...DEFAULT_PREFS },
+      subscriptions: [
+        { id: 'sub-1', endpoint: 'https://push.example/here', device_label: 'Work laptop' },
+        { id: 'sub-2', endpoint: 'https://push.example/other', device_label: 'Old tablet' },
+      ],
+    })
+    mockRemovePushSubscription.mockResolvedValue(undefined)
+    mockUnsubscribeCurrentDevice.mockResolvedValue(true)
+
+    renderSection()
+    await screen.findByText('Old tablet')
+    expect(document.body.textContent.match(/\(this device\)/g)).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Remove Old tablet' }))
+    await waitFor(() => expect(mockRemovePushSubscription).toHaveBeenCalledWith(expect.anything(), 'sub-2', expect.any(Object)))
+
+    await user.click(screen.getByRole('button', { name: 'Turn off on this device' }))
+    await waitFor(() => expect(mockUnsubscribeCurrentDevice).toHaveBeenCalledTimes(1))
+  })
+
+  it.each([
+    ['New bills', 'bills_enabled'],
+    ['Recorded payments', 'payments_enabled'],
+    ['Scheduled subscriptions', 'subscriptions_enabled'],
+    ['Budget alerts', 'budget_alerts_enabled'],
+  ])('toggles "%s" and saves %s', async (label, key) => {
+    const user = userEvent.setup()
+    renderSection()
+    const el = await screen.findByRole('checkbox', { name: label })
+    await waitFor(() => expect(el).toBeChecked())
+    await user.click(el)
+    await waitFor(() => {
+      expect(mockSaveNotificationPreferences).toHaveBeenCalledWith(
+        expect.anything(),
+        'u1',
+        expect.objectContaining({ [key]: false })
+      )
+    })
+  })
+
+  it('hides quiet-hours pickers until enabled, normalizes HH:MM:SS values, and links to Profile time zone', async () => {
+    mockFetchNotificationSettings.mockResolvedValue({
+      preferences: { ...DEFAULT_PREFS, quiet_hours_enabled: false },
+      subscriptions: [],
+    })
+    const { unmount } = renderSection()
+    await screen.findByRole('checkbox', { name: 'Quiet hours' })
+    expect(document.querySelectorAll('input[type="time"]')).toHaveLength(0)
+    unmount()
+
+    mockFetchNotificationSettings.mockResolvedValue({
+      preferences: {
+        ...DEFAULT_PREFS,
+        quiet_hours_enabled: true,
+        quiet_hours_start: '22:00:00',
+        quiet_hours_end: '08:00:00',
+      },
+      subscriptions: [],
+    })
+    renderSection()
+    const startInput = await screen.findByLabelText('Quiet hours start')
+    expect(startInput).toHaveValue('22:00')
+    expect(screen.getByLabelText('Quiet hours end')).toHaveValue('08:00')
+    expect(screen.getByRole('link', { name: /Profile/i })).toHaveAttribute('href', '/settings?section=profile')
+  })
+
   it('shows offline message, disables controls, and avoids misleading Enable button when opened offline', async () => {
     mockUseOnlineStatus.mockReturnValue({ isOnline: false })
     renderSection()
     expect(await screen.findByText(/reconnect to make changes/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Enable notifications' })).not.toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'New bills' })).toBeDisabled()
+  })
+
+  it('BellIcon is a decorative 24x24 currentColor stroke icon', () => {
+    const { container } = render(<BellIcon />)
+    const svg = container.querySelector('svg')
+    expect(svg).toHaveAttribute('aria-hidden', 'true')
+    expect(svg).toHaveAttribute('viewBox', '0 0 24 24')
+    expect(container.innerHTML).toContain('currentColor')
+    expect(container.innerHTML).toContain('stroke-width="2"')
   })
 })

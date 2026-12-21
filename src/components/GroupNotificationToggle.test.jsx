@@ -46,6 +46,26 @@ describe('GroupNotificationToggle', () => {
       expect(mockSetGroupMuted).toHaveBeenCalledWith(expect.anything(), 'u1', 'g1', true)
     })
     expect(toggle).toBeChecked()
+    expect(screen.getByText(/Only affects your account — other members won.t see this\./)).toBeInTheDocument()
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/settings?section=notifications')
+    expect(document.querySelector('.switch')).not.toBeNull()
+  })
+
+  it('reflects a stored muted state and rolls back with an error when saving fails', async () => {
+    const user = userEvent.setup()
+    mockFetchGroupMuted.mockResolvedValue(true)
+    mockSetGroupMuted.mockRejectedValue(new Error('permission denied'))
+    render(
+      <MemoryRouter>
+        <GroupNotificationToggle groupId="g1" />
+      </MemoryRouter>
+    )
+
+    const toggle = await screen.findByRole('checkbox', { name: 'Mute notifications for this group' })
+    await waitFor(() => expect(toggle).toBeChecked())
+    await user.click(toggle)
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(screen.getByRole('alert')).toHaveTextContent(/permission denied/i)
   })
 
   it('stays disabled while loading and after a failed load', async () => {

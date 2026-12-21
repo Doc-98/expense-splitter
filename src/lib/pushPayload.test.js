@@ -25,22 +25,50 @@ describe('send-push payload, privacy, quiet hours, and recipients', () => {
       expect(isInQuietHours(new Date('2026-01-15T13:00:00Z'), 'Europe/Rome', '22:00', '08:00')).toBe(false)
     })
 
-    it('handles same-day quiet hours, equal start/end, and invalid time zone fallback', () => {
+    it('handles same-day quiet hours, HH:MM:SS, equal start/end, summer time, zones, and invalid zone fallback', () => {
       expect(isInQuietHours(new Date('2026-01-15T12:30:00Z'), 'Europe/Rome', '13:00', '15:00')).toBe(true)
       expect(isInQuietHours(new Date('2026-01-15T14:00:00Z'), 'Europe/Rome', '13:00', '15:00')).toBe(false)
+      expect(isInQuietHours(new Date('2026-07-10T20:30:00Z'), 'Europe/Rome', '22:00', '08:00')).toBe(true)
+      expect(isInQuietHours(new Date('2026-07-10T19:30:00Z'), 'Europe/Rome', '22:00', '08:00')).toBe(false)
+      expect(isInQuietHours(new Date('2026-12-21T21:30:00Z'), 'Europe/Rome', '22:00:00', '08:00:00')).toBe(true)
       expect(isInQuietHours(new Date('2026-01-15T21:30:00Z'), 'Europe/Rome', '22:00', '22:00')).toBe(false)
-      expect(isInQuietHours(new Date('2026-01-15T21:30:00Z'), 'Not/AZone', '22:00', '08:00')).toBe(true)
+      for (const tz of [null, undefined, '', 'Not/AZone']) {
+        expect(isInQuietHours(new Date('2026-01-15T21:30:00Z'), tz, '22:00', '08:00')).toBe(true)
+      }
+      const instant = new Date('2026-12-21T14:00:00Z') // 09:00 NY, 23:00 Tokyo
+      expect(isInQuietHours(instant, 'America/New_York', '22:00', '08:00')).toBe(false)
+      expect(isInQuietHours(instant, 'Asia/Tokyo', '22:00', '08:00')).toBe(true)
     })
 
-    it('computes exact nextQuietHoursEnd across midnight and DST transitions', () => {
+    it('computes exact nextQuietHoursEnd across midnight, same-day, zones, and spring/autumn DST transitions', () => {
       // 2026-01-15 22:30 Rome -> 2026-01-16 08:00 Rome (07:00Z)
       const winterEnd = nextQuietHoursEnd(new Date('2026-01-15T21:30:00Z'), 'Europe/Rome', '22:00', '08:00')
       expect(winterEnd.toISOString()).toBe('2026-01-16T07:00:00.000Z')
+      expect(isInQuietHours(winterEnd, 'Europe/Rome', '22:00', '08:00')).toBe(false)
 
-      // Europe/Rome DST spring forward on 2026-03-29 (02:00 -> 03:00, UTC+1 -> UTC+2)
-      // 2026-03-28 23:00 Rome (22:00Z) -> 2026-03-29 08:00 Rome (06:00Z!)
-      const dstEnd = nextQuietHoursEnd(new Date('2026-03-28T22:00:00Z'), 'Europe/Rome', '22:00', '08:00')
-      expect(dstEnd.toISOString()).toBe('2026-03-29T06:00:00.000Z')
+      // Same morning after midnight + same-day window
+      expect(nextQuietHoursEnd(new Date('2026-12-22T05:00:37Z'), 'Europe/Rome', '22:00', '08:00').toISOString()).toBe(
+        '2026-12-22T07:00:00.000Z'
+      )
+      expect(nextQuietHoursEnd(new Date('2026-12-21T13:00:00Z'), 'Europe/Rome', '13:00', '15:00').toISOString()).toBe(
+        '2026-12-21T14:00:00.000Z'
+      )
+
+      // Europe/Rome DST spring forward (2026-03-29) and autumn fall back (2026-10-25)
+      expect(nextQuietHoursEnd(new Date('2026-03-28T22:00:00Z'), 'Europe/Rome', '22:00', '08:00').toISOString()).toBe(
+        '2026-03-29T06:00:00.000Z'
+      )
+      expect(nextQuietHoursEnd(new Date('2026-10-24T21:00:00Z'), 'Europe/Rome', '22:00', '08:00').toISOString()).toBe(
+        '2026-10-25T07:00:00.000Z'
+      )
+
+      // Non-Rome zone & invalid zone fallback
+      expect(nextQuietHoursEnd(new Date('2026-12-21T14:00:00Z'), 'Asia/Tokyo', '22:00', '08:00').toISOString()).toBe(
+        '2026-12-21T23:00:00.000Z'
+      )
+      expect(nextQuietHoursEnd(new Date('2026-12-21T22:30:00Z'), 'Not/AZone', '22:00', '08:00').toISOString()).toBe(
+        '2026-12-22T07:00:00.000Z'
+      )
     })
   })
 
@@ -52,6 +80,10 @@ describe('send-push payload, privacy, quiet hours, and recipients', () => {
       expect(formatCurrencyAmount(15, 'CHF')).toBe('CHF 15.00')
       expect(formatCurrencyAmount(-12.5, 'EUR')).toBe('-€12.50')
       expect(formatCurrencyAmount(-0.001, 'EUR')).toBe('€0.00')
+      expect(formatCurrencyAmount(0.1 + 0.2, 'EUR')).toBe('€0.30')
+      expect(formatCurrencyAmount(19.99 * 3, 'EUR')).toBe('€59.97')
+      expect(formatCurrencyAmount(0, 'EUR')).toBe('€0.00')
+      expect(formatCurrencyAmount(0.01, 'EUR')).toBe('€0.01')
     })
   })
 
@@ -97,6 +129,33 @@ describe('send-push payload, privacy, quiet hours, and recipients', () => {
       expect(budget.body).toBe('Personal monthly budget update')
       expect(budget.body).not.toContain('Groceries')
       expect(budget.body).not.toContain('180')
+
+      for (const badMode of [undefined, null, 'bogus']) {
+        const fallback = buildNotificationPayload(
+          { eventType: 'bill_created', groupId: 'g1', groupName: 'Trip', billId: 'b1', billTitle: 'Secret', totalAmount: 99 },
+          badMode
+        )
+        expect(fallback.body).toBe('New bill added')
+        expect(JSON.stringify(fallback)).not.toMatch(/Secret|99|€/)
+      }
+
+      expect(
+        buildNotificationPayload({ eventType: 'payment_recorded', groupId: 'g1', groupName: 'Trip', amount: 50 }, 'private')
+      ).toMatchObject({ title: 'Trip', body: 'New payment recorded', url: '/groups/g1/history' })
+      expect(
+        buildNotificationPayload(
+          { eventType: 'recurring_bill_created', groupId: 'g1', groupName: 'Trip', billId: 'b1', billTitle: 'Rent', totalAmount: 900 },
+          'private'
+        )
+      ).toMatchObject({ title: 'Trip', body: 'Scheduled bill added', url: '/groups/g1/bills/b1' })
+      expect(
+        buildNotificationPayload({ eventType: 'budget_alert', scope: 'group', groupId: 'g1', groupName: 'Trip', categoryName: 'Food' }, 'private')
+      ).toMatchObject({ title: 'Spesa', body: 'Trip · Monthly budget update', url: '/groups/g1/stats' })
+      expect(buildNotificationPayload({ eventType: 'test_push' }, 'private')).toMatchObject({
+        title: 'Spesa',
+        body: 'Push notifications are working on this device.',
+        url: '/settings?section=notifications',
+      })
     })
 
     it('formats full details in detailed mode for bills, payments, recurring, and budgets', () => {
@@ -115,6 +174,23 @@ describe('send-push payload, privacy, quiet hours, and recipients', () => {
         'detailed'
       )
       expect(bill.body).toBe('Marta added Ramen (¥3000.00) — your share ¥1500.00')
+
+      const billZeroShare = buildNotificationPayload(
+        {
+          eventType: 'bill_created',
+          groupId: 'g1',
+          groupName: 'Tokyo Trip',
+          billId: 'b2',
+          billTitle: 'Ramen',
+          actorName: 'Marta',
+          totalAmount: 3000,
+          recipientShare: 0,
+          currencyCode: 'JPY',
+        },
+        'detailed'
+      )
+      expect(billZeroShare.body).toBe('Marta added Ramen (¥3000.00)')
+      expect(billZeroShare.body).not.toContain('your share')
 
       const payment = buildNotificationPayload(
         {
@@ -164,6 +240,42 @@ describe('send-push payload, privacy, quiet hours, and recipients', () => {
       )
       expect(budget100.body).toBe('Groceries reached €210.00 of €200.00 (100%)')
       expect(budget100.url).toBe('/groups/g1/stats')
+
+      const budget80 = buildNotificationPayload(
+        {
+          eventType: 'budget_alert',
+          scope: 'group',
+          groupId: 'g1',
+          groupName: 'Household',
+          categoryKey: 'c1',
+          categoryName: 'Groceries',
+          spentAmount: 170,
+          limitAmount: 200,
+          thresholdPct: 80,
+          actualPct: 85,
+          currencyCode: 'EUR',
+        },
+        'detailed'
+      )
+      expect(budget80.body).toBe('Groceries is at 85% (€170.00 of €200.00)')
+
+      const personalBudget100 = buildNotificationPayload(
+        {
+          eventType: 'budget_alert',
+          scope: 'personal',
+          categoryKey: 'groceries',
+          categoryName: 'Groceries',
+          spentAmount: 205,
+          limitAmount: 200,
+          thresholdPct: 100,
+          actualPct: 102,
+          currencyCode: 'EUR',
+        },
+        'detailed'
+      )
+      expect(personalBudget100.title).toBe('Personal budget')
+      expect(personalBudget100.body).toBe('Groceries reached €205.00 of €200.00 (100%)')
+      expect(personalBudget100.url).toBe('/stats')
     })
   })
 
@@ -204,6 +316,36 @@ describe('send-push payload, privacy, quiet hours, and recipients', () => {
           preferencesByUser: { u1: { budget_alerts_enabled: true } },
         })
       ).toEqual(['u1'])
+
+      expect(
+        filterRecipients({
+          eventType: 'test_push',
+          actorUserId: 'u1',
+          candidateUserIds: ['u1', 'u2'],
+        })
+      ).toEqual(['u1', 'u2'])
+
+      expect(
+        filterRecipients({
+          eventType: 'payment_recorded',
+          actorUserId: 'u1',
+          candidateUserIds: ['u1', 'u2', 'u3'],
+          preferencesByUser: { u3: { payments_enabled: false } },
+        })
+      ).toEqual(['u2'])
+
+      expect(
+        filterRecipients({
+          eventType: 'budget_alert',
+          actorUserId: 'u1',
+          candidateUserIds: ['u1', 'u2', 'u3'],
+          isPersonalScope: false,
+          preferencesByUser: { u3: { budget_alerts_enabled: false } },
+        })
+      ).toEqual(['u2'])
+
+      expect(filterRecipients({ eventType: 'bill_created', actorUserId: 'u1', candidateUserIds: [] })).toEqual([])
+      expect(filterRecipients({ eventType: 'bill_created', actorUserId: 'u1', candidateUserIds: ['u1'] })).toEqual([])
     })
   })
 

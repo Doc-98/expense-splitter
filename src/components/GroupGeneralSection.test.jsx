@@ -73,6 +73,7 @@ describe('GroupGeneralSection currency', () => {
     expect(await screen.findByText(/¥ JPY/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Group currency')).not.toBeInTheDocument()
     expect(screen.getByText(/Only the group admin can change the group currency/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Mute notifications for this group' })).toBeInTheDocument()
   })
 
@@ -85,6 +86,7 @@ describe('GroupGeneralSection currency', () => {
 
     render(<GroupGeneralSection isPersonal />)
     await screen.findByDisplayValue('Personal')
+    expect(screen.queryByRole('heading', { name: 'Notifications' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: 'Mute notifications for this group' })).not.toBeInTheDocument()
   })
 })

@@ -225,8 +225,15 @@ describe('signOutAndClearCaches', () => {
     }
   })
 
-  it('unsubscribes this device push endpoint before signing out and never blocks sign-out on push errors', async () => {
-    const unsubscribe = vi.fn().mockResolvedValue(true)
+  it('unsubscribes this device push endpoint BEFORE wiping caches and signing out, and never blocks sign-out on push errors', async () => {
+    let personalDuringUnsub = 'unset'
+    let signOutCallsDuringUnsub = -1
+    const unsubscribe = vi.fn().mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 15))
+      personalDuringUnsub = getCachedPersonalGroupId()
+      signOutCallsDuringUnsub = mockSignOut.mock.calls.length
+      return true
+    })
     const originalSw = Object.getOwnPropertyDescriptor(window.navigator, 'serviceWorker')
     Object.defineProperty(window.navigator, 'serviceWorker', {
       configurable: true,
@@ -242,8 +249,30 @@ describe('signOutAndClearCaches', () => {
       },
     })
     try {
+      setCachedPersonalGroupId('personal-before-signout')
       await signOutAndClearCaches()
       expect(unsubscribe).toHaveBeenCalledTimes(1)
+      expect(personalDuringUnsub).toBe('personal-before-signout')
+      expect(signOutCallsDuringUnsub).toBe(0)
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+      expect(getCachedPersonalGroupId()).toBeNull()
+
+      // Rejecting or synchronously throwing during push cleanup still completes sign-out
+      mockSignOut.mockClear()
+      unsubscribe.mockRejectedValueOnce(new Error('push boom'))
+      await expect(signOutAndClearCaches()).resolves.not.toThrow()
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+
+      mockSignOut.mockClear()
+      Object.defineProperty(window.navigator, 'serviceWorker', {
+        configurable: true,
+        value: {
+          getRegistration: () => {
+            throw new Error('sync boom')
+          },
+        },
+      })
+      await expect(signOutAndClearCaches()).resolves.not.toThrow()
       expect(mockSignOut).toHaveBeenCalledTimes(1)
     } finally {
       if (originalSw) Object.defineProperty(window.navigator, 'serviceWorker', originalSw)

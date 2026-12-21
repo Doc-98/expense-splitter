@@ -22,9 +22,14 @@ describe('swPush', () => {
       expect(sanitizeNotificationUrl('/\t/evil.example')).toBe('/')
       expect(sanitizeNotificationUrl('/\n/evil.example')).toBe('/')
       expect(sanitizeNotificationUrl('javascript:alert(1)')).toBe('/')
+      expect(sanitizeNotificationUrl('data:text/html,x')).toBe('/')
+      expect(sanitizeNotificationUrl('groups/x')).toBe('/')
       expect(sanitizeNotificationUrl('')).toBe('/')
       expect(sanitizeNotificationUrl(null)).toBe('/')
       expect(sanitizeNotificationUrl(undefined)).toBe('/')
+      for (const tricky of ['/\\evil.example', '/\t/evil.example']) {
+        expect(new URL(sanitizeNotificationUrl(tricky), 'https://spesa.test').origin).toBe('https://spesa.test')
+      }
     })
   })
 
@@ -63,6 +68,12 @@ describe('swPush', () => {
         body: 'New activity in Spesa',
         url: '/',
       })
+      for (const edge of [undefined, '', 'null', { json: () => null, text: () => 'null' }]) {
+        const out = parsePushPayload(edge)
+        expect(out.title.length).toBeGreaterThan(0)
+        expect(out.body.length).toBeGreaterThan(0)
+        expect(out.url).toBe('/')
+      }
     })
   })
 
@@ -84,6 +95,20 @@ describe('swPush', () => {
         tag: 'bill-1',
         data: { url: '/groups/g1' },
       })
+    })
+
+    it('sanitizes external URLs and still shows a notification for empty push data', async () => {
+      const showNotification = vi.fn().mockResolvedValue(undefined)
+      const swSelf = { registration: { showNotification } }
+
+      await handlePushEvent(swSelf, {
+        data: { json: () => ({ title: 'Trip', body: 'b', url: 'https://evil.example' }) },
+        waitUntil: vi.fn(),
+      })
+      expect(showNotification.mock.calls[0][1].data).toEqual({ url: '/' })
+
+      await handlePushEvent(swSelf, { data: null, waitUntil: vi.fn() })
+      expect(showNotification).toHaveBeenCalledTimes(2)
     })
   })
 
@@ -131,15 +156,43 @@ describe('swPush', () => {
       })
 
       expect(openWindow).toHaveBeenCalledWith('/')
+
+      await handleNotificationClick(swSelf, {
+        notification: { close: vi.fn() },
+        waitUntil: vi.fn(),
+      })
+      expect(openWindow).toHaveBeenLastCalledWith('/')
     })
   })
 
   describe('registerPushHandlers', () => {
-    it('registers push and notificationclick listeners', () => {
-      const addEventListener = vi.fn()
-      registerPushHandlers({ addEventListener })
-      expect(addEventListener).toHaveBeenCalledWith('push', expect.any(Function))
-      expect(addEventListener).toHaveBeenCalledWith('notificationclick', expect.any(Function))
+    it('registers push and notificationclick listeners that keep the worker alive via waitUntil', async () => {
+      const listeners = {}
+      const showNotification = vi.fn().mockResolvedValue(undefined)
+      const openWindow = vi.fn().mockResolvedValue({})
+      const swSelf = {
+        location: { origin: 'https://spesa.app' },
+        registration: { showNotification },
+        clients: { matchAll: vi.fn().mockResolvedValue([]), openWindow },
+        addEventListener: vi.fn((type, fn) => {
+          listeners[type] = fn
+        }),
+      }
+      registerPushHandlers(swSelf)
+      expect(listeners.push).toBeTypeOf('function')
+      expect(listeners.notificationclick).toBeTypeOf('function')
+
+      const pushEv = { data: { json: () => ({ title: 'Trip', body: 'b', url: '/' }) }, waitUntil: vi.fn() }
+      listeners.push(pushEv)
+      expect(pushEv.waitUntil).toHaveBeenCalledTimes(1)
+      await pushEv.waitUntil.mock.calls[0][0]
+      expect(showNotification).toHaveBeenCalledTimes(1)
+
+      const clickEv = { notification: { close: vi.fn(), data: { url: '/groups/g1' } }, waitUntil: vi.fn() }
+      listeners.notificationclick(clickEv)
+      expect(clickEv.waitUntil).toHaveBeenCalledTimes(1)
+      await clickEv.waitUntil.mock.calls[0][0]
+      expect(openWindow).toHaveBeenCalledWith('/groups/g1')
     })
   })
 })

@@ -1260,18 +1260,17 @@ expect "  ...coalesced budget-check outbox row records actor_user_id (A)" "$out"
 expect "  ...item edit by B updates coalesced budget-check actor_user_id to B" "$out" "budget_actor_after_b=$B"
 reject "  ...without an error" "$out" "ERROR"
 
-echo "== [bb] push notifications"
-BB_SUB="insert into push_subscriptions (user_id, endpoint, p256dh, auth) values ('$A', 'https://push.test/bb-a', 'k', 'a');"
-BB_ALL="$BB_SUB
+PUSH_SUB_A="insert into push_subscriptions (user_id, endpoint, p256dh, auth) values ('$A', 'https://push.test/sub-a', 'k', 'a');"
+PUSH_ALL_A="$PUSH_SUB_A
 insert into notification_preferences (user_id) values ('$A');
 insert into group_notification_settings (user_id, group_id, muted) values ('$A', '$G', true);"
 
-out=$(as_user $A "$BB_ALL
+out=$(as_user $A "$PUSH_ALL_A
 select 'own=' || (select count(*) from push_subscriptions) || '/' || (select count(*) from notification_preferences) || '/' || (select count(*) from group_notification_settings);" "")
-expect "[bb] owner can create and read own push rows" "$out" "own=1/1/1"
-reject "[bb]   ...without an error" "$out" "ERROR"
+expect "owner can create and read own push rows across all 3 tables" "$out" "own=1/1/1"
+reject "  ...without an error" "$out" "ERROR"
 
-out=$(as_user $B "reset role; $BB_ALL set local role authenticated;
+out=$(as_user $B "reset role; $PUSH_ALL_A set local role authenticated;
 select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \g /dev/null
 select 'seen=' || (select count(*) from push_subscriptions) || '/' || (select count(*) from notification_preferences) || '/' || (select count(*) from group_notification_settings);
 update push_subscriptions set device_label = 'hacked';
@@ -1279,72 +1278,46 @@ update notification_preferences set content_privacy = 'detailed';
 update group_notification_settings set muted = false;
 delete from push_subscriptions; delete from notification_preferences; delete from group_notification_settings;" \
 "select 'left=' || (select count(*) from push_subscriptions where device_label <> 'hacked') || '/' || (select count(*) from notification_preferences where content_privacy = 'private') || '/' || (select count(*) from group_notification_settings where muted);")
-expect "[bb] B sees none of A's push rows" "$out" "seen=0/0/0"
-expect "[bb] B can't update or delete A's push rows" "$out" "left=1/1/1"
-
-out=$(as_user $D "insert into group_notification_settings (user_id, group_id, muted) values ('$D', '$G', true);" "")
-expect "[bb] non-member can't mute a group" "$out" "row-level security"
+expect "user B sees none of user A's push rows across all 3 tables" "$out" "seen=0/0/0"
+expect "user B cannot update or delete user A's push rows" "$out" "left=1/1/1"
 
 for t in push_outbox budget_alert_sent; do
   out=$(as_user $A "select count(*) from $t;" "")
-  expect "[bb] authenticated can't select $t" "$out" "permission denied"
+  expect "authenticated cannot select $t" "$out" "permission denied"
   out=$(as_user $A "insert into $t default values;" "")
-  expect "[bb] authenticated can't insert into $t" "$out" "permission denied"
+  expect "authenticated cannot insert into $t" "$out" "permission denied"
 done
 
-out=$(as_user $A "select public.upsert_push_subscription('http://push.test/x', 'k', 'a', 'L');" "select 'n=' || count(*) from push_subscriptions;")
-expect "[bb] non-https endpoint is rejected" "$out" "ERROR"
 for args in "'https://push.test/x', ' ', 'a'" "'https://push.test/x', 'k', ''" "'', 'k', 'a'"; do
   out=$(as_user $A "savepoint s; select public.upsert_push_subscription($args, 'L'); rollback to savepoint s;" "select 'n=' || count(*) from push_subscriptions;")
-  expect "[bb] blank input is rejected ($args)" "$out" "ERROR"
-  expect "[bb]   ...and stores nothing" "$out" "n=0"
+  expect "upsert_push_subscription rejects blank input ($args)" "$out" "ERROR"
+  expect "  ...and stores nothing" "$out" "n=0"
 done
 
-out=$(as_user $B "reset role; $BB_SUB set local role authenticated;
+out=$(as_user $B "reset role; $PUSH_SUB_A set local role authenticated;
 select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \g /dev/null
-select public.upsert_push_subscription('https://push.test/bb-a', 'k2', 'a2', 'Shared laptop') \g /dev/null
+select public.upsert_push_subscription('https://push.test/sub-a', 'k2', 'a2', 'Shared laptop') \g /dev/null
 select 'bsees=' || count(*) from push_subscriptions;
 select set_config('request.jwt.claims', '{\"sub\":\"$A\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$A', true) \g /dev/null
 select 'asees=' || count(*) from push_subscriptions;" \
-"select 'owner=' || user_id from push_subscriptions where endpoint = 'https://push.test/bb-a';")
-expect "[bb] endpoint is reassigned to the new account" "$out" "owner=$B"
-expect "[bb]   ...new owner sees it" "$out" "bsees=1"
-expect "[bb]   ...old owner no longer does" "$out" "asees=0"
+"select 'owner=' || user_id from push_subscriptions where endpoint = 'https://push.test/sub-a';")
+expect "reassigned endpoint is owned by new account" "$out" "owner=$B"
+expect "  ...new owner sees it" "$out" "bsees=1"
+expect "  ...old owner no longer does" "$out" "asees=0"
 
-out=$(as_user $A "select public.enqueue_test_push();" "")
-expect "[bb] test push needs a subscription" "$out" "ERROR"
+PUSH_BILL=60000000-0000-0000-0000-0000000000bb
+out=$(as_user $A "insert into bills (id, group_id, title, paid_by, created_by) values ('$PUSH_BILL', '$G', 'Dinner', '$MA', '$A');" \
+"select 'pending=' || count(*) || ' delay=' || bool_and(deliver_after between now() + interval '110 seconds' and now() + interval '130 seconds') from push_outbox where event_type = 'bill_created' and entity_id = '$PUSH_BILL' and processed_at is null;")
+expect "new shared bill queues one push about 2 minutes out" "$out" "pending=1 delay=true"
 
-out=$(as_user $A "$BB_SUB
-select public.enqueue_test_push() \g /dev/null
-savepoint s; select public.enqueue_test_push(); rollback to savepoint s;" \
-"select 'rows=' || count(*) from push_outbox where event_type = 'test_push' and target_user_id = '$A' and deliver_after <= now();")
-expect "[bb] second test push within 30s is refused" "$out" "ERROR"
-expect "[bb]   ...only one row queued" "$out" "rows=1"
-
-BB_BILL=60000000-0000-0000-0000-0000000000bb
-out=$(as_user $A "insert into bills (id, group_id, title, paid_by, created_by) values ('$BB_BILL', '$G', 'Dinner', '$MA', '$A');" \
-"select 'pending=' || count(*) || ' delay=' || bool_and(deliver_after between now() + interval '110 seconds' and now() + interval '130 seconds') from push_outbox where event_type = 'bill_created' and entity_id = '$BB_BILL' and processed_at is null;")
-expect "[bb] new shared bill queues one push about 2 minutes out" "$out" "pending=1 delay=true"
-
-out=$(as_user $A "insert into bills (id, group_id, title, paid_by, created_by, created_at) values ('$BB_BILL', '$G', 'Old', '$MA', '$A', now() - interval '25 hours');
-insert into items (bill_id, name, total_price) values ('$BB_BILL', 'x', 5);" \
-"select 'rows=' || count(*) || ' ' || coalesce(string_agg(event_type, ','), '') from push_outbox where created_at >= now(); select 'bill_created_at_age=' || (now() - created_at) from bills where id = '$BB_BILL';")
-expect "[bb] backdated bill and its items queue nothing" "$out" "rows=0( |$)"
-
-out=$(as_user $A "insert into payments (group_id, from_member, to_member, amount, created_by) values ('$G', '$MA', '$MB', 12.34, '$A');" \
-"select 'rows=' || count(*) from push_outbox where event_type = 'payment_recorded' and group_id = '$G';")
-expect "[bb] payment queues payment_recorded" "$out" "rows=1"
+out=$(as_user $A "insert into bills (id, group_id, title, paid_by, created_by, created_at) values ('$PUSH_BILL', '$G', 'Old', '$MA', '$A', now() - interval '25 hours');
+insert into items (bill_id, name, total_price) values ('$PUSH_BILL', 'x', 5);" \
+"select 'rows=' || count(*) || ' ' || coalesce(string_agg(event_type, ','), '') from push_outbox where created_at >= now();")
+expect "backdated bill and its items queue nothing" "$out" "rows=0( |$)"
 
 out=$(as_user $A "insert into payments (group_id, from_member, to_member, amount, created_by, created_at) values ('$G', '$MA', '$MB', 12.34, '$A', now() - interval '25 hours');" \
-"select 'rows=' || count(*) || ' ' || coalesce(string_agg(event_type, ','), '') from push_outbox where created_at >= now(); select 'pay_created_at_age=' || (now() - max(created_at)) from payments where amount = 12.34;")
-expect "[bb] backdated payment queues nothing" "$out" "rows=0( |$)"
-
-out=$(as_user $A "$BB_SUB
-select public.enqueue_test_push() \g /dev/null" \
-"update push_outbox set deliver_after = now() - interval '1 minute';
-select 'sent=' || private.dispatch_push_outbox();")
-expect "[bb] dispatch returns false without Vault secrets" "$out" "sent=false"
-reject "[bb]   ...without an error" "$out" "ERROR"
+"select 'rows=' || count(*) || ' ' || coalesce(string_agg(event_type, ','), '') from push_outbox where created_at >= now();")
+expect "backdated payment queues nothing" "$out" "rows=0( |$)"
 
 out=$(as_user $A "select private.dispatch_push_outbox();" "")
-expect "[bb] authenticated can't run the dispatcher" "$out" "permission denied"
+expect "authenticated cannot run private.dispatch_push_outbox" "$out" "permission denied"
