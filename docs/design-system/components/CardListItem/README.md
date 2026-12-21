@@ -6,5 +6,6 @@ The row of every list in Spesa — groups, bills, payment history: a `surface-ti
 - Right (`.bill-row-right`): a two-line amount block — the total (600) over a 12px italic status in `balance-negative` (`negative`, "You borrowed"), `balance-positive` (`accent-dark`, "You lent"), with the amount in `.balance-amount` (600), or neutral `ink-soft` — then a `ink-soft` chevron.
 - Hover: `accent` border. Pressed or keyboard-focused (`.list-row-focused`): `accent` border and `accent-light` fill.
 - Current (`.is-current`, `aria-current="page"`): the bill open beside the list on a wide screen — `accent-light` fill and a 2px `accent` edge (the border plus a 1px outline), so it isn't marked by shade alone.
+- Offline draft (`.is-draft`, `.is-draft-failed`): a queued local bill or payment waiting to sync — dashed `border-strong` border (solid `warn` border when failed) paired with a `.draft-badge` pill carrying an icon + text (`Pending sync`, `Syncing`, or `Needs attention`), never colour or opacity alone.
 - Group bill rows under `.bill-month-divider` (display 15px/600 with a hairline above, except the first) and `.bill-day-divider` (mono 12px/600).
 - Consumer provides: title, note, amounts already formatted with currency.

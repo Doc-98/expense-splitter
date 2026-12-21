@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSectionParam } from '../lib/useSectionParam'
 import { useSafeBack } from '../lib/useSafeBack'
+import { useEscapeKey } from '../lib/useEscapeKey'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency, CURRENCIES } from '../context/CurrencyContext'
@@ -10,6 +11,7 @@ import { avatarIconCache, ACCOUNT_AVATAR_ICON_CACHE_KEY } from '../lib/avatarIco
 import AvatarGlyph from '../components/AvatarGlyph'
 import { signOutAndClearCaches } from '../lib/signOut'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { useOutboxStatus } from '../lib/offlineOutbox'
 import BudgetsSection from '../components/BudgetsSection'
 import ScanSettingsSection from '../components/ScanSettingsSection'
 import GuideSection from '../components/GuideSection'
@@ -326,13 +328,66 @@ const CONTENT = {
   about: AboutSection,
 }
 
+function SignOutWithDraftsSheet({
+  count,
+  canSyncFirst,
+  busy,
+  syncingFirst,
+  error,
+  onSyncAndSignOut,
+  onDeleteAndSignOut,
+  onCancel,
+}) {
+  useEscapeKey(onCancel, !busy)
+  const panelRef = useRef(null)
+  useEffect(() => panelRef.current?.focus(), [])
+
+  return (
+    <div className="sheet-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
+      <div
+        className="sheet-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="signout-drafts-title"
+        tabIndex={-1}
+        ref={panelRef}
+        style={{ outline: 'none' }}
+      >
+        <div className="sheet-grabber" aria-hidden="true" />
+        <h2 id="signout-drafts-title">Sign out with unsynced drafts?</h2>
+        <p>
+          You have {count} unsynced offline {count === 1 ? 'draft' : 'drafts'} on this device. Signing out will
+          permanently delete {count === 1 ? 'it' : 'them'} so nobody else can see your data.
+        </p>
+        {error && <p className="status-error">{error}</p>}
+        <div className="sheet-actions sheet-actions-wrap">
+          <button type="button" className="btn-secondary" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
+          {canSyncFirst && (
+            <button type="button" className="btn-primary" onClick={onSyncAndSignOut} disabled={busy}>
+              {syncingFirst ? 'Syncing…' : 'Sync & sign out'}
+            </button>
+          )}
+          <button type="button" className="btn-danger" onClick={onDeleteAndSignOut} disabled={busy}>
+            {busy && !syncingFirst ? 'Signing out…' : 'Sign out and delete drafts'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Settings() {
   const goBack = useSafeBack('/')
+  const { isOnline } = useOnlineStatus()
+  const outbox = useOutboxStatus()
   // ?section=budgets (etc.) — see useSectionParam.js; unknown → Profile.
   const [activeId, setActiveId] = useSectionParam(SECTION_IDS, 'profile')
   const [expanded, setExpanded] = useState(false)
   const [confirmingSignOut, setConfirmingSignOut] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [syncingBeforeSignOut, setSyncingBeforeSignOut] = useState(false)
   const [signOutError, setSignOutError] = useState(null)
 
   const activeSection = SECTIONS.find((s) => s.id === activeId)
@@ -354,6 +409,25 @@ export default function Settings() {
       // there was no way out of "Signing out…" short of reloading the page.
       setSigningOut(false)
       setSignOutError(err.message || 'Could not sign out — check your connection and try again.')
+    }
+  }
+
+  async function syncAndSignOut() {
+    if (signingOut || syncingBeforeSignOut) return
+    setSyncingBeforeSignOut(true)
+    setSignOutError(null)
+    try {
+      const res = await outbox.syncNow({ force: true })
+      if (res.pending > 0 || res.failed > 0) {
+        setSyncingBeforeSignOut(false)
+        setSignOutError("Some drafts couldn't sync yet — review them or delete them to sign out.")
+        return
+      }
+      setSyncingBeforeSignOut(false)
+      await doSignOut()
+    } catch (err) {
+      setSyncingBeforeSignOut(false)
+      setSignOutError(err?.message || "Couldn't sync drafts right now.")
     }
   }
 
@@ -392,7 +466,20 @@ export default function Settings() {
         </div>
       </div>
 
-      {confirmingSignOut && (
+      {confirmingSignOut && outbox.total > 0 && (
+        <SignOutWithDraftsSheet
+          count={outbox.total}
+          canSyncFirst={isOnline && outbox.failed === 0}
+          busy={signingOut || syncingBeforeSignOut}
+          syncingFirst={syncingBeforeSignOut}
+          error={signOutError}
+          onSyncAndSignOut={syncAndSignOut}
+          onDeleteAndSignOut={doSignOut}
+          onCancel={() => !signingOut && !syncingBeforeSignOut && setConfirmingSignOut(false)}
+        />
+      )}
+
+      {confirmingSignOut && outbox.total === 0 && (
         <ConfirmSheet
           title="Sign out of Spesa?"
           body={signOutError || "You'll need to sign back in to see your groups again."}

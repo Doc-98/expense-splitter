@@ -3,6 +3,7 @@ import { clearCachedPersonalGroupId } from './personalGroupCache'
 import { clearGroupCurrencyCache } from './groupCurrencyCache'
 import { clearAllLruCaches } from './lruCache'
 import { clearAllOfflineData } from './offlineDb'
+import { clearOutboxMemoryState } from './offlineOutbox'
 import { isNavigatorOnline, isNetworkAuthError } from './onlineStatus'
 
 // Shared by the Settings page's Sign Out confirm — pulled out of
@@ -22,6 +23,7 @@ export async function signOutAndClearCaches() {
   clearCachedPersonalGroupId()
   clearGroupCurrencyCache()
   clearAllLruCaches()
+  clearOutboxMemoryState()
   await clearAllOfflineData()
 
   if (!isNavigatorOnline()) {

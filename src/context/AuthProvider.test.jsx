@@ -7,6 +7,7 @@ import { useAuth } from './AuthContext'
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
 import { clearAllOfflineData, saveOfflineSession, writeOfflineSnapshot } from '../lib/offlineDb'
 import { OFFLINE_PROFILE_NS } from '../lib/offlineHydration'
+import { clearOutboxMemoryState, enqueueBillDraft, OFFLINE_WIPED_NOTICE_KEY } from '../lib/offlineOutbox'
 import { clearAllLruCaches } from '../lib/lruCache'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 
@@ -191,6 +192,8 @@ describe('AuthProvider offline session restoration', () => {
     try {
       await saveOfflineSession({ id: 'user-revoked', email: 'rev@example.com' })
       await writeOfflineSnapshot('user-revoked', 'spesa-cache-groups-list', GROUPS_LIST_CACHE_KEY, [{ id: 'g1', name: 'Secret' }], 2000)
+      await enqueueBillDraft({ userId: 'user-revoked', groupId: 'g1', title: 'Draft lost on revoke', amount: 11 })
+      sessionStorage.removeItem(OFFLINE_WIPED_NOTICE_KEY)
 
       mockGetSession
         .mockResolvedValueOnce({
@@ -221,9 +224,13 @@ describe('AuthProvider offline session restoration', () => {
 
       await waitFor(() => expect(screen.getByTestId('revoked-auth')).toHaveTextContent('signed-out'))
       expect(groupsListCache.get(GROUPS_LIST_CACHE_KEY)).toBeUndefined()
-      expect(globalThis.indexedDB._rawRecords()).toEqual([])
+      expect(globalThis.indexedDB._rawRecords('spesa-offline', 'snapshots')).toEqual([])
+      expect(globalThis.indexedDB._rawRecords('spesa-offline', 'outbox')).toEqual([])
+      expect(sessionStorage.getItem(OFFLINE_WIPED_NOTICE_KEY)).toBe('1')
     } finally {
       await clearAllOfflineData()
+      clearOutboxMemoryState()
+      sessionStorage.removeItem(OFFLINE_WIPED_NOTICE_KEY)
       clearAllLruCaches()
       globalThis.indexedDB = originalIdb
       if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)

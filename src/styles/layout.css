@@ -49,8 +49,12 @@
   padding: var(--space-sm) var(--space-md) 0;
   flex-shrink: 0;
 }
-.offline-banner-wrap > .status-offline {
+.offline-banner-wrap > .status-offline,
+.offline-banner-wrap > .status-error {
   margin-top: 0;
+}
+.offline-banner-wrap > .status-offline + .status-error {
+  margin-top: var(--space-xs);
 }
 
 /* ---------- Boot splash ---------- */

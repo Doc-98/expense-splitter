@@ -3,8 +3,9 @@ import { supabase } from '../supabaseClient'
 import { AuthContext } from './AuthContext'
 import { clearAllLruCaches } from '../lib/lruCache'
 import { clearCachedPersonalGroupId } from '../lib/personalGroupCache'
-import { clearAllOfflineData, readOfflineSession, saveOfflineSession } from '../lib/offlineDb'
+import { clearAllOfflineData, countOutboxEntries, readOfflineSession, saveOfflineSession } from '../lib/offlineDb'
 import { hydrateOfflineCachesForUser, persistOfflineDisplayName } from '../lib/offlineHydration'
+import { clearOutboxMemoryState, markOfflineDraftsWipedNotice } from '../lib/offlineOutbox'
 import { isNavigatorOnline, isNetworkAuthError } from '../lib/onlineStatus'
 import { syncUserTimeZone } from '../lib/timeZone'
 
@@ -44,6 +45,7 @@ export function AuthProvider({ children }) {
       if (activeUserIdRef.current && activeUserIdRef.current !== nextUserId) {
         clearCachedPersonalGroupId()
         clearAllLruCaches()
+        clearOutboxMemoryState()
         setDisplayNameState('')
       }
       activeUserIdRef.current = nextUserId
@@ -87,6 +89,7 @@ export function AuthProvider({ children }) {
         activeUserIdRef.current = null
         clearCachedPersonalGroupId()
         clearAllLruCaches()
+        clearOutboxMemoryState()
         clearAllOfflineData()
         setDisplayNameState('')
         setSession(null)
@@ -119,9 +122,15 @@ export function AuthProvider({ children }) {
         saveOfflineSession(data.session.user)
         setSession(data.session)
       } else if (!isNetworkAuthError(error)) {
+        const uid = session?.user?.id
+        if (uid) {
+          const counts = await countOutboxEntries(uid)
+          if (counts.total > 0) markOfflineDraftsWipedNotice()
+        }
         activeUserIdRef.current = null
         clearCachedPersonalGroupId()
         clearAllLruCaches()
+        clearOutboxMemoryState()
         await clearAllOfflineData()
         if (!cancelled) {
           setDisplayNameState('')
@@ -134,7 +143,7 @@ export function AuthProvider({ children }) {
       cancelled = true
       window.removeEventListener('online', revalidateOnOnline)
     }
-  }, [session?.isOfflineFallback])
+  }, [session?.isOfflineFallback, session?.user?.id])
 
   useEffect(() => {
     let cancelled = false

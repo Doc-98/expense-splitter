@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { emailRedirectUrl, peekPendingRedirect, pendingRedirectReason } from '../lib/pendingRedirect'
+import { OFFLINE_WIPED_NOTICE_MESSAGE, takeOfflineDraftsWipedNotice } from '../lib/offlineOutbox'
 
 // Shown above the form when someone got here by opening an invite or
 // guest-claim link while signed out — once they're in, App.jsx's Shell
@@ -28,6 +29,7 @@ export default function Login() {
   const [status, setStatus] = useState(null)
   const [loading, setLoading] = useState(false)
   const [reason] = useState(() => pendingRedirectReason(peekPendingRedirect()))
+  const [offlineWipedNotice] = useState(() => takeOfflineDraftsWipedNotice())
 
   async function handleMagicLink(e) {
     e.preventDefault()
@@ -128,6 +130,11 @@ export default function Login() {
       <div className="auth-card">
         <h1 className="brand">Spesa</h1>
         <p className="brand-sub">Split receipts with your people.</p>
+        {offlineWipedNotice && (
+          <p className="status-offline" role="status">
+            {OFFLINE_WIPED_NOTICE_MESSAGE}
+          </p>
+        )}
         {reason && <p className="auth-invite-note">{REASON_NOTES[reason]}</p>}
 
         <div className="tab-row">

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext } from '../context/AuthContext'
@@ -12,7 +12,11 @@ import { groupHistoryCache } from '../lib/groupHistoryCache'
 import { accountStatsPayloadCache, groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { deviceTimeZone } from '../lib/statsApi'
 import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
+import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
+import { clearAllOfflineData, readOutboxEntries, setActiveOfflineUser } from '../lib/offlineDb'
+import { clearOutboxMemoryState, enqueuePaymentDraft, markOfflineDraftsWipedNotice, OFFLINE_WIPED_NOTICE_MESSAGE } from '../lib/offlineOutbox'
 import Groups from './Groups'
+import Login from './Login'
 import GroupView from './GroupView'
 import BillView from './BillView'
 import History from './History'
@@ -44,6 +48,7 @@ vi.mock('../supabaseClient', () => ({
 vi.mock('../components/SettingsUpdatesSection', () => ({ default: () => <div /> }))
 
 const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+const originalIndexedDb = globalThis.indexedDB
 
 function setOnline(value) {
   Object.defineProperty(window.navigator, 'onLine', {
@@ -70,6 +75,9 @@ function renderAt(path, routePath, element) {
 }
 
 beforeEach(() => {
+  globalThis.indexedDB = createFakeIndexedDb()
+  setActiveOfflineUser(TEST_USER.id)
+  clearOutboxMemoryState()
   if (!document.getElementById('print-root')) {
     const el = document.createElement('div')
     el.id = 'print-root'
@@ -89,7 +97,12 @@ beforeEach(() => {
   mockRpc.mockRejectedValue(new Error('Failed to fetch'))
 })
 
-afterEach(() => {
+afterEach(async () => {
+  cleanup()
+  await clearAllOfflineData()
+  clearOutboxMemoryState()
+  setActiveOfflineUser(null)
+  globalThis.indexedDB = originalIndexedDb
   document.getElementById('print-root')?.remove()
   if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
   else delete window.navigator.onLine
@@ -124,7 +137,7 @@ describe('Read-only offline mode across pages', () => {
     expect(screen.getByText('Group route')).toBeInTheDocument()
   })
 
-  it('GroupView renders cached group, bills, and disables NewBillForm offline without calling Supabase', () => {
+  it('GroupView renders cached group, lets users queue offline bill drafts, and shows pending badge + balance note without calling Supabase', async () => {
     groupViewCache.set('g1', {
       group: { id: 'g1', name: 'Rome Trip', is_personal: false, admin_id: 'm1' },
       allMembers: [
@@ -145,14 +158,33 @@ describe('Read-only offline mode across pages', () => {
 
     expect(screen.getByText('Rome Trip')).toBeInTheDocument()
     expect(screen.getByText('Pizza')).toBeInTheDocument()
-    expect(screen.getByLabelText('New bill')).toBeDisabled()
+    const newBillInput = screen.getByLabelText('New bill')
+    expect(newBillInput).toBeEnabled()
+
+    fireEvent.change(newBillInput, { target: { value: 'Train tickets' } })
+    fireEvent.change(screen.getByLabelText(/Amount/i), { target: { value: '18.50' } })
+    fireEvent.click(screen.getByLabelText('Add bill'))
+
+    await waitFor(() => expect(screen.getByText('Train tickets')).toBeInTheDocument())
+    expect(screen.getByText('Pending sync')).toBeInTheDocument()
+    expect(screen.getByText(/Balances don’t include 1 unsynced offline draft yet/i)).toBeInTheDocument()
+    expect(await readOutboxEntries(TEST_USER.id)).toHaveLength(1)
+
+    // Tapping the pending bill draft opens DraftBillSheet for editing
+    fireEvent.click(screen.getByRole('button', { name: /Train tickets/i }))
+    expect(await screen.findByRole('dialog', { name: 'Edit offline draft' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Express train tickets' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(screen.getByText('Express train tickets')).toBeInTheDocument())
+
     expect(screen.queryByText(/failed to fetch/i)).toBeNull()
     expect(mockFrom).not.toHaveBeenCalled()
   })
 
-  it('GroupView shows a clear offline message when the group was never saved', () => {
+  it('GroupView shows a clear offline message and disables NewBillForm when the group was never saved', () => {
     renderAt('/groups/g-unvisited', '/groups/:groupId', <GroupView />)
     expect(screen.getByText(/isn't saved on this device yet/i)).toBeInTheDocument()
+    expect(screen.getByLabelText('New bill')).toBeDisabled()
     expect(mockFrom).not.toHaveBeenCalled()
   })
 
@@ -201,11 +233,31 @@ describe('Read-only offline mode across pages', () => {
     expect(mockFrom).not.toHaveBeenCalled()
   })
 
-  it('RecordPayment disables the form and shows offline read-only message', () => {
-    renderAt('/groups/g1/record-payment', '/groups/:groupId/record-payment', <RecordPayment />)
-
+  it('RecordPayment disables the form when uncached and queues an offline payment draft when cached', async () => {
+    const uncached = renderAt('/groups/g-uncached/record-payment', '/groups/:groupId/record-payment', <RecordPayment />)
     expect(screen.getByText(OFFLINE_READ_ONLY_MESSAGE)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+    uncached.unmount()
+
+    groupViewCache.set('g1', {
+      group: { id: 'g1', name: 'Rome Trip' },
+      allMembers: [
+        { id: 'm1', userId: 'user-1', name: 'Alice', active: true },
+        { id: 'm2', userId: 'user-2', name: 'Bob', active: true },
+      ],
+    })
+    renderAt('/groups/g1/record-payment', '/groups/:groupId/record-payment', <RecordPayment />)
+    expect(screen.getByText(/save as a draft and sync/i)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Who paid'), { target: { value: 'm1' } })
+    fireEvent.change(screen.getByLabelText('Who received it'), { target: { value: 'm2' } })
+    fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '15.00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save payment draft' }))
+
+    await waitFor(() => expect(screen.getByText('Group route')).toBeInTheDocument())
+    const entries = await readOutboxEntries(TEST_USER.id)
+    expect(entries).toHaveLength(1)
+    expect(entries[0].type).toBe('create_payment')
+    expect(entries[0].payload.amount).toBe(15)
     expect(mockFrom).not.toHaveBeenCalled()
   })
 
@@ -328,6 +380,65 @@ describe('Read-only offline mode across pages', () => {
     expect(screen.getByLabelText('Choose your avatar')).toBeDisabled()
     expect(screen.getByRole('button', { name: /Sign out/i })).toBeEnabled()
     expect(mockFrom).not.toHaveBeenCalled()
+  })
+
+  it('Settings warns before signing out when unsynced offline drafts exist', async () => {
+    await enqueuePaymentDraft({
+      userId: TEST_USER.id,
+      groupId: 'g1',
+      fromMember: 'm1',
+      toMember: 'm2',
+      amount: 12,
+    })
+
+    renderAt('/settings', '/settings', <Settings />)
+    fireEvent.click(screen.getByRole('button', { name: /Sign out/i }))
+    expect(await screen.findByRole('dialog', { name: /Sign out with unsynced drafts/i })).toBeInTheDocument()
+    expect(screen.getByText(/1 unsynced offline draft/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Sign out and delete drafts/i })).toBeInTheDocument()
+    // Offline: Sync & sign out is hidden
+    expect(screen.queryByRole('button', { name: /Sync & sign out/i })).toBeNull()
+  })
+
+  it('History displays pending offline payment drafts with Pending sync badge and Discard action', async () => {
+    groupViewCache.set('g1', {
+      group: { id: 'g1', name: 'Rome Trip' },
+      allMembers: [
+        { id: 'm1', userId: 'user-1', name: 'Alice', active: true },
+        { id: 'm2', userId: 'user-2', name: 'Bob', active: true },
+      ],
+    })
+    groupHistoryCache.set('g1', {
+      group: { id: 'g1', name: 'Rome Trip' },
+      allMembers: [
+        { id: 'm1', userId: 'user-1', name: 'Alice', active: true },
+        { id: 'm2', userId: 'user-2', name: 'Bob', active: true },
+      ],
+      payments: [],
+    })
+    await enqueuePaymentDraft({
+      userId: TEST_USER.id,
+      groupId: 'g1',
+      fromMember: 'm1',
+      toMember: 'm2',
+      amount: 20,
+    })
+
+    renderAt('/groups/g1/history', '/groups/:groupId/history', <History />)
+    expect(screen.getByText('Pending sync')).toBeInTheDocument()
+    expect(screen.getByText('Bob')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(screen.queryByText('Pending sync')).toBeNull())
+  })
+
+  it('Login shows the generic one-time wiped-drafts notice after a revoked session clears drafts', () => {
+    markOfflineDraftsWipedNotice()
+    const first = renderAt('/login', '/login', <Login />)
+    expect(screen.getByText(OFFLINE_WIPED_NOTICE_MESSAGE)).toBeInTheDocument()
+    first.unmount()
+
+    renderAt('/login', '/login', <Login />)
+    expect(screen.queryByText(OFFLINE_WIPED_NOTICE_MESSAGE)).toBeNull()
   })
 
   it('write-only pages (JoinGroup, ImportBills, ImportBankStatement) show offline notices without calling Supabase', () => {

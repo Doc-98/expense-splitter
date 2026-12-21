@@ -1,18 +1,18 @@
-// Per-user IndexedDB persistence for read-only offline mode (Roadmap §2).
+// Per-user IndexedDB persistence for offline mode (Roadmap §2 + Offline drafts & sync).
 //
-// Stores last-seen online snapshots keyed by user.id so closing and reopening
-// the PWA offline shows groups, recent bills, visited bill details, balances
-// and stats instead of empty screens and raw fetch errors. All data is deleted
-// on sign-out (see signOut.js) so financial data never stays readable on a
-// shared or borrowed device.
+// Database `'spesa-offline'` (v2) holds two object stores:
+// - `'snapshots'`: last-seen online read caches keyed by `${userId}:${namespace}:${key}`
+//   plus the minimal offline identity record (`__auth__:session:current`).
+// - `'outbox'`: queued offline drafts (new bills and payments) keyed by client UUID
+//   and indexed by `userId`.
 //
-// Everything here is strictly best-effort: if IndexedDB is unavailable, blocked
-// (e.g. private browsing), or throws, reads return empty/null and writes fail
-// silently so the live online app is never disrupted.
+// All data in both stores is deleted on sign-out (see signOut.js) so financial
+// data never stays readable on a shared or borrowed device.
 
 export const OFFLINE_DB_NAME = 'spesa-offline'
 export const OFFLINE_STORE_NAME = 'snapshots'
-const OFFLINE_DB_VERSION = 1
+export const OFFLINE_OUTBOX_STORE_NAME = 'outbox'
+export const OFFLINE_DB_VERSION = 2
 const AUTH_USER_KEY = '__auth__'
 const AUTH_RECORD_ID = `${AUTH_USER_KEY}:session:current`
 
@@ -85,6 +85,10 @@ function openOfflineDb() {
           const store = db.createObjectStore(OFFLINE_STORE_NAME, { keyPath: 'id' })
           store.createIndex('by_user', 'userId', { unique: false })
         }
+        if (!db.objectStoreNames.contains(OFFLINE_OUTBOX_STORE_NAME)) {
+          const outbox = db.createObjectStore(OFFLINE_OUTBOX_STORE_NAME, { keyPath: 'id' })
+          outbox.createIndex('by_user', 'userId', { unique: false })
+        }
       }
       request.onsuccess = () => {
         const db = request.result
@@ -127,6 +131,42 @@ function txDone(tx) {
 
 function makeRecordId(userId, namespace, key) {
   return `${userId}:${namespace}:${key}`
+}
+
+async function readStoreByUser(db, storeName, userId) {
+  if (!db.objectStoreNames.contains(storeName)) return []
+  const tx = db.transaction(storeName, 'readonly')
+  const store = tx.objectStore(storeName)
+  let records
+  if (store.indexNames && store.indexNames.contains('by_user')) {
+    const index = store.index('by_user')
+    const range = typeof IDBKeyRange !== 'undefined' ? IDBKeyRange.only(String(userId)) : String(userId)
+    records = await requestToPromise(index.getAll(range))
+  } else {
+    records = await requestToPromise(store.getAll())
+  }
+  if (!Array.isArray(records)) return []
+  return records.filter((r) => r && r.userId === String(userId))
+}
+
+async function deleteStoreByUser(db, storeName, userId) {
+  if (!db.objectStoreNames.contains(storeName)) return
+  const tx = db.transaction(storeName, 'readwrite')
+  const store = tx.objectStore(storeName)
+  let keysToDelete = []
+  if (store.indexNames && store.indexNames.contains('by_user')) {
+    const index = store.index('by_user')
+    const range = typeof IDBKeyRange !== 'undefined' ? IDBKeyRange.only(String(userId)) : String(userId)
+    keysToDelete = await requestToPromise(index.getAllKeys(range))
+  } else {
+    const all = await requestToPromise(store.getAll())
+    keysToDelete = (all || []).filter((r) => r && r.userId === String(userId)).map((r) => r.id)
+  }
+  if (!keysToDelete || keysToDelete.length === 0) return
+  for (const id of keysToDelete) {
+    store.delete(id)
+  }
+  await txDone(tx)
 }
 
 export async function writeOfflineSnapshot(userId, namespace, key, value, updatedAt = Date.now()) {
@@ -178,25 +218,13 @@ export async function readAllOfflineSnapshots(userId) {
   if (!db) return []
 
   try {
-    const tx = db.transaction(OFFLINE_STORE_NAME, 'readonly')
-    const store = tx.objectStore(OFFLINE_STORE_NAME)
-    let records
-    if (store.indexNames && store.indexNames.contains('by_user')) {
-      const index = store.index('by_user')
-      const range = typeof IDBKeyRange !== 'undefined' ? IDBKeyRange.only(String(userId)) : String(userId)
-      records = await requestToPromise(index.getAll(range))
-    } else {
-      records = await requestToPromise(store.getAll())
-    }
-    if (!Array.isArray(records)) return []
-    return records
-      .filter((r) => r && r.userId === String(userId))
-      .map((r) => ({
-        namespace: r.namespace,
-        key: r.key,
-        value: r.value,
-        updatedAt: r.updatedAt,
-      }))
+    const records = await readStoreByUser(db, OFFLINE_STORE_NAME, userId)
+    return records.map((r) => ({
+      namespace: r.namespace,
+      key: r.key,
+      value: r.value,
+      updatedAt: r.updatedAt,
+    }))
   } catch {
     return []
   }
@@ -213,6 +241,119 @@ export async function getOfflineLastUpdated(userId) {
   return latest
 }
 
+// ---------------------------------------------------------------------------
+// Outbox store: queued offline drafts (bills & payments), strictly per-user.
+// Unlike read snapshots, putOutboxEntry returns a boolean so callers can
+// surface a real error when storage is unavailable instead of losing a draft.
+// ---------------------------------------------------------------------------
+function compareOutboxFifo(a, b) {
+  const aTime = String(a?.createdAt || '')
+  const bTime = String(b?.createdAt || '')
+  if (aTime !== bTime) return aTime < bTime ? -1 : 1
+  const aId = String(a?.id || '')
+  const bId = String(b?.id || '')
+  return aId < bId ? -1 : aId > bId ? 1 : 0
+}
+
+export async function putOutboxEntry(entry) {
+  if (!entry?.id || !entry?.userId || !entry?.groupId || !entry?.type) return false
+  const db = await openOfflineDb()
+  if (!db || !db.objectStoreNames.contains(OFFLINE_OUTBOX_STORE_NAME)) return false
+
+  const normalized = {
+    ...entry,
+    id: String(entry.id),
+    userId: String(entry.userId),
+    groupId: String(entry.groupId),
+  }
+
+  try {
+    const tx = db.transaction(OFFLINE_OUTBOX_STORE_NAME, 'readwrite')
+    tx.objectStore(OFFLINE_OUTBOX_STORE_NAME).put(normalized)
+    await txDone(tx)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function readOutboxEntries(userId) {
+  if (!userId) return []
+  const db = await openOfflineDb()
+  if (!db) return []
+
+  try {
+    const records = await readStoreByUser(db, OFFLINE_OUTBOX_STORE_NAME, userId)
+    return records
+      .filter((r) => r && r.id && r.groupId && r.type)
+      .sort(compareOutboxFifo)
+  } catch {
+    return []
+  }
+}
+
+export async function readOutboxEntry(userId, id) {
+  if (!userId || !id) return null
+  const db = await openOfflineDb()
+  if (!db || !db.objectStoreNames.contains(OFFLINE_OUTBOX_STORE_NAME)) return null
+
+  try {
+    const tx = db.transaction(OFFLINE_OUTBOX_STORE_NAME, 'readonly')
+    const record = await requestToPromise(tx.objectStore(OFFLINE_OUTBOX_STORE_NAME).get(String(id)))
+    if (!record || record.userId !== String(userId)) return null
+    return record
+  } catch {
+    return null
+  }
+}
+
+export async function updateOutboxEntry(userId, id, patch) {
+  if (!userId || !id || !patch) return null
+  const existing = await readOutboxEntry(userId, id)
+  if (!existing) return null
+
+  const next = {
+    ...existing,
+    ...patch,
+    id: existing.id,
+    userId: existing.userId,
+    groupId: existing.groupId,
+    type: existing.type,
+    updatedAt: typeof patch.updatedAt === 'number' ? patch.updatedAt : Date.now(),
+  }
+  const ok = await putOutboxEntry(next)
+  return ok ? next : null
+}
+
+export async function deleteOutboxEntry(userId, id) {
+  if (!userId || !id) return
+  const existing = await readOutboxEntry(userId, id)
+  if (!existing) return
+  const db = await openOfflineDb()
+  if (!db || !db.objectStoreNames.contains(OFFLINE_OUTBOX_STORE_NAME)) return
+
+  try {
+    const tx = db.transaction(OFFLINE_OUTBOX_STORE_NAME, 'readwrite')
+    tx.objectStore(OFFLINE_OUTBOX_STORE_NAME).delete(String(id))
+    await txDone(tx)
+  } catch {
+    // Best-effort cleanup.
+  }
+}
+
+export async function countOutboxEntries(userId) {
+  const entries = await readOutboxEntries(userId)
+  let pending = 0
+  let syncing = 0
+  let failed = 0
+  for (const e of entries) {
+    if (e.status === 'failed') failed++
+    else if (e.status === 'syncing') syncing++
+    else pending++
+  }
+  return { total: entries.length, pending, syncing, failed }
+}
+
 export async function deleteOfflineDataForUser(userId) {
   if (!userId) return
   if (activeUserId === userId) setCachedOfflineLastUpdated(null)
@@ -220,21 +361,8 @@ export async function deleteOfflineDataForUser(userId) {
   if (!db) return
 
   try {
-    const tx = db.transaction(OFFLINE_STORE_NAME, 'readwrite')
-    const store = tx.objectStore(OFFLINE_STORE_NAME)
-    let keysToDelete = []
-    if (store.indexNames && store.indexNames.contains('by_user')) {
-      const index = store.index('by_user')
-      const range = typeof IDBKeyRange !== 'undefined' ? IDBKeyRange.only(String(userId)) : String(userId)
-      keysToDelete = await requestToPromise(index.getAllKeys(range))
-    } else {
-      const all = await requestToPromise(store.getAll())
-      keysToDelete = (all || []).filter((r) => r && r.userId === String(userId)).map((r) => r.id)
-    }
-    for (const id of keysToDelete || []) {
-      store.delete(id)
-    }
-    await txDone(tx)
+    await deleteStoreByUser(db, OFFLINE_STORE_NAME, userId)
+    await deleteStoreByUser(db, OFFLINE_OUTBOX_STORE_NAME, userId)
   } catch {
     // Best-effort cleanup.
   }
@@ -247,16 +375,23 @@ export async function clearAllOfflineData() {
   if (!db) return
 
   try {
-    const tx = db.transaction(OFFLINE_STORE_NAME, 'readwrite')
-    tx.objectStore(OFFLINE_STORE_NAME).clear()
-    await txDone(tx)
+    if (db.objectStoreNames.contains(OFFLINE_STORE_NAME)) {
+      const tx = db.transaction(OFFLINE_STORE_NAME, 'readwrite')
+      tx.objectStore(OFFLINE_STORE_NAME).clear()
+      await txDone(tx)
+    }
+    if (db.objectStoreNames.contains(OFFLINE_OUTBOX_STORE_NAME)) {
+      const tx = db.transaction(OFFLINE_OUTBOX_STORE_NAME, 'readwrite')
+      tx.objectStore(OFFLINE_OUTBOX_STORE_NAME).clear()
+      await txDone(tx)
+    }
   } catch {
     // Best-effort cleanup.
   }
 }
 
 // Minimal identity record so reopening the PWA offline after the 1-hour JWT
-// access token expires can still display this user's own saved read-only view.
+// access token expires can still display this user's own saved view.
 // Deleted immediately on sign-out (clearAllOfflineData / clearOfflineSession).
 export async function saveOfflineSession(user) {
   if (!user?.id) return

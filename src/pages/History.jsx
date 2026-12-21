@@ -14,11 +14,18 @@ import { useResync, resyncOnRejoin } from '../lib/realtimeResync'
 import { groupViewCache } from '../lib/groupViewCache'
 import { groupHistoryCache } from '../lib/groupHistoryCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import {
+  discardOutboxDraft,
+  retryOutboxDraft,
+  subscribeOutboxSynced,
+  syncOutboxForUser,
+  useOutboxStatus,
+} from '../lib/offlineOutbox'
 import BackButton from '../components/BackButton'
 import Pagination from '../components/Pagination'
 import { LoadingState, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
-import { SettleIcon } from '../components/icons'
+import { DangerIcon, OfflineIcon, SettleIcon } from '../components/icons'
 import ConfirmSheet from '../components/ConfirmSheet'
 import { useConfirm } from '../lib/useConfirm'
 
@@ -47,6 +54,8 @@ export default function History() {
   const [payments, setPayments] = useState(cachedHistory?.payments ?? null) // null = still loading
   const [page, setPage] = useState(0)
   const [error, setError] = useState(null)
+  const groupOutbox = useOutboxStatus(groupId)
+  const draftPayments = groupOutbox.entries.filter((e) => e.type === 'create_payment')
 
   const myParticipantId = allMembers.find((m) => m.userId === user.id)?.id
   const nameOf = (id) => allMembers.find((m) => m.id === id)?.name || 'Someone'
@@ -98,6 +107,12 @@ export default function History() {
     membersRunner.schedule()
   }, [isOnline, paymentsRunner, membersRunner])
   useResync(resync)
+
+  useEffect(() => {
+    return subscribeOutboxSynced((syncedGroupIds) => {
+      if (syncedGroupIds.includes(groupId)) paymentsRunner.now()
+    })
+  }, [groupId, paymentsRunner])
 
   useEffect(() => {
     if (!isOnline || !group || payments === null) return
@@ -177,11 +192,101 @@ export default function History() {
 
       {error && <p className="status-error">{error}</p>}
 
+      {draftPayments.length > 0 && (
+        <section className="draft-section" aria-label="Pending offline payments">
+          <div className="draft-section-heading">Offline drafts ({draftPayments.length})</div>
+          <ul className="sync-queue-list">
+            {draftPayments.map((draft) => {
+              const p = draft.payload || {}
+              const iPaid = p.fromMember === myParticipantId
+              const iReceived = p.toMember === myParticipantId
+              const title = iPaid
+                ? nameOf(p.toMember)
+                : iReceived
+                  ? nameOf(p.fromMember)
+                  : `${nameOf(p.fromMember)} → ${nameOf(p.toMember)}`
+              const isFailed = draft.status === 'failed'
+              const isSyncing = draft.status === 'syncing'
+              return (
+                <li key={draft.id} className={`sync-queue-card ${isFailed ? 'is-failed' : ''}`}>
+                  <div className="sync-queue-card-top">
+                    <div className="sync-queue-card-main">
+                      <span className="sync-queue-card-title">{title}</span>
+                      <span className="draft-row-meta">
+                        <span
+                          className={`draft-badge ${
+                            isFailed
+                              ? 'draft-badge-failed'
+                              : isSyncing
+                                ? 'draft-badge-syncing'
+                                : 'draft-badge-pending'
+                          }`}
+                        >
+                          {isFailed ? (
+                            <>
+                              <DangerIcon size={14} aria-hidden="true" />
+                              Needs attention
+                            </>
+                          ) : isSyncing ? (
+                            <>
+                              <span className="inline-spinner draft-badge-spinner" aria-hidden="true" />
+                              Syncing
+                            </>
+                          ) : (
+                            <>
+                              <OfflineIcon size={14} aria-hidden="true" />
+                              Pending sync
+                            </>
+                          )}
+                        </span>
+                      </span>
+                    </div>
+                    <span className="bill-row-right">
+                      <span className="bill-amount-block">
+                        <span className="mono bill-amount-total">{format(p.amount)}</span>
+                        {iPaid && <span className="bill-amount-status balance-negative">You paid</span>}
+                        {iReceived && <span className="bill-amount-status balance-positive">You received</span>}
+                      </span>
+                    </span>
+                  </div>
+                  {isFailed && draft.lastError && (
+                    <p className="status-error sync-queue-error">{draft.lastError}</p>
+                  )}
+                  <div className="sync-queue-actions">
+                    {isFailed && isOnline && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={isSyncing}
+                        onClick={async () => {
+                          await retryOutboxDraft(draft.userId, draft.id)
+                          await syncOutboxForUser(draft.userId, null, { force: true })
+                        }}
+                      >
+                        Retry
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={isSyncing}
+                      onClick={() => discardOutboxDraft(draft.userId, draft.id)}
+                    >
+                      Discard
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+
       {payments === null ? (
         <LoadingState label="Loading payments…">
           <SkeletonRows count={3} withNote withAmount />
         </LoadingState>
-      ) : payments.length === 0 ? (
+      ) : payments.length === 0 && draftPayments.length === 0 ? (
         <EmptyState
           icon={SettleIcon}
           title="No payments yet"

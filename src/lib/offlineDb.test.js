@@ -2,19 +2,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
 import {
   OFFLINE_DB_NAME,
+  OFFLINE_DB_VERSION,
+  OFFLINE_OUTBOX_STORE_NAME,
   OFFLINE_STORE_NAME,
   clearAllOfflineData,
   clearOfflineSession,
+  countOutboxEntries,
   deleteOfflineDataForUser,
+  deleteOutboxEntry,
   getActiveOfflineUser,
   getCachedOfflineLastUpdated,
   getOfflineLastUpdated,
+  putOutboxEntry,
   readAllOfflineSnapshots,
   readOfflineSession,
   readOfflineSnapshot,
+  readOutboxEntries,
+  readOutboxEntry,
   saveOfflineSession,
   setActiveOfflineUser,
   subscribeOfflineLastUpdated,
+  updateOutboxEntry,
   writeOfflineSnapshot,
 } from './offlineDb'
 
@@ -34,6 +42,8 @@ describe('offlineDb', () => {
   it('exports the documented DB and store names', () => {
     expect(OFFLINE_DB_NAME).toBe('spesa-offline')
     expect(OFFLINE_STORE_NAME).toBe('snapshots')
+    expect(OFFLINE_OUTBOX_STORE_NAME).toBe('outbox')
+    expect(OFFLINE_DB_VERSION).toBe(2)
   })
 
   it('writes and reads snapshots strictly isolated by userId', async () => {
@@ -183,6 +193,71 @@ describe('offlineDb', () => {
       await expect(clearOfflineSession()).resolves.toBeUndefined()
       await expect(deleteOfflineDataForUser('u1')).resolves.toBeUndefined()
       await expect(clearAllOfflineData()).resolves.toBeUndefined()
+      await expect(
+        putOutboxEntry({ id: 'd1', userId: 'u1', groupId: 'g1', type: 'create_bill', status: 'pending', createdAt: '2026-12-20T10:00:00Z' })
+      ).resolves.toBe(false)
+      await expect(readOutboxEntries('u1')).resolves.toEqual([])
+      await expect(countOutboxEntries('u1')).resolves.toEqual({ total: 0, pending: 0, syncing: 0, failed: 0 })
     }
+  })
+
+  it('stores, isolates, sorts FIFO, updates, counts, and wipes outbox entries per user', async () => {
+    const ok1 = await putOutboxEntry({
+      id: 'b-2',
+      userId: 'user-a',
+      groupId: 'g1',
+      type: 'create_bill',
+      payload: { title: 'Second' },
+      status: 'pending',
+      createdAt: '2026-12-20T12:00:00.000Z',
+      updatedAt: 2,
+    })
+    const ok2 = await putOutboxEntry({
+      id: 'b-1',
+      userId: 'user-a',
+      groupId: 'g1',
+      type: 'create_bill',
+      payload: { title: 'First' },
+      status: 'failed',
+      createdAt: '2026-12-20T11:00:00.000Z',
+      updatedAt: 1,
+    })
+    const ok3 = await putOutboxEntry({
+      id: 'p-1',
+      userId: 'user-b',
+      groupId: 'g2',
+      type: 'create_payment',
+      payload: { amount: 15 },
+      status: 'syncing',
+      createdAt: '2026-12-20T10:00:00.000Z',
+      updatedAt: 3,
+    })
+    expect([ok1, ok2, ok3]).toEqual([true, true, true])
+
+    const aEntries = await readOutboxEntries('user-a')
+    expect(aEntries.map((e) => e.id)).toEqual(['b-1', 'b-2'])
+    expect(await readOutboxEntry('user-b', 'b-1')).toBeNull()
+    expect(await countOutboxEntries('user-a')).toEqual({ total: 2, pending: 1, syncing: 0, failed: 1 })
+    expect(await countOutboxEntries('user-b')).toEqual({ total: 1, pending: 0, syncing: 1, failed: 0 })
+
+    // Cross-user update/delete must be ignored
+    expect(await updateOutboxEntry('user-b', 'b-1', { status: 'pending' })).toBeNull()
+    await deleteOutboxEntry('user-b', 'b-1')
+    expect(await readOutboxEntry('user-a', 'b-1')).not.toBeNull()
+
+    // Same-user update works
+    const updated = await updateOutboxEntry('user-a', 'b-1', { status: 'pending', lastError: null })
+    expect(updated?.status).toBe('pending')
+
+    // deleteOfflineDataForUser clears both snapshots and outbox for user-a only
+    await writeOfflineSnapshot('user-a', 'ns', 'k1', { a: 1 }, 100)
+    await deleteOfflineDataForUser('user-a')
+    expect(await readAllOfflineSnapshots('user-a')).toEqual([])
+    expect(await readOutboxEntries('user-a')).toEqual([])
+    expect(await readOutboxEntries('user-b')).toHaveLength(1)
+
+    // clearAllOfflineData clears outbox for all users
+    await clearAllOfflineData()
+    expect(await readOutboxEntries('user-b')).toEqual([])
   })
 })

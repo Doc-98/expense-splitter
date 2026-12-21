@@ -942,3 +942,91 @@ expect "  ...zone change west adds nothing" "$out" "run2=0"
 expect "  ...switching back east adds nothing" "$out" "run3=0"
 expect "  ...no two bills on the same day" "$out" "dupes=0"
 expect "  ...three bills in all" "$out" "bills=3"
+
+# =============================================================================
+# Offline drafts & sync: atomic, idempotent create_bill_draft & create_payment_draft
+# =============================================================================
+echo "== offline draft RPCs"
+
+DBILL=5a000000-0000-0000-0000-000000000001
+DITEM=5a000000-0000-0000-0000-000000000002
+DPAY=5a000000-0000-0000-0000-000000000003
+DBILL2=5a000000-0000-0000-0000-000000000004
+CAT_A=5a000000-0000-0000-0000-000000000007
+CAT_BAD=5a000000-0000-0000-0000-000000000099
+MEM_BAD=5a000000-0000-0000-0000-000000000098
+
+out=$(as_postgres "set local role anon; select public.create_bill_draft('$DBILL', '$G', 'Anon bill');")
+expect "create_bill_draft: anon cannot execute" "$out" "ERROR:"
+
+out=$(as_postgres "set local role anon; select public.create_payment_draft('$DPAY', '$G', '$MA', '$MB', 10);")
+expect "create_payment_draft: anon cannot execute" "$out" "ERROR:"
+
+out=$(as_user $D "select public.create_bill_draft('$DBILL', '$G', 'Outsider bill');" "")
+expect "create_bill_draft: non-member rejected" "$out" "Not a member of this group"
+
+out=$(as_user $CU "select public.create_bill_draft('$DBILL', '$G', 'Departed member bill');" "")
+expect "create_bill_draft: departed member rejected" "$out" "Not a member of this group"
+
+out=$(as_user $D "select public.create_payment_draft('$DPAY', '$G', '$MA', '$MB', 10);" "")
+expect "create_payment_draft: non-member rejected" "$out" "Not a member of this group"
+
+out=$(as_postgres "
+insert into categories (id, group_id, name) values ('$CAT_A', '$G', 'Snacks');
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$A\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$A', true) \g /dev/null
+select 'r1=' || public.create_bill_draft('$DBILL', '$G', 'Train snacks', 'Platform 4', '$MA', '$CAT_A', '2026-12-10T11:30:00Z', '$DITEM', 12.50, array['$MA','$MB']::uuid[])::text;
+select 'r2=' || public.create_bill_draft('$DBILL', '$G', 'Train snacks', 'Platform 4', '$MA', '$CAT_A', '2026-12-10T11:30:00Z', '$DITEM', 12.50, array['$MA','$MB']::uuid[])::text;
+reset role;
+select 'bills=' || count(*) from bills where id = '$DBILL';
+select 'items=' || count(*) from items where bill_id = '$DBILL';
+select 'shares=' || count(*) from item_shares where item_id = '$DITEM';
+select 'ts=' || to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS') from bills where id = '$DBILL';")
+expect "create_bill_draft: creates bill + item + shares atomically" "$out" '"created": true'
+expect "  ...retry with same id is idempotent no-op" "$out" '"created": false'
+expect "  ...exactly one bill row" "$out" "bills=1"
+expect "  ...exactly one item row" "$out" "items=1"
+expect "  ...two share rows" "$out" "shares=2"
+expect "  ...preserves client created_at timestamp" "$out" "ts=2026-12-10T11:30:00"
+
+out=$(as_user $A "select public.create_bill_draft('$DBILL2', '$G', 'Bad cat', null, '$MA', '$CAT_BAD', null, null, 5.00, array['$MA']::uuid[]);" "")
+expect "create_bill_draft: deleted/unknown category rejected with category_missing" "$out" "category_missing"
+
+out=$(as_user $A "select public.create_bill_draft('$DBILL2', '$G', 'Bad payer', null, '$MEM_BAD', null, null, null, 5.00, array['$MA']::uuid[]);" "")
+expect "create_bill_draft: unknown payer rejected with member_missing" "$out" "member_missing"
+
+out=$(as_user $A "select public.create_bill_draft('$DBILL2', '$G', 'Bad buyer', null, '$MA', null, null, null, 5.00, array['$MEM_BAD']::uuid[]);" "")
+expect "create_bill_draft: unknown buyer rejected with member_missing" "$out" "member_missing"
+
+out=$(as_user $A "select public.create_bill_draft('$DBILL2', '$G', '   ', null, '$MA', null, null, null, null, null);" "")
+expect "create_bill_draft: blank title rejected" "$out" "Title is required"
+
+out=$(as_user $A "
+select 'p1=' || public.create_payment_draft('$DPAY', '$G', '$MA', '$MB', 25.40, '2026-12-11T09:15:00Z')::text;
+select 'p2=' || public.create_payment_draft('$DPAY', '$G', '$MA', '$MB', 25.40, '2026-12-11T09:15:00Z')::text;" "
+select 'cnt=' || count(*) from payments where id = '$DPAY';
+select 'amt=' || amount from payments where id = '$DPAY';")
+expect "create_payment_draft: creates payment" "$out" '"created": true'
+expect "  ...retry with same id is idempotent no-op" "$out" '"created": false'
+expect "  ...exactly one payment row" "$out" "cnt=1"
+expect "  ...exact amount stored" "$out" "amt=25.40"
+
+out=$(as_user $A "select public.create_payment_draft('5a000000-0000-0000-0000-000000000005', '$G', '$MA', '$MA', 10);" "")
+expect "create_payment_draft: self-payment rejected" "$out" "Two distinct group members are required"
+
+out=$(as_user $A "select public.create_payment_draft('5a000000-0000-0000-0000-000000000006', '$G', '$MA', '$MB', 0);" "")
+expect "create_payment_draft: zero amount rejected" "$out" "Payment amount must be positive"
+
+out=$(as_postgres "
+insert into bills (id, group_id, title, paid_by, created_by) values ('$DBILL', '$G', 'Existing', '$MA', '$A');
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$E\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$E', true) \g /dev/null
+select public.create_bill_draft('$DBILL', '$G2', 'Cross group spoof');")
+expect "create_bill_draft: cross-group id collision rejected" "$out" "Bill id conflict"
+
+out=$(as_postgres "
+insert into payments (id, group_id, from_member, to_member, amount, created_by) values ('$DPAY', '$G', '$MA', '$MB', 15, '$A');
+set local role authenticated;
+select set_config('request.jwt.claims', '{\"sub\":\"$E\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$E', true) \g /dev/null
+select public.create_payment_draft('$DPAY', '$G2', '$ME', '$ME', 15);")
+expect "create_payment_draft: cross-group id collision rejected" "$out" "Payment id conflict"

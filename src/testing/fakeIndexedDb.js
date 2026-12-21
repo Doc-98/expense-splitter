@@ -1,6 +1,7 @@
 // Minimal spec-faithful in-memory IndexedDB mock for Vitest / jsdom tests.
 export function createFakeIndexedDb({ openMode = 'ok' } = {}) {
   const databases = new Map()
+  const versions = new Map()
   const ctl = { openMode }
 
   function makeReq(executor) {
@@ -26,7 +27,7 @@ export function createFakeIndexedDb({ openMode = 'ok' } = {}) {
     _ctl: ctl,
     _databases: databases,
     _rawRecords: rawRecords,
-    open(name) {
+    open(name, version = 1) {
       if (ctl.openMode === 'throw') {
         throw new DOMException('indexedDB.open is not allowed', 'SecurityError')
       }
@@ -41,11 +42,14 @@ export function createFakeIndexedDb({ openMode = 'ok' } = {}) {
           return
         }
         let stores = databases.get(name)
+        const prevVersion = versions.get(name) || 0
         const isNew = !stores
         if (isNew) {
           stores = new Map()
           databases.set(name, stores)
         }
+        const needsUpgrade = isNew || version > prevVersion
+        if (needsUpgrade) versions.set(name, version)
         const db = {
           objectStoreNames: {
             contains: (storeName) => stores.has(storeName),
@@ -122,7 +126,7 @@ export function createFakeIndexedDb({ openMode = 'ok' } = {}) {
           },
         }
         req.result = db
-        if (isNew) req.onupgradeneeded?.({ target: req })
+        if (needsUpgrade) req.onupgradeneeded?.({ target: req })
         req.onsuccess?.({ target: req })
       })
     },
