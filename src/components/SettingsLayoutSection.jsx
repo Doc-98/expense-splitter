@@ -143,7 +143,7 @@ export default function SettingsLayoutSection() {
       <div className="settings-row">
         <span>Default period</span>
       </div>
-      <div className="tab-row">
+      <div className="tab-row time-range-tabs">
         {GRANULARITIES.map((g) => (
           <button
             key={g}

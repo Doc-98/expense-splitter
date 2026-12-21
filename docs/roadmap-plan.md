@@ -6,7 +6,7 @@ Product and architectural decisions live in pinned GitHub issue **[#77 — Decis
 
 *(Scope cuts — [Section 5 cut in #77](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848691996): bank statement import stays in Personal space only, receipt photo storage is deferred to the README Roadmap as a later idea due to Supabase free-tier limits, and Trello is no longer used. [Section 3 cut in #77](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7892929923): unequal per-item shares UI dropped because Spesa's itemized bill model already covers uneven splits cleanly without the extra UI/edge-case complexity — `item_shares.shares` proportional math stays intact under the hood for Splitwise imports. Sections 4 and 6 keep their numbers to match `#77` references.)*
 
-*(Progress through v1.94: Sections 1, 2, 4a, 4b, 6 and Database Hardening Batches 1 & 2 are merged — PRs #82–#94. **Next wave (briefs in drafting):** **Offline drafts & sync** and **Push notifications**.)*
+*(Progress through v1.98: Sections 1, 2, 4a, 4b, 6, Database Hardening Batches 1 & 2, v1.94 visual QA polish, and Wave 4 — Offline drafts & sync and Push notifications — are all merged: PRs #82–#98.)*
 
 ---
 
@@ -81,7 +81,7 @@ Product and architectural decisions live in pinned GitHub issue **[#77 — Decis
 - Server-side subscription generation (`pg_cron` → `private.generate_due_recurring_bills()`) uses the subscription creator's stored time zone, falling back to `Europe/Rome` if unset, and stays idempotent across time-zone changes.
 - Dates and times display in each viewer's own time zone.
 - `profiles.time_zone` is kept private from groupmates via column-level `SELECT` grants + `public.get_my_time_zone()` (note: #77 earlier recorded that past groupmates could keep reading it; the stricter column grant shipped in PR #94).
-- **Still deferred:** Multi-payer recurring bills remain deferred until someone asks for them. Push notifications have moved into the next wave (brief in drafting).
+- **Still deferred:** Multi-payer recurring bills remain deferred until someone asks for them. Web Push notifications shipped in Wave 4 (PR #98).
 
 **Decided & shipped:**
 - Per-group currency with separate totals per currency wherever groups meet; no mixed-currency sums or FX ([#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848693308)).
@@ -113,19 +113,19 @@ Follow-up batches from reviewing `supabase/schema.sql`, migrations, app queries,
 
 ---
 
-## Next Wave (Active — Briefs in Drafting)
+## Wave 4 — Offline Drafts & Push Notifications (Shipped — PRs #97, #98)
 
-Two parallel tracks kicked off after v1.94 (briefs are being drafted separately; implementation waits on owner approval of each brief and its open questions on `#77`):
+Both tracks shipped after PR #96 (v1.94 visual QA polish) with independent black-box tests, cross-reviews, and design-system mirrors:
 
-### Track A — Offline Drafts & Sync
-- Builds on Section 2's read-only IndexedDB mode (PR #89).
-- Allows creating/editing bills while offline, storing queued drafts per `user.id` (wiped on sign-out), and syncing them back automatically when online with clear conflict handling and retry states.
-- **Status:** Brief being drafted in a parallel session.
+### Track A — Offline Drafts & Sync (Shipped — PR #97, `0069d66`)
+- Built on Section 2's read-only IndexedDB mode (PR #89).
+- Allows creating new bills and recording payments while offline, storing queued drafts per `user.id` (wiped on sign-out, with an unsynced-drafts safeguard modal), and syncing automatically without duplicates via atomic idempotent Postgres RPCs (`create_bill_draft`, `create_payment_draft`), `SyncQueueSheet`, and `DraftBillSheet`.
+- Brief: [`docs/brief/offline-drafts-sync.md`](brief/offline-drafts-sync.md).
 
-### Track B — Push Notifications
-- Adds Web Push notifications for group activity (complementing live realtime sync within an open app), moving forward from the earlier deferral in `#77` (`issuecomment-7848943965`).
-- Covers notification service / subscription management, user permission prompts, and per-account/per-event controls within free-tier constraints.
-- **Status:** Brief being drafted in a parallel session (`docs/brief/push-notifications.md`).
+### Track B — Push Notifications (Shipped — PR #98, `ad8df74`)
+- Opt-in Web Push notifications (`injectManifest` SW in `src/sw.js` + `src/swPush.js`, `public.push_outbox`, `supabase/functions/send-push`, **Settings → Notifications**, and per-group mute toggle) for new bills, recorded payments, recurring bills, and 80%/100% monthly budget alerts (private by default, opt-in quiet hours, 2-minute debounce, actor excluded on group alerts).
+- Brief: [`docs/brief/push-notifications.md`](brief/push-notifications.md).
+- Migration `20261221020000_push_notifications.sql` sequenced after `20261221010000_offline_draft_rpcs.sql`.
 
 ---
 
@@ -140,4 +140,4 @@ Two parallel tracks kicked off after v1.94 (briefs are being drafted separately;
 | **Wave 2 (shipped)** | **Section 2** — Read-only offline mode (`PR #89`, icon mirror `PR #92`) | — *(Section 3 cut — see `#77` / `PR #88`)* | Merged after Section 4a |
 | **Wave 3 (shipped)** | **Section 4b** — Shared group budgets & category hygiene (`PR #90`) | **Section 6** — Per-group currency & user time zones (`PR #94`) | Merged |
 | **Batch 2 (shipped)** | **DB Hardening Batch 2** (`PR #93`) | — | Merged (`aaa4824`) before PR #94 |
-| **Next Wave (drafting)** | **Offline drafts & sync** *(brief in drafting)* | **Push notifications** *(brief in drafting)* | Parallel brief drafting in progress; wait for owner approval of briefs/open questions on `#77` before implementing |
+| **Wave 4 (shipped)** | **Offline drafts & sync** (`PR #97`, `0069d66`) | **Push notifications** (`PR #98`, `ad8df74`) | Shipped after PR #96 visual QA polish (`358096c`); PR #97 merged first, PR #98 rebased with migration `20261221020000` |
