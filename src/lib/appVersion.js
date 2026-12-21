@@ -16,6 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Cleaner mobile layout on Your Stats (multi-currency summary tiles stack cleanly at 360px, period tabs stay single-line, and personal budgets only show on your home currency tab)',
-  'Aligned Group Stats shared budget navigation, fixed desktop 2-column stats grid alignment, widened budget input boxes, and brought Settings controls up to 44px touch targets',
+  'Add new bills and record payments while offline — drafts save on your device, can be edited or discarded, and sync automatically without duplicates when you reconnect',
+  "Pending, syncing, and needs-attention status indicators appear in the banner, group's bill list, and payment history, with a review queue and sign-out safeguard for unsynced drafts",
 ]

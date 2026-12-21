@@ -180,3 +180,203 @@
   margin-top: 2px;
   color: var(--ink-soft);
 }
+
+.offline-banner-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+.offline-banner-text {
+  flex: 1;
+  min-width: 180px;
+}
+.offline-banner-spinner {
+  width: 16px;
+  height: 16px;
+}
+.offline-banner-action {
+  flex-shrink: 0;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-xs);
+  white-space: nowrap;
+}
+.offline-banner-action-error {
+  color: var(--warn);
+}
+
+/* ---------- Offline draft badges & rows ---------- */
+.draft-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.draft-badge-pending,
+.draft-badge-syncing {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+}
+.draft-badge-failed {
+  color: var(--warn);
+  background: var(--warn-light);
+  border: 1px solid var(--warn);
+}
+.draft-badge-spinner {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+}
+
+.draft-section {
+  margin: var(--space-md) 0;
+}
+.draft-section-heading {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin: 0 0 var(--space-xs);
+}
+.card-list-item.is-draft {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.card-list-item.is-draft:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.card-list-item.is-draft:active:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-light);
+}
+.card-list-item.is-draft:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.card-list-item.is-draft-failed {
+  border-style: solid;
+  border-color: var(--warn);
+}
+.draft-row-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: 4px;
+}
+.draft-balance-note {
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  margin: var(--space-xs) 0 var(--space-sm);
+}
+
+/* ---------- Sync queue & draft editor ---------- */
+.sync-queue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+.sync-queue-header h2 {
+  margin: 0;
+}
+.sync-queue-sync-btn {
+  min-height: 44px;
+}
+.sync-queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.sync-queue-card {
+  background: var(--surface-tint);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.sync-queue-card.is-failed {
+  border-style: solid;
+  border-color: var(--warn);
+}
+.sync-queue-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.sync-queue-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.sync-queue-card-title {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.sync-queue-card-meta {
+  font-size: var(--text-xs);
+}
+.sync-queue-card-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.sync-queue-amount {
+  font-weight: 600;
+  font-size: var(--text-md);
+}
+.sync-queue-error {
+  margin-top: 0;
+}
+.sync-queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.sync-queue-actions button {
+  min-height: 44px;
+}
+.draft-sheet-quick-actions {
+  margin-top: var(--space-sm);
+}
+.draft-sheet-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+.draft-sheet-actions-right {
+  display: flex;
+  gap: var(--space-sm);
+  margin-left: auto;
+}
+.draft-sheet-actions button {
+  min-height: 44px;
+}

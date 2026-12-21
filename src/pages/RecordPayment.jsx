@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -9,6 +9,7 @@ import { getGroupViewPreferences } from '../lib/groupViewPreferences'
 import { isNotFoundError } from '../lib/notFound'
 import { groupViewCache } from '../lib/groupViewCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { enqueuePaymentDraft } from '../lib/offlineOutbox'
 import AvatarGlyph from '../components/AvatarGlyph'
 import BackButton from '../components/BackButton'
 
@@ -38,6 +39,7 @@ export default function RecordPayment() {
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
   const [error, setError] = useState(null)
+  const submittingRef = useRef(false)
   const [submitting, setSubmitting] = useState(false)
   const [layout] = useState(() => getGroupViewPreferences().paymentFormLayout)
   // Current members only by default; people who've left (members and
@@ -103,32 +105,57 @@ export default function RecordPayment() {
     if (isPast(to)) setTo('')
   }
 
+  const canDraftOffline = Boolean(user?.id && allMembers.length >= 2)
+  const formDisabled = !isOnline && !canDraftOffline
+
   async function submit(e) {
     e.preventDefault()
-    if (!isOnline) {
+    if (!isOnline && !canDraftOffline) {
       setError(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
     const amt = parseNumber(amount)
-    if (!from || !to || from === to || !(amt > 0) || submitting) return
+    if (!from || !to || from === to || !(amt > 0) || submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(true)
     setError(null)
-    const { error: paymentError } = await supabase.from('payments').insert({
-      group_id: groupId,
-      from_member: from,
-      to_member: to,
-      amount: amt,
-      created_by: user.id,
-    })
-    setSubmitting(false)
-    if (paymentError) {
-      setError(paymentError.message)
-      return
+    try {
+      if (!isOnline) {
+        const res = await enqueuePaymentDraft({
+          userId: user.id,
+          groupId,
+          fromMember: from,
+          toMember: to,
+          amount: amt,
+        })
+        if (!res.ok) {
+          setError(res.error)
+          return
+        }
+        navigate(`/groups/${groupId}`, {
+          state: { notice: 'Payment saved offline — will sync when you reconnect.' },
+        })
+        return
+      }
+      const { error: paymentError } = await supabase.from('payments').insert({
+        group_id: groupId,
+        from_member: from,
+        to_member: to,
+        amount: amt,
+        created_by: user.id,
+      })
+      if (paymentError) {
+        setError(paymentError.message)
+        return
+      }
+      navigate(`/groups/${groupId}`)
+    } finally {
+      submittingRef.current = false
+      setSubmitting(false)
     }
-    navigate(`/groups/${groupId}`)
   }
 
-  const canSubmit = isOnline && from && to && from !== to && parseNumber(amount) > 0 && !submitting
+  const canSubmit = !formDisabled && from && to && from !== to && parseNumber(amount) > 0 && !submitting
 
   return (
     <div className="page">
@@ -138,10 +165,16 @@ export default function RecordPayment() {
       </header>
 
       {error && <p className="status-error">{error}</p>}
-      {!isOnline && <p className="muted">{OFFLINE_READ_ONLY_MESSAGE}</p>}
+      {!isOnline && (
+        <p className="muted">
+          {canDraftOffline
+            ? "You're offline — this payment will save as a draft and sync when you reconnect."
+            : OFFLINE_READ_ONLY_MESSAGE}
+        </p>
+      )}
 
       <form onSubmit={submit} className="stacked-form">
-        <fieldset disabled={!isOnline} style={{ border: 'none', padding: 0, margin: 0, display: 'contents' }}>
+        <fieldset disabled={formDisabled} style={{ border: 'none', padding: 0, margin: 0, display: 'contents' }}>
         {layout === 'avatars' ? (
           <>
             <span className="detail-row-label">Who paid</span>
@@ -228,7 +261,13 @@ export default function RecordPayment() {
         </label>
 
         <button type="submit" className="btn-primary" disabled={!canSubmit}>
-          {submitting ? 'Recording…' : 'Record payment'}
+          {submitting
+            ? isOnline
+              ? 'Recording…'
+              : 'Saving draft…'
+            : isOnline || !canDraftOffline
+              ? 'Record payment'
+              : 'Save payment draft'}
         </button>
         </fieldset>
       </form>

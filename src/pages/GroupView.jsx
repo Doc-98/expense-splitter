@@ -11,6 +11,7 @@ import { useEscapeKey } from '../lib/useEscapeKey'
 import { useListKeyboardNav } from '../lib/useListKeyboardNav'
 import { useConfirm } from '../lib/useConfirm'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { subscribeOutboxSynced, useOutboxStatus } from '../lib/offlineOutbox'
 import { useCurrency } from '../context/CurrencyContext'
 import { prefetchGroupSettings } from '../lib/prefetchGroupSettings'
 import { groupItemsByDate } from '../lib/dateGroups'
@@ -24,11 +25,12 @@ import NewBillForm from '../components/NewBillForm'
 import BulkSelectBar from '../components/BulkSelectBar'
 import GroupBillList from '../components/GroupBillList'
 import { PrintableSettlementRecap, PrintablePersonalSpaceRecap } from '../components/PrintableRecap'
-import { SearchIcon, PieChartIcon, SettingsIcon, ReceiptIcon } from '../components/icons'
+import { SearchIcon, PieChartIcon, SettingsIcon, ReceiptIcon, OfflineIcon, DangerIcon } from '../components/icons'
 import BackButton from '../components/BackButton'
 import { LoadingState, Skeleton, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import ConfirmSheet from '../components/ConfirmSheet'
+import DraftBillSheet from '../components/DraftBillSheet'
 
 const BILLS_PAGE_SIZE = 15
 
@@ -106,6 +108,16 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   useEscapeKey(() => toggleSelectMode(), selectMode && !isConfirming)
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [shareStatus, setShareStatus] = useState(null)
+  const [editingDraftId, setEditingDraftId] = useState(null)
+  const groupOutbox = useOutboxStatus(groupId)
+  const draftBills = groupOutbox.entries.filter((e) => e.type === 'create_bill')
+  const editingDraft = editingDraftId ? draftBills.find((e) => e.id === editingDraftId) || null : null
+
+  useEffect(() => {
+    return subscribeOutboxSynced((syncedGroupIds) => {
+      if (syncedGroupIds.includes(groupId)) reloadAll()
+    })
+  }, [groupId, reloadAll])
 
   // Grouped by month/day for the date dividers — only the current page's
   // worth of (filtered) bills, same slice the flat list used before
@@ -398,6 +410,12 @@ export default function GroupView({ activeBillId = null, printable = true }) {
           netBalanceStyle={netBalanceStyle}
         />
       )}
+      {groupOutbox.total > 0 && (
+        <p className="draft-balance-note">
+          Balances don&rsquo;t include {groupOutbox.total} unsynced offline{' '}
+          {groupOutbox.total === 1 ? 'draft' : 'drafts'} yet.
+        </p>
+      )}
 
       {/* Quick stats moved up here, right after the action row, and slimmed
           down (.stats-summary.is-slim) — joins the title/balance/actions as
@@ -429,8 +447,75 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         myParticipantId={myParticipantId}
         members={allMembers}
         onError={setError}
+        onDraftSaved={() => {
+          setError(null)
+          setNotice('Saved offline — will sync when you reconnect.')
+        }}
         inputRef={newBillInputRef}
       />
+
+      {draftBills.length > 0 && (
+        <section className="draft-section" aria-label="Pending offline bills">
+          <div className="draft-section-heading">Offline drafts ({draftBills.length})</div>
+          <ul className="card-list">
+            {draftBills.map((draft) => {
+              const p = draft.payload || {}
+              const isFailed = draft.status === 'failed'
+              const isSyncing = draft.status === 'syncing'
+              return (
+                <li key={draft.id} className="bill-list-item">
+                  <button
+                    type="button"
+                    className={`card-list-item is-draft ${isFailed ? 'is-draft-failed' : ''}`}
+                    disabled={isSyncing}
+                    onClick={() => !isSyncing && setEditingDraftId(draft.id)}
+                  >
+                    <span className="card-list-item-main">
+                      <span className="card-list-item-title">{p.title}</span>
+                      {p.note && <span className="card-list-item-note">{p.note}</span>}
+                      <span className="draft-row-meta">
+                        <span
+                          className={`draft-badge ${
+                            isFailed
+                              ? 'draft-badge-failed'
+                              : isSyncing
+                                ? 'draft-badge-syncing'
+                                : 'draft-badge-pending'
+                          }`}
+                        >
+                          {isFailed ? (
+                            <>
+                              <DangerIcon size={14} aria-hidden="true" />
+                              Needs attention
+                            </>
+                          ) : isSyncing ? (
+                            <>
+                              <span className="inline-spinner draft-badge-spinner" aria-hidden="true" />
+                              Syncing
+                            </>
+                          ) : (
+                            <>
+                              <OfflineIcon size={14} aria-hidden="true" />
+                              Pending sync
+                            </>
+                          )}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="bill-row-right">
+                      <span className="bill-amount-block">
+                        <span className="mono bill-amount-total">
+                          {p.amount != null ? format(p.amount) : 'No items yet'}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
 
       {selectMode && (
         <BulkSelectBar
@@ -449,19 +534,23 @@ export default function GroupView({ activeBillId = null, printable = true }) {
           <SkeletonRows count={3} withNote withAmount />
         </LoadingState>
       )}
-      {bills?.length === 0 && (
+      {bills?.length === 0 && draftBills.length === 0 && (
         <EmptyState
           icon={ReceiptIcon}
           title="No bills yet"
           action={
-            isOnline ? (
+            isOnline || myParticipantId ? (
               <button type="button" className="btn-primary" onClick={() => newBillInputRef.current?.focus()}>
                 Add a bill
               </button>
             ) : null
           }
         >
-          {isOnline ? 'Add the first one, then scan its receipt or type the items in.' : "You're offline — reconnect to add bills."}
+          {isOnline
+            ? 'Add the first one, then scan its receipt or type the items in.'
+            : myParticipantId
+              ? 'Add the first one offline — it will sync when you reconnect.'
+              : "You're offline — reconnect to add bills."}
         </EmptyState>
       )}
       {bills && bills.length > 0 && filteredBills.length === 0 && (
@@ -516,6 +605,15 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         <PrintableSettlementRecap groupName={group?.name} transactions={settlement} members={allMembers} />
       )}
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}
+      {editingDraft && (
+        <DraftBillSheet
+          entry={editingDraft}
+          group={group}
+          members={allMembers}
+          categories={categories}
+          onClose={() => setEditingDraftId(null)}
+        />
+      )}
     </div>
   )
 }

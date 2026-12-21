@@ -7,6 +7,7 @@ import {
 } from './offlineDb'
 import { clearAllLruCaches, hydratePersistedCacheEntry } from './lruCache'
 import { clearCachedPersonalGroupId, setCachedPersonalGroupId } from './personalGroupCache'
+import { clearOutboxMemoryState, hydrateOutboxForUser } from './offlineOutbox'
 
 export const OFFLINE_PERSONAL_GROUP_NS = 'spesa-cache-personal-group'
 export const OFFLINE_PROFILE_NS = 'spesa-cache-profile'
@@ -21,12 +22,17 @@ export async function hydrateOfflineCachesForUser(userId) {
   if (prevUserId && prevUserId !== userId) {
     clearCachedPersonalGroupId()
     clearAllLruCaches()
+    clearOutboxMemoryState()
   }
   setActiveOfflineUser(userId)
 
   const snapshots = await readAllOfflineSnapshots(userId)
   // Another user became active (or sign-out ran) while the IDB read was in
   // flight — drop this stale result instead of populating their caches.
+  if (getActiveOfflineUser() !== userId) {
+    return { count: 0, lastUpdated: null, displayName: null }
+  }
+  await hydrateOutboxForUser(userId)
   if (getActiveOfflineUser() !== userId) {
     return { count: 0, lastUpdated: null, displayName: null }
   }

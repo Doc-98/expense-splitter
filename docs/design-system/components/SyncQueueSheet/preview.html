@@ -1,0 +1,55 @@
+<!-- @dsCard group="Overlays" height=420 -->
+<!doctype html><html><body>
+<div style="background:var(--scrim);display:flex;align-items:center;justify-content:center;height:420px;padding:16px">
+  <div class="modal-panel sync-queue-panel">
+    <div class="sync-queue-header">
+      <h2>Offline drafts</h2>
+      <button type="button" class="btn-secondary sync-queue-sync-btn">Sync now</button>
+    </div>
+    <ul class="sync-queue-list">
+      <li class="sync-queue-card">
+        <div class="sync-queue-card-top">
+          <div class="sync-queue-card-main">
+            <span class="sync-queue-card-title">Train coffee</span>
+            <span class="muted sync-queue-card-meta">Rome Trip · Bill · 21 Dec</span>
+          </div>
+          <div class="sync-queue-card-right">
+            <span class="mono sync-queue-amount">€4.20</span>
+            <span class="draft-badge draft-badge-pending">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.5 18a4 4 0 01-.5-7.97A5.5 5.5 0 019.6 6.2M13.3 6.2A5.5 5.5 0 0117 9.06a4.5 4.5 0 012.7 7.64M16.5 18h-10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              Pending sync
+            </span>
+          </div>
+        </div>
+        <div class="sync-queue-actions">
+          <button type="button" class="btn-secondary">Edit</button>
+          <button type="button" class="btn-secondary">Discard</button>
+        </div>
+      </li>
+      <li class="sync-queue-card is-failed">
+        <div class="sync-queue-card-top">
+          <div class="sync-queue-card-main">
+            <span class="sync-queue-card-title">Gelato</span>
+            <span class="muted sync-queue-card-meta">Rome Trip · Bill · 21 Dec</span>
+          </div>
+          <div class="sync-queue-card-right">
+            <span class="mono sync-queue-amount">€9.50</span>
+            <span class="draft-badge draft-badge-failed">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5L2 20.5h20L12 3.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9.5v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.15" fill="currentColor"/></svg>
+              Needs attention
+            </span>
+          </div>
+        </div>
+        <p class="status-error sync-queue-error">The selected category was deleted from this group.</p>
+        <div class="sync-queue-actions">
+          <button type="button" class="btn-primary">Save as Uncategorized &amp; retry</button>
+          <button type="button" class="btn-secondary">Edit</button>
+          <button type="button" class="btn-secondary">Retry</button>
+          <button type="button" class="btn-secondary">Discard</button>
+        </div>
+      </li>
+    </ul>
+    <div class="modal-actions"><button type="button" class="btn-secondary">Close</button></div>
+  </div>
+</div>
+</body></html>

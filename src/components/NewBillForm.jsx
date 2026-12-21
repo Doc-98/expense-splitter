@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { enqueueBillDraft } from '../lib/offlineOutbox'
 import { ArrowRightIcon } from './icons'
 
 // The group page's "New bill" row. One form, not a choice between two
@@ -18,7 +19,7 @@ import { ArrowRightIcon } from './icons'
 // left blank, it's the exact same zero-item bill "Add bill" has always
 // created. `inputRef` lets the page's empty state move you to the title
 // field.
-export default function NewBillForm({ groupId, userId, myParticipantId, members, onError, inputRef }) {
+export default function NewBillForm({ groupId, userId, myParticipantId, members, onError, onDraftSaved, inputRef }) {
   const [title, setTitle] = useState('')
   const [amountText, setAmountText] = useState('')
   // A ref as well as state: two Enter presses can land in the same tick,
@@ -28,10 +29,12 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
   const [submitting, setSubmitting] = useState(false)
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
+  const canDraftOffline = Boolean(groupId && userId && myParticipantId)
+  const formDisabled = !isOnline && !canDraftOffline
 
   async function createBill(e) {
     e.preventDefault()
-    if (!isOnline) {
+    if (!isOnline && !canDraftOffline) {
       onError(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
@@ -39,11 +42,42 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
     submittingRef.current = true
     setSubmitting(true)
     try {
-      await insertBill(title.trim())
+      if (!isOnline) {
+        await saveOfflineDraft(title.trim())
+      } else {
+        await insertBill(title.trim())
+      }
     } finally {
       submittingRef.current = false
       setSubmitting(false)
     }
+  }
+
+  async function saveOfflineDraft(trimmed) {
+    const hasAmountText = amountText.trim() !== ''
+    const parsedAmount = hasAmountText ? parseAmount(amountText) : null
+    if (hasAmountText && Number.isNaN(parsedAmount)) {
+      onError('Enter a valid amount or leave it blank.')
+      return
+    }
+    // Match online NewBillForm: a 0 amount creates no 0-priced item.
+    const normalizedAmount = parsedAmount === 0 ? null : parsedAmount
+    const buyerIds = (members || []).filter((m) => m.active).map((m) => m.id)
+    const res = await enqueueBillDraft({
+      userId,
+      groupId,
+      title: trimmed,
+      amount: normalizedAmount,
+      paidBy: myParticipantId,
+      buyerIds: normalizedAmount !== null ? buyerIds : [],
+    })
+    if (!res.ok) {
+      onError(res.error)
+      return
+    }
+    setTitle('')
+    setAmountText('')
+    onDraftSaved?.(res.entry)
   }
 
   async function insertBill(trimmed) {
@@ -111,9 +145,15 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
         ref={inputRef}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder={isOnline ? 'New bill (e.g. Lidl - Tuesday)' : 'Reconnect to add a new bill'}
+        placeholder={
+          isOnline
+            ? 'New bill (e.g. Lidl - Tuesday)'
+            : canDraftOffline
+              ? 'New bill (saved offline)'
+              : 'Reconnect to add a new bill'
+        }
         aria-label="New bill"
-        disabled={!isOnline}
+        disabled={formDisabled}
       />
       <input
         value={amountText}
@@ -121,11 +161,11 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
         placeholder="Amount"
         inputMode="decimal"
         pattern={AMOUNT_INPUT_PATTERN}
-        disabled={!isOnline || !title.trim()}
+        disabled={formDisabled || !title.trim()}
         className="add-bill-amount-input"
         aria-label="Amount (optional — leave blank to itemize)"
       />
-      <button type="submit" className="row-submit-btn" disabled={!isOnline || !title.trim() || submitting} aria-label="Add bill">
+      <button type="submit" className="row-submit-btn" disabled={formDisabled || !title.trim() || submitting} aria-label="Add bill">
         <ArrowRightIcon size={16} />
       </button>
     </form>

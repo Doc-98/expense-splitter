@@ -498,3 +498,36 @@ describe('multi-currency and user time zones migration & schema.sql', () => {
     })
   }
 })
+
+describe('offline draft RPCs migration & schema.sql', () => {
+  const migPath = path.join(ROOT, 'supabase', 'migrations', '20261221010000_offline_draft_rpcs.sql')
+  const migrationCode = stripSqlComments(fs.readFileSync(migPath, 'utf8'))
+  const schemaCode = stripSqlComments(fs.readFileSync(SCHEMA_PATH, 'utf8'))
+
+  it('migration is purely additive and contains no DROP statements', () => {
+    expect(migrationCode.trim().length).toBeGreaterThan(0)
+    expect(migrationCode).not.toMatch(/\bdrop\s+(?:table|index|trigger|function|policy|column|view|schema|constraint)\b/i)
+  })
+
+  for (const [label, sql] of [
+    ['migration', migrationCode],
+    ['schema.sql', schemaCode],
+  ]) {
+    it(`${label} defines create_bill_draft and create_payment_draft with auth/membership guards, idempotency, and locked-down grants`, () => {
+      for (const fn of ['create_bill_draft', 'create_payment_draft']) {
+        const body = extractFunctionBody(sql, fn)
+        expect(body, `${fn} missing in ${label}`).not.toBeNull()
+        expect(body, `${fn} missing null auth.uid() guard`).toMatch(/if\s+\w+\s+is\s+null\s+then\s+raise\s+exception/i)
+        expect(body, `${fn} missing is_group_member check`).toMatch(/private\.is_group_member\s*\(\s*p_group_id\s*\)/i)
+        expect(body, `${fn} missing advisory lock`).toMatch(/pg_advisory_xact_lock/i)
+        expect(body, `${fn} missing cross-group conflict guard`).toMatch(/existing_group_id\s*<>\s*p_group_id/i)
+        expect(sql, `${fn} missing revoke from public, anon`).toMatch(
+          new RegExp(`revoke\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s+from\\s+public\\s*,\\s*anon\\s*;`, 'i')
+        )
+        expect(sql, `${fn} missing grant to authenticated`).toMatch(
+          new RegExp(`grant\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s+to\\s+authenticated\\s*;`, 'i')
+        )
+      }
+    })
+  }
+})

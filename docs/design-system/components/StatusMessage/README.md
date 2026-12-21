@@ -5,4 +5,4 @@ Inline feedback under a form or action: `.status-success` (`accent-dark` on `acc
 - Say what happened and what to do next, in one or two plain sentences ("Couldn't read that receipt — try a sharper photo or add items by hand.").
 - A 1px border in the message's own ink (`warn` / `accent` / `border-strong`) outlines each message; text is at least 7:1 on its fill in both themes.
 - The error's triangle is what tells it apart from a debt: `warn` (rust) and `negative` (red) are too close to rely on hue. Never show an error without it, and never box a balance.
-- `.status-offline` sits under the header when the app is offline (`OfflineBanner`), showing the last-updated time and read-only note without borrowing error red or success green.
+- `.status-offline` sits under the header when the app is offline or syncing queued drafts (`OfflineBanner`), showing the last-updated time, pending draft count with a "View drafts" trigger, or syncing progress without borrowing error red or success green. When any queued draft fails permanently, a persistent `.status-error` bar ("Review") opens the offline drafts queue.

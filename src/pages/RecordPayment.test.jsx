@@ -1,8 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import RecordPayment from './RecordPayment'
 import { setGroupViewPreferences } from '../lib/groupViewPreferences'
+import { groupViewCache } from '../lib/groupViewCache'
+import { clearAllLruCaches } from '../lib/lruCache'
+import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
+import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
+import { readOutboxEntries, setActiveOfflineUser } from '../lib/offlineDb'
+import { clearOutboxMemoryState } from '../lib/offlineOutbox'
 
 // Same vi.hoisted() reasoning as every other Supabase-coupled test in this
 // suite — vi.mock() factories are hoisted above ordinary variable
@@ -281,5 +287,83 @@ describe('RecordPayment — people who have left', () => {
     const daves = screen.getAllByRole('button', { name: 'Dave (left)' })
     expect(daves).toHaveLength(2)
     expect(daves[0]).toHaveClass('former')
+  })
+})
+
+describe('RecordPayment offline drafts', () => {
+  const originalIndexedDb = globalThis.indexedDB
+  const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+
+  beforeEach(() => {
+    globalThis.indexedDB = createFakeIndexedDb()
+    setActiveOfflineUser('user-me')
+    clearOutboxMemoryState()
+    clearAllLruCaches()
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false })
+  })
+
+  afterEach(() => {
+    clearOutboxMemoryState()
+    clearAllLruCaches()
+    globalThis.indexedDB = originalIndexedDb
+    if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+    else delete window.navigator.onLine
+  })
+
+  it('saves a payment draft, blocks invalid amounts, deduplicates same-tick double submit, and guards storage/uncached failures', async () => {
+    groupViewCache.set('group-1', {
+      group: { id: 'group-1', name: 'Beach Trip' },
+      allMembers: MEMBERS.slice(0, 2),
+    })
+    const user = userEvent.setup({ delay: null })
+    const { container, unmount } = render(<RecordPayment />)
+    expect(
+      screen.getByText("You're offline — this payment will save as a draft and sync when you reconnect.")
+    ).toBeInTheDocument()
+
+    const submitBtn = container.querySelector('form button[type="submit"]')
+    const form = container.querySelector('form')
+    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
+    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-bob')
+
+    // Zero & negative amounts disabled
+    for (const bad of ['0', '-3']) {
+      await user.clear(screen.getByPlaceholderText('0.00'))
+      await user.type(screen.getByPlaceholderText('0.00'), bad)
+      expect(submitBtn).toBeDisabled()
+    }
+
+    // Storage failure shows .status-error and keeps input
+    await user.clear(screen.getByPlaceholderText('0.00'))
+    await user.type(screen.getByPlaceholderText('0.00'), '12,35')
+    globalThis.indexedDB = undefined
+    await user.click(submitBtn)
+    await waitFor(() => expect(container.querySelector('.status-error')).not.toBeNull())
+    expect(mockNavigate).not.toHaveBeenCalled()
+    expect(screen.getByPlaceholderText('0.00')).toHaveValue('12,35')
+
+    // Double submit in the same tick enqueues only one draft
+    globalThis.indexedDB = createFakeIndexedDb()
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1', {
+        state: { notice: 'Payment saved offline — will sync when you reconnect.' },
+      })
+    )
+    await new Promise((r) => setTimeout(r, 30))
+    const drafts = await readOutboxEntries('user-me')
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0].type).toBe('create_payment')
+    expect(drafts[0].payload).toMatchObject({ fromMember: 'member-alice', toMember: 'member-bob', amount: 12.35 })
+    expect(mockFrom).not.toHaveBeenCalled()
+    unmount()
+
+    // Fewer than 2 cached members stays disabled offline
+    groupViewCache.set('group-1', { group: { id: 'group-1', name: 'Beach Trip' }, allMembers: [MEMBERS[0]] })
+    const singleView = render(<RecordPayment />)
+    expect(screen.getByText(OFFLINE_READ_ONLY_MESSAGE)).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('0.00')).toBeDisabled()
+    expect(singleView.container.querySelector('form button[type="submit"]')).toBeDisabled()
   })
 })

@@ -825,26 +825,43 @@ the button.
 
 ## Offline mode
 
-Spesa works as a read-only offline PWA when you lose connectivity or reopen the
-installed app offline:
+Spesa works offline as a PWA for both browsing cached data and queuing new
+bills and payments:
 
-- **Per-user IndexedDB snapshots** (`src/lib/offlineDb.js`,
-  `src/lib/offlineHydration.js`): last-seen groups, recent bills, visited bill
-  details, payment history, balances, and compact stats payloads are mirrored
-  asynchronously to IndexedDB (`spesa-offline`), keyed by `user.id`. On a cold
+- **Per-user IndexedDB snapshots & outbox** (`src/lib/offlineDb.js`,
+  `src/lib/offlineHydration.js`, `src/lib/offlineOutbox.js`): IndexedDB
+  (`spesa-offline` v2) stores last-seen read snapshots (`snapshots`) and queued
+  offline drafts (`outbox`), both strictly keyed by `user.id`. On a cold
   offline reopen, `AuthProvider` hydrates all registered (and lazy-loaded) LRU
-  caches strictly for the signed-in user before routes paint.
-- **Offline banner & read-only guards** (`src/lib/onlineStatus.js`,
+  caches plus any queued drafts strictly for the signed-in user before routes
+  paint.
+- **Offline drafts & atomic sync** (`NewBillForm`, `RecordPayment`,
+  `SyncQueueSheet`, `DraftBillSheet`, `create_bill_draft`,
+  `create_payment_draft`): in any locally cached group, new bills (title,
+  optional amount, payer, category, date, note, split) and recorded payments
+  save to the IndexedDB outbox with client-generated UUIDs and client creation
+  timestamps. When connectivity returns with a live session, an app-level FIFO
+  sync engine (coordinated across tabs via Web Locks and `BroadcastChannel`)
+  replays drafts through atomic, idempotent Postgres RPCs — retrying transient
+  network errors with exponential backoff and surfacing permanent failures
+  (removed from group, deleted category/member) as **Needs attention** with
+  **Save as Uncategorized & retry**, **Edit**, **Retry**, and **Discard**.
+  Server-computed balances stay authoritative and note when unsynced drafts
+  aren't included yet. Editing/deleting already-synced bills, `Settle up`,
+  receipt scanning, imports, and Settings/Group Settings mutations stay
+  online-only.
+- **Offline banner & status** (`src/lib/onlineStatus.js`,
   `src/components/OfflineBanner.jsx`): `useOnlineStatus()` tracks
-  `navigator.onLine` and `online`/`offline` events; when offline, a calm
-  `.status-offline` banner under the header shows when saved data was **last
-  updated**, adding/editing controls are disabled with clear copy instead of
-  raw `Failed to fetch` errors, and reconnecting refreshes active views.
+  `navigator.onLine` and `online`/`offline` events; `<OfflineBanner />` shows
+  last-updated time, pending draft count ("View drafts"), online sync progress,
+  or a persistent `.status-error` bar ("Review") if any draft needs attention.
 - **Privacy on shared devices**: `signOutAndClearCaches()` wipes all in-memory
-  caches, `sessionStorage` mirrors, and IndexedDB offline data before signing
-  out (falling back to `{ scope: 'local' }` when offline so you can always
-  clear your device even without a connection). Offline drafts (adding bills
-  offline and syncing later) stay out of scope for now.
+  caches, `sessionStorage` mirrors, and both IndexedDB stores (`snapshots` and
+  `outbox`) before signing out (falling back to `{ scope: 'local' }` offline).
+  If unsynced drafts exist when tapping Sign out, Settings confirms before
+  deleting them (and offers **Sync & sign out** while online). A revoked or
+  expired session on reconnect likewise wipes both stores and displays a
+  generic, non-identifying notice on `/login`.
 
 ## Updates section, and the service worker
 

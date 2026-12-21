@@ -1,8 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import NewBillForm from './NewBillForm'
+import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
+import { readOutboxEntries, setActiveOfflineUser } from '../lib/offlineDb'
+import { clearOutboxMemoryState } from '../lib/offlineOutbox'
 
 const { mockFrom } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
@@ -36,8 +39,14 @@ function BillLanding() {
   )
 }
 
-function renderForm({ onError = vi.fn(), groupId = 'group-1', members = MEMBERS } = {}) {
-  render(
+function renderForm({
+  onError = vi.fn(),
+  onDraftSaved = vi.fn(),
+  groupId = 'group-1',
+  myParticipantId = 'member-1',
+  members = MEMBERS,
+} = {}) {
+  const view = render(
     <MemoryRouter initialEntries={[`/groups/${groupId}`]}>
       <Routes>
         <Route
@@ -46,9 +55,10 @@ function renderForm({ onError = vi.fn(), groupId = 'group-1', members = MEMBERS 
             <NewBillForm
               groupId={groupId}
               userId="user-1"
-              myParticipantId="member-1"
+              myParticipantId={myParticipantId}
               members={members}
               onError={onError}
+              onDraftSaved={onDraftSaved}
             />
           }
         />
@@ -57,9 +67,10 @@ function renderForm({ onError = vi.fn(), groupId = 'group-1', members = MEMBERS 
     </MemoryRouter>
   )
   const input = screen.getByRole('textbox', { name: 'New bill' })
+  const amountInput = screen.getByLabelText(/^Amount/)
   const form = input.closest('form')
   const submitBtn = form.querySelector('button[type="submit"]')
-  return { onError, input, form, submitBtn }
+  return { ...view, onError, onDraftSaved, input, amountInput, form, submitBtn }
 }
 
 function mockBillsInsert(handler) {
@@ -230,5 +241,119 @@ describe('NewBillForm', () => {
         { item_id: 'item-7', member_id: 'member-2', shares: 1 },
       ],
     ])
+  })
+})
+
+describe('NewBillForm offline drafts', () => {
+  const originalIndexedDb = globalThis.indexedDB
+  const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+  const OFFLINE_MEMBERS = [
+    { id: 'member-1', name: 'Alice', active: true },
+    { id: 'member-2', name: 'Bob', active: true, isGuest: true },
+    { id: 'member-3', name: 'Cleo', active: false },
+  ]
+
+  beforeEach(() => {
+    globalThis.indexedDB = createFakeIndexedDb()
+    setActiveOfflineUser('user-1')
+    clearOutboxMemoryState()
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false })
+  })
+
+  afterEach(() => {
+    clearOutboxMemoryState()
+    globalThis.indexedDB = originalIndexedDb
+    if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+    else delete window.navigator.onLine
+  })
+
+  it('saves a trimmed draft with rounded amount, active buyers, blank/0/negative amounts, and no navigation', async () => {
+    const user = userEvent.setup()
+    const { input, amountInput, submitBtn, onDraftSaved } = renderForm({ members: OFFLINE_MEMBERS })
+    expect(input).toBeEnabled()
+    expect(input).toHaveAttribute('placeholder', 'New bill (saved offline)')
+
+    await user.type(input, '  Market  ')
+    await user.type(amountInput, '10,006')
+    await user.click(submitBtn)
+    await waitFor(() => expect(onDraftSaved).toHaveBeenCalledTimes(1))
+
+    let entries = await readOutboxEntries('user-1')
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ status: 'pending', userId: 'user-1', groupId: 'group-1' })
+    expect(entries[0].payload).toMatchObject({
+      title: 'Market',
+      amount: 10.01,
+      paidBy: 'member-1',
+      buyerIds: ['member-1', 'member-2'],
+    })
+    expect(input).toHaveValue('')
+    expect(amountInput).toHaveValue('')
+    expect(screen.queryByTestId('bill-landing')).toBeNull()
+    expect(mockFrom).not.toHaveBeenCalled()
+
+    // Blank and zero amounts both save as null (no 0-priced item); negative discount stays negative
+    await user.type(input, 'Blank')
+    await user.click(submitBtn)
+    await waitFor(() => expect(onDraftSaved).toHaveBeenCalledTimes(2))
+
+    await user.type(input, 'Zero')
+    await user.type(amountInput, '0')
+    await user.click(submitBtn)
+    await waitFor(() => expect(onDraftSaved).toHaveBeenCalledTimes(3))
+
+    await user.type(input, 'Refund')
+    await user.type(amountInput, '-4,25')
+    await user.click(submitBtn)
+    await waitFor(() => expect(onDraftSaved).toHaveBeenCalledTimes(4))
+
+    entries = await readOutboxEntries('user-1')
+    expect(entries.map((e) => [e.payload.title, e.payload.amount])).toEqual([
+      ['Market', 10.01],
+      ['Blank', null],
+      ['Zero', null],
+      ['Refund', -4.25],
+    ])
+  })
+
+  it('rejects invalid amounts and storage failures without losing input, deduplicates double-submit, and disables uncached groups', async () => {
+    const user = userEvent.setup()
+    const { input, amountInput, form, submitBtn, onError, onDraftSaved, unmount } = renderForm({
+      members: OFFLINE_MEMBERS,
+    })
+
+    // Unreadable amount keeps input and calls onError
+    await user.type(input, 'Market')
+    await user.type(amountInput, '5+')
+    await user.click(submitBtn)
+    await waitFor(() => expect(onError).toHaveBeenCalled())
+    expect(await readOutboxEntries('user-1')).toEqual([])
+    expect(input).toHaveValue('Market')
+    expect(amountInput).toHaveValue('5+')
+
+    // Storage failure keeps input and calls onError
+    onError.mockClear()
+    await user.clear(amountInput)
+    await user.type(amountInput, '3')
+    globalThis.indexedDB = undefined
+    await user.click(submitBtn)
+    await waitFor(() => expect(onError).toHaveBeenCalled())
+    expect(onDraftSaved).not.toHaveBeenCalled()
+    expect(input).toHaveValue('Market')
+    expect(amountInput).toHaveValue('3')
+
+    // Double submit in same tick enqueues one draft
+    globalThis.indexedDB = createFakeIndexedDb()
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    await waitFor(() => expect(onDraftSaved).toHaveBeenCalledTimes(1))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(await readOutboxEntries('user-1')).toHaveLength(1)
+    unmount()
+
+    // Uncached group stays disabled offline
+    const uncached = renderForm({ myParticipantId: null, members: [] })
+    expect(uncached.input).toBeDisabled()
+    expect(uncached.submitBtn).toBeDisabled()
   })
 })
