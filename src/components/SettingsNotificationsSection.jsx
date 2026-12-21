@@ -46,6 +46,8 @@ export default function SettingsNotificationsSection() {
   const [notice, setNotice] = useState(null)
   const [quietStartDraft, setQuietStartDraft] = useState(DEFAULT_NOTIFICATION_PREFERENCES.quiet_hours_start)
   const [quietEndDraft, setQuietEndDraft] = useState(DEFAULT_NOTIFICATION_PREFERENCES.quiet_hours_end)
+  const preferencesRef = useRef(DEFAULT_NOTIFICATION_PREFERENCES)
+  const inFlightSavesRef = useRef(0)
   const loadSeqRef = useRef(0)
 
   const syncDraftTimes = useCallback((prefs) => {
@@ -75,6 +77,7 @@ export default function SettingsNotificationsSection() {
       const data = await fetchNotificationSettings(supabase, user.id)
       if (seq !== loadSeqRef.current) return
       const normalized = normalizePreferences(data?.preferences)
+      preferencesRef.current = normalized
       setPreferences(normalized)
       syncDraftTimes(normalized)
       setSubscriptions(data?.subscriptions || [])
@@ -175,29 +178,72 @@ export default function SettingsNotificationsSection() {
       return
     }
     if (!user?.id || !hasLoaded) return
-    const previous = preferences
-    const optimistic = normalizePreferences({ ...preferences, ...partial })
+    const previous = preferencesRef.current
+    const optimistic = normalizePreferences({ ...previous, ...partial })
+    const patchKeys = Object.keys(partial)
+    preferencesRef.current = optimistic
     setPreferences(optimistic)
-    syncDraftTimes(optimistic)
+    if (patchKeys.includes('quiet_hours_start')) {
+      setQuietStartDraft(optimistic.quiet_hours_start)
+    }
+    if (patchKeys.includes('quiet_hours_end')) {
+      setQuietEndDraft(optimistic.quiet_hours_end)
+    }
+    inFlightSavesRef.current += 1
     setSavingPrefs(true)
     setError(null)
     try {
       const saved = await saveNotificationPreferences(supabase, user.id, optimistic)
       const normalized = normalizePreferences(saved)
-      setPreferences(normalized)
-      syncDraftTimes(normalized)
+      const merged = { ...preferencesRef.current }
+      for (const key of patchKeys) {
+        if (merged[key] === optimistic[key]) {
+          merged[key] = normalized[key]
+        }
+      }
+      preferencesRef.current = merged
+      setPreferences(merged)
+      if (patchKeys.includes('quiet_hours_start')) {
+        setQuietStartDraft((cur) =>
+          cur === optimistic.quiet_hours_start ? normalized.quiet_hours_start : cur
+        )
+      }
+      if (patchKeys.includes('quiet_hours_end')) {
+        setQuietEndDraft((cur) =>
+          cur === optimistic.quiet_hours_end ? normalized.quiet_hours_end : cur
+        )
+      }
     } catch (err) {
-      setPreferences(previous)
-      syncDraftTimes(previous)
+      const rolledBack = { ...preferencesRef.current }
+      for (const key of patchKeys) {
+        if (rolledBack[key] === optimistic[key]) {
+          rolledBack[key] = previous[key]
+        }
+      }
+      preferencesRef.current = rolledBack
+      setPreferences(rolledBack)
+      if (patchKeys.includes('quiet_hours_start')) {
+        setQuietStartDraft((cur) =>
+          cur === optimistic.quiet_hours_start ? previous.quiet_hours_start : cur
+        )
+      }
+      if (patchKeys.includes('quiet_hours_end')) {
+        setQuietEndDraft((cur) =>
+          cur === optimistic.quiet_hours_end ? previous.quiet_hours_end : cur
+        )
+      }
       setError(err.message || 'Could not save notification preferences.')
     } finally {
-      setSavingPrefs(false)
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1)
+      if (inFlightSavesRef.current === 0) {
+        setSavingPrefs(false)
+      }
     }
   }
 
   function handleQuietTimeBlur(field, rawValue) {
     const trimmed = typeof rawValue === 'string' ? rawValue.trim() : ''
-    const current = field === 'quiet_hours_start' ? preferences.quiet_hours_start : preferences.quiet_hours_end
+    const current = preferencesRef.current[field]
     if (!trimmed || !TIME_HH_MM_RE.test(trimmed)) {
       if (field === 'quiet_hours_start') setQuietStartDraft(current)
       else setQuietEndDraft(current)

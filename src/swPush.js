@@ -25,6 +25,9 @@ export function sanitizeNotificationUrl(rawUrl) {
   try {
     const parsed = new URL(trimmed, SANITIZE_BASE_ORIGIN)
     if (parsed.origin !== SANITIZE_BASE_ORIGIN) return '/'
+    // Reject paths whose dot-segment normalization collapses to a protocol-relative
+    // path (e.g. "/..//evil.example" -> "//evil.example").
+    if (!parsed.pathname.startsWith('/') || parsed.pathname.startsWith('//')) return '/'
     return `${parsed.pathname}${parsed.search}${parsed.hash}`
   } catch {
     return '/'

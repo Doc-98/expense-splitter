@@ -347,8 +347,8 @@ grant execute on function public.enqueue_test_push() to authenticated;
 -- These live in `public` rather than `private` solely because Supabase's
 -- PostgREST Data API only exposes RPCs in `public` (and the `send-push` Edge
 -- Function invokes them via `supabase.rpc(...)` using the service-role key).
--- Access is locked down both by REVOKE/GRANT (service_role only) and by an
--- explicit in-function `current_user` / JWT role guard.
+-- Access is restricted by REVOKE ALL FROM PUBLIC, anon, authenticated plus
+-- GRANT EXECUTE TO service_role.
 -- ---------------------------------------------------------------------------
 create or replace function public.claim_push_outbox(
   p_limit integer default 50,

@@ -27,7 +27,15 @@ describe('swPush', () => {
       expect(sanitizeNotificationUrl('')).toBe('/')
       expect(sanitizeNotificationUrl(null)).toBe('/')
       expect(sanitizeNotificationUrl(undefined)).toBe('/')
-      for (const tricky of ['/\\evil.example', '/\t/evil.example']) {
+      for (const tricky of [
+        '/\\evil.example',
+        '/\t/evil.example',
+        '/..//evil.example',
+        '/.//evil.example',
+        '/%2e%2e//evil.example',
+        '/groups/..//evil.example',
+      ]) {
+        expect(sanitizeNotificationUrl(tricky)).toBe('/')
         expect(new URL(sanitizeNotificationUrl(tricky), 'https://spesa.test').origin).toBe('https://spesa.test')
       }
     })

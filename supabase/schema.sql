@@ -3191,7 +3191,8 @@ $$;
 
 -- Service-role worker RPCs: live in `public` rather than `private` solely
 -- because PostgREST only exposes RPCs in `public` (invoked by `send-push`
--- using the service-role key). Locked down by REVOKE/GRANT and role guard.
+-- using the service-role key). Access is restricted by REVOKE ALL FROM PUBLIC,
+-- anon, authenticated plus GRANT EXECUTE TO service_role.
 create function public.claim_push_outbox(
   p_limit integer default 50,
   p_only_id uuid default null,

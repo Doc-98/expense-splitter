@@ -214,6 +214,68 @@ describe('SettingsNotificationsSection', () => {
     })
   })
 
+  it('does not overwrite an in-progress edit to the other quiet-hours input when an earlier save settles or fails', async () => {
+    const user = userEvent.setup()
+    mockFetchNotificationSettings.mockResolvedValue({
+      preferences: { ...DEFAULT_PREFS, quiet_hours_enabled: true },
+      subscriptions: [],
+    })
+
+    let resolveFirst
+    let rejectSecond
+    mockSaveNotificationPreferences.mockImplementationOnce(
+      (_sb, _uid, next) =>
+        new Promise((resolve) => {
+          resolveFirst = () => resolve(next)
+        })
+    )
+
+    renderSection()
+
+    const startInput = await screen.findByLabelText('Quiet hours start')
+    const endInput = screen.getByLabelText('Quiet hours end')
+
+    // Blur "From" to start an in-flight save, then edit "Until" before it settles.
+    await user.clear(startInput)
+    await user.type(startInput, '23:00')
+    await user.tab()
+    expect(mockSaveNotificationPreferences).toHaveBeenCalledTimes(1)
+
+    await user.clear(endInput)
+    await user.type(endInput, '07:30')
+    expect(endInput).toHaveValue('07:30')
+
+    // First save resolves with stale quiet_hours_end ('08:00') -> must NOT clobber '07:30'.
+    resolveFirst()
+    await waitFor(() => expect(startInput).toHaveValue('23:00'))
+    expect(endInput).toHaveValue('07:30')
+
+    // Blur "Until" (saves '07:30' via default mock), then start a failing save on "From"
+    // and edit "Until" again while that failing save is in flight -> rollback must NOT clobber "Until".
+    mockSaveNotificationPreferences
+      .mockImplementationOnce((_sb, _uid, next) => Promise.resolve(next))
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectSecond = () => reject(new Error('Save failed'))
+          })
+      )
+
+    await user.clear(startInput)
+    await user.type(startInput, '23:45')
+    await user.tab()
+    expect(mockSaveNotificationPreferences).toHaveBeenCalledTimes(3)
+
+    await user.clear(endInput)
+    await user.type(endInput, '06:45')
+    expect(endInput).toHaveValue('06:45')
+
+    rejectSecond()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Save failed/i)
+    expect(startInput).toHaveValue('23:00')
+    expect(endInput).toHaveValue('06:45')
+  })
+
   it('reports sent: 0 honestly when no active device receives a test notification', async () => {
     const user = userEvent.setup()
     mockGetCurrentDeviceEndpoint.mockResolvedValue('https://push.example/dev-1')
