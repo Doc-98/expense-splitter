@@ -264,8 +264,9 @@ describe('Your Stats', () => {
     mockFetchThresholds.mockResolvedValue([{ id: 't1', category_name: 'Food', amount: 100 }])
     renderPage()
 
-    // Stacked summary tiles show EUR and JPY separately with ISO codes — never 1025.00
+    // Stacked summary tiles carry the multi-currency layout class and show EUR and JPY separately
     expect(await screen.findByRole('tab', { name: 'EUR' })).toBeInTheDocument()
+    expect(document.querySelector('.stats-summary')).toHaveClass('is-multi-currency')
     expect(screen.getByRole('tab', { name: 'JPY' })).toBeInTheDocument()
     expect(screen.getAllByText('€25.00 EUR', { selector: '.stats-summary-value' })).toHaveLength(2)
     expect(screen.getByText('¥1000.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
@@ -275,16 +276,23 @@ describe('Your Stats', () => {
     // Comparison badges remain visible per currency in multi-currency mode (+25% for EUR, new for JPY)
     expect(screen.getAllByText(/25% vs last period/).length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('new vs last period').length).toBeGreaterThanOrEqual(2)
+    // Personal budgets show on the home/personal currency tab (EUR)
+    expect(screen.getByRole('heading', { name: 'Budgets' })).toBeInTheDocument()
 
     // Printable recap also carries per-currency totals and group currencies
     const printRoot = document.getElementById('print-root')
     expect(printRoot.textContent).toContain('€25.00 EUR, ¥1000.00 JPY')
     expect(printRoot.textContent).toContain('¥500.00 JPY')
 
-    // Switching to JPY updates the By category & Budgets sections to JPY
+    // Switching to JPY updates By category to JPY and hides personal EUR budgets (never formatting €100 as ¥100)
     fireEvent.click(screen.getByRole('tab', { name: 'JPY' }))
     expect(screen.getByRole('tab', { name: 'JPY' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('¥500.00', { selector: '.stats-bar-value' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Budgets' })).not.toBeInTheDocument()
+
+    // Switching back to EUR restores personal Budgets
+    fireEvent.click(screen.getByRole('tab', { name: 'EUR' }))
+    expect(screen.getByRole('heading', { name: 'Budgets' })).toBeInTheDocument()
   })
 
   it('formats printable recap in JPY when every group is JPY even if device currency is EUR', async () => {

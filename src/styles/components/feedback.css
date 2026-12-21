@@ -67,7 +67,14 @@
 .empty-card-text { font-size: var(--text-md); line-height: 1.45; color: var(--ink-soft); margin: 0; max-width: 32ch; overflow-wrap: anywhere; }
 .empty-card-action { margin-top: 8px; display: flex; flex-wrap: wrap; gap: var(--space-sm); justify-content: center; }
 .empty-card-action .btn-primary,
-.empty-card-action .btn-secondary { padding: 10px 16px; font-size: var(--text-md); }
+.empty-card-action .btn-secondary {
+  padding: 10px 16px;
+  font-size: var(--text-md);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 .empty-card-note { font-size: var(--text-sm); color: var(--ink-soft); margin: 6px 0 0; }
 
 /* ---------- Loading placeholders (Skeleton.jsx) ----------

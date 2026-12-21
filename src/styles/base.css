@@ -95,6 +95,7 @@ input[type="text"], input[type="email"], input[type="password"], input[type="dat
   background: var(--surface);
   color: var(--ink);
 }
+select { min-height: 44px; }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* A CSS-only expand/collapse — a `grid-template-rows: 0fr -> 1fr` animates
