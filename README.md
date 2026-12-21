@@ -40,8 +40,27 @@ the (tiny) hosting bill. Setup takes about 20 minutes.
 
 ## Latest update
 
-**Through v1.94: per-group currencies, user time zones, shared group budgets, offline mode, server-side stats, and hardening.**
-The latest releases (PRs #82–#94) rounded out the core roadmap:
+**Through v1.98: Web Push notifications, offline drafts & sync, per-group currencies, user time zones, shared group budgets, server-side stats, and hardening.**
+The latest releases (PRs #82–#98) rounded out the core roadmap and both Wave 4 tracks:
+
+- **Web Push notifications (PR #98).** Opt-in Web Push alerts in **Settings →
+  Notifications** for new bills, recorded payments, recurring bills, and 80%/100%
+  monthly budget alerts (with a per-group mute toggle in Group Settings).
+  Includes private-by-default lock-screen copy, opt-in quiet hours in your
+  account time zone, a 2-minute outbox debounce (`private.push_outbox` +
+  `send-push` Edge Function), actor exclusion on group alerts, and a
+  "Send test notification" button.
+- **Offline drafts & atomic idempotent sync (PR #97).** Create new bills and
+  record payments while offline: drafts save per user in IndexedDB (wiped on
+  sign-out, with a safeguard modal for unsynced drafts), show pending/syncing/
+  needs-attention states in the banner, group bill list, and payment history,
+  and replay automatically without duplicates via idempotent Postgres RPCs
+  (`create_bill_draft`, `create_payment_draft`) with a review queue (`SyncQueueSheet`)
+  and draft editor (`DraftBillSheet`).
+- **v1.94 visual QA polish (PR #96).** Cleaner mobile **Your Stats** layout
+  (multi-currency summary tiles stack cleanly at 360px, single-line period tabs,
+  home-currency personal budgets), aligned Group Stats shared budget nav and
+  desktop 2-column grid, wider budget inputs, and 44px Settings touch targets.
 
 - **Per-group currency & account time zones (PR #94).** Each group now carries
   its own ISO currency (admin-only change in Group Settings; default `EUR` or
@@ -1719,11 +1738,6 @@ resumes using live data, snapshot included.
 Roughly in likely order, nothing promised on a timeline — a personal
 project, built as time and interest allow.
 
-- **Offline drafts & sync** *(active next wave — brief in drafting)* — adding
-  and editing bills offline and syncing them back with conflict handling,
-  building on today's read-only offline mode
-- **Push notifications** *(active next wave — brief in drafting)* — Web Push
-  alerts for group activity, complementing realtime sync within an open app
 - Group-scoped Realtime updates for `items` / `item_shares` and chunked bulk
   import RPCs (the remaining at-scale follow-ups after Database Hardening
   Batches 1 & 2)
@@ -1744,9 +1758,14 @@ project, built as time and interest allow.
 - No unequal-share UI on a single item — itemized bills already cover uneven
   splits by adding one item per person or group (`item_shares.shares` stays
   proportional under the hood for Splitwise imports)
-- Offline mode is read-only for now (offline drafts and sync are planned next)
-- No push notifications for a group-mate's new bill yet (realtime *within* an
-  open app already works; Web Push is in brief drafting)
+- Offline drafts cover creating new bills and recording payments — editing
+  existing server-side bills, deleting bills, and managing group settings
+  stay online-only (offline data stays in IndexedDB per user and wipes on
+  sign-out)
+- Web Push notifications are opt-in in **Settings → Notifications** only (no
+  auto-prompt on load), use a 2-minute debounce for new bills to skip empty or
+  deleted drafts, and keep personal budget alerts un-scoped by currency (one
+  alert per category per month across all currencies)
 - No receipt photo is kept after scanning, only the extracted items
 - A departure snapshot's day-by-day totals are trusted from the client
   (its balance is computed server-side) — reasonable for a personal-use
