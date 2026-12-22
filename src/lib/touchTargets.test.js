@@ -60,7 +60,16 @@ describe('icon button touch targets', () => {
     }
     expect(ruleFor('.item-editable')).toMatch(/position:\s*relative/)
     expect(ruleFor('.item-editable::after')).toMatch(/height:\s*max\(100%,\s*44px\)/)
-    for (const sel of ['.btn-primary', '.dropdown-item', '.buyer-chip', '.mark-paid-btn', '.settle-actions .btn-primary']) {
+    for (const sel of [
+      '.btn-primary',
+      '.dropdown-item',
+      '.buyer-chip',
+      '.mark-paid-btn',
+      '.settle-actions .btn-primary',
+      '.pie-chart-legend-btn',
+      '.guide-group-tab',
+      '.bank-tx-card-include',
+    ]) {
       expect(ruleFor(sel)).toMatch(/min-height:\s*44px/)
     }
   })

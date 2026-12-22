@@ -254,7 +254,7 @@
   resize: vertical;
   line-height: 1.3;
 }
-.bank-tx-card-include { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-bottom: 0; }
+.bank-tx-card-include { display: flex; flex-direction: row; align-items: center; min-height: 44px; gap: 8px; margin-bottom: 0; }
 .bank-tx-card-category { width: 100%; }
 /* The smaller lines on the card: the statement's own details text and the
    bank's category under the title, and where the suggested category came

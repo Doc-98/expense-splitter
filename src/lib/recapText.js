@@ -187,13 +187,13 @@ export function formatAccountStatsRecap(
     )
     lines.push(
       `Overall balance (now): ${Object.entries(balancesByCurrency)
-        .map(([code, bal]) => `${bal >= 0 ? '+' : ''}${formatCurrencyAmount(bal, code)} ${code}`)
+        .map(([code, bal]) => `${bal < 0 ? '−' : '+'}${formatCurrencyAmount(Math.abs(bal), code)} ${code}`)
         .join(', ')}`
     )
   } else {
     lines.push(`You fronted: ${formatMoney(paid)}`)
     lines.push(`Your share: ${formatMoney(consumed)}`)
-    lines.push(`Overall balance (now): ${overallBalance >= 0 ? '+' : ''}${formatMoney(overallBalance)}`)
+    lines.push(`Overall balance (now): ${overallBalance < 0 ? '−' : '+'}${formatMoney(Math.abs(overallBalance))}`)
   }
 
   const currencyHeadingSuffix = isMultiCurrency && activeCurrency ? ` (${activeCurrency})` : ''

@@ -33,21 +33,22 @@
    scrolls rather than wraps. */
 .guide-group-tabs {
   display: flex;
-  gap: 6px;
+  gap: var(--space-xs);
   overflow-x: auto;
-  padding-bottom: 6px;
+  padding-bottom: var(--space-xs);
   margin: 0 0 var(--space-md);
   -webkit-overflow-scrolling: touch;
 }
 .guide-group-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  min-height: 44px;
+  gap: var(--space-xs);
   flex-shrink: 0;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink-soft);
-  padding: 6px 12px;
+  padding: var(--space-xs) 12px;
   border-radius: var(--radius-pill);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -61,8 +62,7 @@
   font-family: var(--font-display);
   font-size: var(--text-xs);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.04em;
   color: var(--accent-dark);
   margin: 0 0 var(--space-sm);
 }
@@ -82,10 +82,10 @@
 }
 .guide-section[open] summary { margin-bottom: var(--space-sm); }
 .guide-section-body { font-size: var(--text-md); line-height: 1.55; }
-.guide-section-body p { margin: 0 0 10px; }
+.guide-section-body p { margin: 0 0 var(--space-sm); }
 .guide-section-body p:last-child { margin-bottom: 0; }
-.guide-section-body ul { margin: 0 0 10px; padding-left: 20px; }
-.guide-section-body li { margin-bottom: 6px; }
+.guide-section-body ul { margin: 0 0 var(--space-sm); padding-left: 20px; }
+.guide-section-body li { margin-bottom: var(--space-xs); }
 .guide-section-body code {
   background: var(--surface-tint);
   border-radius: var(--radius-xs);

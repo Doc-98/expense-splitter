@@ -273,7 +273,7 @@ export function PrintableAccountStatsRecap({ recap, format: formatProp }) {
               Overall balance (now):{' '}
               <span className="mono">
                 {Object.entries(balancesByCurrency)
-                  .map(([code, bal]) => `${bal >= 0 ? '+' : ''}${formatMoney(bal, code)} ${code}`)
+                  .map(([code, bal]) => `${bal < 0 ? '−' : '+'}${formatMoney(Math.abs(bal), code)} ${code}`)
                   .join(', ')}
               </span>
             </p>

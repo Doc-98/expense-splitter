@@ -8,6 +8,7 @@ import { fetchAllGroupMembers } from '../lib/members'
 import { fetchCategories } from '../lib/categories'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { getStatsWindowStart } from '../lib/timeRange'
+import { formatShortDate } from '../lib/billDate'
 import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
 import { parseBankStatementCsv } from '../lib/bankStatementCsv'
 import { parseBankStatementXlsx } from '../lib/bankStatementXlsx'
@@ -833,7 +834,7 @@ Date,Description,Amount,Category`
           <BackButton to={`/groups/${groupId}/settings`} />
           <h1>Import bank statement</h1>
         </header>
-        <p className="status-error">{OFFLINE_READ_ONLY_MESSAGE}</p>
+        <p className="status-error" role="alert">{OFFLINE_READ_ONLY_MESSAGE}</p>
       </div>
     )
   }
@@ -845,10 +846,10 @@ Date,Description,Amount,Category`
         <h1>Import bank statement</h1>
       </header>
 
-      {error && <p className="status-error">{error}</p>}
+      {error && <p className="status-error" role="alert">{error}</p>}
 
       {step === 'loading' && (
-        <LoadingState label="Loading…">
+        <LoadingState label="Loading bank import…">
           <SkeletonLines count={3} />
         </LoadingState>
       )}
@@ -859,7 +860,7 @@ Date,Description,Amount,Category`
           title="Only in your Personal space"
           action={
             <Link to={`/groups/${groupId}`} className="btn-secondary">
-              Back to this group
+              Back to the group
             </Link>
           }
         >
@@ -877,7 +878,7 @@ Date,Description,Amount,Category`
           <button type="button" className="btn-primary confirm-btn" onClick={resumeDraft}>
             Resume ({totalReviewable - reviewedCount} left)
           </button>
-          <button type="button" className="btn-link" onClick={discardDraft}>
+          <button type="button" className="btn-secondary" onClick={discardDraft}>
             Discard this import and start over
           </button>
         </>
@@ -979,10 +980,10 @@ Date,Description,Amount,Category`
       )}
 
       {step === 'parsing' && (
-        <p className="page-loading">
-          <span className="inline-spinner" aria-hidden="true" /> Reading your statement… this can take a
-          minute or two for a long one.
-        </p>
+        <div className="inline-progress" role="status">
+          <span className="inline-spinner" aria-hidden="true" />
+          <span>Reading your statement… this can take a minute or two for a long one.</span>
+        </div>
       )}
 
       {step === 'match-categories' && (
@@ -1014,7 +1015,7 @@ Date,Description,Amount,Category`
           <button type="button" className="btn-primary confirm-btn" onClick={confirmCategoryMapping}>
             Continue
           </button>
-          <button type="button" className="btn-link" onClick={cancelCategoryMapping}>
+          <button type="button" className="btn-secondary" onClick={cancelCategoryMapping}>
             Cancel import
           </button>
         </>
@@ -1023,11 +1024,11 @@ Date,Description,Amount,Category`
       {step === 'review' && currentTx && currentEntry && (
         <>
           {parseNotices.map((notice, i) => (
-            <p key={i} className="status-error">
+            <p key={i} className="status-error" role="alert">
               {notice}
             </p>
           ))}
-          {categorizeNotice && <p className="status-error">{categorizeNotice}</p>}
+          {categorizeNotice && <p className="status-error" role="alert">{categorizeNotice}</p>}
           <p className="muted">
             Transaction {currentPosition + 1} of {totalReviewable} ({reviewedCount} reviewed)
           </p>
@@ -1040,7 +1041,7 @@ Date,Description,Amount,Category`
 
           <div className="bank-tx-card">
             <p className="muted">
-              {new Date(currentTx.date).toLocaleDateString()} · <span className="mono">{format(currentTx.amount)}</span>
+              {formatShortDate(currentTx.date)} · <span className="mono">{format(currentTx.amount)}</span>
             </p>
             {duplicateIndexes.has(rawIndex) && (
               <p className="status-error">Possible duplicate — you may have already imported this one.</p>
@@ -1090,8 +1091,8 @@ Date,Description,Amount,Category`
           </div>
 
           <div className="modal-actions">
-            <button type="button" className="btn-link" onClick={goBack} disabled={currentPosition === 0 || committing}>
-              ← Back
+            <button type="button" className="btn-secondary" onClick={goBack} disabled={currentPosition === 0 || committing}>
+              Back
             </button>
             <button type="button" className="btn-primary" onClick={goNext} disabled={committing}>
               {committing ? 'Saving…' : currentPosition + 1 < totalReviewable ? 'Next' : 'Finish'}
@@ -1102,7 +1103,7 @@ Date,Description,Amount,Category`
 
       {step === 'done' && result && (
         <>
-          <p className="status-success">
+          <p className="status-success" role="status">
             Imported {result.billCount} bill{result.billCount === 1 ? '' : 's'}.
             {result.skippedCount > 0 ? ` ${result.skippedCount} transaction${result.skippedCount === 1 ? ' was' : 's were'} left out.` : ''}
           </p>

@@ -68,7 +68,7 @@ export default function AccountGraphs() {
       if (existing) accountStatsPayloadCache.set(key, { ...existing, payload: statsData })
       setError(null)
     } catch (err) {
-      setError(loadErrorMessage(err))
+      setError(`Couldn't load graphs: ${loadErrorMessage(err)}`)
     } finally {
       setLoading(false)
     }
@@ -117,13 +117,20 @@ export default function AccountGraphs() {
   const daily = useMemo(() => dailyMapFromAccountPayload(scopedPayload), [scopedPayload])
 
   // Live groups' categories (and any only departed groups had), by key, with
-  // the display name and colour the payload resolves. "Uncategorized" has no
-  // option of its own, same as before.
-  const mergedCategories = useMemo(
-    () => (payload?.categories || []).filter((c) => c.key !== 'uncategorized'),
-    [payload]
-  )
+  // the display name and colour the payload resolves. Include "Uncategorized"
+  // when uncategorized spending exists so the dropdown matches PieChart.
   const categoryByKey = useMemo(() => new Map((payload?.categories || []).map((c) => [c.key, c])), [payload])
+  const hasUncategorized = useMemo(
+    () => (scopedPayload?.days || []).some((d) => Number(d.categories?.uncategorized || 0) !== 0),
+    [scopedPayload]
+  )
+  const mergedCategories = useMemo(
+    () =>
+      (payload?.categories || []).filter(
+        (c) => c.key !== 'uncategorized' || hasUncategorized
+      ),
+    [payload, hasUncategorized]
+  )
 
   const range = rangeForTab(tab, offset)
   const granularity = GRANULARITY_BY_TAB[tab]
@@ -134,7 +141,7 @@ export default function AccountGraphs() {
     granularity,
     categoryKey: categoryFilter || null,
   })
-  const periodTotal = points.reduce((sum, p) => sum + p.amount, 0)
+  const periodTotal = Math.round(points.reduce((sum, p) => sum + p.amount, 0) * 100) / 100
 
   // Per-category totals for the pie chart — the days in the selected range,
   // summed per key (departed groups included, scoped by currency).
@@ -155,7 +162,7 @@ export default function AccountGraphs() {
         <h1>Graphs</h1>
       </header>
 
-      {error && <p className="status-error">{error}</p>}
+      {error && <p className="status-error" role="alert">{error}</p>}
 
       {loading ? (
         <ChartSkeleton />

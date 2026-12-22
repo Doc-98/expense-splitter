@@ -9,7 +9,7 @@
   border: 1px solid var(--border);
   background: var(--surface);
   border-radius: var(--radius-pill);
-  padding: 6px 14px;
+  padding: var(--space-xs) 14px;
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink);
@@ -74,7 +74,7 @@
   border: none;
   color: var(--ink-soft);
   cursor: pointer;
-  padding: 6px;
+  padding: var(--space-xs);
   border-radius: var(--radius-sm);
   text-decoration: none;
 }

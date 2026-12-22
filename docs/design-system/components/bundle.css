@@ -485,9 +485,10 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .pie-chart-legend-btn {
   display: flex;
   align-items: center;
+  min-height: 44px;
   width: 100%;
   gap: 8px;
-  padding: 4px 6px;
+  padding: 4px var(--space-xs);
   background: none;
   border: none;
   font-family: inherit;
@@ -525,3 +526,4 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .settings-action-row.is-disabled { opacity: 0.55; cursor: default; pointer-events: none; }
 .update-status .status-success { display: inline-flex; align-items: center; gap: var(--space-xs); margin-top: 0; }
 .update-available { color: var(--accent-dark); font-weight: 600; }
+.inline-progress { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-lg) 0; color: var(--ink-soft); font-size: var(--text-md); }

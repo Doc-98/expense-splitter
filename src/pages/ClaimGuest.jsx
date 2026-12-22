@@ -46,9 +46,9 @@ export default function ClaimGuest() {
   if (!isOnline && status === 'loading') {
     return (
       <div className="page">
-        <p className="status-error">You're offline — reconnect to claim this guest profile.</p>
-        <Link to="/" className="btn-link">
-          ← Back to your groups
+        <p className="status-error" role="alert">You're offline — reconnect to claim this guest profile.</p>
+        <Link to="/" className="btn-secondary">
+          Go to your groups
         </Link>
       </div>
     )
@@ -57,7 +57,7 @@ export default function ClaimGuest() {
   if (status === 'loading') {
     return (
       <div className="page">
-        <LoadingState label="Loading…">
+        <LoadingState label="Loading claim details…">
           <SkeletonLines count={3} />
         </LoadingState>
       </div>
@@ -67,9 +67,9 @@ export default function ClaimGuest() {
   if (status === 'error') {
     return (
       <div className="page">
-        <p className="status-error">{errorMessage}</p>
-        <Link to="/" className="btn-link">
-          ← Back to your groups
+        <p className="status-error" role="alert">{errorMessage}</p>
+        <Link to="/" className="btn-secondary">
+          Go to your groups
         </Link>
       </div>
     )

@@ -32,7 +32,7 @@
 .payer-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   padding: 8px 0;
   border-bottom: 1px solid var(--border);
 }
@@ -44,7 +44,7 @@
 .modal-actions { display: flex; justify-content: flex-end; gap: var(--space-md); margin-top: var(--space-lg); }
 
 /* ---------- Typed-confirm modal (delete all bills, etc.) ---------- */
-.typed-confirm-prompt { margin: var(--space-md) 0 6px; font-size: var(--text-md); }
+.typed-confirm-prompt { margin: var(--space-md) 0 var(--space-xs); font-size: var(--text-md); }
 .delete-all-payments-option {
   display: flex;
   align-items: center;

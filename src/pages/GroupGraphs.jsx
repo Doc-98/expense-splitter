@@ -88,7 +88,7 @@ export default function GroupGraphs() {
       setError(null)
       setLoading(false)
     } catch (err) {
-      setError(loadErrorMessage(err))
+      setError(`Couldn't load graphs: ${loadErrorMessage(err)}`)
       setLoading(false)
     }
   }, [groupId, navigate, timeZone])
@@ -125,7 +125,7 @@ export default function GroupGraphs() {
     granularity,
     categoryKey: categoryFilter || null,
   })
-  const periodTotal = points.reduce((sum, p) => sum + p.amount, 0)
+  const periodTotal = Math.round(points.reduce((sum, p) => sum + p.amount, 0) * 100) / 100
 
   const categoryTotals = groupStatsForRange(payload, range).categories
   const pieSlices = Object.entries(categoryTotals).map(([id, amount]) => ({
@@ -146,7 +146,7 @@ export default function GroupGraphs() {
         <h1>Graphs{groupName ? ` — ${groupName}` : ''}</h1>
       </header>
 
-      {error && <p className="status-error">{error}</p>}
+      {error && <p className="status-error" role="alert">{error}</p>}
 
       {loading ? (
         <ChartSkeleton />

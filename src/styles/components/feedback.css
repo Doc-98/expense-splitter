@@ -5,9 +5,17 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-sm);
   height: 100vh;
   color: var(--ink-soft);
+}
+.inline-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-lg) 0;
+  color: var(--ink-soft);
+  font-size: var(--text-md);
 }
 
 /* A small spinning ring for a loading state that has visible text next to
@@ -46,7 +54,7 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 6px;
+  gap: var(--space-xs);
   padding: var(--space-lg) var(--space-md);
   border: 1px dashed var(--border);
   border-radius: var(--radius);
@@ -68,14 +76,14 @@
 .empty-card-action { margin-top: 8px; display: flex; flex-wrap: wrap; gap: var(--space-sm); justify-content: center; }
 .empty-card-action .btn-primary,
 .empty-card-action .btn-secondary {
-  padding: 10px 16px;
+  padding: var(--space-sm) var(--space-md);
   font-size: var(--text-md);
   min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-.empty-card-note { font-size: var(--text-sm); color: var(--ink-soft); margin: 6px 0 0; }
+.empty-card-note { font-size: var(--text-sm); color: var(--ink-soft); margin: var(--space-xs) 0 0; }
 
 /* ---------- Loading placeholders (Skeleton.jsx) ----------
    A pale outline of the content about to load, sized like the real thing
@@ -106,14 +114,14 @@
   background: var(--surface-tint);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 14px 16px;
+  padding: 14px var(--space-md);
 }
 .skeleton-row-main { flex: 1; display: flex; flex-direction: column; gap: 8px; }
-.skeleton-lines { display: flex; flex-direction: column; gap: 10px; margin: var(--space-sm) 0; }
+.skeleton-lines { display: flex; flex-direction: column; gap: var(--space-sm); margin: var(--space-sm) 0; }
 .skeleton-tile { align-items: center; }
 .skeleton-tile-value { height: 20px; width: 70%; margin-bottom: 4px; }
 .skeleton-bars { display: flex; flex-direction: column; gap: 12px; }
-.skeleton-bar-row { display: flex; align-items: center; gap: 10px; }
+.skeleton-bar-row { display: flex; align-items: center; gap: var(--space-sm); }
 .skeleton-bar-label { width: 80px; flex: none; }
 .skeleton-bar { height: 10px; flex: 1; border-radius: var(--radius-pill); }
 .skeleton-bar-value { width: 56px; flex: none; margin-left: auto; }

@@ -9,6 +9,7 @@ import { budgetsCache, BUDGETS_CACHE_KEY } from '../lib/budgetsCache'
 import { getStatsPreferences, setStatsPreferences } from '../lib/statsPreferences'
 import { BUDGET_PERIOD_OPTIONS, monthlyToDisplayAmount, displayToMonthlyAmount } from '../lib/budgetPeriod'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { LoadingState, SkeletonLines } from './Skeleton'
 
 const BUDGET_PERIOD_LABELS = { week: 'Week', month: 'Month' }
@@ -62,7 +63,7 @@ export default function BudgetsSection() {
       // hasn't run supabase/migrations/20260820224234_thresholds.sql) left this page
       // spinning on "Loading…" forever with the actual error invisible —
       // setLoading(false) was only ever reached on the success path.
-      setError(err.message)
+      setError(loadErrorMessage(err))
     } finally {
       setLoading(false)
     }
@@ -141,7 +142,7 @@ export default function BudgetsSection() {
       setSavedKey(key)
       setTimeout(() => setSavedKey(null), 1200)
     } catch (err) {
-      setError(err.message)
+      setError(loadErrorMessage(err))
     }
   }
 
@@ -197,7 +198,7 @@ export default function BudgetsSection() {
         A personal {period === 'week' ? 'weekly' : 'monthly'} budget per category — always compared
         against {period === 'week' ? 'the current week (Monday–Sunday)' : 'this calendar month'},
         and only your own share of what's been spent (not what you've fronted for others). Shown on
-        Your Stats once set. Leave a category blank to stop tracking it.
+        Your stats once set. Leave a category blank to stop tracking it.
       </p>
 
       {loading ? (
@@ -221,7 +222,7 @@ export default function BudgetsSection() {
             </>
           )}
 
-          {error && <p className="status-error">{error}</p>}
+          {error && <p className="status-error" role="alert">{error}</p>}
         </>
       )}
     </>

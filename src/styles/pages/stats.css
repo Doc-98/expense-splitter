@@ -74,7 +74,7 @@
    compete with the title/balance/actions above it rather than sit
    quietly underneath them. */
 .stats-summary.is-slim { margin-bottom: var(--space-md); }
-.stats-summary.is-slim .stats-summary-item { flex: 1 1 6em; padding: 10px 12px; gap: 2px; }
+.stats-summary.is-slim .stats-summary-item { flex: 1 1 6em; padding: var(--space-sm) 12px; gap: 2px; }
 .stats-summary.is-slim .stats-summary-value { font-size: var(--text-lg); }
 .stats-summary.is-slim .muted { font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: 0.03em; }
 
@@ -89,7 +89,7 @@
 }
 .stats-table th, .stats-table td {
   text-align: left;
-  padding: 10px 12px;
+  padding: var(--space-sm) 12px;
   border-bottom: 1px solid var(--border);
 }
 .stats-table th { color: var(--ink-soft); font-weight: 500; font-size: var(--text-xs); }
@@ -97,7 +97,7 @@
 .stats-note { margin-top: 6px; }
 
 .stats-bars { display: flex; flex-direction: column; gap: 8px; }
-.stats-bar-row { display: flex; align-items: center; gap: 10px; font-size: var(--text-sm); }
+.stats-bar-row { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-sm); }
 .stats-bar-label { width: 110px; flex-shrink: 0; color: var(--ink-soft); }
 .stats-bar-track {
   flex: 1;
@@ -128,7 +128,7 @@
   .stats-bars {
     display: grid;
     grid-template-columns: fit-content(40%) minmax(40px, 1fr) fit-content(45%);
-    column-gap: 10px;
+    column-gap: var(--space-sm);
     row-gap: 8px;
   }
   .stats-bars > .stats-bar-row,
@@ -141,7 +141,7 @@
   }
   .stats-bar-group { margin-bottom: 0; }
   .stats-bar-group > .comparison-badge { grid-column: 1 / -1; }
-  .stats-bar-label { width: auto; min-width: 0; display: flex; align-items: flex-start; gap: 6px; overflow-wrap: anywhere; }
+  .stats-bar-label { width: auto; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-xs); overflow-wrap: anywhere; }
   /* the dot sits on the first line, centred on it (13px text, ~16px line) */
   .stats-bar-label > .category-dot { margin: 3px 0 0; }
   .stats-bar-value, .threshold-bar-value { width: auto; white-space: nowrap; }
@@ -162,7 +162,7 @@
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .time-range-label-stack { display: flex; flex-direction: column; align-items: center; min-width: 110px; }
 .time-range-year { font-size: var(--text-2xs); color: var(--ink-soft); line-height: 1.4; }
@@ -269,9 +269,10 @@
 .pie-chart-legend-btn {
   display: flex;
   align-items: center;
+  min-height: 44px;
   width: 100%;
   gap: 8px;
-  padding: 4px 6px;
+  padding: 4px var(--space-xs);
   background: none;
   border: none;
   font-family: inherit;

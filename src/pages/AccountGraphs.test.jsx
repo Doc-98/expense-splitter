@@ -106,8 +106,13 @@ describe('Account Graphs', () => {
     renderPage()
     await waitFor(() => expect(periodTotal()).toHaveTextContent('€471.58'))
     const select = screen.getByLabelText('Category')
-    // No option of its own for Uncategorized, same as before.
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All spending', 'Groceries', 'Rent'])
+    // Includes Uncategorized when uncategorized spending exists, matching GroupGraphs.
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'All spending',
+      'Groceries',
+      'Rent',
+      'Uncategorized',
+    ])
     await user.selectOptions(select, 'groceries')
     // 2.83 + 2.50 + 6.25
     expect(periodTotal()).toHaveTextContent('€11.58 Groceries spent this period')

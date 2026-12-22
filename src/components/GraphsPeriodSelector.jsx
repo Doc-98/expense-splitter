@@ -47,6 +47,7 @@ export default function GraphsPeriodSelector({ tab, setTab, offset, setOffset, l
             key={t.id}
             type="button"
             className={`tab ${tab === t.id ? 'active' : ''}`}
+            aria-pressed={tab === t.id}
             onClick={() => changeTab(t.id)}
           >
             {t.label}

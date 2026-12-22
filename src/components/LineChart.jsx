@@ -53,7 +53,7 @@ export default function LineChart({ points, format, color = 'var(--accent)' }) {
   if (points.length === 0) {
     return (
       <div className="line-chart-wrap line-chart-empty">
-        <p className="muted">No bills in this period</p>
+        <p className="muted">No spending in this period</p>
       </div>
     )
   }

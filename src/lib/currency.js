@@ -41,3 +41,11 @@ export function formatMoney(amount, currencyCode = DEFAULT_CURRENCY) {
   const symbol = currencySymbol(currencyCode)
   return `${symbol}${(Number(amount) || 0).toFixed(2)}`
 }
+
+// Signed balance formatter using Unicode minus before the currency symbol
+// (e.g. "−€12.34" / "+¥5000.00"), never "€-12.34".
+export function formatSignedMoney(amount, currencyCode = DEFAULT_CURRENCY) {
+  const num = Number(amount) || 0
+  const sign = num < 0 ? '−' : '+'
+  return `${sign}${formatMoney(Math.abs(num), currencyCode)}`
+}

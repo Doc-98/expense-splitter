@@ -217,7 +217,7 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
       ) : (
         <>
           <div className="settings-row">
-            <span>Display period</span>
+            <span>Budget period</span>
           </div>
           <div className="tab-row">
             {BUDGET_PERIOD_OPTIONS.map((p) => (
@@ -237,7 +237,7 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
             <>
               <p className="muted">
                 Enter a {period === 'week' ? 'weekly' : 'monthly'} limit for any category. Leave blank to remove a
-                budget. Everyone in the group sees these budgets and their progress on Group Stats.
+                budget. Everyone in the group sees these budgets and their progress on Group stats.
               </p>
               <ul className="member-list">
                 {categories.map((cat) => (

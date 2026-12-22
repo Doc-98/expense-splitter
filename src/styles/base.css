@@ -91,7 +91,7 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-s
 input[type="text"], input[type="email"], input[type="password"], input[type="date"], input[type="time"], input:not([type]), select {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  padding: 10px 12px;
+  padding: var(--space-sm) 12px;
   background: var(--surface);
   color: var(--ink);
 }

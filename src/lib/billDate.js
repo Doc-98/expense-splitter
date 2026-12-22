@@ -42,3 +42,10 @@ export function formatShortDate(dateStr, { includeYear = true } = {}) {
   const opts = includeYear ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' }
   return d.toLocaleDateString(undefined, opts)
 }
+
+// Formats a "YYYY-MM" bucket key as a full month + year label (e.g. "October 2026").
+export function formatMonthLabel(ym) {
+  const [y, m] = String(ym || '').split('-').map(Number)
+  if (!y || !m) return String(ym || '')
+  return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+}

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { toDateInputValue, applyDateInputValue, formatShortDate } from './billDate'
+import { toDateInputValue, applyDateInputValue, formatShortDate, formatMonthLabel } from './billDate'
 
 describe('toDateInputValue', () => {
   it('formats a timestamp as YYYY-MM-DD using local calendar components', () => {
@@ -48,5 +48,18 @@ describe('formatShortDate', () => {
     expect(withoutYear).not.toContain('2026')
     expect(withYear).toMatch(/Mar.*5|5.*Mar/)
     expect(formatShortDate(new Date(2026, 2, 5, 14, 30).toISOString())).toBe(withYear)
+  })
+})
+
+describe('formatMonthLabel', () => {
+  it('formats YYYY-MM as full month and year', () => {
+    const label = formatMonthLabel('2026-10')
+    expect(label).toContain('2026')
+    expect(label).toMatch(/October/i)
+  })
+
+  it('returns the input unchanged when invalid', () => {
+    expect(formatMonthLabel('')).toBe('')
+    expect(formatMonthLabel('bad')).toBe('bad')
   })
 })

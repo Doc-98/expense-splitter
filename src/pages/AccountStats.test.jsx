@@ -272,7 +272,7 @@ describe('Your Stats', () => {
     expect(screen.getByText('¥1000.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
     expect(screen.getByText('¥500.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
     expect(screen.getByText('+€20.00 EUR', { selector: '.stats-summary-value' })).toBeInTheDocument()
-    expect(screen.getByText('¥-5000.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(screen.getByText('−¥5000.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
     // Comparison badges remain visible per currency in multi-currency mode (+25% for EUR, new for JPY)
     expect(screen.getAllByText(/25% vs last period/).length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('new vs last period').length).toBeGreaterThanOrEqual(2)

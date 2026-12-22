@@ -11,7 +11,7 @@ function makePoints(n) {
 describe('LineChart — empty', () => {
   it('shows an empty state with no points', () => {
     render(<LineChart points={[]} format={format} />)
-    expect(screen.getByText('No bills in this period')).toBeInTheDocument()
+    expect(screen.getByText('No spending in this period')).toBeInTheDocument()
   })
 })
 

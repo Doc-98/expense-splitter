@@ -64,8 +64,8 @@ export function computeGroupViewSnapshot(billsData) {
   const thisMonth = getPeriodRange('month', 0)
   const weekBills = filterByDateRange(settlementBills, items, [], thisWeek.start, thisWeek.end)
   const monthBills = filterByDateRange(settlementBills, items, [], thisMonth.start, thisMonth.end)
-  const weekTotal = weekBills.items.reduce((sum, it) => sum + Number(it.total_price), 0)
-  const monthTotal = monthBills.items.reduce((sum, it) => sum + Number(it.total_price), 0)
+  const weekTotal = Math.round(weekBills.items.reduce((sum, it) => sum + Number(it.total_price), 0) * 100) / 100
+  const monthTotal = Math.round(monthBills.items.reduce((sum, it) => sum + Number(it.total_price), 0) * 100) / 100
 
   return { billPersonalTotals, weekTotal, monthTotal }
 }

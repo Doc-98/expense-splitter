@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
+import { LoadingState, SkeletonLines } from '../components/Skeleton'
 
 // Landed on from the link in a password-reset email (Login.jsx's "Forgot
 // password?" → supabase.auth.resetPasswordForEmail). Confirming that link
@@ -58,20 +59,22 @@ export default function ResetPassword() {
 
         {done ? (
           <>
-            <p className="status-success">Password updated — you're signed in.</p>
+            <p className="status-success" role="status">Password updated — you're signed in.</p>
             <button type="button" className="btn-primary confirm-btn" onClick={() => navigate('/', { replace: true })}>
               Continue
             </button>
           </>
         ) : session === undefined ? (
-          <p className="muted">Checking your link…</p>
+          <LoadingState label="Checking your link…">
+            <SkeletonLines count={2} />
+          </LoadingState>
         ) : session === null ? (
           <>
-            <p className="status-error">
-              This reset link is invalid or has expired. Request a new one from the login page.
+            <p className="status-error" role="alert">
+              This reset link is invalid or has expired. Request a new one from the sign-in page.
             </p>
-            <button type="button" className="btn-link" onClick={() => navigate('/login', { replace: true })}>
-              ← Back to login
+            <button type="button" className="btn-secondary" onClick={() => navigate('/login', { replace: true })}>
+              Back to sign in
             </button>
           </>
         ) : (
@@ -107,7 +110,9 @@ export default function ResetPassword() {
         )}
 
         {status && (
-          <p className={status.type === 'error' ? 'status-error' : 'status-success'}>{status.text}</p>
+          <p className={status.type === 'error' ? 'status-error' : 'status-success'} role={status.type === 'error' ? 'alert' : 'status'}>
+            {status.text}
+          </p>
         )}
       </div>
     </div>
