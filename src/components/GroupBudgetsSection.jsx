@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { fetchThresholds } from '../lib/thresholds'
@@ -130,7 +131,7 @@ export default function GroupBudgetsSection({ groupId, budgetPeriod }) {
         Your own share {budgetPeriod === 'week' ? 'this week (Monday–Sunday)' : 'this month'}, across all your
         groups{budgets.isMultiCurrency ? ` in ${budgets.groupCurrency}` : ''}, for the categories this group has.
         The full history is on <strong>Your Stats</strong>; budgets are set in{' '}
-        <strong>Settings → Budgets</strong>.
+        <Link to="/settings?section=budgets">Settings → Budgets</Link>.
       </p>
     </section>
   )

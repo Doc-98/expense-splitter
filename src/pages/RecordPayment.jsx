@@ -12,6 +12,7 @@ import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { enqueuePaymentDraft } from '../lib/offlineOutbox'
 import AvatarGlyph from '../components/AvatarGlyph'
 import BackButton from '../components/BackButton'
+import { OfflineIcon } from '../components/icons'
 
 // Its own page now (Settle Up and History both made the same move already
 // this round) instead of a form wedged at the bottom of the group page.
@@ -166,11 +167,14 @@ export default function RecordPayment() {
 
       {error && <p className="status-error">{error}</p>}
       {!isOnline && (
-        <p className="muted">
-          {canDraftOffline
-            ? "You're offline — this payment will save as a draft and sync when you reconnect."
-            : OFFLINE_READ_ONLY_MESSAGE}
-        </p>
+        <div className="status-offline" role="status">
+          <OfflineIcon size={16} className="status-offline-icon" />
+          <span>
+            {canDraftOffline
+              ? "You're offline — this payment will save as a draft and sync when you reconnect."
+              : OFFLINE_READ_ONLY_MESSAGE}
+          </span>
+        </div>
       )}
 
       <form onSubmit={submit} className="stacked-form">

@@ -188,13 +188,14 @@ export default function SettleUp() {
             <ul className="settlement-list settle-your-debts">
               {mine.map((t, i) => {
                 const iOwe = t.from === myParticipantId
+                const colorClass = iOwe ? 'balance-negative' : 'balance-positive'
                 return (
                   <li key={i}>
-                    <span className="debtor">{iOwe ? 'You' : nameOf(t.from)}</span>
-                    <span className="settlement-verb">{iOwe ? 'owe' : 'owes'}</span>
-                    <span className="creditor">{iOwe ? nameOf(t.to) : 'You'}</span>
+                    <span className={`debtor ${colorClass}`}>{iOwe ? 'You' : nameOf(t.from)}</span>
+                    <span className={`settlement-verb ${colorClass}`}>{iOwe ? 'owe' : 'owes'}</span>
+                    <span className={`creditor ${colorClass}`}>{iOwe ? nameOf(t.to) : 'you'}</span>
                     <span className="settlement-action">
-                      <span className="mono amount">{format(t.amount)}</span>
+                      <span className={`mono amount ${colorClass}`}>{format(t.amount)}</span>
                       <button
                         type="button"
                         className="btn-secondary mark-paid-btn"

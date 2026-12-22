@@ -111,9 +111,10 @@
 .buyer-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
+  min-height: 44px;
+  gap: var(--space-xs);
   font-size: var(--text-sm);
-  padding: 4px 10px;
+  padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   color: var(--ink-soft);

@@ -294,7 +294,7 @@ export default function SettingsLayoutSection() {
         </div>
       </div>
       <p className="muted">
-        Applies to the "You owe…" / "…owes You" lines under a group's title. On (the default) colors
+        Applies to the "You owe…" / "…owes you" lines under a group's title. On (the default) colors
         the whole line; off leaves the line in the ordinary text color and colors only the amount.
       </p>
 
@@ -486,7 +486,7 @@ function BalanceLinePreview({ on, format }) {
         <span className={`mono ${on ? '' : 'balance-negative'}`}>{format(1.41)}</span>
       </p>
       <p className={`balance-line ${on ? 'balance-positive' : ''}`}>
-        <strong>Robin</strong> owes You{' '}
+        <strong>Robin</strong> owes you{' '}
         <span className={`mono ${on ? '' : 'balance-positive'}`}>{format(26.9)}</span>
       </p>
     </>
@@ -515,7 +515,7 @@ function NetBalancePreview({ layout, highlight, format }) {
               </>
             ) : (
               <>
-                <strong>{l.name}</strong> owes You{' '}
+                <strong>{l.name}</strong> owes you{' '}
               </>
             )}
             <span className={`mono ${highlight ? '' : colorClass}`}>{format(l.amount)}</span>

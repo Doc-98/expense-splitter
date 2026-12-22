@@ -45,7 +45,7 @@ const ALL_SECTIONS = [
   { id: 'budgets', label: 'Budgets', Icon: BudgetIcon, hideWhenPersonal: true },
   { id: 'subscriptions', label: 'Subscriptions', Icon: SubscriptionIcon },
   { id: 'data', label: 'Data', Icon: ImportIcon },
-  { id: 'danger', label: 'Danger Zone', Icon: DangerIcon },
+  { id: 'danger', label: 'Danger zone', Icon: DangerIcon },
 ]
 
 const CONTENT = {

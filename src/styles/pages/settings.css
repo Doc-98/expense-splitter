@@ -9,11 +9,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-sm);
   background: var(--surface-tint);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-  padding: 6px 6px 6px 10px;
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
   margin-top: 8px;
 }
 .scan-method-chip-left { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); color: var(--ink); font-weight: 500; }
@@ -37,7 +37,7 @@
 .scan-option {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-sm);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -91,7 +91,7 @@
   color: var(--ink);
   cursor: pointer;
 }
-.provider-head:focus-within { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+.provider-head:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .provider-radio { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .provider-badge {
   width: 34px;
@@ -116,7 +116,7 @@
 .provider-body-wrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.22s ease; }
 .provider-item.is-open .provider-body-wrap { grid-template-rows: 1fr; }
 .provider-body-inner { overflow: hidden; }
-.provider-body { padding: 0 14px 14px; border-top: 1px solid var(--border); margin-top: 2px; padding-top: 10px; }
+.provider-body { padding: 0 14px 14px; border-top: 1px solid var(--border); margin-top: 2px; padding-top: var(--space-sm); }
 .provider-body input[type='text'], .provider-body input[type='password'] { width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   .provider-body-wrap, .provider-chevron { transition: none; }
@@ -208,7 +208,7 @@
 .categorize-row-select { flex-shrink: 0; max-width: 45%; margin-left: var(--space-sm); }
 
 .categorize-hint-label { display: block; font-size: var(--text-sm); margin: var(--space-sm) 0 var(--space-lg); }
-.categorize-hint { width: 100%; margin-top: 6px; resize: vertical; }
+.categorize-hint { width: 100%; margin-top: var(--space-xs); resize: vertical; }
 
 /* ImportBankStatement.jsx's one-at-a-time review card — a single
    transaction at a time (see the page's own comment on why: a full list
@@ -328,17 +328,18 @@
 .settings-action-body { flex: 1; min-width: 0; }
 .settings-action-title { display: block; font-weight: 600; font-size: var(--text-base); }
 .settings-action-desc { margin: 2px 0 0; font-size: var(--text-sm); color: var(--ink-soft); line-height: 1.45; }
+.settings-action-row.is-disabled { opacity: 0.55; cursor: default; pointer-events: none; }
 .settings-action-row .chevron { flex-shrink: 0; }
 .import-mapping-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 10px 14px;
-  margin-bottom: 6px;
+  padding: var(--space-sm) 14px;
+  margin-bottom: var(--space-xs);
   font-size: var(--text-md);
 }
 .import-mapping-row select { max-width: 60%; }
@@ -351,7 +352,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-sm);
   margin-bottom: var(--space-sm);
 }
 .settings-row > span:first-child { min-width: 0; flex: 1 1 8em; }
@@ -386,8 +387,8 @@
   background: var(--accent-light);
   border-left: 3px solid var(--accent);
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  padding: 10px 12px 12px;
-  margin: 8px 0 6px;
+  padding: var(--space-sm) 12px 12px;
+  margin: 8px 0 var(--space-xs);
 }
 .settings-preview-eyebrow {
   display: flex;
@@ -404,10 +405,10 @@
 .settings-preview-empty-note { margin: 0; font-size: var(--text-sm); color: var(--ink-soft); font-style: italic; }
 /* Settings > Layout's color-blind palette preview: the seven default
    categories, each dot beside its name. */
-.settings-preview-categories { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: var(--text-sm); }
+.settings-preview-categories { list-style: none; margin: 0 0 var(--space-sm); padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-xs) 12px; font-size: var(--text-sm); }
 /* Settings > Layout's "Item categories on a bill" preview: real item rows. */
 .settings-preview-items > div + div .item-group-head { margin-top: var(--space-sm); }
-.settings-preview-categories li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.settings-preview-categories li { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
 
 /* The Budgets position preview's own bar rows — same colors/shape as the
    real .stats-bar-row on Your Stats (accent fill, warn when over budget),
@@ -511,7 +512,7 @@
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   width: 100%;
   min-height: 44px;
   border: none;
@@ -571,16 +572,17 @@
 /* A row-count-scale "budget" glyph next to Settings' own version pill —
    see version-row below — reusing the same font-family as everywhere else
    numbers line up (mono, tabular by nature). */
-.version-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: var(--space-sm); }
-.version-pill { font-size: var(--text-md); background: var(--surface-tint); padding: 3px 10px; border-radius: var(--radius-pill); }
+.version-row { display: flex; align-items: baseline; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+.version-pill { font-size: var(--text-md); background: var(--surface-tint); padding: 3px var(--space-sm); border-radius: var(--radius-pill); }
 .whats-new { list-style: none; margin: var(--space-sm) 0 var(--space-lg); padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .whats-new li { font-size: var(--text-md); padding-left: 18px; position: relative; line-height: 1.5; }
 .whats-new li::before { content: '—'; position: absolute; left: 0; color: var(--accent); }
 .update-check-box { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-md); }
-.update-check-btn { margin-top: 10px; }
-.update-status { display: flex; align-items: center; gap: 8px; font-size: var(--text-md); margin-top: 10px; min-height: 20px; }
-.update-ok { color: var(--accent-dark); font-weight: 600; }
-.update-available { color: var(--warn); font-weight: 600; }
+.update-check-btn { margin-top: var(--space-sm); }
+.update-status { display: flex; align-items: center; gap: 8px; font-size: var(--text-md); margin-top: var(--space-sm); min-height: 20px; }
+.update-status .status-success { display: inline-flex; align-items: center; gap: var(--space-xs); margin-top: 0; }
+.update-available { color: var(--accent-dark); font-weight: 600; }
+.offline-fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
 
 /* Settings > Notifications */
 .push-actions-row {

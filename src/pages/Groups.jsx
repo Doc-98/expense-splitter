@@ -168,7 +168,7 @@ export default function Groups() {
       return
     }
     if (!isOnline) {
-      setError("Your personal space isn't saved on this device yet — reconnect to open it.")
+      setError("You're offline and your personal space isn't saved on this device yet. Reconnect to load it.")
       return
     }
     setOpeningPersonal(true)

@@ -439,7 +439,7 @@ export default function BillView() {
               </LoadingState>
             )}
             {items.length === 0 && itemsStatus === 'error' && isOnline && (
-              <p className="empty-state">
+              <p className="status-error" role="alert">
                 Couldn't load this bill's items.{' '}
                 <button type="button" className="btn-link" onClick={refreshItems}>
                   Try again
@@ -486,8 +486,8 @@ export default function BillView() {
 
       <PrintableBillRecap bill={{ ...bill, payers: billPayers }} items={items} members={allMembers} categories={categories} />
 
-      <button type="button" className="btn-primary confirm-btn" onClick={() => navigate(`/groups/${groupId}`)}>
-        Confirm
+      <button type="button" className="btn-secondary confirm-btn" onClick={() => navigate(`/groups/${groupId}`)}>
+        Done
       </button>
 
       {payerModalOpen && (

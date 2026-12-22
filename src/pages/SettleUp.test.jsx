@@ -190,7 +190,8 @@ describe('SettleUp — settlement list', () => {
 
     const mine = (await findMineDebtor()).closest('li')
     expect(within(mine).getByText('Carol', { selector: '.debtor' })).toBeInTheDocument()
-    expect(within(mine).getByText('You', { selector: '.creditor' })).toBeInTheDocument()
+    expect(within(mine).getByText('you', { selector: '.creditor' })).toBeInTheDocument()
+    expect(within(mine).getByText('you', { selector: '.creditor' })).toHaveClass('balance-positive')
     expect(within(mine).getByText('€10.00')).toBeInTheDocument()
   })
 

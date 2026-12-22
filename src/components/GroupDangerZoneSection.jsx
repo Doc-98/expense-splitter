@@ -10,6 +10,7 @@ import { groupViewCache } from '../lib/groupViewCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import ConfirmSheet from './ConfirmSheet'
 import TypedConfirmSheet from './TypedConfirmSheet'
+import { LoadingState, SkeletonLines } from './Skeleton'
 
 // The one section that doesn't fetch a member roster or category list for
 // its own sake — "am I the admin" comes from lib/groupRole.js's lighter
@@ -141,7 +142,16 @@ export default function GroupDangerZoneSection() {
     }
   }
 
-  if (!role) return null
+  if (!role) {
+    return (
+      <>
+        <h2 className="settings-section-title">Danger zone</h2>
+        <LoadingState label="Loading group settings…">
+          <SkeletonLines count={3} />
+        </LoadingState>
+      </>
+    )
+  }
 
   return (
     <>
@@ -197,7 +207,7 @@ export default function GroupDangerZoneSection() {
         <ConfirmSheet
           title={`Leave ${role.name}?`}
           body="You'll lose access to its bills and balance unless someone invites you back in. Your stats for this group are kept, just frozen as of right now."
-          confirmLabel={leaving ? 'Leaving…' : 'Leave'}
+          confirmLabel={leaving ? 'Leaving…' : 'Leave group'}
           onConfirm={leaveGroup}
           onCancel={() => !leaving && setConfirmingLeave(false)}
         />

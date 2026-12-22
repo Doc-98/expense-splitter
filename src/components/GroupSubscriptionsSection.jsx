@@ -3,6 +3,8 @@ import { useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useClickOutside } from '../lib/useClickOutside'
+import { useEscapeKey } from '../lib/useEscapeKey'
+import { toDateInputValue, formatShortDate } from '../lib/billDate'
 import {
   addRecurringBill,
   updateRecurringBill,
@@ -67,11 +69,6 @@ function TemplateMenu({ template, onEdit, onTogglePause, onDelete }) {
   )
 }
 
-function todayInputValue() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 export default function GroupSubscriptionsSection() {
   const { groupId } = useParams()
   const { isOnline } = useOnlineStatus()
@@ -99,7 +96,12 @@ export default function GroupSubscriptionsSection() {
   const [paidBy, setPaidBy] = useState('')
   const [splitMemberIds, setSplitMemberIds] = useState([])
   const [frequency, setFrequency] = useState('monthly')
-  const [startDate, setStartDate] = useState(todayInputValue())
+  const [startDate, setStartDate] = useState(() => toDateInputValue(new Date()))
+  const deleteSheetRef = useRef(null)
+  useEscapeKey(() => !deleting && setDeleteTarget(null), Boolean(deleteTarget))
+  useEffect(() => {
+    if (deleteTarget) deleteSheetRef.current?.focus()
+  }, [deleteTarget])
   // The template currently being edited (its id), or null while the form
   // below is in its normal "add a new one" mode — the exact same fields
   // double as the edit form, just pre-filled and branching to
@@ -270,7 +272,7 @@ export default function GroupSubscriptionsSection() {
   const categoryNameOf = (id) => categories.find((c) => c.id === id)?.name
 
   return (
-    <fieldset disabled={!isOnline} style={{ border: 'none', padding: 0, margin: 0 }}>
+    <fieldset disabled={!isOnline} className="offline-fieldset">
       <h2 className="settings-section-title">Subscriptions</h2>
       <p className="muted">
         A template for something that repeats — rent, a subscription, a utility bill. The next
@@ -298,7 +300,7 @@ export default function GroupSubscriptionsSection() {
                     {' '}
                     — {format(t.amount)}
                     {!isPersonal && <> · paid by {payerLeft(t) ? 'someone who has left' : nameOf(t.paid_by)}</>} ·{' '}
-                    {FREQUENCY_LABELS[t.frequency]} · next {new Date(`${t.next_due_date}T00:00:00`).toLocaleDateString()}
+                    {FREQUENCY_LABELS[t.frequency]} · next {formatShortDate(t.next_due_date)}
                     {!t.active && ' · paused'}
                     {payerLeft(t) &&
                       (t.active
@@ -403,7 +405,7 @@ export default function GroupSubscriptionsSection() {
               itself isn't there to explain its own absence. */}
           {!canSubmit && <span className="form-submit-hint">Fill in a title and an amount to continue</span>}
           {editingId && (
-            <button type="button" className="btn-link" onClick={cancelEdit}>
+            <button type="button" className="btn-secondary" onClick={cancelEdit}>
               Cancel
             </button>
           )}
@@ -411,9 +413,18 @@ export default function GroupSubscriptionsSection() {
       </form>
 
       {deleteTarget && (
-        <div className="modal-backdrop" onClick={() => !deleting && setDeleteTarget(null)}>
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <h2>Delete "{deleteTarget.template.title}"?</h2>
+        <div className="sheet-backdrop" onClick={() => !deleting && setDeleteTarget(null)}>
+          <div
+            ref={deleteSheetRef}
+            className="sheet-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sub-delete-title"
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sheet-grabber" />
+            <h2 id="sub-delete-title">Delete "{deleteTarget.template.title}"?</h2>
             {deleteTarget.count > 0 ? (
               <p>
                 This subscription has already created {deleteTarget.count}{' '}
@@ -424,8 +435,8 @@ export default function GroupSubscriptionsSection() {
             ) : (
               <p>This subscription hasn't created any bills yet.</p>
             )}
-            <div className="modal-actions">
-              <button type="button" className="btn-link" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+            <div className="sheet-actions sheet-actions-wrap">
+              <button type="button" className="btn-secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>
                 Cancel
               </button>
               <button type="button" className="btn-secondary" onClick={() => confirmDelete(false)} disabled={deleting}>

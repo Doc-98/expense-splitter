@@ -321,7 +321,7 @@ export default function DraftBillSheet({ entry, group, members = [], categories 
             )}
 
             <div className="draft-sheet-actions">
-              <button type="button" className="btn-danger" onClick={handleDiscard} disabled={saving || isSyncing}>
+              <button type="button" className="btn-secondary" onClick={handleDiscard} disabled={saving || isSyncing}>
                 Discard
               </button>
               <div className="draft-sheet-actions-right">

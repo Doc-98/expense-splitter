@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { fetchDraft } from '../lib/bankImportDrafts'
-import { ImportIcon, TagIcon } from './icons'
+import { useOnlineStatus } from '../lib/onlineStatus'
+import { ChevronIcon, ImportIcon, TagIcon } from './icons'
 
 // `isPersonal` comes from the shell (GroupSettings.jsx) — it already
 // fetches it once to decide which nav tabs even apply, so this is the one
@@ -9,6 +10,7 @@ import { ImportIcon, TagIcon } from './icons'
 // than a second round-trip just for a boolean the shell already has.
 export default function GroupDataSection({ isPersonal }) {
   const { groupId } = useParams()
+  const { isOnline } = useOnlineStatus()
 
   // { reviewedCount, totalReviewable } for an unfinished bank statement
   // import, or null — see bank_import_drafts in schema.sql. Only fetched
@@ -27,8 +29,35 @@ export default function GroupDataSection({ isPersonal }) {
   }, [groupId])
 
   useEffect(() => {
-    if (isPersonal) loadBankImportDraft()
-  }, [isPersonal, loadBankImportDraft])
+    if (isPersonal && isOnline) loadBankImportDraft()
+  }, [isPersonal, isOnline, loadBankImportDraft])
+
+  const renderActionRow = ({ to, icon: Icon, title, desc }) => {
+    const inner = (
+      <>
+        <span className="settings-action-icon">
+          <Icon size={20} />
+        </span>
+        <span className="settings-action-body">
+          <span className="settings-action-title">{title}</span>
+          <p className="settings-action-desc">{desc}</p>
+        </span>
+        <ChevronIcon size={16} className="chevron" />
+      </>
+    )
+    if (!isOnline) {
+      return (
+        <div className="settings-action-row is-disabled" aria-disabled="true">
+          {inner}
+        </div>
+      )
+    }
+    return (
+      <Link to={to} className="settings-action-row">
+        {inner}
+      </Link>
+    )
+  }
 
   return (
     <>
@@ -39,56 +68,34 @@ export default function GroupDataSection({ isPersonal }) {
       </p>
 
       <div className="settings-action-list">
-        <Link to={`/groups/${groupId}/import`} className="settings-action-row">
-          <span className="settings-action-icon">
-            <ImportIcon size={20} />
-          </span>
-          <span className="settings-action-body">
-            <span className="settings-action-title">Import bills from Splitwise</span>
-            <p className="settings-action-desc">
-              Upload a CSV export from Splitwise — matched to this group's members, with a balance
-              check before anything's actually added.
-            </p>
-          </span>
-          <span className="chevron">→</span>
-        </Link>
+        {renderActionRow({
+          to: `/groups/${groupId}/import`,
+          icon: ImportIcon,
+          title: 'Import bills from Splitwise',
+          desc: "Upload a CSV export from Splitwise — matched to this group's members, with a balance check before anything's actually added.",
+        })}
 
-        <Link to={`/groups/${groupId}/categorize`} className="settings-action-row">
-          <span className="settings-action-icon">
-            <TagIcon size={20} />
-          </span>
-          <span className="settings-action-body">
-            <span className="settings-action-title">Categorize uncategorized bills</span>
-            <p className="settings-action-desc">
-              Go through older bills that don't have a category yet, one at a time.
-            </p>
-          </span>
-          <span className="chevron">→</span>
-        </Link>
+        {renderActionRow({
+          to: `/groups/${groupId}/categorize`,
+          icon: TagIcon,
+          title: 'Categorize uncategorized bills',
+          desc: "Go through older bills that don't have a category yet, one at a time.",
+        })}
 
         {/* Personal-space only, for now — a bank statement genuinely covers
             your own account either way, but a shared group's statement
             import (whose account, who's the payer, splitting a shared bill
             apart from the raw transaction list) is a different, bigger
             feature than this one, not yet built. */}
-        {isPersonal && (
-          <Link to={`/groups/${groupId}/import-bank-statement`} className="settings-action-row">
-            <span className="settings-action-icon">
-              <ImportIcon size={20} />
-            </span>
-            <span className="settings-action-body">
-              <span className="settings-action-title">
-                {bankImportDraft ? 'Resume bank statement import' : 'Import a bank statement'}
-              </span>
-              <p className="settings-action-desc">
-                {bankImportDraft
-                  ? `${bankImportDraft.totalReviewable - bankImportDraft.reviewedCount} of ${bankImportDraft.totalReviewable} transactions left to review.`
-                  : 'Turn a bank or credit-card statement (CSV, Excel, or PDF) into bills, reviewed one at a time before anything is added.'}
-              </p>
-            </span>
-            <span className="chevron">→</span>
-          </Link>
-        )}
+        {isPersonal &&
+          renderActionRow({
+            to: `/groups/${groupId}/import-bank-statement`,
+            icon: ImportIcon,
+            title: bankImportDraft ? 'Resume bank statement import' : 'Import a bank statement',
+            desc: bankImportDraft
+              ? `${bankImportDraft.totalReviewable - bankImportDraft.reviewedCount} of ${bankImportDraft.totalReviewable} transactions left to review.`
+              : 'Turn a bank or credit-card statement (CSV, Excel, or PDF) into bills, reviewed one at a time before anything is added.',
+          })}
       </div>
     </>
   )

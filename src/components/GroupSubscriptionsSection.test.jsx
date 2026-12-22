@@ -113,11 +113,12 @@ describe('GroupSubscriptionsSection — loading', () => {
   it('loads and lists a template with its amount, payer, frequency, and next due date', async () => {
     renderSection()
 
-    const row = (await screen.findByText('Rent')).closest('li')
+    expect(await screen.findByText('Rent')).toBeInTheDocument()
+    const row = screen.getByText('Rent').closest('li')
     expect(row).toHaveTextContent('€1200.00')
     expect(row).toHaveTextContent('paid by Alice')
     expect(row).toHaveTextContent('Monthly')
-    expect(row).toHaveTextContent(new Date('2026-10-01T00:00:00').toLocaleDateString())
+    expect(row).toHaveTextContent(new Date('2026-10-01T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))
     expect(mockFetchGroupSubscriptionsData).toHaveBeenCalledWith('group-1')
   })
 

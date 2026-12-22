@@ -50,4 +50,18 @@ describe('icon button touch targets', () => {
     expect(after).toMatch(/width:\s*max\(100%,\s*44px\)/)
     expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
   })
+
+  it('keeps menu buttons, item controls, chips, and primary/secondary buttons at >= 44px', () => {
+    for (const sel of ['.bill-menu-btn', '.row-menu-btn', '.item-remove-btn']) {
+      expect(ruleFor(sel)).toMatch(/position:\s*relative/)
+      const after = ruleFor(`${sel}::after`)
+      expect(after).toMatch(/width:\s*max\(100%,\s*44px\)/)
+      expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
+    }
+    expect(ruleFor('.item-editable')).toMatch(/position:\s*relative/)
+    expect(ruleFor('.item-editable::after')).toMatch(/height:\s*max\(100%,\s*44px\)/)
+    for (const sel of ['.btn-primary', '.dropdown-item', '.buyer-chip', '.mark-paid-btn', '.settle-actions .btn-primary']) {
+      expect(ruleFor(sel)).toMatch(/min-height:\s*44px/)
+    }
+  })
 })

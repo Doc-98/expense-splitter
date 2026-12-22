@@ -352,7 +352,7 @@ describe("GroupView — the page's own edits", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 
     await user.click(screen.getByRole('button', { name: 'Actions for Groceries' }))
-    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await user.click(within(document.querySelector('.bill-menu-popover')).getByRole('button', { name: 'Delete' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => expect(billTitles()).toEqual(['Dinner', 'Taxi']))
@@ -367,7 +367,7 @@ describe('GroupView — confirming deletes', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 
     await user.click(screen.getByRole('button', { name: 'Actions for Groceries' }))
-    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await user.click(within(document.querySelector('.bill-menu-popover')).getByRole('button', { name: 'Delete' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -405,7 +405,7 @@ describe('GroupView — patches only ever build on the complete list', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 
     await user.click(screen.getByRole('button', { name: 'Actions for Groceries' }))
-    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await user.click(within(document.querySelector('.bill-menu-popover')).getByRole('button', { name: 'Delete' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => expect(billTitles()).toEqual(['Dinner', 'Taxi']))

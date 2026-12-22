@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
+import { useCurrency } from '../context/CurrencyContext'
+import { formatShortDate } from '../lib/billDate'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
@@ -16,20 +18,16 @@ import {
   subscribeCurrentDevice,
   unsubscribeCurrentDevice,
 } from '../lib/pushNotifications'
-import { BellIcon } from './icons'
+import { BellIcon, OfflineIcon } from './icons'
 import { LoadingState, SkeletonLines } from './Skeleton'
 
 const TIME_HH_MM_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 
-function formatAddedDate(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-}
+const formatAddedDate = (iso) => formatShortDate(iso)
 
 export default function SettingsNotificationsSection() {
   const { user } = useAuth()
+  const { format } = useCurrency()
   const { isOnline } = useOnlineStatus()
   const [env, setEnv] = useState(() => getPushEnvironment())
   const [currentEndpoint, setCurrentEndpoint] = useState(null)
@@ -283,7 +281,7 @@ export default function SettingsNotificationsSection() {
     <>
       {!isOnline && (
         <div className="status-offline" role="status">
-          <BellIcon size={16} className="status-offline-icon" />
+          <OfflineIcon size={16} className="status-offline-icon" />
           <span>{OFFLINE_READ_ONLY_MESSAGE}</span>
         </div>
       )}
@@ -312,7 +310,7 @@ export default function SettingsNotificationsSection() {
           <span>This browser doesn&rsquo;t support Web Push notifications.</span>
         </div>
       ) : env.permission === 'denied' ? (
-        <div className="status-error" role="status">
+        <div className="status-error" role="alert">
           Notifications are blocked for this site. Re-enable them in your browser or device settings, then reload Spesa.
         </div>
       ) : loading && !hasLoaded && isOnline ? (
@@ -501,7 +499,7 @@ export default function SettingsNotificationsSection() {
               <p className="push-preview-title">Household</p>
               <p className="push-preview-body">
                 {preferences.content_privacy === 'detailed'
-                  ? 'Marta added Lidl (€42.50) — your share €14.17'
+                  ? `Marta added Lidl (${format(42.5)}) — your share ${format(14.17)}`
                   : 'New bill added'}
               </p>
             </div>

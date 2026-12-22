@@ -227,7 +227,7 @@ export default function GroupGuestsSection() {
   const archivedGuests = members.filter((m) => !m.active && m.isGuest)
 
   return (
-    <fieldset disabled={!isOnline} style={{ border: 'none', padding: 0, margin: 0 }}>
+    <fieldset disabled={!isOnline} className="offline-fieldset">
       <h2 className="settings-section-title">Guests ({activeGuests.length})</h2>
       <p className="muted">
         People without an account of their own — add anyone who's splitting a bill but doesn't want

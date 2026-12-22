@@ -71,7 +71,7 @@ describe('GroupBalanceSummary net balance', () => {
   it('shows no net line for a single debt, which would only repeat it', () => {
     renderSummary([{ from: 'a', to: 'me', amount: 19.9 }])
     expect(screen.queryByText(/Net balance/)).not.toBeInTheDocument()
-    expect(screen.getByText(/owes You/)).toBeInTheDocument()
+    expect(screen.getByText(/owes you/)).toBeInTheDocument()
   })
 
   it('shows no net line when you are settled up', () => {

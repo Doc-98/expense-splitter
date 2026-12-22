@@ -29,7 +29,7 @@ a:hover { text-decoration-thickness: 2px; }
 
 /* Buttons */
 .btn-primary, .btn-secondary, .btn-danger {
-  display: inline-block; border: none; border-radius: var(--radius); padding: 12px 18px;
+  display: inline-block; min-height: 44px; border: none; border-radius: var(--radius); padding: 12px 18px;
   font-weight: 600; font-size: 15px; text-decoration: none; cursor: pointer;
   transition: transform 0.05s ease, opacity 0.15s ease;
 }
@@ -47,13 +47,15 @@ a:hover { text-decoration-thickness: 2px; }
    to at least 44×44 without changing how it looks. Links and tabs grow
    vertically only (they sit side by side). Tight clusters get real 44px
    boxes instead (avatar rows via their 44px pitch). */
-.icon-btn, .btn-link, .account-chip, .tab, .avatar, .install-banner-dismiss, .avatar-clash-dismiss, .avatar-picker-trigger { position: relative; }
+.icon-btn, .btn-link, .account-chip, .tab, .avatar, .install-banner-dismiss, .avatar-clash-dismiss, .avatar-picker-trigger,
+.bill-menu-btn, .row-menu-btn, .item-remove-btn, .item-editable { position: relative; }
 .icon-btn::after, .input-submit-btn::after, .account-chip::after, .avatar::after, .install-banner-dismiss::after,
-.avatar-clash-dismiss::after, .avatar-picker-trigger::after {
+.avatar-clash-dismiss::after, .avatar-picker-trigger::after,
+.bill-menu-btn::after, .row-menu-btn::after, .item-remove-btn::after {
   content: ''; position: absolute; left: 50%; top: 50%;
   width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
 }
-.btn-link::after, .tab::after {
+.btn-link::after, .tab::after, .item-editable::after {
   content: ''; position: absolute; left: 0; right: 0; top: 50%;
   height: max(100%, 44px); transform: translateY(-50%);
 }
@@ -125,7 +127,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 
 /* Chips & avatars */
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.buyer-chip { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--ink-soft); cursor: pointer; }
+.buyer-chip { display: flex; align-items: center; min-height: 44px; gap: var(--space-xs); font-size: 13px; padding: var(--space-xs) var(--space-sm); border-radius: 999px; border: 1px solid var(--border); color: var(--ink-soft); cursor: pointer; }
 .buyer-chip.active { background: var(--accent-light); border-color: var(--accent); color: var(--accent-dark); }
 .buyer-chip.former { border-style: dashed; }
 .buyer-chip input { display: none; }
@@ -421,7 +423,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .item-row-chevron { color: var(--ink-soft); flex: none; transition: transform 0.2s ease; }
 .item-row-head { align-items: flex-start; }
 .item-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.item-row-name-line { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.item-row-name-line { display: flex; align-items: center; gap: var(--space-xs); min-height: 20px; }
 .item-row-head .item-name { line-height: 20px; overflow-wrap: anywhere; }
 .item-row-head .item-dots { align-self: flex-start; height: 15px; margin-bottom: 0; min-width: 12px; }
 .item-row-head .item-price { line-height: 20px; }
@@ -433,11 +435,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .item-group-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-soft);
-  margin: var(--space-sm) 2px 6px;
+  margin: var(--space-sm) 2px var(--space-xs);
 }
 .item-group-head:first-child { margin-top: 0; }
 .item-group-head .category-dot { width: 8px; height: 8px; margin: 0; }
@@ -514,3 +516,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .push-privacy-tabs { margin-bottom: var(--space-sm); }
 .push-quiet-row { margin-bottom: var(--space-sm); }
 .push-quiet-row input[type='time'] { font-size: var(--text-lg); min-height: 44px; }
+/* Menus & settings helpers */
+.dropdown-item { display: flex; align-items: center; min-height: 44px; width: 100%; padding: var(--space-xs) 4px; }
+.settle-actions .btn-primary, .settle-actions .btn-secondary { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; font-size: clamp(0.6875rem, 3vw, var(--text-base)); }
+.creditor { font-weight: 600; }
+.mark-paid-btn { min-height: 44px; padding: var(--space-xs) 12px; font-size: var(--text-sm); }
+.offline-fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
+.settings-action-row.is-disabled { opacity: 0.55; cursor: default; pointer-events: none; }
+.update-status .status-success { display: inline-flex; align-items: center; gap: var(--space-xs); margin-top: 0; }
+.update-available { color: var(--accent-dark); font-weight: 600; }

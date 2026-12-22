@@ -70,7 +70,7 @@ export default function GroupBalanceSummary({
                   </>
                 ) : (
                   <>
-                    <strong>{otherName}</strong> owes You{' '}
+                    <strong>{otherName}</strong> owes you{' '}
                     <span className={`mono ${highlightFullBalanceLine ? '' : colorClass}`}>{format(t.amount)}</span>
                   </>
                 )}

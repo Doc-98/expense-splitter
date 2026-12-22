@@ -65,10 +65,10 @@ beforeEach(() => {
 })
 
 describe('GroupDangerZoneSection', () => {
-  it('renders nothing until the role fetch resolves', () => {
+  it('shows a loading state until the role fetch resolves', () => {
     mockFetchGroupRole.mockReturnValue(new Promise(() => {})) // never resolves this test
-    const { container } = render(<GroupDangerZoneSection />)
-    expect(container).toBeEmptyDOMElement()
+    render(<GroupDangerZoneSection />)
+    expect(screen.getByText('Loading group settings…')).toBeInTheDocument()
   })
 
   it('bounces back to the groups list, with a notice, when the group has been deleted', async () => {
@@ -115,7 +115,7 @@ describe('GroupDangerZoneSection', () => {
     render(<GroupDangerZoneSection />)
 
     await user.click(await screen.findByText('Leave group'))
-    await user.click(screen.getByRole('button', { name: 'Leave' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave group' }))
 
     expect(mockFetchCategories).toHaveBeenCalledWith('group-1')
     expect(mockSnapshotAndRemoveMember).toHaveBeenCalledWith({
@@ -144,11 +144,11 @@ describe('GroupDangerZoneSection', () => {
     render(<GroupDangerZoneSection />)
 
     await user.click(await screen.findByText('Leave group'))
-    await user.click(screen.getByRole('button', { name: 'Leave' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave group' }))
 
     expect(await screen.findByText('could not leave')).toBeInTheDocument()
     expect(mockNavigate).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument() // sheet still open, re-enabled
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave group' })).toBeInTheDocument() // sheet still open, re-enabled
   })
 
   it("gates Delete all bills behind typing the group's exact name", async () => {

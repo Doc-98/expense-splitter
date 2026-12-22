@@ -73,7 +73,7 @@ export default function MultiPayerModal({ title = 'Multiple payers', members, bi
         )}
 
         <div className="modal-actions">
-          <button type="button" className="btn-link" onClick={onCancel}>
+          <button type="button" className="btn-secondary" onClick={onCancel}>
             Cancel
           </button>
           <button type="button" className="btn-primary" disabled={!isValid} onClick={handleConfirm}>

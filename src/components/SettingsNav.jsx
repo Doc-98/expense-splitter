@@ -49,9 +49,9 @@ export default function SettingsNav({ sections, activeId, onSelect, dangerId, on
         </button>
       )}
       {onSignOut && (
-        <button type="button" className="nav-item signout" onClick={onSignOut} title="Sign Out">
+        <button type="button" className="nav-item signout" onClick={onSignOut} title="Sign out">
           <SignOutIcon size={18} />
-          <span className="label">Sign Out</span>
+          <span className="label">Sign out</span>
         </button>
       )}
     </nav>

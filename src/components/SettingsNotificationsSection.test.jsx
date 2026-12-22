@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 import SettingsNotificationsSection from './SettingsNotificationsSection'
 import { BellIcon } from './icons'
 
@@ -51,7 +52,9 @@ const DEFAULT_PREFS = {
 function renderSection() {
   return render(
     <MemoryRouter>
-      <SettingsNotificationsSection />
+      <CurrencyProvider>
+        <SettingsNotificationsSection />
+      </CurrencyProvider>
     </MemoryRouter>
   )
 }
