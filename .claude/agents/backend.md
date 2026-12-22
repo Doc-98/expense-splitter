@@ -28,7 +28,7 @@ their style.
 
 ## Verify
 
-`npx vitest run` (some tests read `schema.sql`) and `npx oxlint` green. You don't commit or push.
+`npx vitest run` (some tests read `schema.sql`) and `npm run lint` green. You don't commit or push.
 
 ## Report (short)
 

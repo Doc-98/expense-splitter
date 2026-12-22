@@ -27,7 +27,7 @@ working in this repo; people can read it too.
   `docs/design-system/` in the same commit (tokens, the component's card
   and preview, `bundle.css`, the brand book). `src/lib/designSystemTokens.test.js`
   fails when `tokens.json` and `tokens.css` disagree.
-- **Before committing:** `npx vitest run` and `npx oxlint` must pass.
+- **Before pushing:** `npm run check` must pass (lint with warnings as errors, tests, build: what CI runs).
 - `CLAUDE.md` holds operational notes for Claude Code specifically
   (PR workflow, permissions, release notes); its product conventions apply
   to everyone, e.g. a personal "spent" figure means your own share, not

@@ -26,7 +26,7 @@ touched component cards. Look at a neighbouring file and its test before writing
 
 ## Verify
 
-`npx vitest run` and `npx oxlint`, both green (quote only the summary lines). You don't commit or push.
+`npx vitest run` and `npm run lint`, both green (quote only the summary lines). You don't commit or push.
 
 ## Report (short)
 

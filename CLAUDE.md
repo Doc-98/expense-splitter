@@ -11,40 +11,26 @@ works`, and `Security notes`.
 
 ## PR workflow
 
-- Only open a pull request when explicitly asked to — standing preference,
-  confirmed 2026-09-18. Default to accumulating multiple rounds of work as
-  plain commits on the working branch and pushing them; one PR then covers
-  the whole accumulated batch, rather than a PR per small change. This
-  overrides the general instruction to open a PR once a task is "complete"
-  — completing a task here just means committing and pushing, unless the
-  user's own request that round was to open a PR.
-- After opening a pull request in this repo, subscribe to its activity
-  (`subscribe_pr_activity`) immediately, without asking first — standing
-  preference, confirmed 2026-08-20. Also schedule a check-in roughly an
-  hour out, same as the usual PR-watching procedure.
-- The point: the moment the PR is merged, a notification arrives instead
-  of being discovered later. When that happens, reset the session's
-  working branch straight to the new `master` tip (`git fetch origin
-  master && git checkout -B <branch> origin/master`, or a plain
-  fast-forward push if the local branch tip is already an ancestor of the
-  new `master`) *before* any further commits land on top of it. Confirm
-  first with `git merge-base --is-ancestor HEAD origin/master` — if that's
-  false, there are unmerged commits on the branch beyond what's already in
-  `master`, and those need rebasing onto the new tip instead of a plain
-  reset (never discard them).
-- This is why the dance happened once already: a PR merged mid-session,
-  more commits landed on the same branch before anyone noticed, and the
-  next PR needed a rebase to reconcile. Subscribing closes that gap.
+- Only open a pull request when explicitly asked to. Otherwise a finished
+  task means committed and pushed on the working branch; one PR later covers
+  the accumulated batch.
+- After opening a pull request, watch it without asking first: in the
+  desktop app use its PR tools (`get_status`, `bind_pr`), and in cloud
+  sessions `subscribe_pr_activity` plus a check-in about an hour out.
+- When the PR is merged, reset the working branch to the new `master` tip
+  before any further commits land on it. Check first with
+  `git fetch origin master && git merge-base --is-ancestor HEAD origin/master`:
+  if true, `git checkout -B <branch> origin/master`; if false, the branch
+  has unmerged commits, so rebase them onto the new tip (never discard them).
 
 ## Permissions
 
 - Everything is pre-approved in `.claude/settings.json` — shell, file
   edits, subagents/skills/artifacts, and every connected service
-  (Supabase, GitHub, session tools, Trello, Vercel, Docs, Notion, Gmail,
+  (Supabase, GitHub, session tools, Vercel, Docs, Notion, Gmail,
   Google Calendar/Drive), including applying migrations to production,
-  deploying edge functions, merging PRs and editing the Trello board. Go
-  ahead with these without asking first — standing preference, confirmed
-  2026-09-25 and again 2026-09-28. A newly connected service needs adding
+  deploying edge functions and merging PRs. Go ahead with these without
+  asking first. A newly connected service needs adding
   to that allow list (`"mcp__<ServerName>"`) or it will prompt.
 - In cloud sessions (claude.ai/code) that file isn't enough for connector
   tools: the launcher pre-approves each connector tool from the account's
@@ -135,9 +121,10 @@ works`, and `Security notes`.
 
 ## Orchestration with subagents
 
-The main session is the **orchestrator**: it understands the request, decides, talks with the user, splits the work
-and puts it back together. Executive work goes to the role subagents in `.claude/agents/`, each on the model that fits
-its job (the same files are Antigravity's role definitions, via `.agents/skills/spesa-roles`).
+The main session does the work itself by default. Use a role subagent from `.claude/agents/` when it pays for its
+start-up reading: large pieces that are independent and can run in parallel, or work that needs a reader who hasn't
+seen the code (`tester`, `reviewer`). Don't delegate what a handful of tool calls would finish. (The same files are
+Antigravity's role definitions, via `.agents/skills/spesa-roles`.)
 
 | Subagent | Model | When |
 |---|---|---|
@@ -155,11 +142,12 @@ its job (the same files are Antigravity's role definitions, via `.agents/skills/
 **How work is sized**
 
 1. **Small fix** (a text, a colour, an obvious bug): the main session does it directly, no subagents.
-2. **Medium** (one area, small UI change): main session + one of `frontend`/`backend` → `reviewer`.
+2. **Medium** (one area, small UI change): the main session builds it → `reviewer`.
 3. **Exploration and mockups:** stay in the main session with the user; `designer` prepares variants, the user chooses.
-4. **Large:** `architect` (plan + brief) → `frontend` and `backend` in parallel (or one side handed to Antigravity
-   with `/brief`) → black-box tests by the other agent (`/blackbox-test`) → `visual-qa` → `docs` → one `reviewer` pass
-   (or `/cross-review` from the other agent) → main session fixes, commits, reports.
+4. **Large:** a brief first (main session, or `architect`), then build. Use `frontend` and `backend` in parallel only
+   when both sides are sizeable, or hand one to Antigravity with `/brief`. Before it ships: black-box tests by the
+   other agent (`/blackbox-test`), a visual check of changed screens, docs in step, and one `reviewer` pass (or
+   `/cross-review` from the other agent).
 5. **Money and domain-heavy areas** (settlement, currencies, bank import, subscriptions): `domain-research` first, then
    `architect`.
 
