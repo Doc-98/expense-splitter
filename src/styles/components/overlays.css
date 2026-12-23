@@ -155,4 +155,7 @@
   cursor: pointer;
   padding: 4px 6px;
 }
-.install-banner-dismiss:hover { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .install-banner-dismiss:hover { color: var(--ink); }
+}
+.install-banner-dismiss:active { color: var(--ink); }

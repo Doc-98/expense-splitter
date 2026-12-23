@@ -313,7 +313,10 @@
   text-decoration: none;
   color: var(--ink);
 }
-.settings-action-row:hover { border-color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .settings-action-row:hover { border-color: var(--accent); }
+}
+.settings-action-row:active { border-color: var(--accent); }
 .settings-action-icon {
   flex-shrink: 0;
   width: 40px;
@@ -537,7 +540,10 @@
   min-width: 0;
 }
 .settings-shell.expanded .nav-item .label { display: inline; }
-.nav-item:hover { background: var(--surface-tint); }
+@media (hover: hover) and (pointer: fine) {
+  .nav-item:hover { background: var(--surface-tint); }
+}
+.nav-item:active { background: var(--surface-tint); }
 .nav-item.active { background: var(--accent-light); color: var(--accent-dark); }
 .nav-spacer { flex: 1; }
 .nav-item.signout {
@@ -547,7 +553,10 @@
   border-radius: 0;
   padding-top: 14px;
 }
-.nav-item.signout:hover { background: var(--warn-light); }
+@media (hover: hover) and (pointer: fine) {
+  .nav-item.signout:hover { background: var(--warn-light); }
+}
+.nav-item.signout:active { background: var(--warn-light); }
 /* Group Settings' own Danger Zone tab — same warm slot/divider as
    .signout above, but (unlike Sign Out) a real, selectable section, so
    this needs its own active state rather than inheriting .nav-item.active
@@ -559,7 +568,10 @@
   border-radius: 0;
   padding-top: 14px;
 }
-.nav-item.danger:hover { background: var(--warn-light); }
+@media (hover: hover) and (pointer: fine) {
+  .nav-item.danger:hover { background: var(--warn-light); }
+}
+.nav-item.danger:active { background: var(--warn-light); }
 .nav-item.danger.active { background: var(--warn-light); color: var(--warn); }
 .settings-content {
   flex: 1;
