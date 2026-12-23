@@ -627,10 +627,10 @@ or a plain-text/HTML export — separate `<input>`s rather than one wider
 the moment `accept` includes a non-image type. `src/lib/receipt-parsing/
 mediaKind.js` classifies whichever file comes back as image/document/text;
 Claude and Gemini attach a PDF as a document block the same way they attach
-an image, and inline plain text/HTML straight into the prompt. Free OCR and
-Ollama are both fundamentally image-only (pixels, or a vision model's own
-`images` array) and fail fast with an actionable message on anything else,
-rather than mishandling it.
+an image, and inline plain text/HTML straight into the prompt. Free OCR
+reads photos and PDFs (a PDF's own text, or its page as a picture when it's a
+scan), Ollama photos only (a vision model's `images` array); both fail fast
+with an actionable message on anything else, rather than mishandling it.
 
 | Strategy | Setup | Notes |
 |---|---|---|

@@ -111,6 +111,17 @@ describe('items on the page', () => {
     expect(editItem(milk, 'name', 'Oat milk')).toMatchObject({ name: 'Oat milk', total_price: 2.58 })
   })
 
+  it('leaves the item it was given alone', () => {
+    const before = structuredClone(milk)
+    editItem(milk, 'unit_price', 3)
+    expect(milk).toEqual(before)
+  })
+
+  it('takes a scanned discount off the total', () => {
+    const items = itemsFromScan([{ name: 'Steak', unit_price: 10, quantity: 1 }, { name: 'Discount', unit_price: -1.25, quantity: 1 }], [])
+    expect(itemsTotal(items)).toBe(8.75)
+  })
+
   it('adds up without floating-point dust', () => {
     expect(itemsTotal([{ total_price: 0.1 }, { total_price: 0.2 }])).toBe(0.3)
     expect(itemsTotal([])).toBe(0)

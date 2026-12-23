@@ -11,10 +11,10 @@ import { clearCachedPersonalGroupId, setCachedPersonalGroupId } from '../lib/per
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
 import { clearAllOfflineData, setActiveOfflineUser } from '../lib/offlineDb'
 import { clearOutboxMemoryState } from '../lib/offlineOutbox'
-import Groups from './Groups'
-import GroupSplit from './GroupSplit'
-import Settings from './Settings'
-import AccountStats from './AccountStats'
+import Groups from '../pages/Groups'
+import GroupSplit from '../pages/GroupSplit'
+import Settings from '../pages/Settings'
+import AccountStats from '../pages/AccountStats'
 
 const { mockFrom, mockRpc, mockChannel, mockRemoveChannel } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
@@ -35,7 +35,7 @@ vi.mock('../supabaseClient', () => ({
   },
 }))
 
-vi.mock('../components/SettingsUpdatesSection', () => ({ default: () => <div /> }))
+vi.mock('./SettingsUpdatesSection', () => ({ default: () => <div /> }))
 
 const TEST_USER = { id: 'user-me', email: 'alice@example.com' }
 const MEMBERS = [
@@ -181,13 +181,13 @@ afterEach(async () => {
   clearCachedPersonalGroupId()
 })
 
-describe('Floating New bill and Scan a receipt buttons (black-box)', () => {
+describe('the pages with floating buttons', () => {
   it('shows both buttons on the main page and New bill opens /bills/new', async () => {
     const user = userEvent.setup({ delay: null })
     renderAt('/', '/', <Groups />)
 
-    const newBillBtn = await screen.findByRole('button', { name: /New bill/i })
-    const scanBtn = screen.getByRole('button', { name: /Scan a receipt/i })
+    const newBillBtn = await screen.findByRole('button', { name: 'New bill' })
+    const scanBtn = screen.getByRole('button', { name: 'Scan a receipt' })
     expect(newBillBtn).toBeInTheDocument()
     expect(scanBtn).toBeInTheDocument()
 
@@ -203,8 +203,8 @@ describe('Floating New bill and Scan a receipt buttons (black-box)', () => {
     expect(screen.queryByRole('textbox', { name: /New bill/i })).toBeNull()
     expect(screen.queryByPlaceholderText(/New bill/i)).toBeNull()
 
-    const newBillBtn = screen.getByRole('button', { name: /New bill/i })
-    const scanBtn = screen.getByRole('button', { name: /Scan a receipt/i })
+    const newBillBtn = screen.getByRole('button', { name: 'New bill' })
+    const scanBtn = screen.getByRole('button', { name: 'Scan a receipt' })
     expect(newBillBtn).toBeInTheDocument()
     expect(scanBtn).toBeInTheDocument()
 
@@ -216,23 +216,23 @@ describe('Floating New bill and Scan a receipt buttons (black-box)', () => {
     renderGroupRoute('/groups/personal-1')
 
     expect(await screen.findAllByRole('heading', { level: 1, name: 'Personal' })).not.toHaveLength(0)
-    expect(screen.getByRole('button', { name: /New bill/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Scan a receipt/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New bill' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Scan a receipt' })).toBeInTheDocument()
   })
 
   it('does not show the floating buttons on Settings or Stats', async () => {
     const settings = renderAt('/settings', '/settings', <Settings />)
     await screen.findByRole('heading', { level: 1, name: 'Profile' })
-    expect(screen.queryByRole('button', { name: /New bill/i })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Scan a receipt/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New bill' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Scan a receipt' })).toBeNull()
     settings.unmount()
 
     renderAt('/stats', '/stats', <AccountStats />)
-    expect(screen.queryByRole('button', { name: /New bill/i })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Scan a receipt/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New bill' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Scan a receipt' })).toBeNull()
   })
 
-  it('disables or hides scanning offline while keeping New bill available', async () => {
+  it('disables scanning offline while keeping New bill available', async () => {
     setOnline(false)
     groupsListCache.set(GROUPS_LIST_CACHE_KEY, [SHARED_GROUP])
     setCachedPersonalGroupId('personal-1')
@@ -255,15 +255,13 @@ describe('Floating New bill and Scan a receipt buttons (black-box)', () => {
     })
 
     const home = renderAt('/', '/', <Groups />)
-    const homeNewBill = screen.getByRole('button', { name: /New bill/i })
+    const homeNewBill = screen.getByRole('button', { name: 'New bill' })
     expect(homeNewBill).toBeEnabled()
-    const homeScan = screen.queryByRole('button', { name: /Scan a receipt/i })
-    if (homeScan) expect(homeScan).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Scan a receipt' })).toBeDisabled()
     home.unmount()
 
     renderGroupRoute('/groups/group-1')
-    expect(screen.getByRole('button', { name: /New bill/i })).toBeEnabled()
-    const groupScan = screen.queryByRole('button', { name: /Scan a receipt/i })
-    if (groupScan) expect(groupScan).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'New bill' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Scan a receipt' })).toBeDisabled()
   })
 })

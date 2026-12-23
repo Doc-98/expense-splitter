@@ -26,6 +26,8 @@ describe('listScanServices', () => {
     expect(problems('image/png')).toEqual({ gemini: false, claude: false, ollama: false, spatial: false })
     expect(problems('application/pdf')).toEqual({ gemini: false, claude: false, ollama: true, spatial: false })
     expect(problems('text/html')).toEqual({ gemini: false, claude: false, ollama: true, spatial: true })
+    // Being set up is a separate matter from the kind of file.
+    expect(byId(listScanServices('text/html'), 'spatial').ready).toBe(true)
   })
 })
 

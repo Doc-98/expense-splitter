@@ -52,7 +52,9 @@ Owner, 2026-12-23 (logged on issue #77). Mockups: https://claude.ai/artifact/X1V
 - `src/lib/newBill.js`: `saveNewBill(supabase, bill, { retry }) → { error }`, `itemsFromScan(parsed, categories)`,
   `editItem(item, field, value)`, `itemsTotal(items)`.
 - `src/lib/receipt-parsing`: `parseReceipt(base64, mediaType, onProgress, categoryNames, strategyId)`,
-  `listScanServices(mediaType) → [{ id, name, description, badge, ready, problem }]`.
+  `listScanServices(mediaType) → [{ id, name, description, badge, ready, problem }]`. `ready` means set up on this
+  device, whatever the file; `problem` says why it can't read this kind of file, or null. The page disables a service
+  unless it's ready with no problem. Text files: Gemini and Claude only. PDFs: those two and Free OCR.
 - Labels: "New bill", "Scan a receipt", "Group", "Bill name", "Amount", "Read it with", "Save bill", "Cancel".
 
 ## Out of scope

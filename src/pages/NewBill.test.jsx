@@ -14,7 +14,8 @@ import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
 import FloatingBillButtons from '../components/FloatingBillButtons'
 import NewBill from './NewBill'
 
-const { mockSave, mockRemove, mockParse, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
+const { mockWrite, mockSave, mockRemove, mockParse, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
+  mockWrite: vi.fn(),
   mockSave: vi.fn(),
   mockRemove: vi.fn(),
   mockParse: vi.fn(),
@@ -39,7 +40,11 @@ const CATEGORIES = { g1: [{ id: 'c1', name: 'Groceries', color: '#534195' }], g2
 vi.mock('../supabaseClient', () => ({
   supabase: {
     rpc: mockRpc,
-    from: () => ({ select: () => ({ eq: (_c, id) => ({ single: () => Promise.resolve({ data: GROUPS[id], error: null }) }) }) }),
+    from: (table) => ({
+      insert: (rows) => mockWrite('insert', table, rows),
+      delete: () => ({ eq: (_c, id) => mockWrite('delete', table, id) }),
+      select: () => ({ eq: (_c, id) => ({ single: () => Promise.resolve({ data: GROUPS[id], error: null }) }) }),
+    }),
   },
 }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
@@ -200,6 +205,48 @@ describe('New bill: typing it in', () => {
     expect(second[1].id).toBe(first[1].id)
     expect(first[2]).toEqual({ retry: false })
     expect(second[2]).toEqual({ retry: true })
+  })
+
+  it('removes a partly saved bill, and saves exactly one on the next try', async () => {
+    const { saveNewBill } = await vi.importActual('../lib/newBill')
+    mockSave.mockImplementation(saveNewBill)
+    const saved = { bills: [], items: [], item_shares: [] }
+    let failing = true
+    mockWrite.mockImplementation(async (op, table, value) => {
+      if (op === 'delete') saved[table] = saved[table].filter((row) => row.id !== value)
+      else if (table === 'items' && failing) {
+        failing = false
+        return { error: { message: 'items insert failed' } }
+      } else saved[table].push(...[].concat(value))
+      return { error: null }
+    })
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Hardware')
+    await user.type(screen.getByLabelText('Amount'), '25')
+    await user.click(saveButton())
+    expect(await screen.findByText(/items insert failed/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Amount')).toHaveValue('25')
+    expect(saved.bills).toEqual([])
+
+    await user.click(saveButton())
+    await screen.findByText(`At /groups/g1/bills/${savedBill().id}`)
+    expect(saved.bills).toHaveLength(1)
+    expect(saved.items.map((i) => i.total_price)).toEqual([25])
+    expect(saved.item_shares.map((s) => s.member_id)).toEqual(['m1', 'm2'])
+  })
+
+  it('warns when nobody is left in the split, but still saves', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Unassigned')
+    await user.type(screen.getByLabelText('Amount'), '10')
+    const split = within(screen.getByRole('group', { name: 'Split with' }))
+    await user.click(split.getByRole('button', { name: 'Anna' }))
+    await user.click(split.getByRole('button', { name: 'Luca' }))
+    expect(screen.getByText(/nobody|no one/i)).toBeInTheDocument()
+    await user.click(saveButton())
+    expect(savedBill().items[0].buyerIds).toEqual([])
   })
 
   it('turns the amount into the first item when listing items, and never drops a half-typed one', async () => {
