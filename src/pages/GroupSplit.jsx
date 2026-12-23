@@ -25,48 +25,47 @@ export default function GroupSplit() {
   const billMatch = useMatch('/groups/:groupId/bills/:billId')
   const activeBillId = billMatch?.params.billId ?? null
 
-  // On a phone the bill is the whole page, but it still gets its own error
-  // boundary keyed by bill, same as the wide layout's detail pane below:
-  // a crashing bill resets as soon as another bill opens, rather than
-  // waiting on App.jsx's page-level boundary.
-  if (!wide) {
-    return activeBillId ? (
-      <ErrorBoundary resetKey={activeBillId}>
-        <Outlet />
-      </ErrorBoundary>
-    ) : (
-      <GroupView />
-    )
-  }
-
+  // One unified tree with stable keyed wrappers keeps GroupView (and any
+  // open draft sheet or typed input inside it) mounted across the 1024px
+  // breakpoint when no bill is open, and keeps the open bill's <Outlet>
+  // mounted when a bill is open. On a phone the bill still gets its own
+  // error boundary keyed by bill, same as the wide layout's detail pane:
+  // a crashing bill only takes down its pane and resets as soon as
+  // another bill opens.
   return (
-    <div className="group-split">
-      <div className="group-split-list">
-        {/* Only one page's print recap at a time: the open bill's when
-            there is one, else the group's own. */}
-        <GroupView activeBillId={activeBillId} printable={!activeBillId} />
-      </div>
-      {/* data-own-keys: the list's ↑/↓/Enter/←/→ shortcuts leave keys
-          pressed in here alone (see useListKeyboardNav.js). */}
-      <div className="group-split-detail" data-own-keys>
-        {activeBillId ? (
-          // Keyed by bill, so switching bills starts the bill page fresh
-          // (its own drafts and open rows) exactly as navigating between
-          // two separate bill pages always has. Its own error boundary, so
-          // a bill that crashes while rendering only takes down this pane —
-          // the bill list beside it keeps working, and picking another
-          // bill (a new resetKey) clears the error.
-          <ErrorBoundary resetKey={activeBillId}>
-            <Outlet key={activeBillId} />
-          </ErrorBoundary>
-        ) : (
-          <div className="page">
-            <EmptyState icon={ReceiptIcon} title="No bill open">
-              Pick a bill from the list to see and edit it here, or add a new one.
-            </EmptyState>
-          </div>
-        )}
-      </div>
+    <div className={wide ? 'group-split' : undefined}>
+      {(wide || !activeBillId) && (
+        <div key="list" className={wide ? 'group-split-list' : undefined}>
+          {/* Only one page's print recap at a time: the open bill's when
+              there is one, else the group's own. */}
+          <GroupView activeBillId={wide ? activeBillId : null} printable={!activeBillId} />
+        </div>
+      )}
+      {(wide || activeBillId) && (
+        <div
+          key="detail"
+          className={wide ? 'group-split-detail' : undefined}
+          data-own-keys={wide ? '' : undefined}
+        >
+          {activeBillId ? (
+            // Keyed by bill, so switching bills starts the bill page fresh
+            // (its own drafts and open rows) exactly as navigating between
+            // two separate bill pages always has. Its own error boundary, so
+            // a bill that crashes while rendering only takes down this pane —
+            // the bill list beside it keeps working, and picking another
+            // bill (a new resetKey) clears the error.
+            <ErrorBoundary resetKey={activeBillId}>
+              <Outlet key={activeBillId} />
+            </ErrorBoundary>
+          ) : (
+            <div className="page">
+              <EmptyState icon={ReceiptIcon} title="No bill open">
+                Pick a bill from the list to see and edit it here, or add a new one.
+              </EmptyState>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

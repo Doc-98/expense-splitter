@@ -185,6 +185,7 @@
    .bill-select-row, never inside a shell — keeps its own border
    exactly as it already did. */
 .bill-row-shell .card-list-item {
+  position: relative;
   border: none;
   border-radius: 0;
   /* The swipe-to-delete foreground (bills here, payments in History):

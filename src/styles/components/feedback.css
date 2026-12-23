@@ -181,7 +181,7 @@
   border-radius: var(--radius);
   font-size: var(--text-md);
   line-height: 1.4;
-  margin-top: var(--space-sm);
+  margin: var(--space-sm) 0;
 }
 .status-offline-icon {
   flex-shrink: 0;
@@ -194,6 +194,10 @@
   align-items: center;
   gap: var(--space-sm);
   flex-wrap: wrap;
+}
+.status-error.offline-banner-row::before {
+  top: 50%;
+  transform: translateY(-50%);
 }
 .offline-banner-text {
   flex: 1;
@@ -370,7 +374,7 @@
   min-height: 44px;
 }
 .draft-sheet-quick-actions {
-  margin-top: var(--space-sm);
+  margin: var(--space-sm) 0;
 }
 .draft-sheet-actions {
   display: flex;

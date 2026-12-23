@@ -371,6 +371,7 @@
   all: unset;
   display: flex;
   align-items: center;
+  min-height: 44px;
   gap: var(--space-xs);
   cursor: pointer;
   border-radius: var(--radius-xs);

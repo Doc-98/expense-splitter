@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, Link, useParams } from 'react-router-dom'
 import GroupSplit from './GroupSplit'
@@ -8,12 +8,17 @@ import GroupSplit from './GroupSplit'
 // Stand-ins for the two real pages: each shows the route params it sees
 // (GroupView reads groupId from inside the layout route, so this also
 // checks the params reach it there) and the props GroupSplit hands over.
-// groupViewMounts counts mounts, so a test can tell "kept mounted" from
-// "remounted"; the links outside the testid'd div are for the crash tests.
-const { groupViewMounts } = vi.hoisted(() => ({ groupViewMounts: { count: 0 } }))
+// groupViewMounts/billMounts count mounts, so a test can tell "kept
+// mounted" from "remounted"; the links outside the testid'd div are for
+// the crash tests.
+const { groupViewMounts, billMounts } = vi.hoisted(() => ({
+  groupViewMounts: { count: 0 },
+  billMounts: { count: 0 },
+}))
 vi.mock('./GroupView', () => ({
   default: function GroupViewStub({ activeBillId = null, printable = true }) {
     const { groupId } = useParams()
+    const [draftNote, setDraftNote] = useState('')
     useEffect(() => {
       groupViewMounts.count++
     }, [])
@@ -21,6 +26,11 @@ vi.mock('./GroupView', () => ({
       <>
         <div data-testid="group">
           group {groupId} · open {String(activeBillId)} · {printable ? 'prints' : 'no print'}
+          <input
+            aria-label="Draft note"
+            value={draftNote}
+            onChange={(e) => setDraftNote(e.target.value)}
+          />
           <Link to="/groups/g1/bills/b2">open b2</Link>
         </div>
         <nav>
@@ -36,6 +46,9 @@ vi.mock('./GroupView', () => ({
 // Bill "crash" throws while rendering, like a bill page hitting a bug.
 function BillStub() {
   const { groupId, billId } = useParams()
+  useEffect(() => {
+    billMounts.count++
+  }, [])
   if (billId === 'crash') throw new Error('Simulated bill render crash')
   return (
     <div data-testid="bill">
@@ -44,12 +57,32 @@ function BillStub() {
   )
 }
 
-function setWide(wide) {
+function createMatchMediaController(initialWide) {
+  let matches = initialWide
+  const listeners = new Set()
   window.matchMedia = vi.fn().mockImplementation((query) => ({
-    matches: wide && query === '(min-width: 1024px)',
-    addEventListener() {},
-    removeEventListener() {},
+    get matches() {
+      return matches && query === '(min-width: 1024px)'
+    },
+    addEventListener(event, cb) {
+      if (event === 'change') listeners.add(cb)
+    },
+    removeEventListener(event, cb) {
+      if (event === 'change') listeners.delete(cb)
+    },
   }))
+  return {
+    setWide(nextWide) {
+      matches = nextWide
+      act(() => {
+        for (const cb of listeners) cb({ matches: nextWide })
+      })
+    },
+  }
+}
+
+function setWide(wide) {
+  createMatchMediaController(wide)
 }
 
 function renderAt(path) {
@@ -114,6 +147,48 @@ describe('GroupSplit on a wide screen', () => {
     expect(screen.getByTestId('bill')).toHaveTextContent('bill b2 of g1')
     expect(screen.getByTestId('group')).toBe(group)
     expect(group).toHaveTextContent('open b2')
+  })
+})
+
+describe('GroupSplit crossing the 1024px breakpoint', () => {
+  it('keeps GroupView mounted and preserves typed draft text across narrow, wide, and narrow', async () => {
+    groupViewMounts.count = 0
+    const media = createMatchMediaController(false)
+    const user = userEvent.setup({ delay: null })
+    renderAt('/groups/g1')
+    const input = screen.getByLabelText('Draft note')
+    await user.type(input, 'Unsaved offline note')
+    expect(groupViewMounts.count).toBe(1)
+
+    media.setWide(true)
+    expect(screen.getByLabelText('Draft note')).toBe(input)
+    expect(screen.getByLabelText('Draft note')).toHaveValue('Unsaved offline note')
+    expect(screen.getByText('No bill open')).toBeInTheDocument()
+    expect(groupViewMounts.count).toBe(1)
+
+    media.setWide(false)
+    expect(screen.getByLabelText('Draft note')).toBe(input)
+    expect(screen.getByLabelText('Draft note')).toHaveValue('Unsaved offline note')
+    expect(screen.queryByText('No bill open')).not.toBeInTheDocument()
+    expect(groupViewMounts.count).toBe(1)
+  })
+
+  it('keeps the open bill mounted across narrow, wide, and narrow', () => {
+    billMounts.count = 0
+    const media = createMatchMediaController(false)
+    renderAt('/groups/g1/bills/b1')
+    const bill = screen.getByTestId('bill')
+    expect(billMounts.count).toBe(1)
+
+    media.setWide(true)
+    expect(screen.getByTestId('bill')).toBe(bill)
+    expect(screen.getByTestId('group')).toHaveTextContent('open b1')
+    expect(billMounts.count).toBe(1)
+
+    media.setWide(false)
+    expect(screen.getByTestId('bill')).toBe(bill)
+    expect(screen.queryByTestId('group')).not.toBeInTheDocument()
+    expect(billMounts.count).toBe(1)
   })
 })
 

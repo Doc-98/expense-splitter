@@ -88,15 +88,17 @@ code {
 
 label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm); color: var(--ink-soft); margin-bottom: var(--space-sm); }
 
-input[type="text"], input[type="email"], input[type="password"], input[type="date"], input[type="time"], input:not([type]), select {
+input[type="text"], input[type="email"], input[type="password"], input[type="date"], input[type="time"], input:not([type]), select, textarea {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   padding: var(--space-sm) 12px;
   background: var(--surface);
   color: var(--ink);
 }
-select { min-height: 44px; }
-input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type="text"], input[type="email"], input[type="password"], input[type="date"], input[type="time"], input:not([type]), select {
+  min-height: 44px;
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* A CSS-only expand/collapse — a `grid-template-rows: 0fr -> 1fr` animates
    to the content's real height exactly, no guessed max-height. The pair
