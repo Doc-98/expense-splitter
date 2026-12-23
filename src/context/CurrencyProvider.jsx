@@ -32,7 +32,7 @@ export function CurrencyProvider({ children }) {
   // and consumers only re-render when the currency actually changes.
   const format = useCallback((amount) => formatMoney(amount, code), [code])
 
-  const value = useMemo(() => ({ code, symbol, setCurrency, format }), [code, symbol, setCurrency, format])
+  const value = useMemo(() => ({ code, defaultCode: code, symbol, setCurrency, format }), [code, symbol, setCurrency, format])
 
   return <CurrencyContext.Provider value={value}>{children}</CurrencyContext.Provider>
 }
@@ -45,11 +45,13 @@ export function CurrencyOverride({ code, children }) {
   const effectiveCode = code ? normalizeCurrencyCode(code) : parent?.code || DEFAULT_CURRENCY
   const symbol = currencySymbol(effectiveCode)
   const setCurrency = parent?.setCurrency
+  // The person's own currency, still reachable inside a group's pages.
+  const defaultCode = parent?.defaultCode || parent?.code || DEFAULT_CURRENCY
   const format = useCallback((amount) => formatMoney(amount, effectiveCode), [effectiveCode])
 
   const value = useMemo(
-    () => ({ code: effectiveCode, symbol, setCurrency, format }),
-    [effectiveCode, symbol, setCurrency, format]
+    () => ({ code: effectiveCode, defaultCode, symbol, setCurrency, format }),
+    [effectiveCode, defaultCode, symbol, setCurrency, format]
   )
 
   return <CurrencyContext.Provider value={value}>{children}</CurrencyContext.Provider>

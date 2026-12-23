@@ -9,6 +9,10 @@ const STORAGE_KEY = 'spesa-receipt-settings'
 
 const DEFAULTS = {
   strategyId: 'spatial', // always-available, zero-config fallback
+  // The service last picked on the new bill page. Kept apart from
+  // strategyId, which also decides who reads bank statements and suggests
+  // categories: choosing another service for one receipt mustn't change those.
+  lastScanStrategyId: null,
   geminiApiKey: '',
   geminiModel: DEFAULT_MODELS.gemini,
   claudeApiKey: '',

@@ -15,7 +15,7 @@ import { PageSkeleton } from './components/Skeleton'
 import { savePendingRedirect, takePendingRedirect } from './lib/pendingRedirect'
 import { sanitizeNotificationUrl } from './swPush'
 // The core of the app — signing in, the groups list, a group and its bills
-// (GroupSplit lays the bill out beside the list) — stays in the main bundle
+// (GroupSplit lays the bill out beside the list), adding one — stays in the main bundle
 // so opening the app and moving between groups and bills never waits on a
 // download. Everything below it is lazy-loaded.
 import Login from './pages/Login'
@@ -23,6 +23,7 @@ import ResetPassword from './pages/ResetPassword'
 import Groups from './pages/Groups'
 import GroupSplit from './pages/GroupSplit'
 import BillView from './pages/BillView'
+import NewBill from './pages/NewBill'
 
 // Secondary pages: each its own chunk, fetched the first time someone opens
 // it (and precached by the service worker, so after the first visit it's
@@ -153,6 +154,7 @@ function Shell() {
           <Route path="/scan-settings" element={<RequireAuth><ScanSettings /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
           <Route path="/" element={<RequireAuth><Groups /></RequireAuth>} />
+          <Route path="/bills/new" element={<RequireAuth><NewBill /></RequireAuth>} />
           {/* Every group route shares GroupCurrencyRoute so all money figures
               inside the group format in that group's stored currency_code. */}
           <Route path="/groups/:groupId" element={<GroupCurrencyRoute />}>
@@ -161,6 +163,7 @@ function Shell() {
                 (see GroupSplit.jsx). */}
             <Route element={<RequireAuth><GroupSplit /></RequireAuth>}>
               <Route index element={null} />
+              <Route path="bills/new" element={<NewBill />} />
               <Route path="bills/:billId" element={<BillView />} />
             </Route>
             <Route path="settle-up" element={<RequireAuth><SettleUp /></RequireAuth>} />

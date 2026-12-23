@@ -4,11 +4,13 @@ import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { setCachedGroupCurrency } from '../lib/groupCurrencyCache'
+import FloatingBillButtons from '../components/FloatingBillButtons'
 import Pagination from '../components/Pagination'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { useListKeyboardNav } from '../lib/useListKeyboardNav'
-import { getCachedPersonalGroupId, setCachedPersonalGroupId } from '../lib/personalGroupCache'
+import { fetchMyGroups, openPersonalGroup } from '../lib/groupsList'
+import { getCachedPersonalGroupId } from '../lib/personalGroupCache'
 import { getRecentGroupIds } from '../lib/recentGroups'
 import { warmUpTopGroups } from '../lib/prefetchGroup'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
@@ -94,62 +96,30 @@ export default function Groups() {
   }, [groups, groupsPage])
 
   async function loadGroups() {
-    const { data: memberships, error: membershipError } = await supabase
-      .from('group_members')
-      .select('group_id')
-      .eq('user_id', user.id)
-      .eq('active', true)
-
-    // The one case an error means `groups` needs to become a real (empty)
-    // value rather than staying null: starting with nothing cached, null
-    // would leave the boot splash up forever instead of ever showing the
-    // error banner. A reload that *does* have something on screen already
-    // (a cache hit, or any load that already succeeded once) just records
-    // the error and leaves the list as it was — no reason to blank out
-    // data that's still probably right.
-    if (membershipError) {
-      setError(loadErrorMessage(membershipError))
-      if (startedWithNothingCachedRef.current) setGroups([])
-      return
-    }
-
-    const groupIds = (memberships || []).map((m) => m.group_id)
-    if (groupIds.length === 0) {
-      setError(null)
-      setGroups([])
-      groupsListCache.set(GROUPS_LIST_CACHE_KEY, [])
-      return
-    }
-
-    const { data, error: groupsError } = await supabase
-      .from('groups')
-      .select('id, name, invite_code, currency_code')
-      .in('id', groupIds)
-      // The personal group (see the Personal tab below) is a real row in
-      // this same table and this account is really a member of it, so
-      // without this filter it would otherwise show up as a perfectly
-      // ordinary — and confusingly invite-code-less, single-person — entry
-      // in "Your groups" too.
-      .eq('is_personal', false)
-
-    if (groupsError) {
-      setError(loadErrorMessage(groupsError))
+    let data
+    try {
+      data = await fetchMyGroups(user.id)
+    } catch (err) {
+      // The one case an error means `groups` needs to become a real (empty)
+      // value rather than staying null: starting with nothing cached, null
+      // would leave the boot splash up forever instead of ever showing the
+      // error banner. A reload that *does* have something on screen already
+      // (a cache hit, or any load that already succeeded once) just records
+      // the error and leaves the list as it was — no reason to blank out
+      // data that's still probably right.
+      setError(loadErrorMessage(err))
       if (startedWithNothingCachedRef.current) setGroups([])
       return
     }
 
     setError(null)
-    for (const g of data || []) {
-      if (g.currency_code) setCachedGroupCurrency(g.id, g.currency_code)
-    }
-    setGroups(data || [])
-    groupsListCache.set(GROUPS_LIST_CACHE_KEY, data || [])
+    setGroups(data)
 
     // Fire-and-forget — nothing here waits on it, it just warms
     // groupViewCache in the background for whichever group (or the
     // personal space) you open next. See prefetchGroup.js for why this is
     // scoped to a recent window rather than each group's full history.
-    if (data && data.length > 0) {
+    if (data.length > 0) {
       warmUpTopGroups(
         data.map((g) => g.id),
         getRecentGroupIds(),
@@ -173,17 +143,12 @@ export default function Groups() {
     }
     setOpeningPersonal(true)
     setError(null)
-    const { data, error: rpcError } = await supabase.rpc('get_or_create_personal_group_with_currency', {
-      currency_code: defaultCurrency,
-    })
-    if (rpcError || !data) {
-      setError(rpcError?.message || 'Could not open your personal space — try again.')
+    try {
+      navigate(`/groups/${await openPersonalGroup(defaultCurrency)}`)
+    } catch (err) {
+      setError(err.message)
       setOpeningPersonal(false)
-      return
     }
-    if (data.currency_code) setCachedGroupCurrency(data.id, data.currency_code)
-    setCachedPersonalGroupId(data.id)
-    navigate(`/groups/${data.id}`)
   }
 
   async function createGroup(e) {
@@ -229,7 +194,7 @@ export default function Groups() {
   }
 
   return (
-    <div className="page">
+    <div className="page has-fab">
       <div className="page-header">
         <h1 className="page-title">Your groups</h1>
         <Link to="/stats" className="icon-btn" aria-label="Your stats" title="Your stats">
@@ -302,6 +267,7 @@ export default function Groups() {
           </button>
         </div>
       </form>
+      <FloatingBillButtons />
     </div>
   )
 }

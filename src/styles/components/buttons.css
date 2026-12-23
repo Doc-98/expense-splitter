@@ -131,9 +131,9 @@
 }
 
 /* A text input with its own submit control living inside it, right-aligned
-   — "Create a new group" (Groups.jsx) and "Add bill" (GroupView.jsx). The
+   — for example "Create a new group" (Groups.jsx). The
    button is genuinely `disabled` until the field holds at least one
-   non-whitespace character (both callers wire that up themselves), and
+   non-whitespace character (callers wire that up themselves), and
    that's the only state this needs: opacity/scale key off `:disabled`
    directly, so "invisible and unclickable while empty" and "fades in once
    you start typing" are the same rule, not two things kept in sync. */
@@ -216,3 +216,64 @@
 }
 .tab.active { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border), var(--shadow-tab); }
 .tab:disabled { opacity: 0.55; cursor: default; }
+
+/* ---------- Floating buttons ----------
+   New bill (green) and, above it, Scan a receipt (grey), over the main page
+   and every group page: FloatingBillButtons.jsx. On a phone they sit in the
+   corner; when the window is wider than the page column they move in with
+   it, just outside its edge. */
+.fab-group {
+  position: fixed;
+  right: max(16px, calc(50vw - 280px - 76px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px) + var(--banner-lift, 0px));
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.fab {
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-floating);
+  cursor: pointer;
+  transition: transform 0.05s ease;
+}
+.fab:active { transform: scale(0.95); }
+.fab-small {
+  width: 48px;
+  height: 48px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  border: 1px solid var(--border-strong);
+}
+.fab-small:disabled { color: var(--border-strong); cursor: default; }
+/* Room to scroll the last row clear of both buttons. */
+.page.has-fab { padding-bottom: 160px; }
+/* The install banner takes the same corner: everything stuck to the bottom
+   moves up while it shows. */
+#root:has(.install-banner) { --banner-lift: 84px; }
+/* On the narrowest phones the centred page switcher would reach under them. */
+@media (max-width: 379px) {
+  .has-fab > .pagination { margin-left: 0; }
+}
+/* Beside an open bill they belong to the list: the grid's first column. */
+@media (min-width: 1024px) {
+  .group-split > .fab-group {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    grid-area: 1 / 1;
+    align-self: end;
+    justify-self: end;
+    margin: 0 20px calc(20px + var(--banner-lift, 0px)) 0;
+  }
+}

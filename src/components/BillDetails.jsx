@@ -108,7 +108,7 @@ export default function BillDetails({
             {/* "Paid by" only ever means something when it could be
                 someone other than you — a personal space has exactly one
                 member, forever, so every bill is trivially paid by (and
-                split with) just them; see NewBillForm.jsx, which already
+                split with) just them; see NewBill.jsx, which already
                 defaults paid_by to the creator with no picker involved. */}
             {group && !group.is_personal && (
               <div className="detail-row">

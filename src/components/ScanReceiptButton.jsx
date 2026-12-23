@@ -1,18 +1,15 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { parseReceipt, currentStrategySummary } from '../lib/receipt-parsing'
+import { RECEIPT_FILE_ACCEPT, fileToBase64, guessMediaType } from '../lib/receiptFile'
 import { ScanIcon, ImportIcon, DeviceIcon, CloudIcon, NetworkIcon, SettingsIcon } from './icons'
 
 const BADGE_ICONS = { device: DeviceIcon, cloud: CloudIcon, network: NetworkIcon }
 
-// A receipt could plausibly be more than a fresh photo — a PDF emailed by
-// a store, a text/HTML export saved from a confirmation email. "Choose
-// file" is the entry point that goes looking for any of those; "Take
-// photo" stays image-only and always jumps straight to the camera (see
-// the two separate <input>s below for why that split is two inputs, not
-// one with a broader accept list).
-const BROWSE_ACCEPT = 'image/*,application/pdf,text/plain,text/html'
-
+// "Choose file" also takes a PDF or a saved email (RECEIPT_FILE_ACCEPT);
+// "Take photo" stays image-only and always jumps straight to the camera
+// (see the two separate <input>s below for why that split is two inputs,
+// not one with a broader accept list).
 export default function ScanReceiptButton({ scanning, setScanning, onScanned, onError, categories = [], disabled = false }) {
   const cameraInputRef = useRef(null)
   const browseInputRef = useRef(null)
@@ -90,7 +87,7 @@ export default function ScanReceiptButton({ scanning, setScanning, onScanned, on
       <input
         ref={browseInputRef}
         type="file"
-        accept={BROWSE_ACCEPT}
+        accept={RECEIPT_FILE_ACCEPT}
         onChange={handleFile}
         style={{ display: 'none' }}
       />
@@ -112,27 +109,4 @@ export default function ScanReceiptButton({ scanning, setScanning, onScanned, on
       </div>
     </div>
   )
-}
-
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result.split(',')[1])
-    reader.onerror = reject
-    reader.readAsDataURL(file)
-  })
-}
-
-// Most browsers set File#type correctly for anything picked through an
-// `accept`-filtered input, but it's not guaranteed — some mobile share
-// sheets hand over a file with an empty type. Falls back to the extension,
-// and finally to "it's a photo" (a camera capture always has a real type
-// already, so this last resort only ever matters for the browse path).
-function guessMediaType(file) {
-  if (file.type) return file.type
-  const name = file.name.toLowerCase()
-  if (name.endsWith('.pdf')) return 'application/pdf'
-  if (name.endsWith('.html') || name.endsWith('.htm')) return 'text/html'
-  if (name.endsWith('.txt')) return 'text/plain'
-  return 'image/jpeg'
 }
