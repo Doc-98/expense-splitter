@@ -430,7 +430,7 @@ const GROUPS = [
       {
         id: 'scanning',
         title: 'Scanning a receipt',
-        keywords: 'scan ocr gemini claude ollama photo camera file pdf text html take choose api key',
+        keywords: 'scan ocr gemini claude ollama photo camera file pdf text html take choose api key upload drag drop computer',
         body: (
           <>
             <p>
@@ -438,6 +438,11 @@ const GROUPS = [
               and start a new bill with it. On the new bill page you can also pick a photo from
               your <strong>Gallery</strong> or a <strong>File</strong>: a PDF, or a plain-text/HTML
               export (an emailed confirmation, say).
+            </p>
+            <p>
+              On a computer the button is an <strong>upload</strong> arrow instead. You can also drag
+              the receipt from a folder and drop it on the new bill page or, on a wide window, where
+              a group says <strong>No bill open</strong>, which starts a bill with it.
             </p>
             <p>
               Then choose what reads it. The photo stays on the page so you can check the items

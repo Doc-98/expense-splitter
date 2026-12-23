@@ -1,6 +1,6 @@
 # New bill page and floating buttons
 
-**Branch:** claude/bill-creation-floating-buttons-80257d · **Implements:** Claude · **Black-box tests:** Antigravity (optional)
+**Branch:** claude/bill-creation-floating-buttons-80257d (merged, #106); points 13–17: claude/new-bill-on-computer · **Implements:** Claude · **Black-box tests:** Antigravity (optional)
 **Areas:** frontend / lib, no migration · **Claimed shared files:** `src/App.jsx`, `src/pages/GroupView.jsx`, `src/pages/GroupSplit.jsx`, `src/styles.css`, `WHATS_NEW`, `docs/design-system/`
 
 ## Goal
@@ -41,6 +41,25 @@ Owner, 2026-12-23 (logged on issue #77). Mockups: https://claude.ai/artifact/X1V
 11. Closing the page with something filled in asks "Discard this bill?" first. Leaving any other way (phone Back, another bill in the list) keeps it in memory: opening the page again at the same address shows it as it was, with "Start over".
 12. From 1024px, inside a group, the page opens beside the bill list.
 
+### On a computer (added 2026-12-23)
+Mockups: https://claude.ai/artifact/4vzemGdCPWszJEuE6LatYX
+13. From 1024px the two buttons sit bottom right of the screen, on the main page too. They show words ("Upload a
+    receipt", "New bill") until a bill is open, then only icons, so they don't cover its prices.
+14. With a mouse or trackpad, the camera button is "Upload a receipt" and opens a file picker; closing the picker
+    changes nothing. The new bill page has one "Choose a file" button instead of Camera, Gallery and File.
+15. Dropping a file anywhere on the right side while it says "No bill open" opens the new bill page, in that group, with
+    the file in it. Dropping one on the new bill page's receipt area adds it there, or replaces the receipt already
+    added (not while it's being read). Both turn green while a file is over.
+16. A file that isn't a photo, PDF, text or web page (an SVG or a folder counts as wrong), dropped or chosen, gets a
+    message naming it and changes nothing; several dropped at once get "Drop one receipt at a time." Dropping is off
+    without a connection and on touch devices. A file dropped anywhere else does nothing: the browser must not open it.
+17. A receipt added from the corner button or by dropping joins a bill left unfinished at the same address (point 11):
+    what was typed stays, with "Start over". This one applies on phones too.
+
+"Computer" here means `(hover: hover) and (pointer: fine)`, whatever the width; the words and the "No bill open" side
+need `(min-width: 1024px)`. A touch tablet from 1024px has the words but keeps "Scan a receipt" and the camera.
+Without `matchMedia` (as in the tests by default) the page acts like a phone, so tests have to mock it.
+
 ## Edge cases
 - Saving fails partway: nothing half-made stays, what was typed stays, and Save can be pressed again without
   creating a second bill. A double tap creates one bill.
@@ -56,6 +75,11 @@ Owner, 2026-12-23 (logged on issue #77). Mockups: https://claude.ai/artifact/X1V
   `listScanServices(mediaType) → [{ id, name, description, badge, ready, problem }]`. `ready` means set up on this
   device, whatever the file; `problem` says why it can't read this kind of file, or null. The page disables a service
   unless it's ready with no problem. Text files: Gemini and Claude only. PDFs: those two and Free OCR.
+- `src/lib/fileDrop.js`: `useFileDrop({ onFile, onProblem, disabled }) → { over, dropProps }` (`onProblem` gets a
+  message, or null for a good file), `useIgnoreStrayDrops()`.
+- `src/lib/receiptFile.js`: `receiptFileProblem(file) → string | null`, `guessMediaType(file)`.
+- Labels on a computer: "Upload a receipt", "Choose a file", "Choose another file", file input "Receipt file",
+  "Drop it to start a new bill" with "In <group>", "Drop it to add the receipt".
 - Labels: "New bill", "Scan a receipt", "Group", "Bill name", "Amount", "Read it with", "Save bill", "Cancel".
 
 ## Out of scope

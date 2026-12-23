@@ -1,64 +1,91 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useOnlineStatus } from '../lib/onlineStatus'
-import { holdHandoff } from '../lib/newBillHandoff'
-import { generateUuid } from '../lib/uuid'
-import { PlusIcon, ScanIcon } from './icons'
+import { RECEIPT_FILE_ACCEPT, receiptFileProblem } from '../lib/receiptFile'
+import { COMPUTER_QUERY, SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
+import { newBillPath, useStartBillFromReceipt } from '../lib/useStartBillFromReceipt'
+import { PlusIcon, ScanIcon, UploadIcon } from './icons'
 
 // The two buttons floating over the main page and every group page: the
-// green one starts a bill, the grey one above it starts a bill from a photo
-// of the receipt. Both lead to pages/NewBill.jsx, with the group already
-// filled in when there is one.
+// green one starts a bill, the grey one above it starts a bill from the
+// receipt. Both lead to pages/NewBill.jsx, with the group already filled in
+// when there is one.
 //
-// The camera has to open from the tap itself (browsers refuse it any
-// later), so the file input lives here and the page opens once there's a
-// photo. Backing out of the camera opens the page too: that's where a photo
-// from the gallery or a file can be picked instead. On a computer the
-// camera button simply opens a file picker.
-export default function FloatingBillButtons({ groupId = null }) {
+// On a phone or tablet the grey one is a camera. It has to open from the
+// tap itself (browsers refuse it any later), so the file input lives here
+// and the page opens once there's a photo. Backing out of the camera opens
+// the page too: that's where a photo from the gallery or a file can be
+// picked instead. On a computer it's an upload arrow that opens a file
+// picker: backing out of that changes nothing, and a file that can't be a
+// receipt only gets a message, gone after a while since it covers the page.
+//
+// A wide screen has room for words on them, except beside an open bill,
+// where they'd cover its prices (`billOpen`).
+export default function FloatingBillButtons({ groupId = null, billOpen = false }) {
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
+  const startFromReceipt = useStartBillFromReceipt(groupId)
+  const computer = useMediaQuery(COMPUTER_QUERY)
+  const words = useMediaQuery(SPLIT_MEDIA_QUERY) && !billOpen
   const inputRef = useRef(null)
-  const path = groupId ? `/groups/${groupId}/bills/new` : '/bills/new'
+  const [problem, setProblem] = useState(null)
+  const path = newBillPath(groupId)
 
   useEffect(() => {
+    if (computer) return
     const input = inputRef.current
     const onCancel = () => navigate(path, { state: { scan: true } })
     input.addEventListener('cancel', onCancel)
     return () => input.removeEventListener('cancel', onCancel)
-  }, [navigate, path])
+  }, [navigate, path, computer])
 
-  function handlePhoto(e) {
+  useEffect(() => {
+    if (!problem) return
+    const timer = setTimeout(() => setProblem(null), 8000)
+    return () => clearTimeout(timer)
+  }, [problem])
+
+  function handleFile(e) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    const handoff = generateUuid()
-    holdHandoff(handoff, { file })
-    navigate(path, { state: { scan: true, handoff } })
+    const found = computer ? receiptFileProblem(file) : null
+    setProblem(found)
+    if (!found) startFromReceipt(file)
   }
 
+  const receiptLabel = computer ? 'Upload a receipt' : 'Scan a receipt'
+  const ReceiptButtonIcon = computer ? UploadIcon : ScanIcon
+
   return (
-    <div className="fab-group">
+    <div className={`fab-group ${words ? 'has-words' : ''}`}>
+      {problem && (
+        <p className="status-error" role="alert">
+          {problem}
+        </p>
+      )}
       <button
         type="button"
         className="fab fab-small"
-        aria-label="Scan a receipt"
-        title={isOnline ? 'Scan a receipt' : 'Scanning needs a connection'}
+        aria-label={receiptLabel}
+        title={isOnline ? receiptLabel : 'Scanning needs a connection'}
         disabled={!isOnline}
         onClick={() => inputRef.current.click()}
       >
-        <ScanIcon size={22} />
+        <ReceiptButtonIcon size={words ? 20 : 22} />
+        {words && receiptLabel}
       </button>
       <button type="button" className="fab" aria-label="New bill" title="New bill" onClick={() => navigate(path)}>
-        <PlusIcon size={28} />
+        <PlusIcon size={words ? 20 : 28} />
+        {words && 'New bill'}
       </button>
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={handlePhoto}
-        aria-label="Receipt photo"
+        accept={computer ? RECEIPT_FILE_ACCEPT : 'image/*'}
+        capture={computer ? undefined : 'environment'}
+        onChange={handleFile}
+        aria-label={computer ? 'Receipt file' : 'Receipt photo'}
         hidden
       />
     </div>

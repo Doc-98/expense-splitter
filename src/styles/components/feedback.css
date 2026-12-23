@@ -43,6 +43,27 @@
   text-align: center;
 }
 
+/* ---------- Dropping a file ----------
+   Covers whatever takes the file while one is held over it. The dragging
+   goes to the element underneath. */
+.drop-pane { position: relative; min-height: 100%; }
+.drop-zone {
+  position: absolute;
+  inset: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  text-align: center;
+  background: var(--accent-light);
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+.drop-zone > .empty-card-text { color: var(--ink); }
+.drop-zone > .empty-card-icon, .is-over > .empty-card-icon { background: var(--accent); color: var(--on-accent); }
+
 /* ---------- Empty states (EmptyState.jsx) ----------
    An empty screen or section: icon, title, one line, and a button to the
    next step, in a dashed frame so it never reads as a real row or card.

@@ -12,6 +12,7 @@ import PwaUpdater from './components/PwaUpdater'
 import ErrorBoundary from './components/ErrorBoundary'
 import GroupCurrencyRoute from './components/GroupCurrencyRoute'
 import { PageSkeleton } from './components/Skeleton'
+import { useIgnoreStrayDrops } from './lib/fileDrop'
 import { savePendingRedirect, takePendingRedirect } from './lib/pendingRedirect'
 import { sanitizeNotificationUrl } from './swPush'
 // The core of the app — signing in, the groups list, a group and its bills
@@ -86,6 +87,7 @@ function RequireAuth({ children }) {
 
 function Shell() {
   const { session } = useAuth()
+  useIgnoreStrayDrops()
   const navigate = useNavigate()
   const location = useLocation()
 

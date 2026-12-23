@@ -645,3 +645,129 @@ describe('the floating buttons', () => {
     expect(screen.getByRole('button', { name: 'New bill' })).toBeEnabled()
   })
 })
+
+describe('New bill on a computer', () => {
+  const holding = (...files) => ({ dataTransfer: { types: ['Files'], files } })
+  beforeEach(() => {
+    window.matchMedia = (query) => ({
+      matches: query.includes('pointer: fine'),
+      addEventListener() {},
+      removeEventListener() {},
+    })
+  })
+  afterEach(() => {
+    delete window.matchMedia
+  })
+
+  it('takes a dropped receipt, in place of the camera, gallery and file buttons', async () => {
+    await openGroup()
+    expect(screen.queryByRole('button', { name: 'Camera' })).toBeNull()
+    const area = screen.getByText(/Drop it here/).parentElement
+    fireEvent.dragOver(area, holding())
+    expect(screen.getByText('Drop it to add the receipt')).toBeInTheDocument()
+    fireEvent.drop(area, holding(photo()))
+    expect(await screen.findByText('Read it with')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose another file' })).toBeInTheDocument()
+  })
+
+  it('says so when the file is not a receipt it can read, then takes a chosen one', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    fireEvent.drop(screen.getByText(/Drop it here/).parentElement, holding(photo('plan.docx', 'application/msword')))
+    expect(screen.getByRole('alert')).toHaveTextContent('“plan.docx”')
+    await user.upload(screen.getByLabelText('Receipt file'), photo('receipt.pdf', 'application/pdf'))
+    expect(await screen.findByText('Read it with')).toBeInTheDocument()
+  })
+
+  it('uploads from the corner button, and closing the file picker changes nothing', async () => {
+    const user = userEvent.setup()
+    renderAt('/groups/g1')
+    expect(screen.getByRole('button', { name: 'Upload a receipt' })).toBeInTheDocument()
+    const input = screen.getByLabelText('Receipt file')
+    expect(input).not.toHaveAttribute('capture')
+    fireEvent(input, new Event('cancel'))
+    expect(screen.getByText('At /groups/g1')).toBeInTheDocument()
+    await user.upload(input, photo('receipt.pdf', 'application/pdf'))
+    expect(await screen.findByText('Read it with')).toBeInTheDocument()
+  })
+
+  it('refuses a wrong file from either button, and changes nothing', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    const wrong = photo('plan.docx', 'application/msword')
+    const corner = renderAt('/groups/g1')
+    await user.upload(screen.getByLabelText('Receipt file'), wrong)
+    expect(screen.getByRole('alert')).toHaveTextContent('“plan.docx”')
+    expect(screen.getByText('At /groups/g1')).toBeInTheDocument()
+    corner.unmount()
+
+    await openGroup()
+    await user.upload(screen.getByLabelText('Receipt file'), photo('good.jpg'))
+    await user.upload(await screen.findByLabelText('Receipt file'), wrong)
+    expect(screen.getByRole('alert')).toHaveTextContent('“plan.docx”')
+    expect(screen.getByText('Read it with')).toBeInTheDocument()
+  })
+
+  it('adds a receipt to the bill left unfinished instead of wiping it', async () => {
+    const user = userEvent.setup()
+    const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
+    await user.type(await screen.findByLabelText('Bill name'), 'Pizza night')
+    page.unmount()
+
+    renderAt('/groups/g1')
+    await user.upload(screen.getByLabelText('Receipt file'), photo())
+    expect(await screen.findByText('Read it with')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Type it in instead' }))
+    expect(screen.getByLabelText('Bill name')).toHaveValue('Pizza night')
+    expect(screen.getByRole('button', { name: 'Start over' })).toBeInTheDocument()
+  })
+
+  it('replaces a receipt by dropping another on it, and keeps it when the drop is wrong', async () => {
+    await openGroup()
+    fireEvent.drop(screen.getByText(/Drop it here/).parentElement, holding(photo('good.txt', 'text/plain')))
+    const receipt = await screen.findByText('good.txt')
+    for (const [files, message] of [
+      [[photo('bad.svg', 'image/svg+xml')], '“bad.svg”'],
+      [[photo('Receipts', '')], '“Receipts”'],
+      [[photo('a.jpg'), photo('b.jpg')], 'Drop one receipt at a time.'],
+    ]) {
+      fireEvent.drop(receipt, holding(...files))
+      expect(screen.getByRole('alert')).toHaveTextContent(message)
+      expect(screen.getByText('good.txt')).toBeInTheDocument()
+    }
+    fireEvent.dragOver(receipt, holding())
+    expect(screen.getByText('Drop it to replace the receipt')).toBeInTheDocument()
+    fireEvent.drop(receipt, holding(photo('better.txt', 'text/plain')))
+    expect(await screen.findByText('better.txt')).toBeInTheDocument()
+    expect(screen.queryByText('good.txt')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('takes no replacement while the receipt is being read', async () => {
+    const user = userEvent.setup()
+    mockParse.mockReturnValue(new Promise(() => {}))
+    await openGroup()
+    await user.upload(screen.getByLabelText('Receipt file'), photo())
+    await user.click(screen.getByRole('button', { name: /^Scan with/ }))
+    const receipt = screen.getByRole('button', { name: 'View full photo' })
+    fireEvent.dragOver(receipt, holding())
+    expect(screen.queryByText('Drop it to replace the receipt')).toBeNull()
+    fireEvent.drop(receipt, holding(photo('other.txt', 'text/plain')))
+    expect(screen.queryByText('other.txt')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+  })
+
+  it('takes no drop on a touch device, where the camera still joins an unfinished bill', async () => {
+    delete window.matchMedia
+    const user = userEvent.setup()
+    const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
+    fireEvent.drop((await screen.findByRole('button', { name: 'Camera' })).parentElement, holding(photo()))
+    expect(screen.queryByText('Read it with')).toBeNull()
+    await user.type(screen.getByLabelText('Bill name'), 'Coffee')
+    page.unmount()
+
+    renderAt('/groups/g1')
+    await user.upload(screen.getByLabelText('Receipt photo'), photo())
+    expect(await screen.findByText('Read it with')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start over' })).toBeInTheDocument()
+  })
+})

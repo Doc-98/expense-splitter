@@ -129,6 +129,17 @@ Both tracks shipped after PR #96 (v1.94 visual QA polish) with independent black
 
 ---
 
+## Next up — Handling Multiple Files (Not started)
+
+Requested by the owner on 2026-12-23. Today the new bill page takes one receipt at a time, and dropping several files at once only shows "Drop one receipt at a time."
+
+**To decide with the owner before a brief:**
+- Whether several files mean one bill (a long receipt in several photos), several bills (one per receipt), or a choice between the two.
+- Where it applies: drop area and file picker on a computer, Camera and Gallery on a phone, scanning into an existing bill.
+- How many files at once, and what happens when one of them can't be read.
+
+---
+
 ## Wave Order & Work Division
 
 *(Agreed wave order — [#77 comment](https://github.com/Doc-98/expense-splitter/issues/77#issuecomment-7848692411); coordinate hot files and brief approvals via `#74` and `#77`.)*

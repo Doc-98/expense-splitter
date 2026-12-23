@@ -34,7 +34,7 @@ import GroupPickerSheet from '../components/GroupPickerSheet'
 import ItemRow from '../components/ItemRow'
 import NewBillDetails from '../components/NewBillDetails'
 import PhotoSources from '../components/PhotoSources'
-import ReceiptPhoto from '../components/ReceiptPhoto'
+import ReceiptSwap from '../components/ReceiptSwap'
 import ScanServicePicker from '../components/ScanServicePicker'
 import { CheckIcon, ChevronIcon, CloseIcon, GroupsNavIcon, PlusIcon } from '../components/icons'
 
@@ -60,9 +60,10 @@ function NewBillStart({ onStartOver }) {
   // filled in before a trip to Scan settings (see newBillHandoff.js).
   const [start] = useState(() => {
     const carried = peekHandoff(location.state?.handoff) || peekHandoff(location.key)
-    if (carried) return carried
     const unfinished = peekUnfinished(location.pathname, user.id)
-    return unfinished ? { ...unfinished, resumed: true } : {}
+    // A receipt on its own joins the unfinished bill instead of wiping it.
+    if (unfinished && (!carried || !carried.items)) return { ...unfinished, ...carried, ...(carried && { phase: 'choose' }), resumed: true }
+    return carried || {}
   })
   useEffect(() => {
     clearHandoff()
@@ -340,18 +341,22 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
   const receiptSection = (
     <section className="new-bill-receipt" aria-label="Receipt">
       {!receipt.file ? (
-        <div className="photo-empty">
-          <p>
-            {isOnline
-              ? 'Got the receipt? Scan it and the items fill in for you.'
-              : "You're offline. Scanning a receipt needs a connection."}
-          </p>
-          {isOnline && <PhotoSources onFile={receipt.chooseFile} />}
-        </div>
+        isOnline ? (
+          <PhotoSources onFile={receipt.chooseFile} />
+        ) : (
+          <div className="photo-empty">
+            <p>You're offline. Scanning a receipt needs a connection.</p>
+          </div>
+        )
       ) : (
         <>
-          <ReceiptPhoto file={receipt.file} compact={receipt.phase === 'done'} />
-          {pickingService && <PhotoSources compact onFile={receipt.chooseFile} />}
+          <ReceiptSwap
+            file={receipt.file}
+            compact={receipt.phase === 'done'}
+            canDrop={isOnline && !reading}
+            canChoose={pickingService}
+            onFile={receipt.chooseFile}
+          />
           {reading && (
             <div className="scan-progress">
               <div className="scan-line">
