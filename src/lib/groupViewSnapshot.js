@@ -57,7 +57,10 @@ export function computeGroupViewSnapshot(billsData) {
   for (const bill of settlementBills) {
     const billItems = itemsByBill.get(bill.id) || []
     const billItemShares = billItems.flatMap((it) => sharesByItem.get(it.id) || [])
-    billPersonalTotals[bill.id] = computeSpendingTotals({ bills: [bill], items: billItems, itemShares: billItemShares })
+    // Someone ticked under "Multiple payers" with €0 didn't pay: left in,
+    // they'd count as part of a bill they have nothing to do with.
+    const payers = bill.payers.filter((p) => Number(p.amount) !== 0)
+    billPersonalTotals[bill.id] = computeSpendingTotals({ bills: [{ ...bill, payers }], items: billItems, itemShares: billItemShares })
   }
 
   const thisWeek = getPeriodRange('week', 0)

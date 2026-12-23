@@ -15,6 +15,12 @@ const DEFAULTS = {
   // (see GroupBillList.jsx), since it never says anything there a personal
   // user doesn't already know.
   showLentBorrowedStatus: true,
+  // What a bill you're not part of (you didn't pay for it and aren't
+  // sharing it) shows where its amount would be: 'dash' a grey "–", so the
+  // list can be skimmed for the bills that are yours, or 'amount' its total
+  // in the same grey. Not tied to the toggle above: with that line off, the
+  // dash still shows on its own.
+  uninvolvedBillDisplay: 'dash',
   // Off by default — the existing "opening a bill clears your filters"
   // behavior is what every group page has always done, so this stays
   // opt-in rather than changing that out from under anyone who never
@@ -61,6 +67,8 @@ const DEFAULTS = {
 export const NET_BALANCE_STYLE_OPTIONS = ['top', 'total', 'note', 'off']
 
 export const PAYMENT_FORM_LAYOUT_OPTIONS = ['dropdowns', 'avatars']
+
+export const UNINVOLVED_BILL_DISPLAY_OPTIONS = ['dash', 'amount']
 
 export const ITEM_CATEGORY_DISPLAY_OPTIONS = ['label', 'grouped']
 

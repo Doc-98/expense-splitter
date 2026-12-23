@@ -8,6 +8,7 @@ import {
   PAYMENT_FORM_LAYOUT_OPTIONS,
   NET_BALANCE_STYLE_OPTIONS,
   ITEM_CATEGORY_DISPLAY_OPTIONS,
+  UNINVOLVED_BILL_DISPLAY_OPTIONS,
 } from '../lib/groupViewPreferences'
 import { GRANULARITIES, granularityLabel } from '../lib/granularity'
 import { DEFAULT_CATEGORIES } from '../lib/categories'
@@ -21,6 +22,7 @@ const THEME_MODE_LABELS = { light: 'Light', dark: 'Dark', system: 'System' }
 const PAYMENT_FORM_LAYOUT_LABELS = { dropdowns: 'Dropdowns', avatars: 'Avatars' }
 const THRESHOLDS_POSITION_LABELS = { top: 'Top', bottom: 'Bottom', hidden: 'Hidden' }
 const NET_BALANCE_STYLE_LABELS = { top: 'Above', total: 'Total', note: 'Footnote', off: 'Off' }
+const UNINVOLVED_BILL_DISPLAY_LABELS = { dash: 'Dash', amount: 'Grey amount' }
 const ITEM_CATEGORY_DISPLAY_LABELS = { label: 'Under each item', grouped: 'Grouped' }
 
 // Dummy figures for the previews below — never real user data, just
@@ -264,6 +266,47 @@ export default function SettingsLayoutSection() {
           </div>
         </div>
       </div>
+
+      <div className={openPreview === 'uninvolvedBills' ? 'is-open' : ''}>
+        <div className="settings-row">
+          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('uninvolvedBills')}>
+            Bills you're not in
+            <ChevronIcon size={14} className="settings-row-chevron" />
+          </button>
+        </div>
+        <div className="tab-row">
+          {UNINVOLVED_BILL_DISPLAY_OPTIONS.map((o) => (
+            <button
+              key={o}
+              type="button"
+              className={`tab ${groupPrefs.uninvolvedBillDisplay === o ? 'active' : ''}`}
+              onClick={() => {
+                updateGroupPref({ uninvolvedBillDisplay: o })
+                setOpenPreview('uninvolvedBills')
+              }}
+              aria-pressed={groupPrefs.uninvolvedBillDisplay === o}
+            >
+              {UNINVOLVED_BILL_DISPLAY_LABELS[o]}
+            </button>
+          ))}
+        </div>
+        <div className="xwrap">
+          <div className="xinner">
+            <div className="settings-preview-box">
+              <p className="settings-preview-eyebrow">Preview</p>
+              <UninvolvedBillPreview
+                display={groupPrefs.uninvolvedBillDisplay}
+                showStatus={groupPrefs.showLentBorrowedStatus}
+                format={format}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+      <p className="muted">
+        What a bill shows in the list when you didn't pay for it and aren't sharing it. Dash leaves
+        the amount out; you can still see it by opening the bill.
+      </p>
 
       <div className={openPreview === 'highlightBalance' ? 'is-open' : ''}>
         <div className="settings-row">
@@ -557,6 +600,21 @@ function LentBorrowedPreview({ on, format }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+// The same row for a bill you're not part of, as GroupBillList draws it.
+function UninvolvedBillPreview({ display, showStatus, format }) {
+  return (
+    <div className="card-list-item">
+      <span className="card-list-item-main">
+        <span className="card-list-item-title">Concert tickets</span>
+      </span>
+      <span className="bill-amount-block">
+        <span className="mono bill-amount-total is-uninvolved">{display === 'amount' ? format(124) : '–'}</span>
+        {showStatus && <span className="bill-amount-status bill-amount-status-neutral">You are not involved</span>}
+      </span>
+    </div>
   )
 }
 

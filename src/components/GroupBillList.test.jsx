@@ -307,3 +307,70 @@ describe('GroupBillList — active bill, selection, actions & list updates', () 
     expect(onOpen).toHaveBeenCalledWith(0, updated[0])
   })
 })
+
+describe("GroupBillList — bills you're not in", () => {
+  // Bill #0: €10.00, between Alice and Bob; you are Carl.
+  const OTHERS = { 'member-alice': { paid: 10, consumed: 5 }, 'member-bob': { paid: 0, consumed: 5 } }
+
+  function renderRow({ bill = makeBill(0), totals = { 'bill-0': OTHERS }, ...props } = {}) {
+    const bills = [bill]
+    render(
+      <MemoryRouter>
+        <CurrencyProvider>
+          <GroupBillList
+            groupId="group-1"
+            group={GROUP}
+            billGroups={groupItemsByDate(bills)}
+            visibleBills={bills}
+            billNav={{ active: false, focusedIndex: -1, rowRef: null }}
+            billPersonalTotals={totals}
+            myParticipantId="member-carl"
+            showLentBorrowedStatus
+            selectedIds={new Set()}
+            {...props}
+          />
+        </CurrencyProvider>
+      </MemoryRouter>
+    )
+    return document.querySelector('.bill-amount-block')
+  }
+
+  it('show a grey dash instead of the amount by default', () => {
+    const block = renderRow()
+    expect(block).toHaveTextContent('–You are not involved')
+    expect(block).not.toHaveTextContent('€10.00')
+    expect(block.querySelector('.bill-amount-total')).toHaveClass('is-uninvolved')
+  })
+
+  it('show the amount in grey when that is the choice', () => {
+    const block = renderRow({ uninvolvedBillDisplay: 'amount' })
+    expect(block).toHaveTextContent('€10.00You are not involved')
+    expect(block.querySelector('.bill-amount-total')).toHaveClass('is-uninvolved')
+  })
+
+  it('show the dash even while their items are still unassigned', () => {
+    const bill = makeBill(0, 0, { items: [{ id: 'i0', total_price: 50, category_id: null, item_shares: [] }] })
+    const block = renderRow({ bill, totals: { 'bill-0': { 'member-bob': { paid: 50, consumed: 0 } } } })
+    expect(block).toHaveTextContent('–You are not involved')
+  })
+
+  it('keep the dash with the lent/borrowed line off, still explained to screen readers', () => {
+    const block = renderRow({ showLentBorrowedStatus: false })
+    expect(block).toHaveTextContent('–')
+    expect(block.querySelector('.bill-amount-status')).toBeNull()
+    expect(screen.getByText('You are not involved')).toHaveClass('visually-hidden')
+  })
+
+  it.each([
+    ['the totals are still loading', { totals: {} }],
+    ["it isn't known yet who you are here", { myParticipantId: undefined }],
+    ['this is the Personal space', { group: { ...GROUP, is_personal: true } }],
+    ['you paid for a bill that comes to nothing yet', { totals: { 'bill-0': { 'member-carl': { paid: 0, consumed: 0 } } } }],
+    ['you are in the bill', { myParticipantId: 'member-bob' }],
+  ])('keep the normal amount when %s', (_, props) => {
+    const block = renderRow(props)
+    expect(block).toHaveTextContent('€10.00')
+    expect(block).not.toHaveTextContent('You are not involved')
+    expect(block.querySelector('.bill-amount-total')).not.toHaveClass('is-uninvolved')
+  })
+})

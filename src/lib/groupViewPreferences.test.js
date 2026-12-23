@@ -8,6 +8,7 @@ afterEach(() => {
 const BASE_DEFAULTS = {
   showQuickStats: true,
   showLentBorrowedStatus: true,
+  uninvolvedBillDisplay: 'dash',
   stickyFilters: false,
   avatarSize: 'small',
   highlightFullBalanceLine: true,
@@ -57,6 +58,13 @@ describe('getGroupViewPreferences', () => {
   it('persists the payment-form layout independently of the others', () => {
     setGroupViewPreferences({ paymentFormLayout: 'avatars' })
     expect(getGroupViewPreferences()).toEqual({ ...BASE_DEFAULTS, paymentFormLayout: 'avatars' })
+  })
+})
+
+describe("bills you're not in", () => {
+  it('show a dash on a device that saved other preferences before this one existed', () => {
+    localStorage.setItem('spesa-group-view-preferences', JSON.stringify({ avatarSize: 'large' }))
+    expect(getGroupViewPreferences()).toEqual({ ...BASE_DEFAULTS, avatarSize: 'large' })
   })
 })
 

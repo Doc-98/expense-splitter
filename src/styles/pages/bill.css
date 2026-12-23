@@ -294,6 +294,76 @@ input.amount-card-value-input {
   border-top: 1px solid var(--ink);
 }
 
+/* ---------- Everyone's part (BillParts.jsx) ----------
+   A stub hanging off the receipt's torn edge (hence the dashed top), folded
+   until tapped. Per person: their share over the middle of a seesaw whose
+   bar runs right for what they lent, left for what they borrowed. The bar
+   never speaks alone: "lent"/"borrowed" and the amount sit above its end. */
+/* The receipt keeps its own bottom margin for the pages without a stub;
+   this pulls the stub up to just under the torn edge. */
+.bill-parts {
+  margin: calc(10px - var(--space-lg)) 0 var(--space-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px dashed var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.bill-parts-head {
+  width: 100%; min-height: 48px; display: flex; align-items: center; gap: var(--space-sm);
+  background: none; border: none; padding: var(--space-sm) var(--space-md); cursor: pointer;
+  text-align: left; color: var(--ink); font-size: var(--text-md); font-weight: 500;
+}
+.bill-parts-avatars { display: flex; margin-left: auto; }
+.bill-parts-avatar {
+  width: 26px; height: 26px; border-radius: 50%; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); background: var(--surface-tint); color: var(--ink-soft);
+  font-size: var(--text-2xs); font-weight: 600;
+}
+.bill-parts-avatar + .bill-parts-avatar { margin-left: -6px; }
+.bill-parts-chevron, .bill-part-chevron { color: var(--ink-soft); flex: none; transition: transform 0.2s ease; }
+.bill-parts.is-open .bill-parts-chevron, .is-person-open .bill-part-chevron { transform: rotate(90deg); color: var(--accent); }
+.bill-parts-body { padding: 0 var(--space-md) 14px; }
+.bill-parts-list, .bill-part-items { list-style: none; margin: 0; padding: 0; }
+.bill-part-row {
+  display: block; width: 100%; padding: var(--space-sm) 0;
+  background: none; border: none; color: var(--ink); text-align: left;
+}
+button.bill-part-row { cursor: pointer; border-radius: var(--radius-xs); }
+/* The outer columns are equal, so the share sits over the pivot; only an
+   amount too wide for its column (a small phone) pushes it aside. */
+.bill-part-figures { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); column-gap: 8px; align-items: end; }
+.bill-part-name { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--text-lg); font-weight: 500; line-height: 24px; }
+.bill-part-name-text { min-width: 0; overflow-wrap: anywhere; }
+.bill-part-label { display: block; font-size: var(--text-xs); }
+.bill-part-share { text-align: center; }
+.bill-part-share .bill-part-label { color: var(--ink-soft); }
+.bill-part-share .mono { display: block; font-size: var(--text-xl); font-weight: 600; line-height: 24px; }
+.bill-part-net { text-align: right; color: var(--ink-soft); }
+.bill-part-net.balance-positive { color: var(--accent-dark); }
+.bill-part-net.balance-negative { color: var(--negative); }
+.bill-part-net .mono { display: block; font-size: var(--text-md); font-weight: 600; line-height: 24px; }
+.bill-part-seesaw { display: block; position: relative; height: 10px; margin-top: 8px; border-radius: var(--radius-pill); background: var(--accent-light); }
+.bill-part-bar { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-pill); }
+.bill-part-bar.is-lent { left: 50%; background: var(--accent); }
+.bill-part-bar.is-borrowed { right: 50%; background: var(--negative); }
+.bill-part-pivot { position: absolute; left: calc(50% - 1px); top: -3px; width: 2px; height: 16px; background: var(--ink-soft); }
+.bill-part-paid { display: block; margin-top: var(--space-xs); font-size: var(--text-sm); color: var(--ink-soft); }
+.bill-part-items { margin-bottom: 8px; padding-top: var(--space-xs); border-top: 1px dashed var(--border); font-size: var(--text-sm); color: var(--ink-soft); }
+.bill-part-items li { display: flex; justify-content: space-between; gap: var(--space-sm); padding: 2px 0; }
+.bill-part-items li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.bill-part-items .mono { flex: none; white-space: nowrap; }
+.bill-parts-line { display: flex; justify-content: space-between; gap: var(--space-sm); margin: 0; font-size: var(--text-sm); }
+.bill-parts-line.is-unassigned { padding: var(--space-xs) 0; color: var(--warn); }
+.bill-parts-line.is-total { margin-top: var(--space-xs); padding-top: var(--space-sm); border-top: 1px solid var(--border); color: var(--ink-soft); }
+@media (prefers-reduced-motion: reduce) {
+  .bill-parts-chevron, .bill-part-chevron { transition: none; }
+}
+@media (max-width: 359px) {
+  .bill-part-share .mono { font-size: var(--text-lg); }
+  .bill-part-net .mono { font-size: var(--text-sm); }
+}
+
 .add-item-form {
   display: flex;
   align-items: center;

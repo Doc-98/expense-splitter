@@ -73,7 +73,7 @@ a {
    collapsible bill summary, scrolling modals and lists), a ring drawn
    outside the element would be cut off — draw it just inside instead. */
 .bill-row-shell :focus-visible, .guest-row-shell :focus-visible,
-.item-row-head-shell :focus-visible, .bill-summary :focus-visible,
+.item-row-head-shell :focus-visible, .bill-summary :focus-visible, .bill-parts-body :focus-visible,
 .provider-item :focus-visible, .modal-panel :focus-visible,
 .stats-table :focus-visible { outline-offset: -2px; }
 

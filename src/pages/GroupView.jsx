@@ -56,7 +56,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   // Deleting bills asks through the app's own sheet; while it's up, Escape
   // only cancels it (the page's own Escape handlers pause).
   const { confirm, sheetProps: confirmSheet, isConfirming } = useConfirm()
-  const { showQuickStats, showLentBorrowedStatus, stickyFilters, highlightFullBalanceLine, netBalanceStyle } =
+  const { showQuickStats, showLentBorrowedStatus, uninvolvedBillDisplay, stickyFilters, highlightFullBalanceLine, netBalanceStyle } =
     getGroupViewPreferences()
 
   const {
@@ -590,6 +590,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         billPersonalTotals={billPersonalTotals}
         myParticipantId={myParticipantId}
         showLentBorrowedStatus={showLentBorrowedStatus}
+        uninvolvedBillDisplay={uninvolvedBillDisplay}
         selectMode={selectMode}
         selectedIds={selectedIds}
         onToggleSelected={toggleSelected}

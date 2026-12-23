@@ -309,6 +309,27 @@ const GROUPS = [
         ),
       },
       {
+        id: 'everyones-part',
+        title: "Everyone's part of a bill",
+        keywords: 'share recap summary who owes what lent borrowed paid seesaw person items breakdown',
+        body: (
+          <>
+            <p>
+              Under the receipt of any group bill with two items or more, tap{' '}
+              <strong>Everyone's part</strong> to see each person's share of it. The bar beneath
+              tips right for what they <span className="balance-positive">lent</span> and left for
+              what they <span className="balance-negative">borrowed</span>, with what they paid
+              written under it.
+            </p>
+            <p>
+              Tap a person to see the items that make up their share. Anything nobody is
+              splitting shows as <strong>Not assigned to anyone</strong>, so it all adds up to
+              the bill's total, give or take a little rounding.
+            </p>
+          </>
+        ),
+      },
+      {
         id: 'paid-by-and-date',
         title: "Paid by & the bill's date",
         keywords: 'paid by front money date backdate postdate calendar picker summary details',
@@ -349,8 +370,14 @@ const GROUPS = [
               more than you fronted, <span className="balance-positive">"You lent …"</span> if you
               fronted more than your share, or "You are not involved" otherwise. This is just about
               that one bill, separate from your overall group balance further down the page. Turn
-              it off everywhere from <SettingsLink section="groups">Settings → Groups</SettingsLink> if you'd rather keep the
+              it off everywhere from <SettingsLink section="layout">Settings → Layout</SettingsLink> if you'd rather keep the
               list plainer.
+            </p>
+            <p>
+              A bill you're not part of shows a grey dash where its amount would be, so the ones
+              that are yours stand out. To see the amount in grey instead, choose{' '}
+              <strong>Grey amount</strong> under <strong>Bills you're not in</strong> in{' '}
+              <SettingsLink section="layout">Settings → Layout</SettingsLink>.
             </p>
             <p>
               The <MenuGlyphDemo /> on any bill opens <strong>Select</strong>, <strong>Share</strong>,

@@ -16,8 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Two new buttons in the corner of the groups page and every group: the green + starts a bill, the camera scans a receipt into a new one',
-  'New bills have their own page: pick the group, type one amount or list the items, and nothing is added until you save',
-  'Your receipt photo stays on screen while it is read and while you check the items; tap it to see it full screen',
-  'Scan from the camera, your gallery or a file, and choose which service reads it',
+  "New on every group bill with two items or more: tap “Everyone's part” under the receipt to see each person's share, what they paid, and what they lent or borrowed. Tap a person to see which items make up their share",
+  "Bills you're not part of now show a grey dash instead of their amount, so your own stand out. Prefer to see it? Choose “Grey amount” in Settings → Layout, under “Bills you're not in”",
 ]
