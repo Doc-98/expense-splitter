@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { parseNumber, parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 import { ArrowRightIcon } from './icons'
 
@@ -6,10 +6,17 @@ import { ArrowRightIcon } from './icons'
 // by-hand entry — Tab cycles only through the three fields, and after an
 // item is added the name field is ready for the next one. `onAdd(name,
 // unitPrice, quantity)` resolves to whether it was added. `nameRef` lets
-// the page's empty state move you to the name field.
-export default function AddItemForm({ nameRef, onAdd, disabled = false }) {
+// the page's empty state move you to the name field. `onPendingChange(bool)`
+// says whether something is typed but not added yet (the new bill page won't
+// save over it).
+export default function AddItemForm({ nameRef, onAdd, onPendingChange, disabled = false }) {
   const [newItem, setNewItem] = useState({ name: '', price: '', quantity: '1' })
   const qtyRef = useRef(null)
+  const pending = Boolean(newItem.name.trim() || newItem.price.trim())
+  useEffect(() => {
+    onPendingChange?.(pending)
+    return () => onPendingChange?.(false)
+  }, [pending, onPendingChange])
 
   // Price alone goes through parseAmount, not plain parseNumber — this is
   // the one field someone might type a quick "2,30-1,25" into by hand

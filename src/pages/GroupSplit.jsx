@@ -1,7 +1,8 @@
-import { Outlet, useMatch } from 'react-router-dom'
+import { Outlet, useMatch, useParams } from 'react-router-dom'
 import GroupView from './GroupView'
 import EmptyState from '../components/EmptyState'
 import ErrorBoundary from '../components/ErrorBoundary'
+import FloatingBillButtons from '../components/FloatingBillButtons'
 import { ReceiptIcon } from '../components/icons'
 import { useMediaQuery } from '../lib/useMediaQuery'
 
@@ -20,10 +21,15 @@ export const SPLIT_MEDIA_QUERY = '(min-width: 1024px)'
 // On a wide screen the group's bill list sits on the left and the open
 // bill (the child route, via <Outlet>) on the right, each scrolling on its
 // own; with no bill open the right pane says how to open one.
+//
+// The new bill page (/groups/:groupId/bills/new) opens the same way, as if
+// "new" were the open bill. The floating buttons belong to the group page,
+// so they go whenever that does, and while a new bill is already open.
 export default function GroupSplit() {
   const wide = useMediaQuery(SPLIT_MEDIA_QUERY)
   const billMatch = useMatch('/groups/:groupId/bills/:billId')
   const activeBillId = billMatch?.params.billId ?? null
+  const { groupId } = useParams()
 
   // One unified tree with stable keyed wrappers keeps GroupView (and any
   // open draft sheet or typed input inside it) mounted across the 1024px
@@ -66,6 +72,7 @@ export default function GroupSplit() {
           )}
         </div>
       )}
+      {(wide ? activeBillId !== 'new' : !activeBillId) && <FloatingBillButtons key="add" groupId={groupId} />}
     </div>
   )
 }

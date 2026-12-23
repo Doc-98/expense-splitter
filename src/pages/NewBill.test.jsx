@@ -1,0 +1,467 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CurrencyProvider } from '../context/CurrencyProvider'
+import { clearAllLruCaches } from '../lib/lruCache'
+import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
+import { groupViewCache } from '../lib/groupViewCache'
+import { clearCachedPersonalGroupId } from '../lib/personalGroupCache'
+import { clearHandoff } from '../lib/newBillHandoff'
+import { recordGroupVisit } from '../lib/recentGroups'
+import { toDateInputValue } from '../lib/billDate'
+import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
+import FloatingBillButtons from '../components/FloatingBillButtons'
+import NewBill from './NewBill'
+
+const { mockSave, mockParse, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
+  mockSave: vi.fn(),
+  mockParse: vi.fn(),
+  mockEnqueue: vi.fn(),
+  mockRpc: vi.fn(),
+  online: { value: true },
+}))
+
+const GROUPS = {
+  g1: { id: 'g1', name: 'Flat 3B', is_personal: false, currency_code: 'EUR' },
+  g2: { id: 'g2', name: 'Lisbon trip', is_personal: false, currency_code: 'GBP' },
+  p1: { id: 'p1', name: 'Personal', is_personal: true, currency_code: 'EUR' },
+}
+const person = (id, name, more = {}) => ({ id, name, userId: `user-${id}`, active: true, isGuest: false, ...more })
+const MEMBERS = {
+  g1: [person('m1', 'Anna', { userId: 'me' }), person('m2', 'Luca'), person('m3', 'Marta', { active: false })],
+  g2: [person('n1', 'Anna', { userId: 'me' }), person('n2', 'Sofia')],
+  p1: [person('p-me', 'Anna', { userId: 'me' })],
+}
+const CATEGORIES = { g1: [{ id: 'c1', name: 'Groceries', color: '#534195' }], g2: [], p1: [] }
+
+vi.mock('../supabaseClient', () => ({
+  supabase: {
+    rpc: mockRpc,
+    from: () => ({ select: () => ({ eq: (_c, id) => ({ single: () => Promise.resolve({ data: GROUPS[id], error: null }) }) }) }),
+  },
+}))
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
+vi.mock('../lib/onlineStatus', async (original) => ({
+  ...(await original()),
+  useOnlineStatus: () => ({ isOnline: online.value }),
+}))
+vi.mock('../lib/members', () => ({ fetchAllGroupMembers: (id) => Promise.resolve(MEMBERS[id]) }))
+vi.mock('../lib/categories', () => ({ fetchCategories: (id) => Promise.resolve(CATEGORIES[id]) }))
+vi.mock('../lib/groupsList', async (original) => ({
+  ...(await original()),
+  fetchMyGroups: () => Promise.resolve([GROUPS.g1, GROUPS.g2]),
+}))
+vi.mock('../lib/newBill', async (original) => ({ ...(await original()), saveNewBill: mockSave }))
+vi.mock('../lib/offlineOutbox', () => ({ enqueueBillDraft: mockEnqueue }))
+vi.mock('../lib/receipt-parsing', async (original) => ({ ...(await original()), parseReceipt: mockParse }))
+
+function Elsewhere() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  return (
+    <div>
+      <p>At {location.pathname}</p>
+      <p>{location.state?.notice}</p>
+      <button type="button" onClick={() => navigate(-1)}>
+        Go back
+      </button>
+      <FloatingBillButtons groupId={location.pathname.split('/')[2]} />
+    </div>
+  )
+}
+
+function renderAt(entries) {
+  return render(
+    <CurrencyProvider>
+      <MemoryRouter initialEntries={[].concat(entries)}>
+        <Routes>
+          <Route path="/bills/new" element={<NewBill />} />
+          <Route path="/groups/:groupId/bills/new" element={<NewBill />} />
+          <Route path="*" element={<Elsewhere />} />
+        </Routes>
+      </MemoryRouter>
+    </CurrencyProvider>
+  )
+}
+
+const photo = (name = 'receipt.jpg', type = 'image/jpeg') => new File(['x'], name, { type })
+const saveButton = () => screen.getByRole('button', { name: /^Save bill/ })
+const savedBill = () => mockSave.mock.calls.at(-1)[1]
+const openGroup = async (id = 'g1') => {
+  renderAt([`/groups/${id}`, `/groups/${id}/bills/new`])
+  await screen.findByLabelText('Category')
+}
+const SCANNED = [
+  { name: 'Milk', unit_price: 1.29, quantity: 2, category: 'Groceries' },
+  { name: 'Soap', unit_price: 1.95, quantity: 1 },
+]
+const scan = async (user, file = photo()) => {
+  await user.upload(screen.getByLabelText('Receipt from gallery'), file)
+  await user.click(screen.getByRole('button', { name: /^Scan with/ }))
+}
+
+beforeEach(() => {
+  online.value = true
+  mockSave.mockReset().mockResolvedValue({ error: null })
+  mockParse.mockReset().mockResolvedValue({ items: SCANNED })
+  mockEnqueue.mockReset().mockResolvedValue({ ok: true })
+  mockRpc.mockReset().mockResolvedValue({ data: { id: 'p1', currency_code: 'EUR' }, error: null })
+  URL.createObjectURL = vi.fn(() => 'blob:photo')
+  URL.revokeObjectURL = vi.fn()
+})
+afterEach(() => {
+  clearAllLruCaches()
+  clearCachedPersonalGroupId()
+  clearHandoff()
+  localStorage.clear()
+})
+
+describe('New bill: typing it in', () => {
+  it('saves a bill with an amount, paid by you and split with everyone active', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    expect(screen.getByLabelText('Bill name')).toHaveFocus()
+    expect(saveButton()).toBeDisabled()
+    await user.type(screen.getByLabelText('Bill name'), ' Pizza night ')
+    await user.type(screen.getByLabelText('Amount'), '30+8,50')
+    await user.click(screen.getByRole('button', { name: 'Save bill · €38.50' }))
+
+    await screen.findByText(/^At \/groups\/g1\/bills\//)
+    const bill = savedBill()
+    expect(bill).toMatchObject({ groupId: 'g1', title: 'Pizza night', paidBy: 'm1', createdBy: 'me', categoryId: null, defaultBuyerIds: null })
+    expect(bill.items).toHaveLength(1)
+    expect(bill.items[0]).toMatchObject({ name: 'Pizza night', total_price: 38.5, buyerIds: ['m1', 'm2'] })
+    expect(toDateInputValue(bill.createdAt)).toBe(toDateInputValue(new Date()))
+    // Back from the bill skips the form.
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByText('At /groups/g1')).toBeInTheDocument()
+  })
+
+  it('saves the payer, split, category, date and note chosen', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Rent')
+    await user.type(screen.getByLabelText('Amount'), '100')
+    await user.selectOptions(screen.getByLabelText('Paid by'), 'm2')
+    await user.selectOptions(screen.getByLabelText('Category'), 'c1')
+    await user.click(within(screen.getByRole('group', { name: 'Split with' })).getByRole('button', { name: 'Anna' }))
+    await user.type(screen.getByLabelText('Note'), 'December')
+    await user.click(screen.getByRole('button', { name: 'Bill date' }))
+    fireEvent.change(screen.getByLabelText('Bill date'), { target: { value: '2026-12-01' } })
+    fireEvent.blur(screen.getByLabelText('Bill date'))
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Split with' })).getByRole('button', { name: 'Anna' })).toHaveAttribute('aria-pressed', 'false'))
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockSave).toHaveBeenCalled())
+    expect(savedBill()).toMatchObject({ paidBy: 'm2', categoryId: 'c1', note: 'December', defaultBuyerIds: ['m2'] })
+    expect(savedBill().items[0].buyerIds).toEqual(['m2'])
+    expect(toDateInputValue(savedBill().createdAt)).toBe('2026-12-01')
+  })
+
+  it('saves a bill with no amount as one with no items', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Later{Enter}')
+    await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1))
+    expect(savedBill().items).toEqual([])
+  })
+
+  it("won't save an amount it can't read", async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await user.type(screen.getByLabelText('Amount'), '12,,')
+    expect(saveButton()).toBeDisabled()
+    expect(screen.getByText("That amount isn't a number.")).toBeInTheDocument()
+  })
+
+  it('saves once on a double tap, and keeps everything to try again after a failure', async () => {
+    let answer
+    mockSave.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    const button = saveButton()
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(mockSave).toHaveBeenCalledTimes(1)
+    await act(async () => answer({ error: "Couldn't save this bill: busy" }))
+    expect(screen.getByText("Couldn't save this bill: busy")).toBeInTheDocument()
+    expect(screen.getByLabelText('Bill name')).toHaveValue('Pizza')
+
+    await user.click(saveButton())
+    expect(mockSave).toHaveBeenCalledTimes(2)
+    const [first, second] = mockSave.mock.calls
+    expect(second[1].id).toBe(first[1].id)
+    expect(first[2]).toEqual({ retry: false })
+    expect(second[2]).toEqual({ retry: true })
+  })
+
+  it('turns the amount into the first item when listing items, and never drops a half-typed one', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.type(screen.getByLabelText('Amount'), '5')
+    await user.click(screen.getByRole('button', { name: 'List the items instead' }))
+    await user.type(screen.getByPlaceholderText('Item'), 'Bread')
+    await user.type(screen.getByPlaceholderText('Price'), '2.5')
+    expect(saveButton()).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Add item' }))
+    await user.click(screen.getByRole('button', { name: 'Save bill · €7.50' }))
+    expect(savedBill().items.map((i) => [i.name, i.total_price])).toEqual([['Shop', 5], ['Bread', 2.5]])
+  })
+})
+
+describe('New bill: choosing the group', () => {
+  it('asks for one from the main page, last used first, and shows its currency', async () => {
+    recordGroupVisit('g2')
+    const user = userEvent.setup()
+    renderAt(['/', '/bills/new'])
+    expect(screen.getByText('Choose a group to save this bill.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Paid by')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Group Choose a group' }))
+    const sheet = screen.getByRole('dialog', { name: 'Which group?' })
+    await within(sheet).findByText('Flat 3B')
+    expect(within(sheet).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Lisbon trip Last used',
+      'Flat 3B ',
+      'Personal Just you',
+    ])
+    await user.click(within(sheet).getByRole('button', { name: /Lisbon trip/ }))
+    await screen.findByLabelText('Paid by')
+    await user.type(screen.getByLabelText('Bill name'), 'Tram')
+    await user.type(screen.getByLabelText('Amount'), '3')
+    await user.click(screen.getByRole('button', { name: 'Save bill · £3.00' }))
+    expect(savedBill()).toMatchObject({ groupId: 'g2', paidBy: 'n1' })
+  })
+
+  it('opens Personal with no payer or split to pick', async () => {
+    const user = userEvent.setup()
+    renderAt('/bills/new')
+    await user.click(screen.getByRole('button', { name: /^Group/ }))
+    await user.click(screen.getByRole('button', { name: /^Personal/ }))
+    await screen.findByLabelText('Category')
+    expect(screen.queryByLabelText('Paid by')).toBeNull()
+    await user.type(screen.getByLabelText('Bill name'), 'Book')
+    await user.type(screen.getByLabelText('Amount'), '9')
+    await user.click(saveButton())
+    expect(savedBill()).toMatchObject({ groupId: 'p1', paidBy: 'p-me' })
+    expect(savedBill().items[0].buyerIds).toEqual(['p-me'])
+  })
+
+  it("drops the old group's payer, split and categories when it changes", async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.selectOptions(screen.getByLabelText('Paid by'), 'm2')
+    await user.selectOptions(screen.getByLabelText('Category'), 'c1')
+    await scan(user)
+    await screen.findByText('2 items found with Free OCR')
+    await user.click(screen.getByRole('button', { name: /^Group/ }))
+    await user.click(await screen.findByRole('button', { name: /^Lisbon trip/ }))
+    await screen.findByRole('option', { name: 'Sofia' })
+    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.click(saveButton())
+    expect(savedBill()).toMatchObject({ groupId: 'g2', paidBy: 'n1', categoryId: null })
+    expect(savedBill().items.map((i) => [i.category_id, i.buyerIds])).toEqual([
+      [null, ['n1', 'n2']],
+      [null, ['n1', 'n2']],
+    ])
+  })
+})
+
+describe('New bill: scanning', () => {
+  it('reads the photo into items, leaving the name and date to you', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await screen.findByText('2 items found with Free OCR')
+    expect(mockParse.mock.calls[0].slice(3)).toEqual([['Groceries'], 'spatial'])
+    expect(screen.getByRole('button', { name: 'View full photo' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Bill name')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Save bill · €4.53' })).toBeDisabled()
+    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.click(saveButton())
+    expect(savedBill().items.map((i) => [i.name, i.total_price, i.category_id])).toEqual([['Milk', 2.58, 'c1'], ['Soap', 1.95, null]])
+  })
+
+  it('lets one item have its own split', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await user.type(await screen.findByLabelText('Bill name'), 'Shop')
+    await user.click(screen.getByRole('button', { name: /^Soap/ }))
+    const row = screen.getByRole('button', { name: /^Soap/ }).closest('.item-row')
+    await user.click(within(row).getByRole('button', { name: 'Luca' }))
+    await waitFor(() => expect(within(row).getByRole('button', { name: 'Luca' })).toHaveAttribute('aria-pressed', 'false'))
+    await user.click(saveButton())
+    expect(savedBill().items.map((i) => i.buyerIds)).toEqual([['m1', 'm2'], ['m1']])
+  })
+
+  it('keeps the photo and offers the services again when nothing is found', async () => {
+    mockParse.mockResolvedValueOnce({ items: [] })
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    expect(await screen.findByText(/Free OCR couldn't find any items/)).toBeInTheDocument()
+    expect(screen.getByRole('radiogroup', { name: 'Try again with' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'View full photo' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Type it in instead' }))
+    expect(screen.getByLabelText('Amount')).toBeInTheDocument()
+  })
+
+  it('scanning again replaces the scanned items but not the ones typed in', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await user.type(await screen.findByPlaceholderText('Item'), 'Bag')
+    await user.type(screen.getByPlaceholderText('Price'), '1')
+    await user.click(screen.getByRole('button', { name: 'Add item' }))
+    await user.click(screen.getByRole('button', { name: 'Scan again' }))
+    mockParse.mockResolvedValueOnce({ items: [{ name: 'Eggs', unit_price: 3, quantity: 1 }] })
+    await user.click(screen.getByRole('button', { name: /^Scan with/ }))
+    await screen.findByText('1 item found with Free OCR')
+    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.click(saveButton())
+    expect(savedBill().items.map((i) => i.name)).toEqual(['Bag', 'Eggs'])
+  })
+
+  it('ignores the answer after Stop', async () => {
+    let answer
+    mockParse.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await waitFor(() => expect(answer).toBeTruthy())
+    expect(saveButton()).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Stop' }))
+    await act(async () => answer({ items: SCANNED }))
+    expect(screen.getByRole('radiogroup', { name: 'Read it with' })).toBeInTheDocument()
+    expect(screen.queryByText('Milk')).toBeNull()
+  })
+
+  it('remembers the service without touching the one in Scan settings', async () => {
+    setReceiptSettings({ strategyId: 'spatial' })
+    const user = userEvent.setup()
+    await openGroup()
+    await user.upload(screen.getByLabelText('Receipt from gallery'), photo())
+    await user.click(screen.getByRole('radio', { name: /Local Ollama/ }))
+    await user.click(screen.getByRole('button', { name: 'Scan with Local Ollama' }))
+    await screen.findByText('2 items found with Local Ollama')
+    expect(getReceiptSettings()).toMatchObject({ strategyId: 'spatial', lastScanStrategyId: 'ollama' })
+  })
+
+  it('offers no service for a text file until one that can read it is set up', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.upload(screen.getByLabelText('Receipt from file'), photo('receipt.txt', 'text/plain'))
+    expect(screen.getByText('receipt.txt')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Free OCR/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'No service can read this file' })).toBeDisabled()
+  })
+
+  it('keeps everything while you set up a service', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.upload(screen.getByLabelText('Receipt from gallery'), photo())
+    await user.click(screen.getByRole('button', { name: 'Set up Google Gemini' }))
+    expect(screen.getByText('At /scan-settings')).toBeInTheDocument()
+    setReceiptSettings({ geminiApiKey: 'test-key' })
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    await user.click(await screen.findByRole('button', { name: 'Scan with Google Gemini' }))
+    await screen.findByText('2 items found with Google Gemini')
+    expect(screen.getByLabelText('Bill name')).toHaveValue('Shop')
+  })
+})
+
+describe('New bill: leaving', () => {
+  it('closes at once when nothing was filled in, and asks first when something was', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Discard this bill?' })
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByLabelText('Bill name')).toHaveValue('Pizza')
+    await user.clear(screen.getByLabelText('Bill name'))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByText('At /groups/g1')).toBeInTheDocument()
+    expect(mockSave).not.toHaveBeenCalled()
+  })
+})
+
+describe('New bill: offline', () => {
+  beforeEach(() => {
+    online.value = false
+    groupViewCache.set('g1', { group: GROUPS.g1, allMembers: MEMBERS.g1, categories: CATEGORIES.g1 })
+    groupsListCache.set(GROUPS_LIST_CACHE_KEY, [GROUPS.g1, GROUPS.g2])
+  })
+
+  it('saves a draft with every detail and returns to the group', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    expect(screen.getByText(/Scanning a receipt needs a connection/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Bill name'), 'Train')
+    await user.type(screen.getByLabelText('Amount'), '18.50')
+    await user.selectOptions(screen.getByLabelText('Category'), 'c1')
+    await user.click(saveButton())
+    expect(await screen.findByText('Saved offline — will sync when you reconnect.')).toBeInTheDocument()
+    expect(screen.getByText('At /groups/g1')).toBeInTheDocument()
+    expect(mockEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'me', groupId: 'g1', title: 'Train', amount: 18.5, paidBy: 'm1', categoryId: 'c1', buyerIds: ['m1', 'm2'] })
+    )
+    expect(mockSave).not.toHaveBeenCalled()
+  })
+
+  it('says why separate items have to wait', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.type(screen.getByLabelText('Amount'), '5')
+    await user.click(screen.getByRole('button', { name: 'List the items instead' }))
+    expect(saveButton()).toBeDisabled()
+    expect(screen.getByText(/A bill with separate items can be saved once you're back/)).toBeInTheDocument()
+  })
+
+  it('only offers groups saved on this device', async () => {
+    const user = userEvent.setup()
+    renderAt('/bills/new')
+    await user.click(screen.getByRole('button', { name: /^Group/ }))
+    expect(screen.getByRole('button', { name: /^Flat 3B/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Lisbon trip/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Personal/ })).toBeDisabled()
+  })
+})
+
+describe('the floating buttons', () => {
+  it('open the page with the group filled in', async () => {
+    const user = userEvent.setup()
+    renderAt('/groups/g1')
+    await user.click(screen.getByRole('button', { name: 'New bill' }))
+    expect(await screen.findByRole('button', { name: 'Group Flat 3B' })).toBeInTheDocument()
+  })
+
+  it('carry a photo over from the camera', async () => {
+    const user = userEvent.setup()
+    renderAt('/groups/g1')
+    const input = screen.getByLabelText('Receipt photo')
+    expect(input).toHaveAttribute('capture', 'environment')
+    await user.upload(input, photo())
+    expect(await screen.findByRole('radiogroup', { name: 'Read it with' })).toBeInTheDocument()
+  })
+
+  it('open the page without a photo when the camera is cancelled', async () => {
+    renderAt('/groups/g1')
+    fireEvent(screen.getByLabelText('Receipt photo'), new Event('cancel', { bubbles: true }))
+    expect(await screen.findByRole('button', { name: 'Gallery' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Bill name')).not.toHaveFocus()
+  })
+
+  it('turn the camera off without a connection', () => {
+    online.value = false
+    renderAt('/groups/g1')
+    expect(screen.getByRole('button', { name: 'Scan a receipt' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'New bill' })).toBeEnabled()
+  })
+})

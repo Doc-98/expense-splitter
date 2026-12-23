@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -21,7 +21,6 @@ import Pagination from '../components/Pagination'
 import BillSearchPanel from '../components/BillSearchPanel'
 import GroupBalanceSummary from '../components/GroupBalanceSummary'
 import GroupAvatarClashNotice from '../components/GroupAvatarClashNotice'
-import NewBillForm from '../components/NewBillForm'
 import BulkSelectBar from '../components/BulkSelectBar'
 import GroupBillList from '../components/GroupBillList'
 import { PrintableSettlementRecap, PrintablePersonalSpaceRecap } from '../components/PrintableRecap'
@@ -37,7 +36,7 @@ const BILLS_PAGE_SIZE = 15
 // The group page. What it shows from the database, and keeping that
 // current, is useGroupViewData's job; the search and filters are
 // useBillFilters'; each part of the screen is its own component (the
-// search panel, balance summary, new-bill form, select bar and bill
+// search panel, balance summary, select bar and bill
 // list). What's left here is putting them together, plus paging,
 // selecting, deleting and sharing bills.
 //
@@ -76,8 +75,6 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   const filters = useBillFilters({ groupId, bills, stickyFilters, isConfirming })
   const { searchQuery, searchOpen, setSearchOpen, filtersActive, filteredBills, clearFilters } = filters
 
-  // The empty state's "Add a bill" just moves you to the New bill field.
-  const newBillInputRef = useRef(null)
   const [billsPage, setBillsPage] = useState(0)
   // Carried over router state from a page that just bounced back here
   // because whatever it was showing (a bill, in practice) had already been
@@ -299,7 +296,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   const personalRecap = group?.is_personal ? buildPersonalSpaceRecap(group, bills, categories) : null
 
   return (
-    <div className="page">
+    <div className="page has-fab">
       {/* Back arrow + action icons only — no title sharing this row
           anymore (see .page-title below, its own full-width row). Back
           stays the one fixed-width item on the left; .header-spacer is
@@ -441,19 +438,6 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         </>
       )}
 
-      <NewBillForm
-        groupId={groupId}
-        userId={user.id}
-        myParticipantId={myParticipantId}
-        members={allMembers}
-        onError={setError}
-        onDraftSaved={() => {
-          setError(null)
-          setNotice('Saved offline — will sync when you reconnect.')
-        }}
-        inputRef={newBillInputRef}
-      />
-
       {draftBills.length > 0 && (
         <section className="draft-section" aria-label="Pending offline bills">
           <div className="draft-section-heading">Offline drafts ({draftBills.length})</div>
@@ -540,14 +524,14 @@ export default function GroupView({ activeBillId = null, printable = true }) {
           title="No bills yet"
           action={
             isOnline || myParticipantId ? (
-              <button type="button" className="btn-primary" onClick={() => newBillInputRef.current?.focus()}>
+              <button type="button" className="btn-primary" onClick={() => navigate(`/groups/${groupId}/bills/new`)}>
                 Add a bill
               </button>
             ) : null
           }
         >
           {isOnline
-            ? 'Add the first one, then scan its receipt or type the items in.'
+            ? 'Scan a receipt, or just type in what it cost.'
             : myParticipantId
               ? 'Add the first one offline — it will sync when you reconnect.'
               : "You're offline — reconnect to add bills."}

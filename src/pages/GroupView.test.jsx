@@ -478,7 +478,7 @@ describe('GroupView — verification after patching', () => {
 })
 
 describe('GroupView — empty group', () => {
-  it('offers "Add a bill", which moves you to the New bill field', async () => {
+  it('offers "Add a bill", which opens the new bill page', async () => {
     server = new Map()
     render(
       <CurrencyProvider>
@@ -488,6 +488,6 @@ describe('GroupView — empty group', () => {
     act(() => onStatus('SUBSCRIBED'))
     expect(await screen.findByText('No bills yet')).toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Add a bill' }))
-    expect(screen.getByRole('textbox', { name: 'New bill' })).toHaveFocus()
+    expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1/bills/new')
   })
 })
