@@ -12,6 +12,7 @@ import ShareButton from '../components/ShareButton'
 import MultiPayerModal from '../components/MultiPayerModal'
 import BillDetails from '../components/BillDetails'
 import SimpleBillAmount from '../components/SimpleBillAmount'
+import QueuedBill from '../components/QueuedBill'
 import BillParts from '../components/BillParts'
 import AddItemForm from '../components/AddItemForm'
 import { PrintableBillRecap } from '../components/PrintableRecap'
@@ -21,6 +22,7 @@ import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
+import { useQueuedBill } from '../lib/receiptQueue'
 import { useBillData } from '../lib/useBillData'
 import { useBillItemActions } from '../lib/useBillItemActions'
 import { LoadingState, SkeletonLines } from '../components/Skeleton'
@@ -41,6 +43,8 @@ export default function BillView() {
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
+  // Saved just now from several receipts, with more of them to go through.
+  const queued = useQueuedBill(billId)
 
   const {
     group,
@@ -342,35 +346,8 @@ export default function BillView() {
     )
   }
 
-  return (
-    <div className="page receipt-page">
-      <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} />
-        <h1>
-          <InlineEditable
-            className="item-editable bill-title-editable"
-            inputClassName="item-editable-input bill-title-editable-input"
-            value={bill?.title ?? ''}
-            display={bill?.title}
-            onSave={updateBillTitle}
-            ariaLabel={bill?.title ? `Rename ${bill.title}` : 'Bill title'}
-            disabled={!isOnline}
-          />
-        </h1>
-        {/* Icon mode, same position/pattern as Group View/Group Stats/Your
-            Stats' own header Share button — was a centered text button
-            further down the page, next to the scan section, which put it
-            nowhere near where every other Share control on the app lives. */}
-        <ShareButton
-          icon
-          menuAlign="right"
-          label="Share recap"
-          title={bill?.title}
-          getText={() => formatBillRecap({ ...bill, payers: billPayers }, items, allMembers, format, categories)}
-          onExportCsv={exportCsv}
-        />
-      </header>
-
+  const content = (
+    <>
       <BillDetails
         billId={billId}
         bill={bill}
@@ -498,12 +475,53 @@ export default function BillView() {
           {scanError && <p className="status-error">{scanError}</p>}
         </>
       )}
+    </>
+  )
+
+  return (
+    <div className={`page receipt-page ${queued ? 'has-queue' : ''}`}>
+      <header className="page-header">
+        <BackButton to={`/groups/${groupId}`} />
+        <h1>
+          <InlineEditable
+            className="item-editable bill-title-editable"
+            inputClassName="item-editable-input bill-title-editable-input"
+            value={bill?.title ?? ''}
+            display={bill?.title}
+            onSave={updateBillTitle}
+            ariaLabel={bill?.title ? `Rename ${bill.title}` : 'Bill title'}
+            disabled={!isOnline}
+          />
+        </h1>
+        {/* Icon mode, same position/pattern as Group View/Group Stats/Your
+            Stats' own header Share button — was a centered text button
+            further down the page, next to the scan section, which put it
+            nowhere near where every other Share control on the app lives. */}
+        <ShareButton
+          icon
+          menuAlign="right"
+          label="Share recap"
+          title={bill?.title}
+          getText={() => formatBillRecap({ ...bill, payers: billPayers }, items, allMembers, format, categories)}
+          onExportCsv={exportCsv}
+        />
+      </header>
+
+      {queued ? (
+        <QueuedBill queued={queued} title={bill?.title} total={itemsStatus === 'ready' ? total : null}>
+          {content}
+        </QueuedBill>
+      ) : (
+        content
+      )}
 
       <PrintableBillRecap bill={{ ...bill, payers: billPayers }} items={items} members={allMembers} categories={categories} />
 
-      <button type="button" className="btn-secondary confirm-btn" onClick={() => navigate(`/groups/${groupId}`)}>
-        Done
-      </button>
+      {!queued && (
+        <button type="button" className="btn-secondary confirm-btn" onClick={() => navigate(`/groups/${groupId}`)}>
+          Done
+        </button>
+      )}
 
       {payerModalOpen && (
         <MultiPayerModal

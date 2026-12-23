@@ -797,6 +797,142 @@ input.item-editable-input, textarea.item-editable-input { min-height: 0; }
 .photo-file svg { flex: none; }
 .photo-file-name { color: var(--ink); font-size: var(--text-md); overflow-wrap: anywhere; }
 
+/* One line instead of the big picture: "Photo 2" over its items, and the
+   receipt on a bill saved from several (there it grows when it can). */
+.photo-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
+}
+.photo-row > img { flex: none; width: 40px; height: 40px; object-fit: cover; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.photo-row-label { flex: 1; font-weight: 600; }
+.photo-row-hint { color: var(--accent-dark); font-weight: 500; }
+.photo-row > .photo-expand { display: none; }
+.photo-row-other { margin: 8px 0; font-size: var(--text-md); font-weight: 600; }
+.receipt-tape > .photo-file { margin-bottom: 8px; }
+
+/* ---------- Several receipts ---------- */
+.receipt-strip {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 6px 4px 2px;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* Six fit a phone, so the last of ten is cut off: a sign there's more. */
+.strip-item { position: relative; flex: 0 1 76px; min-width: 50px; }
+.strip-open, .strip-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ink-soft);
+  font-family: inherit;
+  font-size: var(--text-xs);
+}
+.strip-open { position: relative; }
+button.strip-open:not(:disabled), .strip-add { cursor: pointer; }
+.strip-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 64px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.strip-picture > img { width: 100%; height: 100%; object-fit: cover; }
+.strip-add > .strip-picture { background: none; border-style: dashed; color: var(--accent-dark); }
+.strip-label { max-width: 100%; white-space: nowrap; }
+.is-current > .strip-open > .strip-picture { border: 3px solid var(--accent); }
+.is-current > .strip-open { color: var(--ink); font-weight: 600; }
+.strip-item.is-done > .strip-open { color: var(--accent-dark); font-weight: 500; }
+.strip-mark {
+  position: absolute;
+  right: -5px;
+  top: -7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+}
+.strip-mark.is-done { background: var(--accent); color: var(--on-accent); border: 2px solid var(--bg); }
+/* The cross is small, what can be tapped isn't. */
+.strip-remove { position: absolute; right: -5px; top: -7px; width: 44px; height: 44px; padding: 0; border: none; background: none; cursor: pointer; }
+.strip-remove > .strip-mark { right: 0; top: 0; }
+.new-bill > .receipt-strip, .has-queue > .receipt-strip { margin-bottom: var(--space-md); }
+
+.queue-summary { margin: 0 0 var(--space-md); color: var(--ink-soft); font-size: var(--text-md); }
+.queue-list { margin: 0; padding: 0; list-style: none; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.queue-list > li + li { border-top: 1px solid var(--border); }
+.queue-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 14px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+}
+button.queue-row { cursor: pointer; }
+.queue-row > svg { flex: none; color: var(--accent-dark); }
+.queue-row > .btn-link { flex: none; min-height: 44px; }
+.queue-thumb { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.queue-thumb > img { width: 100%; height: 100%; object-fit: cover; }
+.queue-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.queue-text > strong { font-weight: 600; }
+.queue-text > span { font-size: var(--text-sm); color: var(--ink-soft); }
+
+/* In the narrow left column they wrap instead: a mouse can't swipe. */
+@container (min-width: 620px) {
+  .new-bill-receipt .receipt-strip { flex-wrap: wrap; overflow: visible; row-gap: 12px; }
+  .new-bill-receipt .strip-item { flex: 0 0 52px; }
+}
+
+/* A saved bill opened from the pictures: its photo beside it when there's
+   room, like the new bill page. */
+.page.has-queue { padding-bottom: 0; }
+.queued-bill { container-type: inline-size; }
+.queued-bill-photo { margin-bottom: var(--space-md); }
+@container (min-width: 620px) {
+  .queued-bill-cols { display: grid; grid-template-columns: 300px minmax(0, 1fr); column-gap: var(--space-lg); align-items: start; }
+  .photo-row.is-growing { display: block; height: 360px; padding: 0; overflow: hidden; background: var(--surface-tint); border: 1px solid var(--border); border-radius: var(--radius); }
+  .photo-row.is-growing > img { width: 100%; height: 100%; border: none; border-radius: 0; object-position: center 30%; }
+  .photo-row.is-growing > :is(.photo-row-label, .photo-row-hint) { display: none; }
+  .photo-row.is-growing > .photo-expand { display: flex; }
+}
+
 .svc-list { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
 .svc {
   position: relative;
@@ -823,6 +959,8 @@ label.svc { cursor: pointer; }
 .scan-line .btn-link { flex: none; min-height: 44px; }
 .scan-line svg { flex: none; }
 .scan-ok { color: var(--accent-dark); }
+.scan-bad { color: var(--negative); }
+.scan-why { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--ink-soft); }
 .scan-progress { display: flex; flex-direction: column; gap: 6px; }
 .scan-bar { display: block; height: 6px; border-radius: var(--radius-pill); background: var(--accent-light); overflow: hidden; }
 .scan-bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 0.2s ease; }
@@ -846,6 +984,9 @@ label.svc { cursor: pointer; }
   border-top: 1px solid var(--border);
 }
 .save-bar .btn-primary { width: 100%; }
+.save-actions { display: flex; gap: 10px; }
+.save-actions > .btn-secondary { flex: 1; padding-inline: 8px; }
+.save-actions > .btn-primary { flex: 2.7; padding-inline: 8px; }
 .save-bar .status-error { margin: 0 0 8px; }
 .save-note { margin: 0 0 8px; font-size: var(--text-sm); color: var(--ink-soft); text-align: center; }
 

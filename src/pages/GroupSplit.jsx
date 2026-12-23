@@ -3,6 +3,7 @@ import GroupView from './GroupView'
 import ErrorBoundary from '../components/ErrorBoundary'
 import FloatingBillButtons from '../components/FloatingBillButtons'
 import NoBillOpen from '../components/NoBillOpen'
+import { useQueuedBill } from '../lib/receiptQueue'
 import { SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 
 // The one route element for both /groups/:groupId and
@@ -19,12 +20,14 @@ import { SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 //
 // The new bill page (/groups/:groupId/bills/new) opens the same way, as if
 // "new" were the open bill. The floating buttons belong to the group page,
-// so they go whenever that does, and while a new bill is already open.
+// so they go whenever that does, and while a new bill, or one saved from a
+// queue of receipts still being added, is already open.
 export default function GroupSplit() {
   const wide = useMediaQuery(SPLIT_MEDIA_QUERY)
   const billMatch = useMatch('/groups/:groupId/bills/:billId')
   const activeBillId = billMatch?.params.billId ?? null
   const { groupId } = useParams()
+  const inQueue = Boolean(useQueuedBill(activeBillId))
 
   // One unified tree with stable keyed wrappers keeps GroupView (and any
   // open draft sheet or typed input inside it) mounted across the 1024px
@@ -63,7 +66,7 @@ export default function GroupSplit() {
           )}
         </div>
       )}
-      {(wide ? activeBillId !== 'new' : !activeBillId) && (
+      {(wide ? activeBillId !== 'new' && !inQueue : !activeBillId) && (
         <FloatingBillButtons key="add" groupId={groupId} billOpen={Boolean(activeBillId)} />
       )}
     </div>

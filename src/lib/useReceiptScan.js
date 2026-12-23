@@ -1,32 +1,40 @@
 import { useEffect, useRef, useState } from 'react'
-import { parseReceipt, listScanServices, preferredScanServiceId } from './receipt-parsing'
-import { fileToBase64, guessMediaType } from './receiptFile'
+import { preferredScanServiceId } from './receipt-parsing'
+import { readReceipt, serviceName, servicesForFiles } from './readReceipt'
 import { setReceiptSettings } from './receiptSettings'
+import { generateUuid } from './uuid'
 
-// The receipt on the new bill page: the chosen file and where reading it
-// has got to.
+// `count`: items found in it, null until it has been read. `todo`: the next
+// scan should read it. `error`: why the last one couldn't.
+export function makeReceipt(file) {
+  return { id: generateUuid(), file, count: null, todo: true, error: null }
+}
+
+// The receipts on the new bill page, all for one bill: the chosen files and
+// where reading them has got to. (A bill for each is receiptQueue.js.)
 //
 //   phase  'none'     no file yet
-//          'choose'   file chosen, picking who reads it
-//          'reading'  a service is on it
-//          'done'     items found
-//          'failed'   it couldn't be read; the file stays for another try
-//          'skipped'  "Type it in instead": the file is only there to look at
+//          'choose'   files chosen, picking who reads them
+//          'reading'  a service is on them, one after another
+//          'done'     items found, though maybe not in every one
+//          'failed'   none could be read; the files stay for another try
+//          'skipped'  "Type it in instead": the files are only there to look at
 //
-// `onItems(parsedItems)` gets what was found. `categories` are the chosen
-// group's, offered to the service so it can sort the items.
+// `onItems(parsedItems, receiptId)` gets what was found in each.
+// `categories` are the chosen group's, offered to the service so it can
+// sort the items.
 export function useReceiptScan({ initial, categories, onItems }) {
-  const [file, setFile] = useState(initial?.file ?? null)
-  const [phase, setPhase] = useState(initial?.file ? initial.phase || 'choose' : 'none')
+  const [receipts, setReceipts] = useState(initial?.receipts ?? [])
+  const [chosenPhase, setPhase] = useState(initial?.phase || 'choose')
+  const [readingId, setReadingId] = useState(null)
   const [progress, setProgress] = useState(null)
   const [error, setError] = useState(null)
-  const [found, setFound] = useState(initial?.found ?? null) // { count, name }
+  const [foundBy, setFoundBy] = useState(initial?.foundBy ?? null)
   const [pickedId, setPickedId] = useState(initial?.serviceId ?? null)
+  const phase = receipts.length ? chosenPhase : 'none'
 
-  const services = listScanServices(file ? guessMediaType(file) : undefined)
-  const picked = services.find((s) => s.id === pickedId && s.ready && !s.problem)
-  const serviceId = picked ? picked.id : preferredScanServiceId(services)
-  const service = services.find((s) => s.id === serviceId) || null
+  const services = servicesForFiles(receipts.map((r) => r.file))
+  const service = pickService(services, pickedId)
 
   // Bumped whenever the scan under way stops mattering (another photo,
   // Stop, leaving the page), so its answer is ignored when it arrives.
@@ -35,70 +43,91 @@ export function useReceiptScan({ initial, categories, onItems }) {
 
   // The group, and so its categories, can change while a service reads: what
   // it finds goes to the page as it is then, not as it was at the tap.
-  const onItemsRef = useRef(onItems)
+  const latestRef = useRef({})
   useEffect(() => {
-    onItemsRef.current = onItems
+    latestRef.current = { onItems, categories }
   })
 
-  function chooseFile(next) {
+  function change(next) {
     runRef.current += 1
-    setFile(next)
+    setReceipts(next)
+    setReadingId(null)
     setError(null)
     setPhase('choose')
   }
 
-  async function scan() {
-    if (!file || !service) return
+  async function read(chosen) {
+    if (!service || !chosen.length) return
     const run = ++runRef.current
     const isCurrent = () => runRef.current === run
     setPhase('reading')
-    setProgress(null)
     setError(null)
     setReceiptSettings({ lastScanStrategyId: service.id })
-    try {
-      const base64 = await fileToBase64(file)
-      const { items } = await parseReceipt(
-        base64,
-        guessMediaType(file),
-        (p) => isCurrent() && setProgress(Math.round(p * 100)),
-        categories.map((c) => c.name),
-        service.id
-      )
-      if (!isCurrent()) return
-      if (!items?.length) {
-        throw new Error(`${service.name} couldn't find any items. Try another service, or take a sharper photo.`)
+    let anyRead = receipts.some((r) => r.count !== null && !chosen.includes(r))
+    let problem = null
+    for (const { id, file } of chosen) {
+      setReadingId(id)
+      setProgress(null)
+      try {
+        const items = await readReceipt({
+          file,
+          serviceId: service.id,
+          categoryNames: latestRef.current.categories.map((c) => c.name),
+          onProgress: (p) => isCurrent() && setProgress(p),
+        })
+        if (!isCurrent()) return
+        latestRef.current.onItems(items, id)
+        setReceipts((all) => all.map((r) => (r.id === id ? { ...r, count: items.length, todo: false, error: null } : r)))
+        setFoundBy(service.id)
+        anyRead = true
+      } catch (err) {
+        if (!isCurrent()) return
+        const why = err.message || 'Could not read that receipt.'
+        problem ??= why
+        setReceipts((all) => all.map((r) => (r.id === id ? { ...r, error: why } : r)))
       }
-      onItemsRef.current(items)
-      setFound({ count: items.length, name: service.name })
-      setPhase('done')
-    } catch (err) {
-      if (!isCurrent()) return
-      setError(err.message || 'Could not read that receipt.')
-      setPhase('failed')
     }
+    setReadingId(null)
+    setError(anyRead ? null : problem)
+    setPhase(anyRead ? 'done' : 'failed')
   }
 
-  function stop() {
-    runRef.current += 1
-    setPhase('choose')
-  }
-
+  const count = receipts.reduce((sum, r) => sum + (r.count || 0), 0)
   return {
-    file,
+    receipts,
     phase,
+    readingId,
     progress,
     error,
-    found,
+    foundBy,
+    found: count ? { count, name: serviceName(foundBy) } : null,
     services,
     service,
-    chooseFile,
+    replaceWith: (files) => change(files.map(makeReceipt)),
+    add: (files) => change([...receipts, ...files.map(makeReceipt)]),
+    remove: (id) => change(receipts.filter((r) => r.id !== id)),
     selectService: setPickedId,
-    scan,
-    stop,
-    scanAgain: () => setPhase('choose'),
+    scan: () => read(receipts.filter((r) => r.todo)),
+    readOne: (id) => read(receipts.filter((r) => r.id === id)),
+    stop: () => {
+      runRef.current += 1
+      setReadingId(null)
+      setPhase('choose')
+    },
+    scanAgain: () => {
+      setReceipts((all) => all.map((r) => ({ ...r, todo: true })))
+      setPhase('choose')
+    },
     skip: () => {
       setError(null)
-      setPhase(found ? 'done' : 'skipped')
+      setReceipts((all) => all.map((r) => ({ ...r, todo: r.count === null, error: r.count === null ? r.error : null })))
+      setPhase(count ? 'done' : 'skipped')
     },
   }
+}
+
+// The service picked, as long as it can read these files, else the usual one.
+export function pickService(services, pickedId) {
+  const picked = services.find((s) => s.id === pickedId && s.ready && !s.problem)
+  return picked || services.find((s) => s.id === preferredScanServiceId(services)) || null
 }

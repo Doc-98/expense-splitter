@@ -18,10 +18,10 @@ function Zone(props) {
 }
 
 function setUp(disabled = false) {
-  const onFile = vi.fn()
+  const onFiles = vi.fn()
   const onProblem = vi.fn()
-  render(<Zone onFile={onFile} onProblem={onProblem} disabled={disabled} />)
-  return { zone: screen.getByTestId('zone'), onFile, onProblem }
+  render(<Zone onFiles={onFiles} onProblem={onProblem} disabled={disabled} />)
+  return { zone: screen.getByTestId('zone'), onFiles, onProblem }
 }
 
 describe('useFileDrop', () => {
@@ -41,51 +41,61 @@ describe('useFileDrop', () => {
     ['a saved web page', 'r.html', 'text/html'],
     ['a photo the browser has no type for', 'r.HEIC', ''],
   ])('takes %s', (_what, name, type) => {
-    const { zone, onFile, onProblem } = setUp()
+    const { zone, onFiles, onProblem } = setUp()
     const receipt = file(name, type)
     fireEvent.dragOver(zone, holding())
     fireEvent.drop(zone, holding(receipt))
-    expect(onFile).toHaveBeenCalledWith(receipt)
+    expect(onFiles).toHaveBeenCalledWith([receipt], null)
     expect(onProblem).toHaveBeenCalledWith(null)
     expect(screen.getByText('Waiting')).toBeInTheDocument()
   })
 
-  it('says why it refuses a file it cannot read, a folder, or several files', () => {
-    const { zone, onFile, onProblem } = setUp()
+  it('says why it refuses a file it cannot read, or a folder', () => {
+    const { zone, onFiles, onProblem } = setUp()
     fireEvent.drop(zone, holding(file('plan.docx', 'application/msword')))
     expect(onProblem).toHaveBeenLastCalledWith(expect.stringContaining('“plan.docx”'))
     fireEvent.drop(zone, holding(file('logo.svg', 'image/svg+xml')))
     expect(onProblem).toHaveBeenLastCalledWith(expect.stringContaining('“logo.svg”'))
     fireEvent.drop(zone, holding(file('Receipts', '')))
     expect(onProblem).toHaveBeenLastCalledWith(expect.stringContaining('“Receipts”'))
-    fireEvent.drop(zone, holding(file('a.jpg', 'image/jpeg'), file('b.jpg', 'image/jpeg')))
-    expect(onProblem).toHaveBeenLastCalledWith('Drop one receipt at a time.')
-    expect(onFile).not.toHaveBeenCalled()
+    expect(onFiles).not.toHaveBeenCalled()
   })
 
   it('refuses a folder even when its name looks like a receipt', () => {
-    const { zone, onFile, onProblem } = setUp()
+    const { zone, onFiles, onProblem } = setUp()
     const drop = holding(file('2026.pdf', ''))
     drop.dataTransfer.items = [{ webkitGetAsEntry: () => ({ isDirectory: true }) }]
     fireEvent.drop(zone, drop)
     expect(onProblem).toHaveBeenLastCalledWith(expect.stringContaining('“2026.pdf”'))
-    expect(onFile).not.toHaveBeenCalled()
+    expect(onFiles).not.toHaveBeenCalled()
+  })
+
+  it('takes several, leaving out the ones it cannot read and folders among them', () => {
+    const { zone, onFiles } = setUp()
+    const [a, folder, b, plan] = [file('a.jpg', 'image/jpeg'), file('2026.pdf', ''), file('b.pdf', ''), file('plan.docx', '')]
+    const drop = holding(a, folder, b, plan)
+    drop.dataTransfer.items = [false, true, false, false].map((isDirectory) => ({
+      kind: 'file',
+      webkitGetAsEntry: () => ({ isDirectory }),
+    }))
+    fireEvent.drop(zone, drop)
+    expect(onFiles).toHaveBeenCalledWith([a, b], expect.stringContaining('“2026.pdf” and “plan.docx”'))
   })
 
   it('ignores dragged text', () => {
-    const { zone, onFile } = setUp()
+    const { zone, onFiles } = setUp()
     fireEvent.dragOver(zone, heldText)
     expect(screen.getByText('Waiting')).toBeInTheDocument()
     fireEvent.drop(zone, heldText)
-    expect(onFile).not.toHaveBeenCalled()
+    expect(onFiles).not.toHaveBeenCalled()
   })
 
   it('does nothing while disabled', () => {
-    const { zone, onFile } = setUp(true)
+    const { zone, onFiles } = setUp(true)
     fireEvent.dragOver(zone, holding())
     expect(screen.getByText('Waiting')).toBeInTheDocument()
     fireEvent.drop(zone, holding(file('r.jpg', 'image/jpeg')))
-    expect(onFile).not.toHaveBeenCalled()
+    expect(onFiles).not.toHaveBeenCalled()
   })
 })
 
@@ -97,7 +107,7 @@ describe('useIgnoreStrayDrops', () => {
       return (
         <>
           <p>Page</p>
-          <Zone onFile={() => {}} onProblem={() => {}} disabled />
+          <Zone onFiles={() => {}} onProblem={() => {}} disabled />
         </>
       )
     }

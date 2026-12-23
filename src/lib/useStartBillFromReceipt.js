@@ -6,12 +6,13 @@ export function newBillPath(groupId) {
   return groupId ? `/groups/${groupId}/bills/new` : '/bills/new'
 }
 
-// Opens the new bill page with this receipt already in it.
-export function useStartBillFromReceipt(groupId) {
+// Opens the new bill page with these receipts already in it. `problem`: a
+// message about any that were left out, to show there.
+export function useStartBillFromReceipts(groupId) {
   const navigate = useNavigate()
-  return (file) => {
+  return (files, fileProblem = null) => {
     const handoff = generateUuid()
-    holdHandoff(handoff, { file })
+    holdHandoff(handoff, { files, fileProblem })
     navigate(newBillPath(groupId), { state: { scan: true, handoff } })
   }
 }

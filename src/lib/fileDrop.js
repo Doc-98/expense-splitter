@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react'
-import { receiptFileProblem, unreadable } from './receiptFile'
+import { pickReceiptFiles } from './receiptFile'
 
 function carriesFiles(e) {
   return Array.from(e.dataTransfer?.types || []).includes('Files')
 }
 
 // A folder arrives looking like a file, and its name may even end in .pdf.
-function isFolder(e) {
-  return Boolean(e.dataTransfer.items?.[0]?.webkitGetAsEntry?.()?.isDirectory)
+function isFolder(e, index) {
+  const items = Array.from(e.dataTransfer.items || []).filter((item) => item.kind !== 'string')
+  return Boolean(items[index]?.webkitGetAsEntry?.()?.isDirectory)
 }
 
-// Lets an element take a receipt dragged onto it from the computer: spread
-// `dropProps` on it and show `over` while a file is held above it. One
-// readable file goes to `onFile`; anything else to `onProblem` as a message
-// (null clears the last one). While `disabled` a drop does nothing.
-export function useFileDrop({ onFile, onProblem, disabled = false }) {
+// Lets an element take receipts dragged onto it from the computer: spread
+// `dropProps` on it and show `over` while a file is held above it. Readable
+// files go to `onFiles`, up to `room` of them; `onProblem` gets a message
+// about the rest (null clears the last one), and so does `onFiles`, for a
+// page that takes over from this one. While `disabled` a drop does nothing.
+export function useFileDrop({ onFiles, onProblem, disabled = false, room }) {
   const [over, setOver] = useState(false)
 
   const dropProps = {
@@ -32,13 +34,11 @@ export function useFileDrop({ onFile, onProblem, disabled = false }) {
       setOver(false)
       if (disabled || !carriesFiles(e)) return
       e.preventDefault()
-      const files = Array.from(e.dataTransfer.files)
-      if (files.length === 0) return
-      let problem = receiptFileProblem(files[0])
-      if (files.length > 1) problem = 'Drop one receipt at a time.'
-      else if (isFolder(e)) problem = unreadable(files[0].name)
+      const dropped = Array.from(e.dataTransfer.files)
+      if (dropped.length === 0) return
+      const { files, problem } = pickReceiptFiles(dropped, { room, isWrong: (i) => isFolder(e, i) })
       onProblem(problem)
-      if (!problem) onFile(files[0])
+      if (files.length) onFiles(files, problem)
     },
   }
   return { over: over && !disabled, dropProps }

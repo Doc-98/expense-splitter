@@ -430,7 +430,7 @@ const GROUPS = [
       {
         id: 'scanning',
         title: 'Scanning a receipt',
-        keywords: 'scan ocr gemini claude ollama photo camera file pdf text html take choose api key upload drag drop computer',
+        keywords: 'scan ocr gemini claude ollama photo camera file pdf text html take choose api key upload drag drop computer several multiple receipts skip',
         body: (
           <>
             <p>
@@ -447,6 +447,12 @@ const GROUPS = [
             <p>
               Then choose what reads it. The photo stays on the page so you can check the items
               against it; tap it to see it full screen. It isn't kept once the bill is saved.
+            </p>
+            <p>
+              You can add up to 10 receipts at once. Choose <strong>One bill</strong> to put all
+              their items in the same list, or <strong>A bill for each</strong> to check and save
+              them one by one. Tap a small picture at the top to go back to any of them, even one
+              you've saved. Closing the app loses the ones you haven't saved yet.
             </p>
             <p>Three ways to read it:</p>
             <ul>

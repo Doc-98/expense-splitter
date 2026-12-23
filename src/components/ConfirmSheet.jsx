@@ -15,7 +15,7 @@ import { useEscapeKey } from '../lib/useEscapeKey'
 // first; focusing Cancel instead drew the keyboard focus ring on it after a
 // plain finger tap. data-own-keys keeps a list's keyboard shortcuts behind
 // the sheet from acting on keys meant for it.
-export default function ConfirmSheet({ title, body, confirmLabel, tone = 'danger', onConfirm, onCancel }) {
+export default function ConfirmSheet({ title, body, confirmLabel, cancelLabel = 'Cancel', tone = 'danger', onConfirm, onCancel }) {
   useEscapeKey(onCancel, true)
   const panelRef = useRef(null)
   useEffect(() => panelRef.current?.focus(), [])
@@ -36,7 +36,7 @@ export default function ConfirmSheet({ title, body, confirmLabel, tone = 'danger
         <p>{body}</p>
         <div className="sheet-actions">
           <button type="button" className="btn-secondary" onClick={onCancel}>
-            Cancel
+            {cancelLabel}
           </button>
           <button type="button" className={tone === 'primary' ? 'btn-primary' : 'btn-danger'} onClick={onConfirm}>
             {confirmLabel}

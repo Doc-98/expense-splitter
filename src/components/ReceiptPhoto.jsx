@@ -1,46 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
-import { fileToBase64, guessMediaType } from '../lib/receiptFile'
-import { mediaKindFor } from '../lib/receipt-parsing/mediaKind'
-import { renderPdfPageToImage } from '../lib/receipt-parsing/pdfText'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { useReceiptPreview } from '../lib/useReceiptPreview'
 import { CloseIcon, ExpandIcon, FileIcon } from './icons'
 
 // The receipt being added, kept in view while the bill is filled in, and
 // full screen on tap to read the small print. A PDF shows its first page;
 // a text file, or a photo this browser can't display (some phones' own
 // formats), shows its name instead.
-export default function ReceiptPhoto({ file, compact = false }) {
-  const [url, setUrl] = useState(null)
-  const [failed, setFailed] = useState(false)
+//
+// With a `label` it's one line, a small picture beside "Photo 2" and "View
+// photo", and with `growing` that line becomes the big picture where
+// there's room for it beside the items.
+export default function ReceiptPhoto({ file, compact = false, label, growing = false }) {
+  const { url, failed, onError } = useReceiptPreview(file)
   const [open, setOpen] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    let objectUrl = null
-    setUrl(null)
-    setFailed(false)
-    const kind = mediaKindFor(guessMediaType(file))
-    if (kind === 'image') {
-      objectUrl = URL.createObjectURL(file)
-      setUrl(objectUrl)
-    } else if (kind === 'document') {
-      renderFirstPage(file)
-        .then((dataUrl) => !cancelled && setUrl(dataUrl))
-        .catch(() => !cancelled && setFailed(true))
-    } else {
-      setFailed(true)
-    }
-    return () => {
-      cancelled = true
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [file])
 
   if (failed) {
     return (
       <div className="photo-file">
         <FileIcon size={24} />
-        <span className="photo-file-name">{file.name}</span>
+        <span className="photo-file-name">{label ? `${label}: ${file.name}` : file.name}</span>
       </div>
     )
   }
@@ -49,12 +28,18 @@ export default function ReceiptPhoto({ file, compact = false }) {
     <>
       <button
         type="button"
-        className={`photo-big ${compact ? 'is-compact' : ''}`}
-        aria-label="View full photo"
+        className={label ? `photo-row ${growing ? 'is-growing' : ''}` : `photo-big ${compact ? 'is-compact' : ''}`}
+        aria-label={label ? `View ${label.toLowerCase()}` : 'View full photo'}
         disabled={!url}
         onClick={() => setOpen(true)}
       >
-        {url && <img src={url} alt="" onError={() => setFailed(true)} />}
+        {url && <img src={url} alt="" onError={onError} />}
+        {label && (
+          <>
+            <span className="photo-row-label">{label}</span>
+            <span className="photo-row-hint">View photo</span>
+          </>
+        )}
         <span className="photo-round-btn photo-expand">
           <ExpandIcon size={18} />
         </span>
@@ -62,11 +47,6 @@ export default function ReceiptPhoto({ file, compact = false }) {
       {open && url && <PhotoViewer url={url} onClose={() => setOpen(false)} />}
     </>
   )
-}
-
-async function renderFirstPage(file) {
-  const { base64, mediaType } = await renderPdfPageToImage(await fileToBase64(file))
-  return `data:${mediaType};base64,${base64}`
 }
 
 // Tapping the photo zooms in and out; zoomed in, it scrolls.

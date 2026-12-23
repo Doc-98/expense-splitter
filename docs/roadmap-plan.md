@@ -129,14 +129,11 @@ Both tracks shipped after PR #96 (v1.94 visual QA polish) with independent black
 
 ---
 
-## Next up — Handling Multiple Files (Not started)
+## Handling Multiple Files (In progress — `claude/multiple-receipts`)
 
-Requested by the owner on 2026-12-23. Today the new bill page takes one receipt at a time, and dropping several files at once only shows "Drop one receipt at a time."
-
-**To decide with the owner before a brief:**
-- Whether several files mean one bill (a long receipt in several photos), several bills (one per receipt), or a choice between the two.
-- Where it applies: drop area and file picker on a computer, Camera and Gallery on a phone, scanning into an existing bill.
-- How many files at once, and what happens when one of them can't be read.
+Requested by the owner on 2026-12-23. Up to 10 receipts at once on the new bill page, as one bill or a bill for each, checked and saved one at a time.
+- Brief: [`docs/brief/multiple-receipts.md`](brief/multiple-receipts.md).
+- Left out for now: keeping receipts after the app closes, and several files when scanning into an existing bill.
 
 ---
 

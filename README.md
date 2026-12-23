@@ -18,7 +18,7 @@ alone, and to start picking it up along the way.
 **What it does:**
 
 - 📸 Scan a receipt (free on-device OCR, or your own Gemini/Claude/Ollama
-  key) or add items by hand, with live settle-up as you go
+  key), several at once if you like, or add items by hand, with live settle-up as you go
 - 👥 Split a bill across anyone, including guests with no account at all
 - 💳 Front a bill with more than one payer, each with their own amount
 - 🏷️ Tag bills and items by category — see not just how much you spend, but
@@ -593,7 +593,7 @@ camera is an upload arrow opening a file picker, and the page has one
 with no bill open (`NoBillOpen.jsx`), which starts a bill, and the receipt area
 of the new bill page (`ReceiptDropArea.jsx`, or `ReceiptSwap.jsx` to replace a
 receipt already added). All use `useFileDrop()` in
-`src/lib/fileDrop.js`, take one readable file and say why they refuse
+`src/lib/fileDrop.js`, take readable files and say why they refuse
 anything else; none takes one offline. `useIgnoreStrayDrops()`, mounted in
 `App.jsx`, makes a file dropped anywhere else do nothing, where the browser
 would otherwise open it in place of the app.
@@ -607,6 +607,16 @@ would otherwise open it in place of the app.
   tapped in the list beside it, the page reopens as it was, with **Start
   over**; a receipt added from the buttons or by dropping joins it. It's held in memory only (`newBillHandoff.js`), for the same address
   and person, until the app closes or they sign out.
+- **Several receipts** (up to 10, `pickReceiptFiles()` in `receiptFile.js`) ask
+  "What are they?". **One bill** reads them one after another into the same
+  list, under each photo (`useReceiptScan.js`). **A bill for each** goes through
+  them on the same page, one at a time: `src/lib/receiptQueue.js` holds the
+  queue in memory, reads the next ones in the background, and keeps what's
+  filled in on each. Group, payer and split carry over to receipts not opened
+  yet. The pictures at the top (`QueueStrip.jsx`) go to any of them; a saved one
+  opens its normal bill page, which `QueuedBill.jsx` wraps with the same
+  pictures, the photo and the way back. Closing the app loses the receipts not
+  saved yet.
 - **One amount or a list of items.** An amount alone is saved as a bill with
   one item of the same name (the simple bill view); listed or scanned items
   are saved as they are.
@@ -1822,8 +1832,6 @@ project, built as time and interest allow.
 - Group-scoped Realtime updates for `items` / `item_shares` and chunked bulk
   import RPCs (the remaining at-scale follow-ups after Database Hardening
   Batches 1 & 2)
-- Handling multiple files when adding a bill from receipts (today it's one
-  receipt at a time)
 - Credits in the About section
 - Receipt photo storage alongside scanned bills (later — kept off the free
   tier for now)

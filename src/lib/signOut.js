@@ -1,4 +1,5 @@
 import { clearHandoff, clearUnfinished } from './newBillHandoff'
+import { clearQueue } from './receiptQueue'
 import { supabase } from '../supabaseClient'
 import { clearCachedPersonalGroupId } from './personalGroupCache'
 import { clearGroupCurrencyCache } from './groupCurrencyCache'
@@ -64,6 +65,7 @@ export async function signOutAndClearCaches({ pushTimeoutMs = PUSH_UNSUBSCRIBE_T
   clearOutboxMemoryState()
   clearHandoff()
   clearUnfinished()
+  clearQueue()
   await clearAllOfflineData()
 
   try {

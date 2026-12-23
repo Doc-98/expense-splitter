@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useOnlineStatus } from '../lib/onlineStatus'
-import { RECEIPT_FILE_ACCEPT, receiptFileProblem } from '../lib/receiptFile'
+import { RECEIPT_FILE_ACCEPT, pickReceiptFiles } from '../lib/receiptFile'
 import { COMPUTER_QUERY, SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
-import { newBillPath, useStartBillFromReceipt } from '../lib/useStartBillFromReceipt'
+import { newBillPath, useStartBillFromReceipts } from '../lib/useStartBillFromReceipt'
 import { PlusIcon, ScanIcon, UploadIcon } from './icons'
 
 // The two buttons floating over the main page and every group page: the
 // green one starts a bill, the grey one above it starts a bill from the
-// receipt. Both lead to pages/NewBill.jsx, with the group already filled in
+// receipt, or several. Both lead to pages/NewBill.jsx, with the group already filled in
 // when there is one.
 //
 // On a phone or tablet the grey one is a camera. It has to open from the
@@ -24,7 +24,7 @@ import { PlusIcon, ScanIcon, UploadIcon } from './icons'
 export default function FloatingBillButtons({ groupId = null, billOpen = false }) {
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
-  const startFromReceipt = useStartBillFromReceipt(groupId)
+  const startFromReceipts = useStartBillFromReceipts(groupId)
   const computer = useMediaQuery(COMPUTER_QUERY)
   const words = useMediaQuery(SPLIT_MEDIA_QUERY) && !billOpen
   const inputRef = useRef(null)
@@ -45,13 +45,13 @@ export default function FloatingBillButtons({ groupId = null, billOpen = false }
     return () => clearTimeout(timer)
   }, [problem])
 
-  function handleFile(e) {
-    const file = e.target.files?.[0]
+  function handleFiles(e) {
+    const chosen = Array.from(e.target.files || [])
     e.target.value = ''
-    if (!file) return
-    const found = computer ? receiptFileProblem(file) : null
-    setProblem(found)
-    if (!found) startFromReceipt(file)
+    if (!chosen.length) return
+    const picked = pickReceiptFiles(chosen, { check: computer })
+    setProblem(picked.problem)
+    if (picked.files.length) startFromReceipts(picked.files, picked.problem)
   }
 
   const receiptLabel = computer ? 'Upload a receipt' : 'Scan a receipt'
@@ -84,7 +84,8 @@ export default function FloatingBillButtons({ groupId = null, billOpen = false }
         type="file"
         accept={computer ? RECEIPT_FILE_ACCEPT : 'image/*'}
         capture={computer ? undefined : 'environment'}
-        onChange={handleFile}
+        multiple={computer}
+        onChange={handleFiles}
         aria-label={computer ? 'Receipt file' : 'Receipt photo'}
         hidden
       />
