@@ -27,6 +27,10 @@
       "mcp__Google_Calendar",
       "mcp__Google_Drive",
       "mcp__ccd_session"
+    ],
+    "deny": [
+      "Read(//**/.claude/push-secrets.local)",
+      "PowerShell(*push-secrets.local*)"
     ]
   },
   "hooks": {
