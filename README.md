@@ -1821,6 +1821,8 @@ project, built as time and interest allow.
 - Group-scoped Realtime updates for `items` / `item_shares` and chunked bulk
   import RPCs (the remaining at-scale follow-ups after Database Hardening
   Batches 1 & 2)
+- Handling multiple files when adding a bill from receipts (today it's one
+  receipt at a time)
 - Credits in the About section
 - Receipt photo storage alongside scanned bills (later — kept off the free
   tier for now)
