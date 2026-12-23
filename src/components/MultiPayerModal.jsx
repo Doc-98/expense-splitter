@@ -36,7 +36,7 @@ export default function MultiPayerModal({ title = 'Multiple payers', members, bi
     setDraft((d) => ({ ...d, [memberId]: value }))
   }
 
-  const { roundedEntered, roundedBillTotal, hasAnyPayer, sumsMatch, isValid } = validatePayerDraft(draft, billTotal)
+  const { roundedEntered, roundedBillTotal, remaining, hasAnyPayer, isValid } = validatePayerDraft(draft, billTotal)
 
   function handleConfirm() {
     if (!isValid) return
@@ -68,8 +68,16 @@ export default function MultiPayerModal({ title = 'Multiple payers', members, bi
           <span className="mono">{format(roundedBillTotal)}</span>
         </p>
         {!hasAnyPayer && <p className="status-error">Select at least one person.</p>}
-        {hasAnyPayer && !sumsMatch && (
-          <p className="status-error">These amounts need to add up to exactly the bill total.</p>
+        {hasAnyPayer && (
+          <p className={`payer-remaining ${remaining < 0 ? 'is-over' : ''}`} role="status">
+            {remaining === 0 ? (
+              'Adds up to the total.'
+            ) : (
+              <>
+                <span className="mono">{format(Math.abs(remaining))}</span> {remaining > 0 ? 'left' : 'too much'}
+              </>
+            )}
+          </p>
         )}
 
         <div className="modal-actions">

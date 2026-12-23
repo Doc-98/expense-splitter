@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { enqueueBillDraft } from '../lib/offlineOutbox'
+import { categoryFromLastTime } from '../lib/categoryFromLastTime'
 import { ArrowRightIcon } from './icons'
 
 // The group page's "New bill" row. One form, not a choice between two
@@ -18,8 +19,20 @@ import { ArrowRightIcon } from './icons'
 // bill with one item already in place (BillView's simple one-item view);
 // left blank, it's the exact same zero-item bill "Add bill" has always
 // created. `inputRef` lets the page's empty state move you to the title
-// field.
-export default function NewBillForm({ groupId, userId, myParticipantId, members, onError, onDraftSaved, inputRef }) {
+// field. `bills` and `categories` are the group's: a bill named like an
+// earlier one starts with that one's category (see categoryFromLastTime),
+// shown and changeable on the bill itself.
+export default function NewBillForm({
+  groupId,
+  userId,
+  myParticipantId,
+  members,
+  bills,
+  categories,
+  onError,
+  onDraftSaved,
+  inputRef,
+}) {
   const [title, setTitle] = useState('')
   const [amountText, setAmountText] = useState('')
   // A ref as well as state: two Enter presses can land in the same tick,
@@ -69,6 +82,7 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
       title: trimmed,
       amount: normalizedAmount,
       paidBy: myParticipantId,
+      categoryId: categoryFromLastTime(trimmed, bills, categories),
       buyerIds: normalizedAmount !== null ? buyerIds : [],
     })
     if (!res.ok) {
@@ -88,6 +102,7 @@ export default function NewBillForm({ groupId, userId, myParticipantId, members,
         title: trimmed,
         created_by: userId,
         paid_by: myParticipantId,
+        category_id: categoryFromLastTime(trimmed, bills, categories),
       })
       .select()
       .single()

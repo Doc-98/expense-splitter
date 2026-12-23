@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { filterBills, billTotal } from './billFilters'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { filterBills, searchBills, billTotal } from './billFilters'
 import { useEscapeKey } from './useEscapeKey'
 import { isTypingTarget } from './isTypingTarget'
 import { groupFilterStateCache } from './groupFilterState'
@@ -80,15 +80,19 @@ export function useBillFilters({ groupId, bills, stickyFilters, isConfirming }) 
   // Search/tags/price all apply before pagination — Pagination and the
   // month/day grouping only ever see whatever's left after filtering, same
   // as they only ever saw the full list before this feature existed.
-  const filteredBills = bills
-    ? filterBills(bills, {
-        query: searchQuery,
+  // Searching for similar names is the costly part, so it only reruns when
+  // the bills or what's typed change, not on every render of the page.
+  const { bills: foundBills, closeMatches } = useMemo(() => searchBills(bills || [], searchQuery), [bills, searchQuery])
+  const filteredBills = useMemo(
+    () =>
+      filterBills(foundBills, {
         tagIds: selectedTagIds,
         tagMode: tagMatchMode,
         minPrice: priceRange[0],
         maxPrice: priceRange[1],
-      })
-    : []
+      }),
+    [foundBills, selectedTagIds, tagMatchMode, priceRange]
+  )
 
   // "/" jumps straight to the search box, from anywhere on the page —
   // independent of the list's own keyboard navigation (works in select
@@ -173,6 +177,7 @@ export function useBillFilters({ groupId, bills, stickyFilters, isConfirming }) 
     setPriceMax,
     filtersActive,
     filteredBills,
+    closeMatches,
     clearFilters,
   }
 }

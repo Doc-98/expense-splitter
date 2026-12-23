@@ -33,6 +33,7 @@ export default function GroupBillList({
   setError,
   refreshBills,
   disabled = false,
+  leavingIds,
 }) {
   const { format } = useCurrency()
   // Which bill (if any) is mid-rename via the ⋮ menu's own "Rename" —
@@ -167,6 +168,7 @@ export default function GroupBillList({
       </span>
     )
     const flatIndex = flatIndexById.get(bill.id) ?? -1
+    const isLeaving = Boolean(leavingIds?.has(bill.id))
     const isFocused = billNav.active && !selectMode && flatIndex === billNav.focusedIndex
 
     let content
@@ -252,7 +254,8 @@ export default function GroupBillList({
     return (
       <li
         key={bill.id}
-        className={`bill-list-item${isFocused ? ' list-row-focused' : ''}`}
+        className={`bill-list-item${isFocused ? ' list-row-focused' : ''}${isLeaving ? ' is-leaving' : ''}`}
+        inert={isLeaving}
         ref={isFocused ? billNav.rowRef : null}
       >
         {content}

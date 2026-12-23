@@ -110,6 +110,9 @@ input.item-editable-input, textarea.item-editable-input {
    Group Settings' Categories tab reuses the same shape for its own
    multi-field "New category" form. */
 .stacked-form { display: flex; flex-direction: column; gap: var(--space-sm); align-items: stretch; }
+/* What the picked pair owes, under Record a payment's amount. */
+.payment-owed { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-md); margin: 0; }
+.payment-owed .btn-link { min-height: 44px; }
 .stacked-form-row { display: flex; gap: var(--space-md); }
 .stacked-form-row label {
   display: flex;

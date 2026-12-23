@@ -170,6 +170,13 @@
   margin-top: var(--space-sm);
 }
 
+/* Something was saved: the tick settles in as the message appears (see
+   ConfirmedStatus.jsx). */
+.status-confirmed { display: flex; align-items: center; gap: var(--space-sm); }
+.status-confirmed-icon { flex: none; animation: confirmed-tick 0.22s ease-out; }
+@keyframes confirmed-tick { from { opacity: 0; transform: scale(0.8); } }
+@media (prefers-reduced-motion: reduce) { .status-confirmed-icon { animation: none; } }
+
 .status-offline {
   display: flex;
   align-items: flex-start;

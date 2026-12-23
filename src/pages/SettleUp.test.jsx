@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SettleUp from './SettleUp'
 import { CurrencyProvider } from '../context/CurrencyProvider'
@@ -260,6 +260,103 @@ describe('SettleUp — marking a debt paid', () => {
 
     expect(await screen.findByText('could not record payment')).toBeInTheDocument()
     expect(screen.getByText('Carol', { selector: '.settle-your-debts .debtor' })).toBeInTheDocument()
+  })
+})
+
+describe('SettleUp — marking paid twice', () => {
+  it('records one payment for two quick taps, and says so', async () => {
+    let saved
+    mockPaymentsInsert.mockReturnValue(new Promise((resolve) => { saved = resolve }))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    const row = (await findMineDebtor()).closest('li')
+    const button = within(row).getByRole('button', { name: 'Mark paid' })
+
+    act(() => {
+      button.click()
+      button.click()
+    })
+    expect(button).toBeDisabled()
+    await user.click(button)
+    expect(mockPaymentsInsert).toHaveBeenCalledTimes(1)
+    // Another debt can still be settled meanwhile.
+    expect(screen.getByText('Bob', { selector: '.creditor' }).closest('li').querySelector('button')).toBeEnabled()
+
+    await act(async () => saved({ error: null }))
+    expect(screen.getByRole('status')).toHaveTextContent('Payment recorded. Carol paid you €10.00.')
+  })
+
+  it("hides a paid debt until balances fetched after the payment arrive, whatever an older fetch says", async () => {
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    const row = (await findMineDebtor()).closest('li')
+    // The reload behind the payment is still on its way.
+    let answer
+    mockRpc.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+    await waitFor(() => expect(screen.queryByText('Carol', { selector: '.settle-your-debts .debtor' })).toBeNull())
+
+    // A new, smaller debt between the same two people shows up again.
+    await act(async () =>
+      answer({ data: [{ member_id: 'member-alice', balance: '3' }, { member_id: 'member-carol', balance: '-3' }], error: null })
+    )
+    const again = (await findMineDebtor()).closest('li')
+    expect(within(again).getByText('€3.00')).toBeInTheDocument()
+    expect(within(again).getByRole('button', { name: 'Mark paid' })).toBeEnabled()
+  })
+
+  it("doesn't offer a paid debt again when you leave and come straight back", async () => {
+    const user = userEvent.setup({ delay: null })
+    groupViewCache.set('group-1', {
+      group: { id: 'group-1', name: 'Beach Trip' },
+      allMembers: [
+        { id: 'member-alice', userId: 'user-me', name: 'Alice', active: true },
+        { id: 'member-carol', userId: null, name: 'Carol', active: true },
+      ],
+      settlement: [{ from: 'member-carol', to: 'member-alice', amount: 10 }],
+    })
+    mockRpc.mockReturnValue(new Promise(() => {})) // fresh balances never arrive
+    const { unmount } = renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Mark paid' }))
+    await screen.findByText(/Payment recorded/)
+    unmount()
+
+    renderPage()
+    expect(screen.queryByRole('button', { name: 'Mark paid' })).toBeNull()
+  })
+
+  it("gives the next debt its own button, not the paid one's", async () => {
+    const user = userEvent.setup({ delay: null })
+    mockRpc.mockResolvedValue({
+      data: [
+        { member_id: 'member-alice', balance: '15' },
+        { member_id: 'member-carol', balance: '-10' },
+        { member_id: 'member-bob', balance: '-5' },
+      ],
+      error: null,
+    })
+    renderPage()
+    const carols = within((await findMineDebtor()).closest('li')).getByRole('button', { name: 'Mark paid' })
+    const bobs = within(screen.getByText('Bob', { selector: '.debtor' }).closest('li')).getByRole('button')
+    mockRpc.mockReturnValue(new Promise(() => {}))
+    await user.click(carols)
+    await screen.findByText(/Payment recorded/)
+    expect(carols).not.toBeInTheDocument()
+    expect(bobs).toBeInTheDocument()
+  })
+
+  it.each([
+    ['an error comes back', () => mockPaymentsInsert.mockResolvedValueOnce({ error: { message: 'nope' } })],
+    ['the request itself throws', () => mockPaymentsInsert.mockRejectedValueOnce(new Error('nope'))],
+  ])('can be tapped again after a failure: %s', async (_name, fail) => {
+    const user = userEvent.setup({ delay: null })
+    fail()
+    renderPage()
+    const row = (await findMineDebtor()).closest('li')
+    await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+    await screen.findByText('nope')
+    await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+    expect(mockPaymentsInsert).toHaveBeenCalledTimes(2)
   })
 })
 

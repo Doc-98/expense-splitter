@@ -1,6 +1,6 @@
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import AddItemForm from './AddItemForm'
 
@@ -41,6 +41,20 @@ describe('AddItemForm', () => {
     await user.type(screen.getByPlaceholderText('Item'), 'Milk')
     await user.type(screen.getByPlaceholderText('Price'), '1{Enter}')
     expect(screen.getByPlaceholderText('Item')).toHaveValue('Milk')
+  })
+
+  it('adds one item when Enter is pressed twice before it saves', async () => {
+    const user = userEvent.setup()
+    let added
+    const { onAdd } = renderForm(vi.fn(() => new Promise((resolve) => { added = resolve })))
+    await user.type(screen.getByPlaceholderText('Item'), 'Milk')
+    await user.type(screen.getByPlaceholderText('Price'), '1{Enter}{Enter}')
+    expect(onAdd).toHaveBeenCalledTimes(1)
+    await act(async () => added(true))
+    expect(screen.getByPlaceholderText('Item')).toHaveValue('')
+    await user.type(screen.getByPlaceholderText('Item'), 'Bread')
+    await user.type(screen.getByPlaceholderText('Price'), '2{Enter}')
+    expect(onAdd).toHaveBeenCalledTimes(2)
   })
 
   it('Tab cycles through the three fields only', async () => {
