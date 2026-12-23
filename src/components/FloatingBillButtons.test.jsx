@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthContext } from '../context/AuthContext'
@@ -7,6 +7,7 @@ import { CurrencyProvider } from '../context/CurrencyProvider'
 import { clearAllLruCaches } from '../lib/lruCache'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 import { groupViewCache } from '../lib/groupViewCache'
+import { clearHandoff } from '../lib/newBillHandoff'
 import { clearCachedPersonalGroupId, setCachedPersonalGroupId } from '../lib/personalGroupCache'
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
 import { clearAllOfflineData, setActiveOfflineUser } from '../lib/offlineDb'
@@ -129,6 +130,7 @@ function renderGroupRoute(path) {
             <Route path="/groups/:groupId" element={<GroupSplit />}>
               <Route index element={null} />
               <Route path="bills/new" element={<div>Group new bill route</div>} />
+              <Route path="bills/:billId" element={<div>Bill route</div>} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -263,5 +265,58 @@ describe('the pages with floating buttons', () => {
     renderGroupRoute('/groups/group-1')
     expect(screen.getByRole('button', { name: 'New bill' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Scan a receipt' })).toBeDisabled()
+  })
+})
+
+describe('on a computer with room for two panes', () => {
+  const holding = (...files) => ({ dataTransfer: { types: ['Files'], files } })
+  beforeEach(() => {
+    window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  })
+  afterEach(() => {
+    delete window.matchMedia
+    clearHandoff()
+  })
+
+  it('puts words on the buttons until a bill is open, and hides them for a new one', async () => {
+    const group = renderGroupRoute('/groups/group-1')
+    expect(await screen.findByRole('button', { name: 'Upload a receipt' })).toHaveTextContent('Upload a receipt')
+    expect(screen.getByRole('button', { name: 'New bill' })).toHaveTextContent('New bill')
+    group.unmount()
+
+    const bill = renderGroupRoute('/groups/group-1/bills/bill-1')
+    expect(await screen.findByRole('button', { name: 'Upload a receipt' })).toHaveTextContent(/^$/)
+    expect(screen.getByRole('button', { name: 'New bill' })).toHaveTextContent(/^$/)
+    bill.unmount()
+
+    renderGroupRoute('/groups/group-1/bills/new')
+    expect(await screen.findByText('Group new bill route')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New bill' })).toBeNull()
+  })
+
+  it('starts a bill in this group from a receipt dropped where no bill is open', async () => {
+    renderGroupRoute('/groups/group-1')
+    await screen.findByRole('heading', { level: 1, name: 'Beach Trip' })
+    const pane = screen.getByText('No bill open')
+
+    fireEvent.drop(pane, holding(new File(['x'], 'plan.docx', { type: 'application/msword' })))
+    expect(screen.getByRole('alert')).toHaveTextContent('“plan.docx”')
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/groups\/group-1$/)
+
+    fireEvent.dragOver(pane, holding())
+    expect(screen.getByText('Drop it to start a new bill')).toBeInTheDocument()
+    fireEvent.drop(pane, holding(new File(['x'], 'receipt.jpg', { type: 'image/jpeg' })))
+    expect(await screen.findByText('Group new bill route')).toBeInTheDocument()
+  })
+
+  it('takes no drop without a connection', async () => {
+    setOnline(false)
+    groupViewCache.set('group-1', {
+      group: SHARED_GROUP, allMembers: [], categories: [], bills: [], billPersonalTotals: {}, settlement: [], weekTotal: 0, monthTotal: 0,
+    })
+    renderGroupRoute('/groups/group-1')
+    const pane = await screen.findByText('No bill open')
+    fireEvent.drop(pane, holding(new File(['x'], 'receipt.jpg', { type: 'image/jpeg' })))
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/groups\/group-1$/)
   })
 })

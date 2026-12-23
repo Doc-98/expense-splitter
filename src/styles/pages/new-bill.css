@@ -108,6 +108,21 @@
 .photo-sources button:active { transform: scale(0.98); }
 .photo-sources.is-compact button { min-height: 44px; flex-direction: row; gap: 7px; }
 
+/* On a computer: one place to drop the receipt, with a button. */
+.receipt-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 226px;
+  text-align: center;
+}
+.new-bill-receipt .btn-with-icon { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.receipt-drop > .btn-with-icon { margin-top: 12px; }
+.receipt-drop > .receipt-drop-hint { margin-top: 8px; font-size: var(--text-xs); }
+.receipt-drop.is-over { outline: 2px dashed var(--accent); outline-offset: -2px; border-color: transparent; background: var(--accent-light); }
+.receipt-drop.is-over > .empty-card-title { font-size: var(--text-lg); color: var(--ink); }
+
 .photo-big {
   position: relative;
   display: block;

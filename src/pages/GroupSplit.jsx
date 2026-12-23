@@ -1,15 +1,9 @@
 import { Outlet, useMatch, useParams } from 'react-router-dom'
 import GroupView from './GroupView'
-import EmptyState from '../components/EmptyState'
 import ErrorBoundary from '../components/ErrorBoundary'
 import FloatingBillButtons from '../components/FloatingBillButtons'
-import { ReceiptIcon } from '../components/icons'
-import { useMediaQuery } from '../lib/useMediaQuery'
-
-// Wide enough for the bill list and a bill side by side: a laptop, or a
-// tablet held sideways. Kept in step with the @media block for
-// .group-split in src/styles/layout.css.
-export const SPLIT_MEDIA_QUERY = '(min-width: 1024px)'
+import NoBillOpen from '../components/NoBillOpen'
+import { SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 
 // The one route element for both /groups/:groupId and
 // /groups/:groupId/bills/:billId (see App.jsx), so the group page stays
@@ -20,7 +14,8 @@ export const SPLIT_MEDIA_QUERY = '(min-width: 1024px)'
 // exactly one page, as before: the bill when one is open, else the group.
 // On a wide screen the group's bill list sits on the left and the open
 // bill (the child route, via <Outlet>) on the right, each scrolling on its
-// own; with no bill open the right pane says how to open one.
+// own; with no bill open the right pane says how to open one, and takes a
+// dropped receipt (NoBillOpen.jsx).
 //
 // The new bill page (/groups/:groupId/bills/new) opens the same way, as if
 // "new" were the open bill. The floating buttons belong to the group page,
@@ -64,15 +59,13 @@ export default function GroupSplit() {
               <Outlet key={activeBillId} />
             </ErrorBoundary>
           ) : (
-            <div className="page">
-              <EmptyState icon={ReceiptIcon} title="No bill open">
-                Pick a bill from the list to see and edit it here, or add a new one.
-              </EmptyState>
-            </div>
+            <NoBillOpen key={groupId} groupId={groupId} />
           )}
         </div>
       )}
-      {(wide ? activeBillId !== 'new' : !activeBillId) && <FloatingBillButtons key="add" groupId={groupId} />}
+      {(wide ? activeBillId !== 'new' : !activeBillId) && (
+        <FloatingBillButtons key="add" groupId={groupId} billOpen={Boolean(activeBillId)} />
+      )}
     </div>
   )
 }

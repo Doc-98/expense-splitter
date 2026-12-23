@@ -41,6 +41,17 @@ Owner, 2026-12-23 (logged on issue #77). Mockups: https://claude.ai/artifact/X1V
 11. Closing the page with something filled in asks "Discard this bill?" first. Leaving any other way (phone Back, another bill in the list) keeps it in memory: opening the page again at the same address shows it as it was, with "Start over".
 12. From 1024px, inside a group, the page opens beside the bill list.
 
+### On a computer (added 2026-12-23)
+Mockups: https://claude.ai/artifact/4vzemGdCPWszJEuE6LatYX
+13. From 1024px the two buttons sit bottom right of the screen, on the main page too. They show words ("Upload a
+    receipt", "New bill") until a bill is open, then only icons, so they don't cover its prices.
+14. With a mouse or trackpad, the camera button is "Upload a receipt" and opens a file picker; closing the picker
+    changes nothing. The new bill page has one "Choose a file" button instead of Camera, Gallery and File.
+15. Dropping a file anywhere on the right side while it says "No bill open" opens the new bill page, in that group, with
+    the file in it. Dropping one on the new bill page's receipt area adds it there. Both turn green while a file is over.
+16. A file that isn't a photo, PDF, text or web page, or several at once, gets a message and changes nothing. Dropping
+    is off without a connection. A file dropped anywhere else does nothing.
+
 ## Edge cases
 - Saving fails partway: nothing half-made stays, what was typed stays, and Save can be pressed again without
   creating a second bill. A double tap creates one bill.

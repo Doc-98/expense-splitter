@@ -583,6 +583,20 @@ the grey camera above it opens the camera first and brings the photo along.
 The page is `src/pages/NewBill.jsx`, at `/groups/:id/bills/new` (group already
 filled in) or `/bills/new` (you pick the group).
 
+From 1024px the buttons sit in the corner of the screen with words on them,
+and go back to round while a bill is open, so they don't cover its prices. On
+a computer (`COMPUTER_QUERY` in `useMediaQuery.js`: a mouse or trackpad) the
+camera is an upload arrow opening a file picker, and the page has one
+"Choose a file" button instead of Camera, Gallery and File.
+
+**Dropping a receipt** works in two places: the whole right side of a group
+with no bill open (`NoBillOpen.jsx`), which starts a bill, and the receipt area
+of the new bill page (`ReceiptDropArea.jsx`). Both use `useFileDrop()` in
+`src/lib/fileDrop.js`, take one readable file and say why they refuse
+anything else; neither takes one offline. `useIgnoreStrayDrops()`, mounted in
+`App.jsx`, makes a file dropped anywhere else do nothing, where the browser
+would otherwise open it in place of the app.
+
 - **Nothing is created until Save.** Name, group and an amount or items live
   on the page; `saveNewBill()` in `src/lib/newBill.js` then writes the bill,
   its items and their shares with ids made on the device. If a step fails, it
@@ -590,7 +604,7 @@ filled in) or `/bills/new` (you pick the group).
   half-saved or double bill.
 - **Leaving without Discard keeps it.** After the phone's Back, or a bill
   tapped in the list beside it, the page reopens as it was, with **Start
-  over**. It's held in memory only (`newBillHandoff.js`), for the same address
+  over**; a receipt added from the buttons or by dropping joins it. It's held in memory only (`newBillHandoff.js`), for the same address
   and person, until the app closes or they sign out.
 - **One amount or a list of items.** An amount alone is saved as a bill with
   one item of the same name (the simple bill view); listed or scanned items

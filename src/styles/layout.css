@@ -176,7 +176,7 @@
    the bill list on the left, the bill on the right, each scrolling on its
    own inside a frame exactly the height of the screen under the app
    header, so the list stays put while a long bill scrolls, and the other
-   way round. The 1024px here matches SPLIT_MEDIA_QUERY in GroupSplit.jsx,
+   way round. The 1024px here matches SPLIT_MEDIA_QUERY in useMediaQuery.js,
    which decides whether both pages render at all. */
 @media (min-width: 1024px) {
   #root:has(.group-split) {
@@ -199,11 +199,9 @@
   }
   .group-split-list,
   .group-split-detail { overflow-y: auto; overscroll-behavior: contain; }
-  /* Placed by hand because the floating buttons share the list's cell
-     (see .fab-group in components/buttons.css). */
   .group-split-list { grid-area: 1 / 1; border-right: 1px solid var(--border); }
   .group-split-detail { grid-area: 1 / 2; }
   .group-split-list > .page { max-width: none; }
-  .group-split-detail > .page { max-width: 640px; }
+  .group-split-detail > .page, .drop-pane > .page { max-width: 640px; }
   .group-split-detail > .page.new-bill { max-width: none; }
 }

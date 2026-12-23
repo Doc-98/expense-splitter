@@ -16,6 +16,7 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  "New on every group bill with two items or more: tap “Everyone's part” under the receipt to see each person's share, what they paid, and what they lent or borrowed. Tap a person to see which items make up their share",
-  "Bills you're not part of now show a grey dash instead of their amount, so your own stand out. Prefer to see it? Choose “Grey amount” in Settings → Layout, under “Bills you're not in”",
+  'On a computer, drop a receipt where it says "No bill open" to start a bill with it, or onto the new bill page',
+  'On a wide screen, the New bill and receipt buttons sit in the bottom right corner, with words on them until you open a bill',
+  'On a computer, the camera button is now "Upload a receipt" and opens a file picker',
 ]
