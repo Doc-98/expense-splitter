@@ -7,15 +7,16 @@ import { clearAllLruCaches } from '../lib/lruCache'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 import { groupViewCache } from '../lib/groupViewCache'
 import { clearCachedPersonalGroupId } from '../lib/personalGroupCache'
-import { clearHandoff } from '../lib/newBillHandoff'
+import { clearHandoff, clearUnfinished } from '../lib/newBillHandoff'
 import { recordGroupVisit } from '../lib/recentGroups'
 import { toDateInputValue } from '../lib/billDate'
 import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
 import FloatingBillButtons from '../components/FloatingBillButtons'
 import NewBill from './NewBill'
 
-const { mockSave, mockParse, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
+const { mockSave, mockRemove, mockParse, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
   mockSave: vi.fn(),
+  mockRemove: vi.fn(),
   mockParse: vi.fn(),
   mockEnqueue: vi.fn(),
   mockRpc: vi.fn(),
@@ -52,7 +53,7 @@ vi.mock('../lib/groupsList', async (original) => ({
   ...(await original()),
   fetchMyGroups: () => Promise.resolve([GROUPS.g1, GROUPS.g2]),
 }))
-vi.mock('../lib/newBill', async (original) => ({ ...(await original()), saveNewBill: mockSave }))
+vi.mock('../lib/newBill', async (original) => ({ ...(await original()), saveNewBill: mockSave, removeNewBill: mockRemove }))
 vi.mock('../lib/offlineOutbox', () => ({ enqueueBillDraft: mockEnqueue }))
 vi.mock('../lib/receipt-parsing', async (original) => ({ ...(await original()), parseReceipt: mockParse }))
 
@@ -71,10 +72,11 @@ function Elsewhere() {
   )
 }
 
-function renderAt(entries) {
+function renderAt(entries, extra = null) {
   return render(
     <CurrencyProvider>
       <MemoryRouter initialEntries={[].concat(entries)}>
+        {extra}
         <Routes>
           <Route path="/bills/new" element={<NewBill />} />
           <Route path="/groups/:groupId/bills/new" element={<NewBill />} />
@@ -102,7 +104,9 @@ const scan = async (user, file = photo()) => {
 }
 
 beforeEach(() => {
+  clearUnfinished()
   online.value = true
+  mockRemove.mockReset().mockResolvedValue()
   mockSave.mockReset().mockResolvedValue({ error: null })
   mockParse.mockReset().mockResolvedValue({ items: SCANNED })
   mockEnqueue.mockReset().mockResolvedValue({ ok: true })
@@ -326,6 +330,34 @@ describe('New bill: scanning', () => {
     expect(savedBill().items.map((i) => i.name)).toEqual(['Bag', 'Eggs'])
   })
 
+  it("doesn't put the old group's categories on items when the group changes mid-scan", async () => {
+    let answer
+    mockParse.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await waitFor(() => expect(answer).toBeTruthy())
+    await user.click(screen.getByRole('button', { name: /^Group/ }))
+    await user.click(await screen.findByRole('button', { name: /^Lisbon trip/ }))
+    await screen.findByText('Lisbon trip')
+    await act(async () => answer({ items: SCANNED }))
+    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await user.click(saveButton())
+    expect(savedBill().groupId).toBe('g2')
+    expect(savedBill().items.map((i) => i.category_id)).toEqual([null, null])
+  })
+
+  it('keeps a half-typed item through Scan again', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await user.type(await screen.findByPlaceholderText('Item'), 'Bag')
+    await user.click(screen.getByRole('button', { name: 'Scan again' }))
+    await user.click(screen.getByRole('button', { name: 'Keep the items as they are' }))
+    expect(screen.getByPlaceholderText('Item')).toHaveValue('Bag')
+  })
+
   it('ignores the answer after Stop', async () => {
     let answer
     mockParse.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
@@ -388,6 +420,77 @@ describe('New bill: leaving', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(await screen.findByText('At /groups/g1')).toBeInTheDocument()
     expect(mockSave).not.toHaveBeenCalled()
+  })
+
+  function BackButton() {
+    const navigate = useNavigate()
+    return (
+      <button type="button" onClick={() => navigate(-1)}>
+        Phone back
+      </button>
+    )
+  }
+  const openWithBack = async () => {
+    renderAt(['/groups/g1', '/groups/g1/bills/new'], <BackButton />)
+    await screen.findByLabelText('Category')
+  }
+
+  it("keeps what was typed after the phone's Back, until Start over", async () => {
+    const user = userEvent.setup()
+    await openWithBack()
+    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await user.click(screen.getByRole('button', { name: 'Phone back' }))
+    await user.click(await screen.findByRole('button', { name: 'New bill' }))
+    expect(screen.getByLabelText('Bill name')).toHaveValue('Pizza')
+    await user.click(screen.getByRole('button', { name: 'Start over' }))
+    expect(screen.getByLabelText('Bill name')).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: 'Phone back' }))
+    await user.click(await screen.findByRole('button', { name: 'New bill' }))
+    expect(screen.getByLabelText('Bill name')).toHaveValue('')
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull()
+  })
+
+  it("can't be cancelled while saving, and a save finishing after Back doesn't pull you to the bill", async () => {
+    let answer
+    mockSave.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const user = userEvent.setup()
+    await openWithBack()
+    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await user.click(saveButton())
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Phone back' }))
+    await act(async () => answer({ error: null }))
+    expect(screen.getByText('At /groups/g1')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'New bill' }))
+    expect(screen.getByLabelText('Bill name')).toHaveValue('')
+  })
+
+  it('after a failed save, Discard also takes back whatever got saved', async () => {
+    mockSave.mockResolvedValueOnce({ error: "Couldn't save this bill: busy" })
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await user.click(saveButton())
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Discard this bill?' })
+    await user.click(within(sheet).getByRole('button', { name: 'Discard' }))
+    expect(await screen.findByText('At /groups/g1')).toBeInTheDocument()
+    expect(mockRemove.mock.calls[0][1]).toBe(savedBill().id)
+  })
+
+  it("won't queue a second copy when the connection drops after a failed save", async () => {
+    mockSave.mockImplementationOnce(async () => {
+      online.value = false
+      return { error: "Couldn't save this bill: offline" }
+    })
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await user.click(saveButton())
+    expect(await screen.findByText("You're offline. Reconnect to finish saving this bill.")).toBeInTheDocument()
+    expect(screen.getByLabelText('Category')).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+    expect(mockEnqueue).not.toHaveBeenCalled()
   })
 })
 

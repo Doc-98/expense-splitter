@@ -6,8 +6,15 @@ import { useCurrency } from '../context/CurrencyContext'
 import { CurrencyOverride } from '../context/CurrencyProvider'
 import { parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 import { applyDateInputValue, toDateInputValue } from '../lib/billDate'
-import { editItem, itemsFromScan, itemsTotal, makeItem, saveNewBill } from '../lib/newBill'
-import { clearHandoff, holdHandoff, peekHandoff } from '../lib/newBillHandoff'
+import { editItem, itemsFromScan, itemsTotal, makeItem, removeNewBill, saveNewBill } from '../lib/newBill'
+import {
+  clearHandoff,
+  clearUnfinished,
+  holdHandoff,
+  keepUnfinished,
+  peekHandoff,
+  peekUnfinished,
+} from '../lib/newBillHandoff'
 import { enqueueBillDraft } from '../lib/offlineOutbox'
 import { getCachedGroupCurrency } from '../lib/groupCurrencyCache'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
@@ -36,27 +43,48 @@ import { CheckIcon, ChevronIcon, CloseIcon, GroupsNavIcon, PlusIcon } from '../c
 // group, where that group is already chosen but can still be changed.
 //
 // Nothing is written until Save: everything lives in this page's state, so
-// closing it leaves nothing behind. Money shows in the chosen group's
+// closing it leaves nothing behind. Leaving some other way (the phone's
+// Back) keeps it in memory for the next time. Money shows in the chosen group's
 // currency, which isn't always the one in the URL.
 export default function NewBill() {
+  const [round, setRound] = useState(0)
+  return <NewBillStart key={round} onStartOver={() => setRound((n) => n + 1)} />
+}
+
+function NewBillStart({ onStartOver }) {
+  const { user } = useAuth()
   const { groupId: routeGroupId } = useParams()
   const location = useLocation()
   // What was carried here: a photo from the camera button, or everything
   // filled in before a trip to Scan settings (see newBillHandoff.js).
-  const [start] = useState(() => peekHandoff(location.state?.handoff) || peekHandoff(location.key) || {})
-  useEffect(() => clearHandoff(), [])
+  const [start] = useState(() => {
+    const carried = peekHandoff(location.state?.handoff) || peekHandoff(location.key)
+    if (carried) return carried
+    const unfinished = peekUnfinished(location.pathname, user.id)
+    return unfinished ? { ...unfinished, resumed: true } : {}
+  })
+  useEffect(() => {
+    clearHandoff()
+    if (peekUnfinished(location.pathname, user.id)) clearUnfinished()
+  }, [location.pathname, user.id])
   const [groupId, setGroupId] = useState(start.groupId || routeGroupId || null)
   const groupData = useNewBillGroup(groupId)
   const currency = groupId ? groupData.group?.currency_code || getCachedGroupCurrency(groupId) : null
 
   return (
     <CurrencyOverride code={currency}>
-      <NewBillPage start={start} groupId={groupId} setGroupId={setGroupId} groupData={groupData} />
+      <NewBillPage
+        start={start}
+        groupId={groupId}
+        setGroupId={setGroupId}
+        groupData={groupData}
+        onStartOver={onStartOver}
+      />
     </CurrencyOverride>
   )
 }
 
-function NewBillPage({ start, groupId, setGroupId, groupData }) {
+function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
@@ -82,6 +110,11 @@ function NewBillPage({ start, groupId, setGroupId, groupData }) {
   const [pickingGroup, setPickingGroup] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  // One id for as long as the bill is being made, so trying again can't
+  // save it twice (see saveNewBill). `tried`: a save was sent, so part of
+  // the bill may already be there.
+  const billIdRef = useRef(start.billId || null)
+  const [tried, setTried] = useState(start.tried || false)
 
   const { group, members, categories } = groupData
   const activeMembers = members.filter((m) => m.active)
@@ -123,26 +156,49 @@ function NewBillPage({ start, groupId, setGroupId, groupData }) {
     setItems((current) => current.map((it) => ({ ...it, category_id: null, buyerIds: null })))
   }
 
+  const filledIn = {
+    groupId,
+    name,
+    amountText,
+    items,
+    itemizing,
+    paidByChoice,
+    buyersChoice,
+    categoryId,
+    date,
+    note,
+    file: receipt.file,
+    phase: receipt.phase === 'done' || receipt.phase === 'skipped' ? receipt.phase : 'choose',
+    found: receipt.found,
+    serviceId: receipt.service?.id,
+    billId: billIdRef.current,
+    tried,
+  }
+  const started = Boolean(name.trim() || amountText.trim() || note.trim() || hasItems || receipt.file)
+
   // Scan settings is another page: keep everything for the way back.
   function setUpService(serviceId) {
-    holdHandoff(location.key, {
-      groupId,
-      name,
-      amountText,
-      items,
-      itemizing,
-      paidByChoice,
-      buyersChoice,
-      categoryId,
-      date,
-      note,
-      file: receipt.file,
-      phase: 'choose',
-      found: receipt.found,
-      serviceId,
-    })
+    holdHandoff(location.key, { ...filledIn, phase: 'choose', serviceId })
+    settledRef.current = true
     navigate('/scan-settings')
   }
+
+  // Leaving any other way than Save or Discard keeps what was filled in.
+  // Leaving during a save doesn't, unless that save turns out to fail.
+  const settledRef = useRef(false)
+  const savingRef = useRef(false)
+  const openRef = useRef(true)
+  const keepRef = useRef(null)
+  useEffect(() => {
+    keepRef.current = () => started && keepUnfinished(location.pathname, user.id, filledIn)
+  })
+  useEffect(() => {
+    openRef.current = true
+    return () => {
+      openRef.current = false
+      if (!settledRef.current && !savingRef.current) keepRef.current()
+    }
+  }, [])
 
   function updateItem(id, update) {
     setItems((current) => current.map((it) => (it.id === id ? update(it) : it)))
@@ -167,14 +223,21 @@ function NewBillPage({ start, groupId, setGroupId, groupData }) {
   }
 
   async function close() {
-    const started = name.trim() || amountText.trim() || note.trim() || hasItems || itemPending || receipt.file
-    if (
-      started &&
-      !(await confirm({ title: 'Discard this bill?', body: 'Nothing has been saved yet.', confirmLabel: 'Discard' }))
-    ) {
-      return
-    }
+    if (saving) return
+    const body = !tried
+      ? 'Nothing has been saved yet.'
+      : isOnline
+        ? 'Anything already saved of it is removed too.'
+        : "You're offline and part of it may already be saved. If it shows up in the group later, delete it there."
+    if ((started || itemPending) && !(await confirm({ title: 'Discard this bill?', body, confirmLabel: 'Discard' }))) return
+    discard()
     leave()
+  }
+
+  function discard() {
+    settledRef.current = true
+    // Best effort: what the last failed save couldn't take back itself.
+    if (tried && isOnline) removeNewBill(supabase, billIdRef.current).catch(() => {})
   }
 
   // Why Save can't be pressed yet, said next to it; null when it can.
@@ -188,16 +251,12 @@ function NewBillPage({ start, groupId, setGroupId, groupData }) {
     if (!name.trim()) return 'Give the bill a name to save it.'
     if (!showItems && !amountValid) return "That amount isn't a number."
     if (showItems && itemPending) return "Add the item you're typing, or clear it, to save."
+    if (!isOnline && tried) return "You're offline. Reconnect to finish saving this bill."
     if (!isOnline && hasItems) return "You're offline. A bill with separate items can be saved once you're back."
     return null
   }
   const blocked = blockedReason()
 
-  // One id for as long as the page is open, so trying again can't save the
-  // bill twice (see saveNewBill).
-  const billIdRef = useRef(null)
-  const triedRef = useRef(false)
-  const savingRef = useRef(false)
   async function save() {
     if (blocked || savingRef.current) return
     savingRef.current = true
@@ -246,9 +305,9 @@ function NewBillPage({ start, groupId, setGroupId, groupData }) {
         defaultBuyerIds: buyerIds.length && !splitWithEveryone ? buyerIds : null,
         items: rows.map((it) => ({ ...it, buyerIds: it.buyerIds || buyerIds })),
       },
-      { retry: triedRef.current }
+      { retry: tried }
     )
-    triedRef.current = true
+    setTried(true)
     finish(result.error, `/groups/${groupId}/bills/${billIdRef.current}`)
   }
 
@@ -257,9 +316,15 @@ function NewBillPage({ start, groupId, setGroupId, groupData }) {
       savingRef.current = false
       setSaving(false)
       setError(problem)
+      if (!openRef.current) {
+        keepUnfinished(location.pathname, user.id, { ...filledIn, billId: billIdRef.current, tried: isOnline || tried })
+      }
       return
     }
+    settledRef.current = true
     recordGroupVisit(groupId)
+    // Gone back already while it was saving: stay where they are now.
+    if (!openRef.current) return
     // Replaces this page, so Back from the bill doesn't return to the form.
     navigate(to, { replace: true, state })
   }
@@ -326,7 +391,7 @@ function NewBillPage({ start, groupId, setGroupId, groupData }) {
     <>
       <div className="page new-bill">
         <header className="page-header">
-          <button type="button" className="icon-btn" aria-label="Cancel" title="Cancel" onClick={close}>
+          <button type="button" className="icon-btn" aria-label="Cancel" title="Cancel" disabled={saving} onClick={close}>
             <CloseIcon />
           </button>
           <h1>New bill</h1>
@@ -348,6 +413,21 @@ function NewBillPage({ start, groupId, setGroupId, groupData }) {
                 </span>
                 <ChevronIcon size={18} className="group-field-chev" />
               </button>
+              {start.resumed && !saving && (
+                <div className="new-bill-resumed">
+                  <span>You didn't finish this bill last time.</span>
+                  <button
+                    type="button"
+                    className="btn-link"
+                    onClick={() => {
+                      discard()
+                      onStartOver()
+                    }}
+                  >
+                    Start over
+                  </button>
+                </div>
+              )}
               {groupData.error && (
                 <p className="status-error">
                   {groupData.error}{' '}
@@ -360,7 +440,7 @@ function NewBillPage({ start, groupId, setGroupId, groupData }) {
 
             {receipt.file && receiptSection}
 
-            {pickingService ? (
+            {pickingService && (
               <div className="new-bill-main">
                 {receipt.error && <p className="status-error">{receipt.error}</p>}
                 <ScanServicePicker
@@ -374,83 +454,83 @@ function NewBillPage({ start, groupId, setGroupId, groupData }) {
                   {hasItems ? 'Keep the items as they are' : 'Type it in instead'}
                 </button>
               </div>
-            ) : (
-              <div className="new-bill-main">
-                <label className="new-bill-field">
-                  Bill name
-                  <input
-                    ref={nameRef}
-                    type="text"
-                    value={name}
-                    placeholder="What was it for?"
-                    onChange={(e) => setName(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && save()}
-                  />
-                </label>
-                {!showItems ? (
-                  <>
-                    <label className="new-bill-field">
-                      Amount
-                      <input
-                        type="text"
-                        className="mono new-bill-amount"
-                        inputMode="decimal"
-                        pattern={AMOUNT_INPUT_PATTERN}
-                        value={amountText}
-                        placeholder={format(0)}
-                        onChange={(e) => setAmountText(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && save()}
-                      />
-                    </label>
-                    {!reading && (
-                      <button type="button" className="ghost-row" onClick={startItems}>
-                        <PlusIcon size={16} />
-                        List the items instead
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    {hasItems && (
-                      <div className="receipt-tape">
-                        {items.map((item) => (
-                          <ItemRow
-                            key={item.id}
-                            item={{
-                              ...item,
-                              item_shares: (item.buyerIds || buyerIds).map((id) => ({ member_id: id, shares: 1 })),
-                            }}
-                            members={activeMembers}
-                            categories={categories}
-                            billCategoryId={categoryId}
-                            hideBuyers={!group || group.is_personal}
-                            onToggleBuyer={(id) =>
-                              updateItem(item.id, (it) => ({ ...it, buyerIds: toggle(it.buyerIds || buyerIds, id) }))
-                            }
-                            onOnlyBuyer={(id) => updateItem(item.id, (it) => ({ ...it, buyerIds: [id] }))}
-                            onDelete={() => setItems((current) => current.filter((it) => it.id !== item.id))}
-                            onCategoryChange={(id) => updateItem(item.id, (it) => ({ ...it, category_id: id || null }))}
-                            onUpdate={(field, value) => updateItem(item.id, (it) => editItem(it, field, value))}
-                            bindSwipe={bindSwipe}
-                            avatarSize={avatarSize}
-                          />
-                        ))}
-                        <div className="receipt-total-row">
-                          <span>Total</span>
-                          <span className="mono">{format(total)}</span>
-                        </div>
-                      </div>
-                    )}
-                    <AddItemForm nameRef={itemNameRef} onAdd={addItem} onPendingChange={setItemPending} />
-                    {!hasItems && (
-                      <button type="button" className="btn-link" onClick={() => setItemizing(false)}>
-                        Enter one amount instead
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
             )}
+            {/* Hidden, not removed: an item half typed is still there after. */}
+            <div className="new-bill-main" hidden={pickingService}>
+              <label className="new-bill-field">
+                Bill name
+                <input
+                  ref={nameRef}
+                  type="text"
+                  value={name}
+                  placeholder="What was it for?"
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && save()}
+                />
+              </label>
+              {!showItems ? (
+                <>
+                  <label className="new-bill-field">
+                    Amount
+                    <input
+                      type="text"
+                      className="mono new-bill-amount"
+                      inputMode="decimal"
+                      pattern={AMOUNT_INPUT_PATTERN}
+                      value={amountText}
+                      placeholder={format(0)}
+                      onChange={(e) => setAmountText(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && save()}
+                    />
+                  </label>
+                  {!reading && (
+                    <button type="button" className="ghost-row" onClick={startItems}>
+                      <PlusIcon size={16} />
+                      List the items instead
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  {hasItems && (
+                    <div className="receipt-tape">
+                      {items.map((item) => (
+                        <ItemRow
+                          key={item.id}
+                          item={{
+                            ...item,
+                            item_shares: (item.buyerIds || buyerIds).map((id) => ({ member_id: id, shares: 1 })),
+                          }}
+                          members={activeMembers}
+                          categories={categories}
+                          billCategoryId={categoryId}
+                          hideBuyers={!group || group.is_personal}
+                          onToggleBuyer={(id) =>
+                            updateItem(item.id, (it) => ({ ...it, buyerIds: toggle(it.buyerIds || buyerIds, id) }))
+                          }
+                          onOnlyBuyer={(id) => updateItem(item.id, (it) => ({ ...it, buyerIds: [id] }))}
+                          onDelete={() => setItems((current) => current.filter((it) => it.id !== item.id))}
+                          onCategoryChange={(id) => updateItem(item.id, (it) => ({ ...it, category_id: id || null }))}
+                          onUpdate={(field, value) => updateItem(item.id, (it) => editItem(it, field, value))}
+                          bindSwipe={bindSwipe}
+                          avatarSize={avatarSize}
+                        />
+                      ))}
+                      <div className="receipt-total-row">
+                        <span>Total</span>
+                        <span className="mono">{format(total)}</span>
+                      </div>
+                    </div>
+                  )}
+                  <AddItemForm nameRef={itemNameRef} onAdd={addItem} onPendingChange={setItemPending} />
+                  {!hasItems && (
+                    <button type="button" className="btn-link" onClick={() => setItemizing(false)}>
+                      Enter one amount instead
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
 
             {!receipt.file && receiptSection}
 

@@ -15,6 +15,7 @@
   flex-direction: column;
   gap: var(--space-md);
 }
+.new-bill-main[hidden] { display: none; }
 .new-bill-main > .btn-link { align-self: flex-start; min-height: 44px; }
 .new-bill-receipt { gap: var(--space-sm); }
 .new-bill-receipt > .btn-link { align-self: flex-start; min-height: 44px; }
@@ -75,6 +76,9 @@
 .new-bill-amount::placeholder { font-weight: 400; }
 .new-bill .bill-summary-body { border-top: none; margin-top: 0; padding-top: 14px; }
 .new-bill .bill-summary-body .item-warning { margin: 0; }
+.new-bill-resumed { display: flex; align-items: center; gap: var(--space-md); font-size: var(--text-md); color: var(--ink-soft); }
+.new-bill-resumed > span { flex: 1; }
+.new-bill-resumed .btn-link { flex: none; min-height: 44px; }
 .new-bill-heading { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 600; margin: 0 0 var(--space-sm); }
 
 /* ---------- Receipt photo ---------- */

@@ -33,6 +33,13 @@ export function useReceiptScan({ initial, categories, onItems }) {
   const runRef = useRef(0)
   useEffect(() => () => void (runRef.current += 1), [])
 
+  // The group, and so its categories, can change while a service reads: what
+  // it finds goes to the page as it is then, not as it was at the tap.
+  const onItemsRef = useRef(onItems)
+  useEffect(() => {
+    onItemsRef.current = onItems
+  })
+
   function chooseFile(next) {
     runRef.current += 1
     setFile(next)
@@ -61,7 +68,7 @@ export function useReceiptScan({ initial, categories, onItems }) {
       if (!items?.length) {
         throw new Error(`${service.name} couldn't find any items. Try another service, or take a sharper photo.`)
       }
-      onItems(items)
+      onItemsRef.current(items)
       setFound({ count: items.length, name: service.name })
       setPhase('done')
     } catch (err) {

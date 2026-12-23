@@ -24,7 +24,16 @@ export default function GroupPickerSheet({ onPick, onClose }) {
   const [openingPersonal, setOpeningPersonal] = useState(false)
   const panelRef = useRef(null)
   useEscapeKey(onClose, true)
-  useEffect(() => panelRef.current?.focus(), [])
+  const openRef = useRef(true)
+  useEffect(() => {
+    const opener = document.activeElement
+    openRef.current = true
+    panelRef.current?.focus()
+    return () => {
+      openRef.current = false
+      opener?.focus()
+    }
+  }, [])
 
   useEffect(() => {
     if (!isOnline) return
@@ -46,7 +55,8 @@ export default function GroupPickerSheet({ onPick, onClose }) {
     setOpeningPersonal(true)
     setError(null)
     try {
-      onPick(await openPersonalGroup(defaultCode || code))
+      const id = await openPersonalGroup(defaultCode || code)
+      if (openRef.current) onPick(id)
     } catch (err) {
       setError(loadErrorMessage(err))
       setOpeningPersonal(false)

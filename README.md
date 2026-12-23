@@ -588,12 +588,17 @@ filled in) or `/bills/new` (you pick the group).
   its items and their shares with ids made on the device. If a step fails, it
   removes the bill again and shows the error, so a retry can't leave a
   half-saved or double bill.
+- **Leaving without Discard keeps it.** After the phone's Back, or a bill
+  tapped in the list beside it, the page reopens as it was, with **Start
+  over**. It's held in memory only (`newBillHandoff.js`), for the same address
+  and person, until the app closes or they sign out.
 - **One amount or a list of items.** An amount alone is saved as a bill with
   one item of the same name (the simple bill view); listed or scanned items
   are saved as they are.
 - **The photo stays on the page** while a service reads it and while you check
   the items (tap it for full screen). It goes only to the service you pick, and it
-  isn't kept after saving. Scans fill in items only: the bill's name is typed by you and
+  isn't kept after saving. Items get a
+  category only if a group was chosen before the scan. Scans fill in items only: the bill's name is typed by you and
   the date starts as today.
 - **The camera has to open inside the tap itself**, so the file input lives in
   the button, not on the page. `src/lib/newBillHandoff.js` passes the photo to

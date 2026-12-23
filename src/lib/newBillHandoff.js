@@ -19,3 +19,20 @@ export function peekHandoff(key) {
 export function clearHandoff() {
   held = { key: null, value: null }
 }
+
+// A bill left unfinished without saying "Discard": the phone's Back, or
+// another bill tapped in the list beside it. Kept for the next time the
+// page opens at the same address by the same person, until the app closes.
+let unfinished = { path: null, userId: null, value: null }
+
+export function keepUnfinished(path, userId, value) {
+  unfinished = { path, userId, value }
+}
+
+export function peekUnfinished(path, userId) {
+  return unfinished.path === path && unfinished.userId === userId ? unfinished.value : null
+}
+
+export function clearUnfinished() {
+  unfinished = { path: null, userId: null, value: null }
+}

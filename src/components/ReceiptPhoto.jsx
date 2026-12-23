@@ -74,7 +74,11 @@ function PhotoViewer({ url, onClose }) {
   const [zoomed, setZoomed] = useState(false)
   const closeRef = useRef(null)
   useEscapeKey(onClose, true)
-  useEffect(() => closeRef.current?.focus(), [])
+  useEffect(() => {
+    const opener = document.activeElement
+    closeRef.current?.focus()
+    return () => opener?.focus()
+  }, [])
 
   return (
     <div className="photo-viewer" role="dialog" aria-modal="true" aria-label="Receipt photo" data-own-keys>

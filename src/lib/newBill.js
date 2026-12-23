@@ -41,10 +41,7 @@ export function itemsTotal(items) {
 // createdBy, defaultBuyerIds, items } with buyerIds filled in on each item.
 // Resolves to { error }, null when saved.
 export async function saveNewBill(supabase, bill, { retry = false } = {}) {
-  const removeBill = async () => {
-    const { error } = await supabase.from('bills').delete().eq('id', bill.id)
-    if (error) throw error
-  }
+  const removeBill = () => removeNewBill(supabase, bill.id)
   let started = false
   try {
     if (retry) await removeBill()
@@ -89,6 +86,12 @@ export async function saveNewBill(supabase, bill, { retry = false } = {}) {
     }
     return { error: `Couldn't save this bill: ${loadErrorMessage(err)}` }
   }
+}
+
+// Takes back a bill this page made: its items and shares go with it.
+export async function removeNewBill(supabase, id) {
+  const { error } = await supabase.from('bills').delete().eq('id', id)
+  if (error) throw error
 }
 
 async function insert(supabase, table, rows) {

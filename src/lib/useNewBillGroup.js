@@ -24,7 +24,8 @@ export function useNewBillGroup(groupId) {
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    setState({ groupId, ...fromCache(groupId), error: null })
+    // Losing the connection keeps a group that has already loaded.
+    setState((s) => (s.groupId === groupId && s.group ? { ...s, error: null } : { groupId, ...fromCache(groupId), error: null }))
     if (!groupId || !isOnline) return
     let cancelled = false
     async function load() {

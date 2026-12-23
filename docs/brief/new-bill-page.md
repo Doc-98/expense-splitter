@@ -37,7 +37,7 @@ Owner, 2026-12-23 (logged on issue #77). Mockups: https://claude.ai/artifact/X1V
 9. Details: Paid by (default: you), Split with (default: everyone active), Category, Date (default: today), Note.
    Personal has no Paid by or Split with. Each item can have its own split and category.
 10. Save needs a group and a name. It opens the saved bill, and Back from there goes past the new bill page.
-11. Closing the page with something filled in asks "Discard this bill?" first.
+11. Closing the page with something filled in asks "Discard this bill?" first. Leaving any other way (phone Back, another bill in the list) keeps it in memory: opening the page again at the same address shows it as it was, with "Start over".
 12. From 1024px, inside a group, the page opens beside the bill list.
 
 ## Edge cases
