@@ -10,6 +10,9 @@ import { isNotFoundError } from '../lib/notFound'
 import { groupViewCache } from '../lib/groupViewCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { enqueuePaymentDraft } from '../lib/offlineOutbox'
+import { fetchGroupSettlement } from '../lib/groupBalances'
+import { debtBetween, defaultPaymentSides, describePayment } from '../lib/payments'
+import { useCurrency } from '../context/CurrencyContext'
 import AvatarGlyph from '../components/AvatarGlyph'
 import BackButton from '../components/BackButton'
 import { OfflineIcon } from '../components/icons'
@@ -32,12 +35,21 @@ export default function RecordPayment() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
+  const { format } = useCurrency()
 
   const cached = groupViewCache.get(groupId)
   const [group, setGroup] = useState(cached?.group ?? null)
   const [allMembers, setAllMembers] = useState(cached?.allMembers ?? [])
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  // Who owes whom, only to suggest who's paying and how much — the form
+  // works the same without it.
+  const [settlement, setSettlement] = useState(cached?.settlement ?? null)
+  // Null until you pick someone: until then the form shows the suggested
+  // people (see defaultPaymentSides), which may still change as the
+  // balances load. Picking someone or typing an amount settles both sides,
+  // so a late answer can't swap who you're about to pay.
+  const [picked, setPicked] = useState(null)
+  const myParticipantId = allMembers.find((m) => m.userId && m.userId === user?.id)?.id
+  const { from, to } = picked ?? defaultPaymentSides({ settlement, members: allMembers, myParticipantId })
   const [amount, setAmount] = useState('')
   const [error, setError] = useState(null)
   const submittingRef = useRef(false)
@@ -78,7 +90,17 @@ export default function RecordPayment() {
     if (!isOnline) return
     loadGroup()
     loadMembers()
-  }, [isOnline, loadGroup, loadMembers])
+    let cancelled = false
+    fetchGroupSettlement(supabase, groupId)
+      .then((debts) => {
+        if (!cancelled) setSettlement(debts)
+      })
+      // Only a suggestion is lost, so there's nothing to tell anyone.
+      .catch((err) => console.error('Failed to load balances for the payment form:', err))
+    return () => {
+      cancelled = true
+    }
+  }, [isOnline, groupId, loadGroup, loadMembers])
 
   // Picking someone on one side who's already picked on the other clears
   // the other side instead of letting the same person sit in both at
@@ -87,13 +109,13 @@ export default function RecordPayment() {
   // since nothing about tapping a circle stops you reaching for the same
   // one twice.
   function pick(field, memberId) {
-    if (field === 'from') {
-      setFrom(memberId)
-      if (to === memberId) setTo('')
-    } else {
-      setTo(memberId)
-      if (from === memberId) setFrom('')
-    }
+    if (field === 'from') setPicked({ from: memberId, to: to === memberId ? '' : to })
+    else setPicked({ from: from === memberId ? '' : from, to: memberId })
+  }
+
+  function changeAmount(next) {
+    setAmount(next)
+    if (from || to) setPicked({ from, to })
   }
 
   // Hiding them again also drops a past member already picked, rather than
@@ -102,8 +124,7 @@ export default function RecordPayment() {
     setShowPast(show)
     if (show) return
     const isPast = (id) => allMembers.some((m) => m.id === id && !m.active)
-    if (isPast(from)) setFrom('')
-    if (isPast(to)) setTo('')
+    if (isPast(from) || isPast(to)) setPicked({ from: isPast(from) ? '' : from, to: isPast(to) ? '' : to })
   }
 
   const canDraftOffline = Boolean(user?.id && allMembers.length >= 2)
@@ -134,7 +155,7 @@ export default function RecordPayment() {
           return
         }
         navigate(`/groups/${groupId}`, {
-          state: { notice: 'Payment saved offline — will sync when you reconnect.' },
+          state: { notice: 'Payment saved offline — will sync when you reconnect.', confirmed: true },
         })
         return
       }
@@ -149,13 +170,22 @@ export default function RecordPayment() {
         setError(paymentError.message)
         return
       }
-      navigate(`/groups/${groupId}`)
+      const paidText = describePayment({ from, to, amount: amt, members: allMembers, myParticipantId, format })
+      navigate(`/groups/${groupId}`, {
+        state: {
+          notice: `Payment recorded. ${paidText}`,
+          confirmed: true,
+        },
+      })
     } finally {
       submittingRef.current = false
       setSubmitting(false)
     }
   }
 
+  const owed = debtBetween(settlement, from, to)
+  const owedText = owed === null ? '' : format(owed)
+  const nameOf = (id) => allMembers.find((m) => m.id === id)?.name || 'Someone'
   const canSubmit = !formDisabled && from && to && from !== to && parseNumber(amount) > 0 && !submitting
 
   return (
@@ -260,9 +290,26 @@ export default function RecordPayment() {
             placeholder="0.00"
             inputMode="decimal"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => changeAmount(e.target.value)}
           />
         </label>
+        {owed !== null && (
+          <p className="payment-owed muted">
+            <span>
+              {from === myParticipantId ? 'You owe' : `${nameOf(from)} owes`}{' '}
+              {to === myParticipantId ? 'you' : nameOf(to)} <span className="mono">{owedText}</span>.
+            </span>
+            {parseNumber(amount) !== owed && (
+              <button
+                type="button"
+                className="btn-link"
+                onClick={() => changeAmount(Number.isInteger(owed) ? String(owed) : owed.toFixed(2))}
+              >
+                Use this amount
+              </button>
+            )}
+          </p>
+        )}
 
         <button type="submit" className="btn-primary" disabled={!canSubmit}>
           {submitting

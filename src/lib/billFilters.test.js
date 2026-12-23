@@ -23,6 +23,42 @@ describe('matchesSearch', () => {
   })
 })
 
+describe('forgiving search', () => {
+  const named = (title, note = null) => ({ title, note, items: [] })
+  const titles = (query, bills) => filterBills(bills, { query }).map((b) => b.title)
+
+  it('ignores accents, both ways, and word order', () => {
+    expect(matchesSearch(named('Caffè Roma'), 'caffe')).toBe(true)
+    expect(matchesSearch(named('Caffe Roma'), 'caffè')).toBe(true)
+    expect(matchesSearch(named('Lidl - Tuesday'), 'tuesday lidl')).toBe(true)
+    expect(matchesSearch(named('Lidl', 'with Marta'), 'marta lidl')).toBe(true)
+    expect(matchesSearch(named('Lidl - Tuesday'), 'lidl friday')).toBe(false)
+  })
+
+  it('still finds symbols and emoji on their own', () => {
+    expect(matchesSearch(named('🍕 night'), '🍕')).toBe(true)
+    expect(matchesSearch(named('Dinner'), '🍕')).toBe(false)
+  })
+
+  it('falls back to similar names only when nothing matches as typed', () => {
+    const bills = [named('Lidl'), named('Supermercato'), named('Little shop')]
+    expect(titles('lild', bills)).toEqual(['Lidl'])
+    expect(titles('supermecato', bills)).toEqual(['Supermercato'])
+    expect(titles('supremer', bills)).toEqual(['Supermercato']) // mid-typing
+    expect(titles('lidl', bills)).toEqual(['Lidl'])
+    expect(titles('zzzzzz', bills)).toEqual([])
+    expect(titles('lxd', bills)).toEqual([]) // too short to guess
+  })
+
+  it('does not offer similar names because another filter hid the real match', () => {
+    const bills = [
+      { title: 'Lidl', items: [{ total_price: 50 }] },
+      { title: 'Lido', items: [{ total_price: 5 }] },
+    ]
+    expect(filterBills(bills, { query: 'lidl', maxPrice: 10 })).toEqual([])
+  })
+})
+
 describe('getBillTagIds', () => {
   it('uses the item category, falling back to the bill category, then uncategorized', () => {
     const b = bill({

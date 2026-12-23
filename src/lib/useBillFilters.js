@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { filterBills, billTotal } from './billFilters'
+import { filterBills, billTotal, hasExactMatch } from './billFilters'
 import { useEscapeKey } from './useEscapeKey'
 import { isTypingTarget } from './isTypingTarget'
 import { groupFilterStateCache } from './groupFilterState'
@@ -90,6 +90,10 @@ export function useBillFilters({ groupId, bills, stickyFilters, isConfirming }) 
       })
     : []
 
+  // The search found nothing as typed, so what's listed are similar names
+  // (see searchBills) — the page says so.
+  const closeMatches = Boolean(bills) && !hasExactMatch(bills, searchQuery)
+
   // "/" jumps straight to the search box, from anywhere on the page —
   // independent of the list's own keyboard navigation (works in select
   // mode, or with zero bills currently matching a filter, since the box
@@ -173,6 +177,7 @@ export function useBillFilters({ groupId, bills, stickyFilters, isConfirming }) 
     setPriceMax,
     filtersActive,
     filteredBills,
+    closeMatches,
     clearFilters,
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -7,6 +7,7 @@ import { fetchAllGroupMembers } from '../lib/members'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { groupViewCache } from '../lib/groupViewCache'
 import { fetchGroupSettlement } from '../lib/groupBalances'
+import { describePayment } from '../lib/payments'
 import { isNotFoundError } from '../lib/notFound'
 import { useCoalescedRunner } from '../lib/coalescedRunner'
 import { useResync, resyncOnRejoin } from '../lib/realtimeResync'
@@ -14,7 +15,10 @@ import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import BackButton from '../components/BackButton'
 import { LoadingState, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
+import ConfirmedStatus from '../components/ConfirmedStatus'
 import { CheckIcon } from '../components/icons'
+
+const debtKey = (from, to) => `${from}>${to}`
 
 // Every debt in the group, full stop — GroupView.jsx's own balance summary
 // (right under the title) only ever shows the lines that involve you; this
@@ -50,6 +54,19 @@ export default function SettleUp() {
   // moment it finished, whichever order the two happened to settle in.
   const [groupError, setGroupError] = useState(null)
 
+  // Debts being marked paid, "from>to" -> 'saving' | 'saved'. A row can't be
+  // tapped again while its payment is saving, and once saved it's hidden
+  // until balances fetched *after* the payment arrive: until then the list
+  // still shows the old debt, and a second tap would record it twice. A ref
+  // as well as state because two taps can land before a re-render.
+  const paidRef = useRef(new Map())
+  const [paid, setPaid] = useState(() => new Map())
+  const [confirmation, setConfirmation] = useState(null)
+  function updatePaid(change) {
+    change(paidRef.current)
+    setPaid(new Map(paidRef.current))
+  }
+
   const nameOf = (id) => allMembers.find((m) => m.id === id)?.name || 'Someone'
   const myParticipantId = allMembers.find((m) => m.userId === user.id)?.id
 
@@ -74,6 +91,8 @@ export default function SettleUp() {
   // the cached seed alone, since Mark paid below can be the very first
   // thing that adds someone new to this group's balance.
   const load = useCallback(async () => {
+    // Only payments saved before this fetch began are in what it returns.
+    const includedInThisLoad = [...paidRef.current].filter(([, state]) => state === 'saved').map(([key]) => key)
     try {
       const [membersData, settlementData] = await Promise.all([
         fetchAllGroupMembers(groupId),
@@ -81,6 +100,10 @@ export default function SettleUp() {
       ])
       setAllMembers(membersData)
       setSettlement(settlementData)
+      if (includedInThisLoad.length > 0) {
+        for (const key of includedInThisLoad) paidRef.current.delete(key)
+        setPaid(new Map(paidRef.current))
+      }
       setError(null)
     } catch (err) {
       setError(`Couldn't load balances: ${loadErrorMessage(err)}`)
@@ -138,7 +161,11 @@ export default function SettleUp() {
       setError(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
+    const key = debtKey(fromMemberId, toMemberId)
+    if (paidRef.current.has(key)) return
+    updatePaid((map) => map.set(key, 'saving'))
     setError(null)
+    setConfirmation(null)
     const { error: paymentError } = await supabase.from('payments').insert({
       group_id: groupId,
       from_member: fromMemberId,
@@ -147,14 +174,27 @@ export default function SettleUp() {
       created_by: user.id,
     })
     if (paymentError) {
+      updatePaid((map) => map.delete(key))
       setError(paymentError.message)
       return
     }
+    updatePaid((map) => map.set(key, 'saved'))
+    const paidText = describePayment({
+      from: fromMemberId,
+      to: toMemberId,
+      amount,
+      members: allMembers,
+      myParticipantId,
+      format,
+    })
+    setConfirmation(`Payment recorded. ${paidText}`)
     loadRunner.now()
   }
 
-  const mine = (settlement || []).filter((t) => t.from === myParticipantId || t.to === myParticipantId)
-  const others = (settlement || []).filter((t) => t.from !== myParticipantId && t.to !== myParticipantId)
+  const openDebts = (settlement || []).filter((t) => paid.get(debtKey(t.from, t.to)) !== 'saved')
+  const isSaving = (t) => paid.has(debtKey(t.from, t.to))
+  const mine = openDebts.filter((t) => t.from === myParticipantId || t.to === myParticipantId)
+  const others = openDebts.filter((t) => t.from !== myParticipantId && t.to !== myParticipantId)
 
   return (
     <div className="page">
@@ -165,12 +205,13 @@ export default function SettleUp() {
 
       {groupError && <p className="status-error">{groupError}</p>}
       {error && <p className="status-error">{error}</p>}
+      {confirmation && <ConfirmedStatus>{confirmation}</ConfirmedStatus>}
 
       {settlement === null ? (
         <LoadingState label="Loading balances…">
           <SkeletonRows count={3} />
         </LoadingState>
-      ) : settlement.length === 0 ? (
+      ) : openDebts.length === 0 ? (
         <EmptyState
           icon={CheckIcon}
           title="Everyone's even"
@@ -199,7 +240,7 @@ export default function SettleUp() {
                       <button
                         type="button"
                         className="btn-secondary mark-paid-btn"
-                        disabled={!isOnline}
+                        disabled={!isOnline || isSaving(t)}
                         onClick={() => markPaid(t.from, t.to, t.amount)}
                       >
                         Mark paid
@@ -229,7 +270,7 @@ export default function SettleUp() {
                       <button
                         type="button"
                         className="btn-secondary mark-paid-btn"
-                        disabled={!isOnline}
+                        disabled={!isOnline || isSaving(t)}
                         onClick={() => markPaid(t.from, t.to, t.amount)}
                       >
                         Mark paid

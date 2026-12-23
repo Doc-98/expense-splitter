@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SettleUp from './SettleUp'
 import { CurrencyProvider } from '../context/CurrencyProvider'
@@ -260,6 +260,60 @@ describe('SettleUp — marking a debt paid', () => {
 
     expect(await screen.findByText('could not record payment')).toBeInTheDocument()
     expect(screen.getByText('Carol', { selector: '.settle-your-debts .debtor' })).toBeInTheDocument()
+  })
+})
+
+describe('SettleUp — marking paid twice', () => {
+  it('records one payment for two quick taps, and says so', async () => {
+    let saved
+    mockPaymentsInsert.mockReturnValue(new Promise((resolve) => { saved = resolve }))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    const row = (await findMineDebtor()).closest('li')
+    const button = within(row).getByRole('button', { name: 'Mark paid' })
+
+    act(() => {
+      button.click()
+      button.click()
+    })
+    expect(button).toBeDisabled()
+    await user.click(button)
+    expect(mockPaymentsInsert).toHaveBeenCalledTimes(1)
+    // Another debt can still be settled meanwhile.
+    expect(screen.getByText('Bob', { selector: '.creditor' }).closest('li').querySelector('button')).toBeEnabled()
+
+    await act(async () => saved({ error: null }))
+    expect(screen.getByRole('status')).toHaveTextContent('Payment recorded. Carol paid you €10.00.')
+  })
+
+  it("hides a paid debt until balances fetched after the payment arrive, whatever an older fetch says", async () => {
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    const row = (await findMineDebtor()).closest('li')
+    // The reload behind the payment is still on its way.
+    let answer
+    mockRpc.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+    await waitFor(() => expect(screen.queryByText('Carol', { selector: '.settle-your-debts .debtor' })).toBeNull())
+
+    // A new, smaller debt between the same two people shows up again.
+    await act(async () =>
+      answer({ data: [{ member_id: 'member-alice', balance: '3' }, { member_id: 'member-carol', balance: '-3' }], error: null })
+    )
+    const again = (await findMineDebtor()).closest('li')
+    expect(within(again).getByText('€3.00')).toBeInTheDocument()
+    expect(within(again).getByRole('button', { name: 'Mark paid' })).toBeEnabled()
+  })
+
+  it('can be tapped again after a failure', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockPaymentsInsert.mockResolvedValueOnce({ error: { message: 'nope' } })
+    renderPage()
+    const row = (await findMineDebtor()).closest('li')
+    await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+    await screen.findByText('nope')
+    await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+    expect(mockPaymentsInsert).toHaveBeenCalledTimes(2)
   })
 })
 

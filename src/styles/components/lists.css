@@ -144,6 +144,15 @@
   -webkit-user-select: none;
   user-select: none;
 }
+/* A deleted bill's row folds shut and the list closes the gap, instead of
+   the row blinking out once the server answers (GroupView's deleteBill). */
+.bill-list-item.is-leaving { display: grid; overflow: hidden; animation: row-fold 0.2s ease-out forwards; }
+.bill-list-item.is-leaving > * { min-height: 0; overflow: hidden; }
+@keyframes row-fold {
+  from { grid-template-rows: 1fr; }
+  to { grid-template-rows: 0fr; margin-top: 0; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .bill-list-item.is-leaving { display: none; } }
 /* The whole row as one bordered rectangle, ⋮ menu included — replaces a
    chevron that didn't do anything with the same .bill-menu-wrap every
    other row action already used, now living inside the card instead of

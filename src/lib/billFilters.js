@@ -2,16 +2,81 @@
 // — kept separate from GroupView.jsx, same convention as csv.js/recapText.js,
 // so each piece is testable standalone before ever touching a component.
 
-// Case-insensitive substring match against a bill's title and note
-// together — same shape as the in-app guide's own search (Guide.jsx): one
-// plain .includes() check on lowercased text, not a per-word split, so a
-// fragment like "read" still matches "Sourdough bread" via the title alone
-// even if the note has nothing to do with it.
+// Lowercase, without accents: "Caffè" and "caffe" are the same word here.
+export function foldText(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+}
+
+const wordsOf = (foldedText) => foldedText.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+const searchableText = (bill) => foldText(`${bill.title || ''} ${bill.note || ''}`)
+
+// Every word typed has to be somewhere in the bill's title or note, in any
+// order, ignoring case and accents. Part of a word is enough, so "read"
+// still matches "Sourdough bread".
 export function matchesSearch(bill, query) {
-  const q = query.trim().toLowerCase()
+  const q = foldText(query).trim()
   if (!q) return true
-  const haystack = `${bill.title || ''} ${bill.note || ''}`.toLowerCase()
-  return haystack.includes(q)
+  const text = searchableText(bill)
+  const words = wordsOf(q)
+  // Nothing but symbols or an emoji: look for exactly that.
+  if (words.length === 0) return text.includes(q)
+  return words.every((word) => text.includes(word))
+}
+
+// How many typos apart two words are: a letter missing, extra, wrong, or
+// two neighbours swapped each count as one. Gives up past `max`.
+function typosBetween(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1
+  let beforePrev = []
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i]
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        row[j] = Math.min(row[j], beforePrev[j - 2] + 1)
+      }
+    }
+    if (Math.min(...row) > max) return max + 1
+    beforePrev = prev
+    prev = row
+  }
+  return prev[b.length]
+}
+
+// Same as matchesSearch, but a word of 4+ letters may have a typo (two from
+// 8 letters up), against a whole word or the start of a longer one, so it
+// works mid-typing too. Shorter words must be right: nearly everything is
+// one letter away from "bar".
+export function nearlyMatchesSearch(bill, query) {
+  const text = searchableText(bill)
+  const textWords = wordsOf(text)
+  const words = wordsOf(foldText(query))
+  return (
+    words.length > 0 &&
+    words.every((word) => {
+      if (text.includes(word)) return true
+      if (word.length < 4) return false
+      const max = word.length >= 8 ? 2 : 1
+      return textWords.some(
+        (w) => typosBetween(word, w, max) <= max || typosBetween(word, w.slice(0, word.length), max) <= max
+      )
+    })
+  )
+}
+
+export function hasExactMatch(bills, query) {
+  return !query.trim() || bills.some((bill) => matchesSearch(bill, query))
+}
+
+// Similar names only come in when nothing matches as typed, so they never
+// dilute a search that worked.
+function searchBills(bills, query) {
+  const matches = hasExactMatch(bills, query) ? matchesSearch : nearlyMatchesSearch
+  return bills.filter((bill) => matches(bill, query))
 }
 
 // A bill's effective set of tags — every item's own category if set, else
@@ -67,9 +132,8 @@ export function matchesPriceRange(total, min, max) {
 // with nothing configured, same as landing on the page before ever
 // touching the filter panel.
 export function filterBills(bills, { query = '', tagIds, tagMode = 'any', minPrice, maxPrice } = {}) {
-  return bills.filter(
+  return searchBills(bills, query).filter(
     (bill) =>
-      matchesSearch(bill, query) &&
       matchesTags(bill, tagIds, tagMode) &&
       matchesPriceRange(billTotal(bill), minPrice, maxPrice)
   )

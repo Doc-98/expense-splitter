@@ -361,6 +361,31 @@ describe("GroupView — the page's own edits", () => {
   })
 })
 
+describe('GroupView — a deleted row', () => {
+  it('folds shut at once, and opens again if the delete fails', async () => {
+    await renderLoaded()
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    let answer
+    const from = mockFrom.getMockImplementation()
+    mockFrom.mockImplementation((table) =>
+      table === 'bills'
+        ? { delete: () => ({ eq: () => new Promise((resolve) => { answer = resolve }) }) }
+        : from(table)
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Groceries' }))
+    await user.click(within(document.querySelector('.bill-menu-popover')).getByRole('button', { name: 'Delete' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    const row = screen.getByText('Groceries').closest('li')
+    await waitFor(() => expect(row).toHaveClass('is-leaving'))
+    expect(row).toHaveAttribute('inert')
+
+    await act(async () => answer({ error: { message: 'not allowed' } }))
+    expect(screen.getByText('not allowed')).toBeInTheDocument()
+    expect(screen.getByText('Groceries').closest('li')).not.toHaveClass('is-leaving')
+  })
+})
+
 describe('GroupView — confirming deletes', () => {
   it('cancelling the sheet deletes nothing', async () => {
     await renderLoaded()

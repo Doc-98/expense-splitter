@@ -45,6 +45,8 @@ function renderForm({
   groupId = 'group-1',
   myParticipantId = 'member-1',
   members = MEMBERS,
+  bills,
+  categories,
 } = {}) {
   const view = render(
     <MemoryRouter initialEntries={[`/groups/${groupId}`]}>
@@ -57,6 +59,8 @@ function renderForm({
               userId="user-1"
               myParticipantId={myParticipantId}
               members={members}
+              bills={bills}
+              categories={categories}
               onError={onError}
               onDraftSaved={onDraftSaved}
             />
@@ -92,6 +96,25 @@ function mockBillsInsert(handler) {
 
 beforeEach(() => {
   mockFrom.mockReset()
+})
+
+describe('NewBillForm category', () => {
+  it('starts a bill with the category of the last one with that name', async () => {
+    const inserted = []
+    mockBillsInsert(async (payload) => {
+      inserted.push(payload)
+      return { data: { id: 'bill-1' }, error: null }
+    })
+    const user = userEvent.setup()
+    const { input, submitBtn } = renderForm({
+      categories: [{ id: 'cat-food', name: 'Groceries' }],
+      bills: [{ id: 'b1', title: 'Caffè Roma', category_id: 'cat-food', created_at: '2026-12-01', items: [] }],
+    })
+    await user.type(input, 'caffe roma')
+    await user.click(submitBtn)
+    await screen.findByTestId('bill-landing')
+    expect(inserted[0]).toMatchObject({ title: 'caffe roma', category_id: 'cat-food' })
+  })
 })
 
 describe('NewBillForm', () => {
