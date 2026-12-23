@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react'
-import { receiptFileProblem } from './receiptFile'
+import { receiptFileProblem, unreadable } from './receiptFile'
 
 function carriesFiles(e) {
   return Array.from(e.dataTransfer?.types || []).includes('Files')
+}
+
+// A folder arrives looking like a file, and its name may even end in .pdf.
+function isFolder(e) {
+  return Boolean(e.dataTransfer.items?.[0]?.webkitGetAsEntry?.()?.isDirectory)
 }
 
 // Lets an element take a receipt dragged onto it from the computer: spread
@@ -29,7 +34,9 @@ export function useFileDrop({ onFile, onProblem, disabled = false }) {
       e.preventDefault()
       const files = Array.from(e.dataTransfer.files)
       if (files.length === 0) return
-      const problem = files.length > 1 ? 'Drop one receipt at a time.' : receiptFileProblem(files[0])
+      let problem = receiptFileProblem(files[0])
+      if (files.length > 1) problem = 'Drop one receipt at a time.'
+      else if (isFolder(e)) problem = unreadable(files[0].name)
       onProblem(problem)
       if (!problem) onFile(files[0])
     },

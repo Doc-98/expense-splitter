@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { RECEIPT_FILE_ACCEPT } from '../lib/receiptFile'
 import { COMPUTER_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import ChooseFileButton from './ChooseFileButton'
@@ -11,17 +11,23 @@ import { FileIcon, GalleryIcon, ScanIcon } from './icons'
 // phones drop their photo shortcuts, so files get their own.
 // On a computer all three would open the same picker, so there it's one
 // button, with a place to drop the file until there is one. `compact` is
-// for swapping a receipt already added.
+// for swapping a receipt already added (ReceiptSwap.jsx); on a computer
+// `onProblem` then gets the message about a wrong file.
 const SOURCES = [
   { label: 'Camera', Icon: ScanIcon, accept: 'image/*', capture: 'environment' },
   { label: 'Gallery', Icon: GalleryIcon, accept: 'image/*' },
   { label: 'File', Icon: FileIcon, accept: RECEIPT_FILE_ACCEPT },
 ]
 
-export default function PhotoSources({ onFile, compact = false }) {
+export default function PhotoSources({ onFile, onProblem, compact = false }) {
   const computer = useMediaQuery(COMPUTER_QUERY)
   if (computer) {
-    return compact ? <ChooseAnotherFile onFile={onFile} /> : <ReceiptDropArea onFile={onFile} />
+    if (!compact) return <ReceiptDropArea onFile={onFile} />
+    return (
+      <ChooseFileButton onFile={onFile} onProblem={onProblem}>
+        Choose another file
+      </ChooseFileButton>
+    )
   }
   const buttons = (
     <div className={`photo-sources ${compact ? 'is-compact' : ''}`}>
@@ -36,22 +42,6 @@ export default function PhotoSources({ onFile, compact = false }) {
       <p>Got the receipt? Scan it and the items fill in for you.</p>
       {buttons}
     </div>
-  )
-}
-
-function ChooseAnotherFile({ onFile }) {
-  const [problem, setProblem] = useState(null)
-  return (
-    <>
-      <ChooseFileButton onFile={onFile} onProblem={setProblem}>
-        Choose another file
-      </ChooseFileButton>
-      {problem && (
-        <p className="status-error" role="alert">
-          {problem}
-        </p>
-      )}
-    </>
   )
 }
 

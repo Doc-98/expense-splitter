@@ -319,4 +319,20 @@ describe('on a computer with room for two panes', () => {
     fireEvent.drop(pane, holding(new File(['x'], 'receipt.jpg', { type: 'image/jpeg' })))
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/groups\/group-1$/)
   })
+
+  it("names the group while a file is over the pane, even before the group has loaded", () => {
+    mockFrom.mockImplementation(() => new Proxy({}, { get: (_t, key, self) => (key === 'then' ? () => {} : () => self) }))
+    groupsListCache.set(GROUPS_LIST_CACHE_KEY, [SHARED_GROUP])
+    renderGroupRoute('/groups/group-1')
+    fireEvent.dragOver(screen.getByText('No bill open'), holding())
+    expect(screen.getByText('In Beach Trip')).toBeInTheDocument()
+  })
+
+  it('keeps the words but also the camera on a touch tablet, which takes no drop', async () => {
+    window.matchMedia = (query) => ({ matches: query.includes('min-width'), addEventListener() {}, removeEventListener() {} })
+    renderGroupRoute('/groups/group-1')
+    expect(await screen.findByRole('button', { name: 'Scan a receipt' })).toHaveTextContent('Scan a receipt')
+    fireEvent.drop(screen.getByText('No bill open'), holding(new File(['x'], 'receipt.jpg', { type: 'image/jpeg' })))
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/groups\/group-1$/)
+  })
 })

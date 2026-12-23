@@ -34,7 +34,7 @@ import GroupPickerSheet from '../components/GroupPickerSheet'
 import ItemRow from '../components/ItemRow'
 import NewBillDetails from '../components/NewBillDetails'
 import PhotoSources from '../components/PhotoSources'
-import ReceiptPhoto from '../components/ReceiptPhoto'
+import ReceiptSwap from '../components/ReceiptSwap'
 import ScanServicePicker from '../components/ScanServicePicker'
 import { CheckIcon, ChevronIcon, CloseIcon, GroupsNavIcon, PlusIcon } from '../components/icons'
 
@@ -350,8 +350,13 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
         )
       ) : (
         <>
-          <ReceiptPhoto file={receipt.file} compact={receipt.phase === 'done'} />
-          {pickingService && <PhotoSources compact onFile={receipt.chooseFile} />}
+          <ReceiptSwap
+            file={receipt.file}
+            compact={receipt.phase === 'done'}
+            canDrop={isOnline && !reading}
+            canChoose={pickingService}
+            onFile={receipt.chooseFile}
+          />
           {reading && (
             <div className="scan-progress">
               <div className="scan-line">

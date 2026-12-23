@@ -720,4 +720,54 @@ describe('New bill on a computer', () => {
     expect(screen.getByLabelText('Bill name')).toHaveValue('Pizza night')
     expect(screen.getByRole('button', { name: 'Start over' })).toBeInTheDocument()
   })
+
+  it('replaces a receipt by dropping another on it, and keeps it when the drop is wrong', async () => {
+    await openGroup()
+    fireEvent.drop(screen.getByText(/Drop it here/).parentElement, holding(photo('good.txt', 'text/plain')))
+    const receipt = await screen.findByText('good.txt')
+    for (const [files, message] of [
+      [[photo('bad.svg', 'image/svg+xml')], '“bad.svg”'],
+      [[photo('Receipts', '')], '“Receipts”'],
+      [[photo('a.jpg'), photo('b.jpg')], 'Drop one receipt at a time.'],
+    ]) {
+      fireEvent.drop(receipt, holding(...files))
+      expect(screen.getByRole('alert')).toHaveTextContent(message)
+      expect(screen.getByText('good.txt')).toBeInTheDocument()
+    }
+    fireEvent.dragOver(receipt, holding())
+    expect(screen.getByText('Drop it to replace the receipt')).toBeInTheDocument()
+    fireEvent.drop(receipt, holding(photo('better.txt', 'text/plain')))
+    expect(await screen.findByText('better.txt')).toBeInTheDocument()
+    expect(screen.queryByText('good.txt')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('takes no replacement while the receipt is being read', async () => {
+    const user = userEvent.setup()
+    mockParse.mockReturnValue(new Promise(() => {}))
+    await openGroup()
+    await user.upload(screen.getByLabelText('Receipt file'), photo())
+    await user.click(screen.getByRole('button', { name: /^Scan with/ }))
+    const receipt = screen.getByRole('button', { name: 'View full photo' })
+    fireEvent.dragOver(receipt, holding())
+    expect(screen.queryByText('Drop it to replace the receipt')).toBeNull()
+    fireEvent.drop(receipt, holding(photo('other.txt', 'text/plain')))
+    expect(screen.queryByText('other.txt')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+  })
+
+  it('takes no drop on a touch device, where the camera still joins an unfinished bill', async () => {
+    delete window.matchMedia
+    const user = userEvent.setup()
+    const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
+    fireEvent.drop((await screen.findByRole('button', { name: 'Camera' })).parentElement, holding(photo()))
+    expect(screen.queryByText('Read it with')).toBeNull()
+    await user.type(screen.getByLabelText('Bill name'), 'Coffee')
+    page.unmount()
+
+    renderAt('/groups/g1')
+    await user.upload(screen.getByLabelText('Receipt photo'), photo())
+    expect(await screen.findByText('Read it with')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start over' })).toBeInTheDocument()
+  })
 })

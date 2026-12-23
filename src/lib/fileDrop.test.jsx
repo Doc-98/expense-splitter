@@ -63,6 +63,15 @@ describe('useFileDrop', () => {
     expect(onFile).not.toHaveBeenCalled()
   })
 
+  it('refuses a folder even when its name looks like a receipt', () => {
+    const { zone, onFile, onProblem } = setUp()
+    const drop = holding(file('2026.pdf', ''))
+    drop.dataTransfer.items = [{ webkitGetAsEntry: () => ({ isDirectory: true }) }]
+    fireEvent.drop(zone, drop)
+    expect(onProblem).toHaveBeenLastCalledWith(expect.stringContaining('“2026.pdf”'))
+    expect(onFile).not.toHaveBeenCalled()
+  })
+
   it('ignores dragged text', () => {
     const { zone, onFile } = setUp()
     fireEvent.dragOver(zone, heldText)

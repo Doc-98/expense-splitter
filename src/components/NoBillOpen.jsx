@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useFileDrop } from '../lib/fileDrop'
 import { groupViewCache } from '../lib/groupViewCache'
+import { GROUPS_LIST_CACHE_KEY, groupsListCache } from '../lib/groupsListCache'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import { COMPUTER_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { useStartBillFromReceipt } from '../lib/useStartBillFromReceipt'
@@ -16,7 +17,8 @@ export default function NoBillOpen({ groupId }) {
   const startFromReceipt = useStartBillFromReceipt(groupId)
   const [problem, setProblem] = useState(null)
   const { over, dropProps } = useFileDrop({ onFile: startFromReceipt, onProblem: setProblem, disabled: !canDrop })
-  const groupName = over && groupViewCache.get(groupId)?.group?.name
+  const knownGroup = groupViewCache.get(groupId)?.group || groupsListCache.get(GROUPS_LIST_CACHE_KEY)?.find((g) => g.id === groupId)
+  const groupName = knownGroup?.name
 
   return (
     <div className="drop-pane" {...dropProps}>

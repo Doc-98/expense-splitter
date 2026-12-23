@@ -48,7 +48,8 @@ Mockups: https://claude.ai/artifact/4vzemGdCPWszJEuE6LatYX
 14. With a mouse or trackpad, the camera button is "Upload a receipt" and opens a file picker; closing the picker
     changes nothing. The new bill page has one "Choose a file" button instead of Camera, Gallery and File.
 15. Dropping a file anywhere on the right side while it says "No bill open" opens the new bill page, in that group, with
-    the file in it. Dropping one on the new bill page's receipt area adds it there. Both turn green while a file is over.
+    the file in it. Dropping one on the new bill page's receipt area adds it there, or replaces the receipt already
+    added (not while it's being read). Both turn green while a file is over.
 16. A file that isn't a photo, PDF, text or web page (an SVG or a folder counts as wrong), dropped or chosen, gets a
     message naming it and changes nothing; several dropped at once get "Drop one receipt at a time." Dropping is off
     without a connection and on touch devices. A file dropped anywhere else does nothing: the browser must not open it.

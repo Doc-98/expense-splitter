@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { guessMediaType, receiptFileProblem } from './receiptFile'
 
-describe('receiptFile helpers (black-box)', () => {
+describe('receiptFile helpers', () => {
   describe('receiptFileProblem', () => {
     it.each([
       ['photo.jpg', 'image/jpeg'],
@@ -49,6 +49,12 @@ describe('receiptFile helpers (black-box)', () => {
       expect(problem.length).toBeGreaterThan(0)
       expect(problem).toContain('Receipts')
     })
+  })
+
+  it.each(['pdf', 'jpg', '.pdf', 'constructor'])('takes no type from a name without an extension: %s', (name) => {
+    const file = new File([], name, { type: '' })
+    expect(receiptFileProblem(file)).toContain(name)
+    expect(guessMediaType(file)).toBe('image/jpeg')
   })
 
   describe('guessMediaType', () => {

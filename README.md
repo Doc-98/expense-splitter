@@ -591,9 +591,10 @@ camera is an upload arrow opening a file picker, and the page has one
 
 **Dropping a receipt** works in two places: the whole right side of a group
 with no bill open (`NoBillOpen.jsx`), which starts a bill, and the receipt area
-of the new bill page (`ReceiptDropArea.jsx`). Both use `useFileDrop()` in
+of the new bill page (`ReceiptDropArea.jsx`, or `ReceiptSwap.jsx` to replace a
+receipt already added). All use `useFileDrop()` in
 `src/lib/fileDrop.js`, take one readable file and say why they refuse
-anything else; neither takes one offline. `useIgnoreStrayDrops()`, mounted in
+anything else; none takes one offline. `useIgnoreStrayDrops()`, mounted in
 `App.jsx`, makes a file dropped anywhere else do nothing, where the browser
 would otherwise open it in place of the app.
 
