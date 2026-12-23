@@ -65,6 +65,22 @@ describe('computeGroupViewSnapshot', () => {
     expect(billPersonalTotals['b1'].bob).toEqual({ paid: 0, consumed: 10 })
   })
 
+  it("doesn't count someone ticked as a payer with €0", () => {
+    const bills = [
+      {
+        id: 'b1',
+        created_at: '2026-01-01T12:00:00Z',
+        paid_by: null,
+        bill_payers: [
+          { member_id: 'alice', amount: '10.00' },
+          { member_id: 'bob', amount: '0.00' },
+        ],
+        items: [{ id: 'i1', total_price: 10, item_shares: [{ member_id: 'alice', shares: 1 }] }],
+      },
+    ]
+    expect(computeGroupViewSnapshot(bills).billPersonalTotals.b1).toEqual({ alice: { paid: 10, consumed: 10 } })
+  })
+
   it('keeps each bill\'s totals to its own items and shares, across many bills', () => {
     const bills = [
       {

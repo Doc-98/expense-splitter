@@ -67,14 +67,28 @@ describe('computeBillParts', () => {
   it('divides by weight when shares are uneven, and says so', () => {
     const items = [
       item('a', 9, [
-        { member_id: 'you', shares: 2 },
-        { member_id: 'luca', shares: 1 },
+        { member_id: 'you', shares: '2' },
+        { member_id: 'luca', shares: '1' },
       ]),
       item('b', 3, even('luca')),
     ]
     const { people } = parts({ items })
     expect(people.find((p) => p.id === 'you')).toMatchObject({ share: 6, items: [{ amount: 6, even: false }] })
     expect(people.find((p) => p.id === 'luca').share).toBe(6)
+  })
+
+  it("rounds each share on its own when the amount doesn't divide", () => {
+    const { people } = parts({ items: [item('taxi', 10, even('you', 'marta', 'luca'))] })
+    expect(people.map((p) => p.share)).toEqual([3.33, 3.33, 3.33])
+  })
+
+  it('leaves out someone ticked as a payer with €0', () => {
+    const billPayers = [
+      { member_id: 'marta', amount: '10.00' },
+      { member_id: 'luca', amount: '0.00' },
+    ]
+    const { people } = parts({ billPayers, items: [item('a', 10, even('you', 'marta'))] })
+    expect(people.map((p) => p.id)).toEqual(['you', 'marta'])
   })
 
   it('handles a refund, where the one who took the money in owes it back', () => {

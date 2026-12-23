@@ -38,7 +38,8 @@ export function computeBillParts({ bill, billPayers = [], items, members, myPart
   }
 
   const totals = computeSpendingTotals({
-    bills: [{ id: bill.id, paid_by: bill.paid_by, payers: billPayers }],
+    // A €0 payer didn't pay (same rule as groupViewSnapshot.js).
+    bills: [{ id: bill.id, paid_by: bill.paid_by, payers: billPayers.filter((p) => Number(p.amount) !== 0) }],
     items: items.map((it) => ({ id: it.id, bill_id: bill.id, total_price: it.total_price })),
     itemShares,
   })

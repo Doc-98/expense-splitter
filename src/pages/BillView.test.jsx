@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import BillView from './BillView'
 import { CurrencyProvider } from '../context/CurrencyProvider'
+import { billViewCache } from '../lib/billViewCache'
+import { clearAllLruCaches } from '../lib/lruCache'
 
 // Who splits a one-item bill: set right on the amount card, no detour
 // through "Add another item" — and that item's split carries over as the
@@ -245,6 +247,11 @@ describe('changing payers', () => {
 })
 
 describe('"Everyone\'s part"', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    clearAllLruCaches()
+  })
+
   const secondItem = () => ({ ...db.items[0], id: 'item-2', name: 'Wine', total_price: '12.00', item_shares: shares('m-bob') })
   const renderPage = () =>
     render(
@@ -275,5 +282,19 @@ describe('"Everyone\'s part"', () => {
     renderPage()
     await screen.findAllByText('Wine')
     expect(part()).not.toBeInTheDocument()
+  })
+
+  it('is there offline, for a bill saved on this device', async () => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    billViewCache.set('group-1:bill-1', {
+      group: { is_personal: false },
+      bill: db.bill,
+      billPayers: [],
+      allMembers: MEMBERS,
+      categories: [],
+      items: [...db.items, secondItem()],
+    })
+    renderPage()
+    expect(await screen.findByRole('button', { name: "Everyone's part" })).toHaveAttribute('aria-expanded', 'false')
   })
 })

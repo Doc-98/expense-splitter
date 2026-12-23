@@ -20,7 +20,9 @@
 
 ### B1. Bill list
 
-"Not in" a bill means you neither paid any of it nor share any of its items. In a shared group, its row shows:
+"Not in" a bill means you neither paid any of it nor share any of its items. Someone
+ticked under "Multiple payers" with €0 didn't pay. The person in `paid_by` is in the bill even while it comes to €0.00.
+In a shared group, its row shows:
 
 | Setting | "You lent/borrowed" line on | Line off |
 |---|---|---|

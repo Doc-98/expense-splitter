@@ -157,7 +157,7 @@ export default function GroupBillList({
           // the line below is off its words are still there to be read out.
           <span className="mono bill-amount-total is-uninvolved">
             {uninvolvedBillDisplay === 'amount' ? format(billTotal(bill)) : <span aria-hidden="true">–</span>}
-            {!showLentBorrowedStatus && <span className="visually-hidden">You are not involved</span>}
+            {!showLentBorrowedStatus && <span className="visually-hidden"> You are not involved</span>}
           </span>
         ) : (
           <span className="mono bill-amount-total">{format(billTotal(bill))}</span>

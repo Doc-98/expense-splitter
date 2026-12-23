@@ -312,8 +312,8 @@ describe("GroupBillList — bills you're not in", () => {
   // Bill #0: €10.00, between Alice and Bob; you are Carl.
   const OTHERS = { 'member-alice': { paid: 10, consumed: 5 }, 'member-bob': { paid: 0, consumed: 5 } }
 
-  function renderRow({ totals = { 'bill-0': OTHERS }, ...props } = {}) {
-    const bills = [makeBill(0)]
+  function renderRow({ bill = makeBill(0), totals = { 'bill-0': OTHERS }, ...props } = {}) {
+    const bills = [bill]
     render(
       <MemoryRouter>
         <CurrencyProvider>
@@ -348,6 +348,12 @@ describe("GroupBillList — bills you're not in", () => {
     expect(block.querySelector('.bill-amount-total')).toHaveClass('is-uninvolved')
   })
 
+  it('show the dash even while their items are still unassigned', () => {
+    const bill = makeBill(0, 0, { items: [{ id: 'i0', total_price: 50, category_id: null, item_shares: [] }] })
+    const block = renderRow({ bill, totals: { 'bill-0': { 'member-bob': { paid: 50, consumed: 0 } } } })
+    expect(block).toHaveTextContent('–You are not involved')
+  })
+
   it('keep the dash with the lent/borrowed line off, still explained to screen readers', () => {
     const block = renderRow({ showLentBorrowedStatus: false })
     expect(block).toHaveTextContent('–')
@@ -359,6 +365,7 @@ describe("GroupBillList — bills you're not in", () => {
     ['the totals are still loading', { totals: {} }],
     ["it isn't known yet who you are here", { myParticipantId: undefined }],
     ['this is the Personal space', { group: { ...GROUP, is_personal: true } }],
+    ['you paid for a bill that comes to nothing yet', { totals: { 'bill-0': { 'member-carl': { paid: 0, consumed: 0 } } } }],
     ['you are in the bill', { myParticipantId: 'member-bob' }],
   ])('keep the normal amount when %s', (_, props) => {
     const block = renderRow(props)
