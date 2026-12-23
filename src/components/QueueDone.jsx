@@ -88,7 +88,7 @@ function DoneRow({ receipt, number, onOpen, onAdd }) {
     <div className="queue-row">
       {row}
       {!saved && (
-        <button type="button" className="btn-link" aria-label={`Add receipt ${number} now`} onClick={onAdd}>
+        <button type="button" className="btn-link" aria-label={`Add it now, receipt ${number}`} onClick={onAdd}>
           Add it now
         </button>
       )}

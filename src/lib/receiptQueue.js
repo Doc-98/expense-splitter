@@ -17,11 +17,12 @@ import { generateUuid } from './uuid'
 // `currentId`: null once every receipt is saved or skipped. `carry`: group,
 // payer and split for receipts not opened yet. Each receipt:
 //
-//   { id, file, serviceId, outcome, bill, draft, scan, found }
+//   { id, file, serviceId, outcome, bill, draft, saving, saveError, scan, found }
 //
 // `outcome`: null, 'saved' (then `bill` is { id, groupId, title, total,
 // currency }, id null for one saved offline) or 'skipped'. `draft`: what the
-// page had filled in. `scan`: { state, run, items, progress, error }, where
+// page had filled in. `saving`: a save is on its way, even if its page was
+// left; `saveError`: why the last one failed. `scan`: { state, run, items, progress, error }, where
 // state is 'waiting', 'reading', 'done', 'failed', 'choose' (picking a
 // service again) or 'typed' (typed in instead).
 let queue = null
@@ -67,6 +68,8 @@ function newReceipt(file, serviceId, id = generateUuid()) {
     outcome: null,
     bill: null,
     draft: null,
+    saving: false,
+    saveError: null,
     found: null,
     scan: { state: 'waiting', run: 0, items: null, progress: null, error: null },
   }
@@ -114,6 +117,16 @@ export function keepDraft(id, draft) {
   patch(id, () => ({ draft }))
 }
 
+// The draft goes along, with the bill's id in it: whoever comes back to this
+// receipt before the answer does can't save it as a second bill.
+export function startSaving(id, draft) {
+  patch(id, () => ({ draft, saving: true, saveError: null }))
+}
+
+export function failSaving(id, saveError) {
+  patch(id, () => ({ saving: false, saveError }))
+}
+
 export function setCarry(carry) {
   if (queue) set({ ...queue, carry })
 }
@@ -129,7 +142,7 @@ export function openReceipt(id) {
 // then any left before it.
 export function settleReceipt(id, outcome, bill = null) {
   if (!queue?.receipts.some((r) => r.id === id)) return
-  patch(id, () => ({ outcome, bill }))
+  patch(id, () => ({ outcome, bill, saving: false, saveError: null }))
   if (queue.currentId !== id) return
   const at = queue.receipts.findIndex((r) => r.id === id)
   const next = [...queue.receipts.slice(at), ...queue.receipts.slice(0, at)].find((r) => !r.outcome)

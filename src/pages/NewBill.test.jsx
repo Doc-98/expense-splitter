@@ -12,7 +12,7 @@ import { clearHandoff, clearUnfinished } from '../lib/newBillHandoff'
 import { recordGroupVisit } from '../lib/recentGroups'
 import { toDateInputValue } from '../lib/billDate'
 import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
-import { clearQueue } from '../lib/receiptQueue'
+import { clearQueue, getQueue } from '../lib/receiptQueue'
 import FloatingBillButtons from '../components/FloatingBillButtons'
 import NewBill from './NewBill'
 
@@ -821,7 +821,7 @@ describe('New bill: several receipts on one bill', () => {
     await press(user, 'Add item')
     mockParse.mockClear()
     mockParse.mockResolvedValueOnce({ items: SCANNED })
-    await press(user, 'Try photo 2 again')
+    await press(user, 'Try again, photo 2')
     await screen.findByText('4 items found with Free OCR')
     expect(mockParse).toHaveBeenCalledTimes(1)
     await user.type(screen.getByLabelText('Bill name'), 'Shop')
@@ -845,6 +845,27 @@ describe('New bill: several receipts on one bill', () => {
     expect(screen.queryByText('What are they?')).toBeNull()
     await press(user, 'Scan 1 receipt')
     await screen.findByText('3 items found with Free OCR')
+  })
+
+  it('adds one more after scanning, and reads only that', async () => {
+    const user = userEvent.setup()
+    await oneBill(user, 'milk', 'bread')
+    await screen.findByText('2 items found with Free OCR')
+    mockParse.mockClear()
+    await press(user, 'Add')
+    await user.upload(within(screen.getByRole('dialog')).getByLabelText('Receipt from gallery'), photo('soap.jpg'))
+    expect(screen.queryByText('What are they?')).toBeNull()
+    await press(user, 'Scan 1 receipt')
+    await screen.findByText('3 items found with Free OCR')
+    expect(mockParse).toHaveBeenCalledTimes(1)
+  })
+
+  it('moves on to the next picture after removing one', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await addSeveral(user, 'milk', 'bread', 'soap')
+    await press(user, 'Remove receipt 3')
+    expect(screen.getByRole('button', { name: 'Remove receipt 2' })).toHaveFocus()
   })
 
   it('adds and removes receipts before scanning, ten at most', async () => {
@@ -899,7 +920,7 @@ describe('New bill: a bill for each receipt', () => {
       ['Groceries', 'm2', 1],
       ['Pharmacy', 'm2', 1],
     ])
-    await press(user, 'Add receipt 2 now')
+    await press(user, 'Add it now, receipt 2')
     expect(await screen.findByRole('button', { name: /^Bread/ })).toBeInTheDocument()
     await nameIt(user, 'Bakery')
     await press(user, 'Save and finish · €3.00')
@@ -1040,6 +1061,98 @@ describe('New bill: a bill for each receipt', () => {
     renderAt('/groups/g1/bills/new')
     expect(await screen.findByRole('button', { name: /^Receipt 1, Groceries, saved/ })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /^Bread/ })).toBeInTheDocument()
+  })
+
+  it("can't be saved twice by leaving and coming back during the save", async () => {
+    let answer
+    mockSave.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const user = userEvent.setup()
+    const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
+    await screen.findByLabelText('Category')
+    await addSeveral(user, 'milk', 'bread')
+    await press(user, 'Scan 2 receipts')
+    await screen.findByRole('button', { name: /^Milk/ })
+    await nameIt(user, 'Groceries')
+    await press(user, /^Save and next/)
+    page.unmount()
+
+    renderAt('/groups/g1/bills/new')
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled()
+    expect(screen.getByLabelText('Bill name')).toHaveValue('Groceries')
+    await act(async () => answer({ error: "Couldn't save this bill: busy" }))
+    expect(screen.getByText("Couldn't save this bill: busy")).toBeInTheDocument()
+    await press(user, /^Save and next/)
+    await screen.findByRole('button', { name: /^Bread/ })
+    const [first, second] = mockSave.mock.calls
+    expect(second[1].id).toBe(first[1].id)
+    expect(second[2]).toEqual({ retry: true })
+  })
+
+  it('asks before dropping receipts still waiting at another address', async () => {
+    const user = userEvent.setup()
+    const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
+    await screen.findByLabelText('Category')
+    await addSeveral(user, 'milk', 'bread')
+    await press(user, 'Scan 2 receipts')
+    page.unmount()
+    const before = getQueue().id
+
+    renderAt('/bills/new')
+    await addSeveral(user, 'soap', 'milk')
+    await press(user, 'Scan 2 receipts')
+    const sheet = screen.getByRole('dialog', { name: 'Stop the earlier receipts?' })
+    await user.click(within(sheet).getByRole('button', { name: 'Not now' }))
+    expect(getQueue().id).toBe(before)
+    await press(user, 'Scan 2 receipts')
+    await press(user, 'Start these')
+    expect(await screen.findByRole('button', { name: 'Receipt 1, now' })).toBeInTheDocument()
+    expect(getQueue().id).not.toBe(before)
+  })
+
+  it('offline, saves a typed amount for a receipt still waiting to be read', async () => {
+    mockParse.mockResolvedValueOnce({ items: SCANNED }).mockReturnValue(new Promise(() => {}))
+    const user = userEvent.setup()
+    await start(user, ['milk', 'bread'])
+    await screen.findByRole('button', { name: /^Milk/ })
+    online.value = false
+    await press(user, 'Skip')
+    await nameIt(user, 'Bakery')
+    await user.type(screen.getByLabelText('Amount'), '3')
+    await press(user, 'Save and finish · €3.00')
+    expect(await screen.findByText('Saved offline, will sync later')).toBeInTheDocument()
+    expect(mockEnqueue).toHaveBeenCalledWith(expect.objectContaining({ title: 'Bakery', amount: 3 }))
+  })
+
+  it("won't skip offline after a failed save, which may be partly there", async () => {
+    mockSave.mockImplementationOnce(async () => {
+      online.value = false
+      return { error: "Couldn't save this bill: offline" }
+    })
+    const user = userEvent.setup()
+    await start(user)
+    await screen.findByRole('button', { name: /^Milk/ })
+    await nameIt(user, 'Groceries')
+    await press(user, /^Save and next/)
+    await screen.findByText("Couldn't save this bill: offline")
+    await press(user, 'Skip')
+    expect(screen.getByText(/Reconnect to skip it/)).toBeInTheDocument()
+    expect(picture('Receipt 1, now')).toBeInTheDocument()
+    await press(user, 'Cancel')
+    expect(screen.getByRole('dialog', { name: 'Stop here?' })).toHaveTextContent('may already be saved')
+  })
+
+  it('keeps to ten when more join from the corner button', async () => {
+    const user = userEvent.setup()
+    const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
+    await screen.findByLabelText('Category')
+    await addSeveral(user, ...Array(10).fill('milk'))
+    await press(user, 'Scan 10 receipts')
+    page.unmount()
+    renderAt('/groups/g1')
+    await user.upload(screen.getByLabelText('Receipt photo'), photo('soap.jpg'))
+    expect(await screen.findByText(/up to 10 receipts at a time, so 1 was left out/)).toBeInTheDocument()
+    expect(getQueue().receipts).toHaveLength(10)
   })
 
   it('takes what was typed before scanning to the first receipt', async () => {

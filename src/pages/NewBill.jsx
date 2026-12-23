@@ -26,6 +26,7 @@ import { MAX_RECEIPTS, pickReceiptFiles } from '../lib/receiptFile'
 import {
   addToQueue,
   clearQueue,
+  failSaving,
   getQueue,
   keepDraft,
   keepQueueGroup,
@@ -33,6 +34,7 @@ import {
   setCarry,
   settleReceipt,
   startQueue,
+  startSaving,
   useReceiptQueue,
 } from '../lib/receiptQueue'
 import { generateUuid } from '../lib/uuid'
@@ -87,20 +89,29 @@ export default function NewBill() {
     inMemory?.id !== oldQueueId && inMemory?.path === location.pathname && inMemory.userId === user.id ? inMemory : null
 
   // Receipts left from an earlier visit; any just added go behind them.
-  const [arrival] = useState(() => {
+  const [arrival, setArrival] = useState(() => {
     if (!queue) return {}
     const carried = peekHandoff(location.state?.handoff)
     const cameBack = location.state?.queue || peekHandoff(location.key)
-    return { receiptId: queue.currentId, resumed: !cameBack, fileProblem: carried?.fileProblem }
+    const open = queue.receipts.filter((r) => !r.outcome).length
+    const joining = pickReceiptFiles(carried?.files || [], { check: false, room: Math.max(0, MAX_RECEIPTS - open) })
+    return {
+      receiptId: queue.currentId,
+      resumed: !cameBack,
+      files: joining.files,
+      fileProblem: joining.problem || carried?.fileProblem,
+    }
   })
+  // Said once, on the receipt this visit started with.
+  if (arrival.receiptId && queue?.currentId !== arrival.receiptId) setArrival({})
   const [hadQueue] = useState(Boolean(queue))
   useEffect(() => {
     if (oldQueueId && getQueue()?.id === oldQueueId) clearQueue()
     if (!hadQueue) return
-    const files = peekHandoff(location.state?.handoff)?.files
+    const handedOver = peekHandoff(location.state?.handoff)?.files
     clearHandoff()
-    if (files) addToQueue(files)
-  }, [hadQueue, oldQueueId, location.state?.handoff])
+    if (handedOver && arrival.files?.length) addToQueue(arrival.files)
+  }, [hadQueue, oldQueueId, location.state?.handoff, arrival.files])
 
   if (queue && !queue.currentId) return <QueueDone queue={queue} />
   const receipt = queue?.receipts.find((r) => r.id === queue.currentId)
@@ -186,8 +197,11 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   const [date, setDate] = useState(() => start.date || toDateInputValue(new Date()))
   const [note, setNote] = useState(start.note || '')
   const [pickingGroup, setPickingGroup] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState(null)
+  const [savingHere, setSaving] = useState(false)
+  // Or by this page as it was before leaving and coming back.
+  const saving = savingHere || Boolean(queued?.saving)
+  const [ownError, setError] = useState(null)
+  const error = ownError || (!saving && queued?.saveError)
   // One id for as long as the bill is being made, so trying again can't
   // save it twice (see saveNewBill). `tried`: a save was sent, so part of
   // the bill may already be there.
@@ -256,6 +270,19 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
     headingRef.current.scrollIntoView?.({ block: 'end' })
   }, [inQueue])
 
+  // Removing a picture takes its button away: on to the next one's.
+  const sectionRef = useRef(null)
+  const removedAtRef = useRef(null)
+  const receiptCount = receipt.receipts.length
+  useEffect(() => {
+    const at = removedAtRef.current
+    removedAtRef.current = null
+    if (at === null) return
+    const crosses = [...sectionRef.current.querySelectorAll('.strip-remove')]
+    const next = crosses[Math.min(at, crosses.length - 1)] || sectionRef.current.querySelector('button')
+    next?.focus()
+  }, [receiptCount])
+
   function pickGroup(id) {
     setPickingGroup(false)
     if (id === groupId) return
@@ -295,7 +322,20 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   // What the next receipts start with, unless they have their own already.
   const carry = { groupId, paidByChoice, buyersChoice }
 
-  function startOneByOne() {
+  async function startOneByOne() {
+    // Those of another group's new bill page, say.
+    const other = getQueue()
+    if (other?.currentId) {
+      const left = other.receipts.filter((r) => !r.outcome).length
+      const ok = await confirm({
+        title: 'Stop the earlier receipts?',
+        body: `You still have ${left} ${left === 1 ? 'receipt' : 'receipts'} left from before. Starting these means ${left === 1 ? "it won't" : "they won't"} be added.`,
+        confirmLabel: 'Start these',
+        cancelLabel: 'Not now',
+      })
+      if (!ok) return
+      takeBackTried(other)
+    }
     settledRef.current = true
     startQueue({
       group: { group, members, categories, bills },
@@ -326,29 +366,47 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   }
 
   function skipReceipt() {
+    if (saving) return
     if (itemPending) {
       setError("Add the item you're typing, or clear it, before skipping this receipt.")
+      return
+    }
+    if (tried && !isOnline) {
+      setError("You're offline and part of this bill may already be saved. Reconnect to skip it.")
       return
     }
     settledRef.current = true
     keepDraft(queued.id, filledIn)
     setCarry(carry)
-    if (tried && isOnline) removeNewBill(supabase, billIdRef.current).catch(() => {})
+    if (tried) removeNewBill(supabase, billIdRef.current).catch(() => {})
     settleReceipt(queued.id, 'skipped')
+  }
+
+  // Best effort, for receipts whose save failed partway.
+  function takeBackTried({ receipts }) {
+    if (!isOnline) return
+    for (const r of receipts) {
+      if (r.id !== queued?.id && !r.outcome && !r.saving && r.draft?.tried) removeNewBill(supabase, r.draft.billId).catch(() => {})
+    }
   }
 
   async function stopQueue() {
     if (saving) return
+    if (queue.receipts.some((r) => r.saving)) {
+      setError('Another of these bills is still being saved. Try again in a moment.')
+      return
+    }
     const saved = queue.receipts.filter((r) => r.outcome === 'saved').length
     const kept =
       saved === 0 ? 'Nothing has been saved yet.' : saved === 1 ? 'Your saved bill stays.' : `Your ${saved} saved bills stay.`
     const lost = leftToDo === 1 ? "The receipt left won't be added." : `The ${leftToDo} receipts left won't be added.`
-    if (!(await confirm({ title: 'Stop here?', body: `${kept} ${lost}`, confirmLabel: 'Stop', cancelLabel: 'Keep going' }))) return false
+    const unsure =
+      !isOnline && (tried || queue.receipts.some((r) => !r.outcome && r.draft?.tried))
+        ? " You're offline and part of a bill may already be saved. If it shows up in the group later, delete it there."
+        : ''
+    if (!(await confirm({ title: 'Stop here?', body: `${unsure && !saved ? '' : `${kept} `}${lost}${unsure}`, confirmLabel: 'Stop', cancelLabel: 'Keep going' }))) return false
     discard()
-    // The same for any other receipt whose save failed partway.
-    for (const r of queue.receipts) {
-      if (r.id !== queued.id && !r.outcome && r.draft?.tried && isOnline) removeNewBill(supabase, r.draft.billId).catch(() => {})
-    }
+    takeBackTried(queue)
     return true
   }
 
@@ -438,7 +496,8 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       if (groupData.error) return "This group hasn't loaded."
       return isOnline ? 'Loading the group…' : "This group isn't saved on this device. Reconnect to add a bill to it."
     }
-    if (reading) return several ? 'You can save once the receipts are read.' : 'You can save once the receipt is read.'
+    // Offline nothing is being read, and an amount can still be saved.
+    if (reading && !(queued && !isOnline)) return several ? 'You can save once the receipts are read.' : 'You can save once the receipt is read.'
     if (!name.trim()) return 'Give the bill a name to save it.'
     if (!showItems && !amountValid) return "That amount isn't a number."
     if (showItems && itemPending) return "Add the item you're typing, or clear it, to save."
@@ -449,13 +508,16 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   const blocked = blockedReason()
 
   async function save() {
-    if (blocked || savingRef.current) return
+    if (blocked || saving || savingRef.current) return
     savingRef.current = true
     setSaving(true)
     setError(null)
     const title = name.trim()
     const now = new Date().toISOString()
     const createdAt = date === toDateInputValue(now) ? now : applyDateInputValue(now, date)
+
+    if (isOnline) billIdRef.current ??= generateUuid()
+    if (queued) startSaving(queued.id, { ...filledIn, billId: billIdRef.current, tried: isOnline || tried })
 
     if (!isOnline) {
       const result = await enqueueBillDraft({
@@ -473,7 +535,6 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       return
     }
 
-    billIdRef.current ??= generateUuid()
     const rows = showItems
       ? items
       : total
@@ -506,10 +567,9 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       savingRef.current = false
       setSaving(false)
       setError(problem)
-      if (!openRef.current) {
-        const failed = { ...filledIn, billId: billIdRef.current, tried: isOnline || tried }
-        if (queued) keepDraft(queued.id, failed)
-        else keepUnfinished(location.pathname, user.id, failed)
+      if (queued) failSaving(queued.id, problem)
+      else if (!openRef.current) {
+        keepUnfinished(location.pathname, user.id, { ...filledIn, billId: billIdRef.current, tried: isOnline || tried })
       }
       return
     }
@@ -543,6 +603,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   }
 
   function removeReceipt(id) {
+    removedAtRef.current = numberOf(id) - 1
     receipt.remove(id)
     setFileProblem(null)
     setItems((current) => current.filter((it) => it.receiptId !== id))
@@ -562,8 +623,11 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   const notRead = several && receipt.phase === 'done' ? receipt.receipts.filter((r) => r.count === null || r.error) : []
   const readingBy = queuedScan?.readBy || receipt.service?.name
 
+  // Adding more also works once some are read: only the new ones are left to do.
+  const canAdd = isOnline && !reading && !queued && room > 0
+
   const receiptSection = (
-    <section className="new-bill-receipt" aria-label="Receipt">
+    <section ref={sectionRef} className="new-bill-receipt" aria-label="Receipt">
       {!only ? (
         isOnline ? (
           <PhotoSources onFiles={receipt.replaceWith} onProblem={setFileProblem} />
@@ -575,7 +639,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       ) : (
         <>
           {several ? (
-            <ReceiptsArea canDrop={pickingService && room > 0} room={room} onFiles={receipt.add} onProblem={setFileProblem}>
+            <ReceiptsArea canDrop={canAdd} room={room} onFiles={receipt.add} onProblem={setFileProblem}>
               <ReceiptStrip
                 entries={receipt.receipts.map((r, i) => ({
                   id: r.id,
@@ -587,7 +651,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
                   onRemove: pickingService ? () => removeReceipt(r.id) : undefined,
                 }))}
               >
-                {pickingService && room > 0 && (
+                {canAdd && (
                   <AddReceiptButton className="strip-add" room={room} onFiles={receipt.add} onProblem={setFileProblem}>
                     <span className="strip-picture">
                       <PlusIcon size={20} />
@@ -608,7 +672,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
                 onFiles={swapFiles}
                 onProblem={setFileProblem}
               />
-              {pickingService && !queued && (
+              {canAdd && (
                 <AddReceiptButton className="btn-link" room={room} onFiles={receipt.add} onProblem={setFileProblem}>
                   Add another receipt
                 </AddReceiptButton>
@@ -636,14 +700,14 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
             </div>
           )}
           {notRead.map((r) => (
-            <div key={r.id} className="scan-line scan-bad">
+            <div key={r.id} className={`scan-line ${r.error ? 'scan-bad' : ''}`}>
               <span role="status">
-                Photo {numberOf(r.id)} couldn't be read
+                Photo {numberOf(r.id)} {r.error ? "couldn't be read" : "hasn't been read"}
                 {r.error && <span className="scan-why">{r.error}</span>}
               </span>
               {isOnline && (
-                <button type="button" className="btn-link" aria-label={`Try photo ${numberOf(r.id)} again`} onClick={() => receipt.readOne(r.id)}>
-                  Try again
+                <button type="button" className="btn-link" aria-label={r.error ? `Try again, photo ${numberOf(r.id)}` : `Read it, photo ${numberOf(r.id)}`} onClick={() => receipt.readOne(r.id)}>
+                  {r.error ? 'Try again' : 'Read it'}
                 </button>
               )}
             </div>
