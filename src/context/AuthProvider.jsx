@@ -178,6 +178,10 @@ export function AuthProvider({ children }) {
       }
     }
     window.addEventListener('online', revalidateOnOnline)
+    // The connection may have returned while the offline session was still
+    // being restored, before this listener existed: that `online` event is
+    // gone, so check once now instead of waiting for the next one.
+    if (isNavigatorOnline()) revalidateOnOnline()
     return () => {
       cancelled = true
       window.removeEventListener('online', revalidateOnOnline)

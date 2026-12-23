@@ -240,6 +240,64 @@ describe('AuthProvider offline session restoration', () => {
     }
   })
 
+  // The connection can return while the offline session is still being restored,
+  // before anything listens for `online`: that event must not be lost.
+  it.each([
+    ['refreshes the session', { data: { session: { user: { id: 'u-gap' } } }, error: null }, 'live:u-gap'],
+    ['signs out if it was revoked', { data: { session: null }, error: { name: 'AuthApiError', status: 400 } }, 'out'],
+    [
+      'stays in offline mode, without retrying in a loop, if the network still fails',
+      { data: { session: null }, error: { name: 'AuthRetryableFetchError', status: 0 } },
+      'offline:u-gap',
+    ],
+  ])('when the connection returns during startup: %s', async (_name, secondResult, expected) => {
+    const originalIdb = globalThis.indexedDB
+    const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
+    globalThis.indexedDB = createFakeIndexedDb()
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false })
+    clearAllLruCaches()
+
+    function Who() {
+      const { user, session } = useAuth()
+      if (!user) return <span data-testid="gap">{session === undefined ? 'checking' : 'out'}</span>
+      return <span data-testid="gap">{`${session.isOfflineFallback ? 'offline' : 'live'}:${user.id}`}</span>
+    }
+
+    try {
+      await saveOfflineSession({ id: 'u-gap', email: 'gap@example.com' })
+      let failFirstCall
+      mockGetSession
+        .mockReset()
+        .mockReturnValueOnce(new Promise((resolve) => { failFirstCall = resolve }))
+        .mockResolvedValue(secondResult)
+
+      render(
+        <AuthProvider>
+          <Who />
+        </AuthProvider>
+      )
+      await act(async () => {
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true })
+        window.dispatchEvent(new Event('online'))
+      })
+      await act(async () => {
+        failFirstCall({ data: { session: null }, error: { name: 'AuthRetryableFetchError', status: 0 } })
+      })
+
+      await waitFor(() => expect(mockGetSession).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(screen.getByTestId('gap')).toHaveTextContent(expected))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+      expect(screen.getByTestId('gap')).toHaveTextContent(expected)
+      expect(mockGetSession).toHaveBeenCalledTimes(2)
+    } finally {
+      await clearAllOfflineData()
+      clearAllLruCaches()
+      globalThis.indexedDB = originalIdb
+      if (originalOnLine) Object.defineProperty(window.navigator, 'onLine', originalOnLine)
+      else delete window.navigator.onLine
+    }
+  })
+
   it('sets no wiped notice when revoked with zero drafts and keeps drafts on a network error', async () => {
     const originalIdb = globalThis.indexedDB
     const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
