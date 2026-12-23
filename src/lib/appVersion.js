@@ -16,11 +16,8 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Fixed: tapping "Mark paid" or adding an item twice in a row no longer saves it twice',
-  'After recording a payment you now get a clear confirmation of who paid whom and how much',
-  'Record a payment starts on you and the person you owe, and can fill in the amount for you',
-  'Search ignores accents and word order, and shows similar names when you make a typo',
-  'A new bill starts with the category you gave the last bill with the same name',
-  'With multiple payers, you see how much is left, or too much, as you type, with each person on one line',
-  'A deleted bill folds away at once instead of vanishing a moment later',
+  'Two new buttons in the corner of the groups page and every group: the green + starts a bill, the camera scans a receipt into a new one',
+  'New bills have their own page: pick the group, type one amount or list the items, and nothing is added until you save',
+  'Your receipt photo stays on screen while it is read and while you check the items; tap it to see it full screen',
+  'Scan from the camera, your gallery or a file, and choose which service reads it',
 ]

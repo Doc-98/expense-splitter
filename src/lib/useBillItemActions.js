@@ -1,3 +1,4 @@
+import { itemFieldPatch, scannedItemFields } from './itemMath'
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { loadErrorMessage } from './loadErrorMessage'
@@ -63,12 +64,6 @@ export function useBillItemActions({
   }
 
   async function addScannedItems(parsedItems) {
-    // Case-insensitive match against this group's actual categories — the
-    // model's already constrained to these exact names (see
-    // buildExtractionPrompt() in receipt-parsing/extractionPrompt.js), this
-    // just covers the odd capitalization drift the same way
-    // parseClassifyResponse() does for the bill-categorization wizard.
-    const categoryIdByName = new Map(categories.map((c) => [c.name.toLowerCase(), c.id]))
     // One bulk insert for every item, then one bulk insert for every item's
     // shares — not a sequential per-item await loop (that used to mean up
     // to two round trips *per scanned item*, so a 20+ item receipt could
@@ -79,9 +74,7 @@ export function useBillItemActions({
     // batching doesn't change what gets assigned to whom, just how many
     // requests it takes to get there.
     const itemRows = parsedItems.map((p) => {
-      const unitPrice = Number(p.unit_price) || 0
-      const quantity = Number(p.quantity) || 1
-      const matchedCategoryId = typeof p.category === 'string' ? categoryIdByName.get(p.category.toLowerCase()) : null
+      const fields = scannedItemFields(p, categories)
       // Nothing the model was confident enough to name on its own (including
       // every item from the OCR-only strategy, which never suggests one at
       // all) falls back to whatever category was already set on the bill
@@ -89,15 +82,7 @@ export function useBillItemActions({
       // because most of what's on this particular receipt is that kind of
       // thing. Only when the bill has no category either does the item end
       // up genuinely uncategorized, same as before.
-      const categoryId = matchedCategoryId || billCategoryId || null
-      return {
-        bill_id: billId,
-        name: p.name || 'Item',
-        unit_price: unitPrice,
-        quantity,
-        total_price: Math.round(unitPrice * quantity * 100) / 100,
-        category_id: categoryId,
-      }
+      return { bill_id: billId, ...fields, category_id: fields.category_id || billCategoryId || null }
     })
     if (!itemRows.length) return
 
@@ -205,32 +190,10 @@ export function useBillItemActions({
   }
 
   // Each of ItemRow's four click-to-edit fields (name, unit price,
-  // quantity, total price) edits independently — there's no single "save
-  // the whole row" step — so this is the one place that decides how
-  // editing any one of the three money-related fields reconciles the
-  // other two, keeping unit_price * quantity === total_price true after
-  // every edit, not just at creation:
-  //   - editing unit_price or quantity "forward-solves" total_price
-  //     (the other of the two stays fixed, the total follows)
-  //   - editing total_price "back-solves" unit_price instead (quantity
-  //     stays fixed) — the same reasoning as before: a scanned item like
-  //     "2x Milk, $1.29 each" corrected to a $3 total should keep
-  //     reporting quantity 2 and unit_price $1.50, not a stale $1.29 that
-  //     would silently disagree with the total in CSV/recap exports.
-  // Same Math.round(...*100)/100 cent-rounding insertItemWithShares uses
-  // going the other direction (unit price + quantity -> total) at creation.
+  // quantity, total price) edits independently; itemFieldPatch keeps the
+  // three money fields agreeing with each other.
   async function updateItemField(item, field, value) {
-    const patch = { [field]: value }
-    if (field === 'unit_price') {
-      const quantity = Number(item.quantity) || 1
-      patch.total_price = Math.round(value * quantity * 100) / 100
-    } else if (field === 'quantity') {
-      const unitPrice = Number(item.unit_price) || 0
-      patch.total_price = Math.round(unitPrice * value * 100) / 100
-    } else if (field === 'total_price') {
-      const quantity = Number(item.quantity) || 1
-      patch.unit_price = Math.round((value / quantity) * 100) / 100
-    }
+    const patch = itemFieldPatch(item, field, value)
     const { error: updateError } = await supabase.from('items').update(patch).eq('id', item.id)
     if (updateError) setError(updateError.message)
     refreshItems()

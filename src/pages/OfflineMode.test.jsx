@@ -25,6 +25,8 @@ import {
 import Groups from './Groups'
 import Login from './Login'
 import GroupView from './GroupView'
+import GroupSplit from './GroupSplit'
+import NewBill from './NewBill'
 import BillView from './BillView'
 import History from './History'
 import SettleUp from './SettleUp'
@@ -172,16 +174,28 @@ describe('Read-only offline mode across pages', () => {
       monthTotal: 24,
     })
 
-    renderAt('/groups/g1', '/groups/:groupId', <GroupView />)
+    render(
+      <CurrencyProvider>
+        <AuthContext.Provider value={{ session: { user: TEST_USER }, user: TEST_USER, displayName: 'Alice', setDisplayName: vi.fn() }}>
+          <MemoryRouter initialEntries={['/groups/g1']}>
+            <Routes>
+              <Route path="/groups/:groupId" element={<GroupSplit />}>
+                <Route index element={null} />
+                <Route path="bills/new" element={<NewBill />} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </CurrencyProvider>
+    )
 
     expect(screen.getByText('Rome Trip')).toBeInTheDocument()
     expect(screen.getByText('Pizza')).toBeInTheDocument()
-    const newBillInput = screen.getByLabelText('New bill')
-    expect(newBillInput).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'New bill' }))
 
-    fireEvent.change(newBillInput, { target: { value: 'Train tickets' } })
-    fireEvent.change(screen.getByLabelText(/Amount/i), { target: { value: '18.50' } })
-    fireEvent.click(screen.getByLabelText('Add bill'))
+    fireEvent.change(screen.getByLabelText('Bill name'), { target: { value: 'Train tickets' } })
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '18.50' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Save bill/ }))
 
     await waitFor(() => expect(screen.getByText('Train tickets')).toBeInTheDocument())
     expect(screen.getByText('Pending sync')).toBeInTheDocument()
@@ -199,10 +213,15 @@ describe('Read-only offline mode across pages', () => {
     expect(mockFrom).not.toHaveBeenCalled()
   })
 
-  it('GroupView shows a clear offline message and disables NewBillForm when the group was never saved', () => {
+  it('GroupView and the new bill page say so when the group was never saved', () => {
     renderAt('/groups/g-unvisited', '/groups/:groupId', <GroupView />)
     expect(screen.getByText(/isn't saved on this device yet/i)).toBeInTheDocument()
-    expect(screen.getByLabelText('New bill')).toBeDisabled()
+    cleanup()
+
+    renderAt('/groups/g-unvisited/bills/new', '/groups/:groupId/bills/new', <NewBill />)
+    fireEvent.change(screen.getByLabelText('Bill name'), { target: { value: 'Train' } })
+    expect(screen.getByRole('button', { name: /^Save bill/ })).toBeDisabled()
+    expect(screen.getByText(/isn't saved on this device. Reconnect/i)).toBeInTheDocument()
     expect(mockFrom).not.toHaveBeenCalled()
   })
 

@@ -189,7 +189,7 @@ export default function GroupCategoriesSection() {
         ))}
       </ul>
       <h2 className="settings-section-title">New category</h2>
-      {/* Same input-with-submit pattern as Create group/Add bill/Group
+      {/* Same input-with-submit pattern as Create group/Group
           name — the color picker is a second, non-blocking field (it
           always already holds a value, defaulting to the first preset),
           so unlike "Add subscription" this still has exactly one field

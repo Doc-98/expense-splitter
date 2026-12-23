@@ -12,6 +12,7 @@ import {
   updateOutboxEntry,
 } from './offlineDb'
 import { isNetworkAuthError } from './onlineStatus'
+import { generateUuid } from './uuid'
 
 export const OFFLINE_WIPED_NOTICE_KEY = 'spesa-offline-wiped-notice'
 export const OFFLINE_WIPED_NOTICE_MESSAGE =
@@ -82,18 +83,6 @@ function postBroadcast(message) {
   } catch {
     // Ignore closed channel or serialization failure.
   }
-}
-
-function generateUuid() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  // RFC 4122 v4 fallback for environments without crypto.randomUUID.
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0
-    const v = c === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
 }
 
 async function refreshOutboxFromDb(userId) {
@@ -295,7 +284,7 @@ function normalizeRoundedAmount(value) {
 
 function normalizeBillAmount(value) {
   const rounded = normalizeRoundedAmount(value)
-  // Match online NewBillForm: a 0 amount creates no 0-priced item.
+  // Match the online save (NewBill.jsx): a 0 amount creates no 0-priced item.
   if (rounded === 0) return null
   return rounded
 }

@@ -157,6 +157,7 @@ fixes that came straight out of real use:
   - [Running the tests](#running-the-tests)
   - [Resetting the database](#resetting-the-database)
   - [Migrations & Supabase branching](#migrations--supabase-branching)
+- [Adding a bill](#adding-a-bill)
 - [Receipt scanning](#receipt-scanning)
 - [Editing items](#editing-items)
 - [Who splits a bill](#who-splits-a-bill)
@@ -266,9 +267,10 @@ hook in `lib/`: `useGroupViewData.js` and `useBillData.js`. Groups of
 related changes are hooks too: `useBillFilters.js` (search and filters on
 the group page) and `useBillItemActions.js` (everything done to a bill's
 items). Each part of the screen is its own component: on the group page
-`BillSearchPanel`, `GroupBalanceSummary`, `NewBillForm`, `BulkSelectBar`
+`BillSearchPanel`, `GroupBalanceSummary`, `BulkSelectBar`
 and `GroupBillList`; on the bill page `BillDetails`, `SimpleBillAmount`
-and `AddItemForm`. The page file itself (`GroupView.jsx`, `BillView.jsx`)
+and `AddItemForm`. The new bill page (`NewBill.jsx`) works the same way, see
+[Adding a bill](#adding-a-bill). The page file itself (`GroupView.jsx`, `BillView.jsx`)
 puts those together and keeps only what ties them to each other, such as
 paging and selecting bills, or the bill's own payers and date. Start
 reading a page there; follow a hook or component when you need its
@@ -573,24 +575,62 @@ For example, `upgrade a88c4c6~1` replays PR #80's migration on the schema it was
 
 This complements `src/lib/schemaContract.test.js`, which only reads the SQL text and runs in CI. This script checks what the database actually does.
 
+## Adding a bill
+
+Two floating buttons (`FloatingBillButtons.jsx`) sit bottom right on the
+groups page and on every group page: the green **+** opens the new bill page,
+the grey camera above it opens the camera first and brings the photo along.
+The page is `src/pages/NewBill.jsx`, at `/groups/:id/bills/new` (group already
+filled in) or `/bills/new` (you pick the group).
+
+- **Nothing is created until Save.** Name, group and an amount or items live
+  on the page; `saveNewBill()` in `src/lib/newBill.js` then writes the bill,
+  its items and their shares with ids made on the device. If a step fails, it
+  removes the bill again and shows the error, so a retry can't leave a
+  half-saved or double bill.
+- **Leaving without Discard keeps it.** After the phone's Back, or a bill
+  tapped in the list beside it, the page reopens as it was, with **Start
+  over**. It's held in memory only (`newBillHandoff.js`), for the same address
+  and person, until the app closes or they sign out.
+- **One amount or a list of items.** An amount alone is saved as a bill with
+  one item of the same name (the simple bill view); listed or scanned items
+  are saved as they are.
+- **The photo stays on the page** while a service reads it and while you check
+  the items (tap it for full screen). It goes only to the service you pick, and it
+  isn't kept after saving. Items get a
+  category only if a group was chosen before the scan. Scans fill in items only: the bill's name is typed by you and
+  the date starts as today.
+- **The camera has to open inside the tap itself**, so the file input lives in
+  the button, not on the page. `src/lib/newBillHandoff.js` passes the photo to
+  the page in memory; cancelling the camera still opens the page, without one.
+- **Offline**, the page saves a draft with one amount (see
+  [Offline mode](#offline-mode)); listing items and scanning
+  need a connection.
+
 ## Receipt scanning
 
 Every strategy runs entirely in the browser — nothing server-side to deploy.
-Chosen per-person in **Settings → Scan settings**, stored only on that
-device.
+Keys and the default are set per person in **Settings → Scan settings**,
+stored only on that device.
 
-"Scan a receipt" is two entry points, not one: **Take photo** goes straight
-to the camera (`accept="image/*" capture="environment"`); **Choose file**
-opens the normal file picker with a wider `accept` that also admits a PDF,
-or a plain-text/HTML export — two separate `<input>`s rather than one wider
+There are two places to scan from. On the **new bill page** you add a photo or
+file, then pick the service that reads it (`ScanServicePicker.jsx`); the last
+one used is preselected and remembered as `lastScanStrategyId`, apart from the
+Settings choice, which also drives bank import and automatic categories. On an
+**existing bill**, `ScanReceiptButton.jsx` scans with the Settings choice
+straight away.
+
+A receipt comes from **Camera** (`accept="image/*" capture="environment"`),
+**Gallery** (photos only) or **File**, whose wider `accept` also admits a PDF
+or a plain-text/HTML export — separate `<input>`s rather than one wider
 `accept` list, since iOS drops its own Take Photo/Photo Library shortcuts
 the moment `accept` includes a non-image type. `src/lib/receipt-parsing/
 mediaKind.js` classifies whichever file comes back as image/document/text;
 Claude and Gemini attach a PDF as a document block the same way they attach
-an image, and inline plain text/HTML straight into the prompt. Free OCR and
-Ollama are both fundamentally image-only (pixels, or a vision model's own
-`images` array) and fail fast with an actionable message on anything else,
-rather than mishandling it.
+an image, and inline plain text/HTML straight into the prompt. Free OCR
+reads photos and PDFs (a PDF's own text, or its page as a picture when it's a
+scan), Ollama photos only (a vision model's `images` array); both fail fast
+with an actionable message on anything else, rather than mishandling it.
 
 | Strategy | Setup | Notes |
 |---|---|---|
@@ -857,7 +897,7 @@ bills and payments:
   offline reopen, `AuthProvider` hydrates all registered (and lazy-loaded) LRU
   caches plus any queued drafts strictly for the signed-in user before routes
   paint.
-- **Offline drafts & atomic sync** (`NewBillForm`, `RecordPayment`,
+- **Offline drafts & atomic sync** (`NewBill`, `RecordPayment`,
   `SyncQueueSheet`, `DraftBillSheet`, `create_bill_draft`,
   `create_payment_draft`): in any locally cached group, new bills (title,
   optional amount, payer, category, date, note, split) and recorded payments
@@ -1003,7 +1043,7 @@ Departed groups snapshot their `currency_code` on `departure_snapshots`.
 Every group starts with seven seeded categories (Groceries, Eating out,
 Household, Bills & utilities, Transport, Health, Other). Group Settings →
 **Categories** adds new ones via the same input-with-submit pattern as
-Create group/Add bill (an arrow fades in inside the field once it's not
+Create group (an arrow fades in inside the field once it's not
 empty); each existing one's "⋮" menu covers **Rename**/**Delete**. Deleting
 a category in use doesn't block anything — every bill/item that referenced
 it just falls back to uncategorized.
@@ -1011,7 +1051,8 @@ it just falls back to uncategorized.
 A bill's category is the common case (one tap covers the whole receipt); an
 individual item can override it when it genuinely belongs somewhere else.
 A new bill starts with the category of the group's latest bill of the same name
-(`src/lib/categoryFromLastTime.js`), shown and changeable on the bill.
+(`src/lib/categoryFromLastTime.js`), filled in while
+you type the name on the new bill page, and changeable there.
 
 Each category has a color, shown as a small dot wherever the category
 appears — a 7-color preset (one per default category) plus the browser's own
