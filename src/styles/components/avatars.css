@@ -110,6 +110,9 @@
    item rows or the bill summary above anymore, which use .avatar instead. */
 .buyer-chip {
   display: flex;
+  /* The chips are <label>s, and base.css stacks a label in a column: set
+     the row back, or the text sits at the top with a category dot above it. */
+  flex-direction: row;
   align-items: center;
   min-height: 44px;
   gap: var(--space-xs);
@@ -123,3 +126,4 @@
 .buyer-chip.active { background: var(--accent-light); border-color: var(--accent); color: var(--accent-dark); }
 .buyer-chip.former { border-style: dashed; }
 .buyer-chip input { display: none; }
+.buyer-chip .category-dot { margin: 0; }
