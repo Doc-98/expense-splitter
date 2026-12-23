@@ -47,7 +47,7 @@ Then give the user this prompt to paste into Antigravity, filled in:
 Implement the feature in docs/brief/<feature>.md on branch feature/<feature>
 (git fetch && git switch feature/<feature>). Follow GEMINI.md and the spesa-roles skill
 (frontend/backend roles as needed). Update issue #74 when you start. When done and
-`npx vitest run` + `npx oxlint` are green, push, comment "ready for tests: feature/<feature>"
+`npm run check` is green, push, comment "ready for tests: feature/<feature>"
 on #74, and push nothing more until "tests landed" appears there.
 ```
 

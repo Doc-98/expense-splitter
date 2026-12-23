@@ -27,12 +27,16 @@
       "mcp__Google_Calendar",
       "mcp__Google_Drive",
       "mcp__ccd_session"
+    ],
+    "deny": [
+      "Read(//**/.claude/push-secrets.local)",
+      "PowerShell(*push-secrets.local*)"
     ]
   },
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__Supabase__execute_sql|mcp__Supabase__apply_migration",
+        "matcher": "^mcp__.*__(execute_sql|apply_migration)$",
         "hooks": [
           {
             "type": "command",
@@ -45,7 +49,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
