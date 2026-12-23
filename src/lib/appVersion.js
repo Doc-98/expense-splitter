@@ -16,8 +16,5 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'More consistent buttons, labels, wording, and 44px touch targets across Settings, Group Settings, bills, settle-up, stats, graphs, imports, and guide screens',
-  'Clearer offline, loading, empty, and error states (disabled Group Data rows offline, uniform offline icons, empty-group stats state, hidden "You lent €0.00" on even bills, and "Done" on auto-saved pages)',
-  'Fixed negative balance sign placement (−€12.34 instead of €-12.34), added Uncategorized to Your Graphs filter, and aligned rounding and date formatting across the app',
-  'Fixed offline bill/payment rows so the swipe Delete strip stays hidden at rest, styled the draft note field, aligned switches and banner icons, and preserved open drafts when resizing across the desktop split breakpoint',
+  'Names in the round chips (bill filters, subscriptions, imports) are centred again, with the category dot beside the name',
 ]

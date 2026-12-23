@@ -51,6 +51,12 @@ describe('icon button touch targets', () => {
     expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
   })
 
+  it('lays chips out in a row, so their text stays centred in the 44px height', () => {
+    // .buyer-chip is a <label>, which base.css stacks in a column.
+    expect(ruleFor('.buyer-chip')).toMatch(/flex-direction:\s*row/)
+    expect(ruleFor('.buyer-chip')).toMatch(/align-items:\s*center/)
+  })
+
   it('keeps menu buttons, item controls, chips, and primary/secondary buttons at >= 44px', () => {
     for (const sel of ['.bill-menu-btn', '.row-menu-btn', '.item-remove-btn']) {
       expect(ruleFor(sel)).toMatch(/position:\s*relative/)
