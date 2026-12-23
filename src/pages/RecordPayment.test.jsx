@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import RecordPayment from './RecordPayment'
 import { setGroupViewPreferences } from '../lib/groupViewPreferences'
+import { CurrencyProvider } from '../context/CurrencyProvider'
 import { groupViewCache } from '../lib/groupViewCache'
 import { clearAllLruCaches } from '../lib/lruCache'
 import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
@@ -13,8 +14,9 @@ import { clearOutboxMemoryState } from '../lib/offlineOutbox'
 // Same vi.hoisted() reasoning as every other Supabase-coupled test in this
 // suite — vi.mock() factories are hoisted above ordinary variable
 // declarations.
-const { mockFrom, mockFetchAllGroupMembers, mockNavigate } = vi.hoisted(() => ({
+const { mockFrom, mockRpc, mockFetchAllGroupMembers, mockNavigate } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
+  mockRpc: vi.fn(),
   mockFetchAllGroupMembers: vi.fn(),
   mockNavigate: vi.fn(),
 }))
@@ -25,7 +27,7 @@ const { mockFrom, mockFetchAllGroupMembers, mockNavigate } = vi.hoisted(() => ({
 // mirror-the-actual-chain-shape approach as GroupGeneralSection.test.jsx)
 // and a lib function for the rest (fetchAllGroupMembers, same boundary
 // GroupMembersSection.test.jsx already mocks).
-vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom } }))
+vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom, rpc: mockRpc } }))
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-me' } }) }))
 // BackButton renders a real react-router-dom <Link> (to={`/groups/${groupId}`})
@@ -49,6 +51,14 @@ function paymentsTable() {
   return { insert: () => Promise.resolve(paymentsInsertResult) }
 }
 
+function renderPage() {
+  return render(
+    <CurrencyProvider>
+      <RecordPayment />
+    </CurrencyProvider>
+  )
+}
+
 let groupsSelectResult
 let paymentsInsertResult
 
@@ -66,6 +76,7 @@ beforeEach(() => {
   mockFrom.mockReset().mockImplementation((table) => (table === 'groups' ? groupsTable() : paymentsTable()))
   mockFetchAllGroupMembers.mockReset().mockResolvedValue(MEMBERS)
   mockNavigate.mockReset()
+  mockRpc.mockReset().mockResolvedValue({ data: [], error: null })
   // Real, localStorage-backed preference module (same as
   // avatarIconCache/groupRosterCache elsewhere in this suite) — reset to
   // the documented default rather than mocked, so each test starts from a
@@ -76,13 +87,13 @@ beforeEach(() => {
 
 describe('RecordPayment — dropdowns layout', () => {
   it("shows the group's name in the back button once it loads", async () => {
-    render(<RecordPayment />)
+    renderPage()
     expect(await screen.findByRole('link', { name: 'Beach Trip' })).toBeInTheDocument()
   })
 
   it('keeps Record payment disabled until both people and a valid amount are set', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
 
     const submitBtn = screen.getByRole('button', { name: 'Record payment' })
@@ -100,7 +111,7 @@ describe('RecordPayment — dropdowns layout', () => {
 
   it("disables a person on one side once they're picked on the other", async () => {
     const user = userEvent.setup({ delay: null })
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
 
     await user.selectOptions(screen.getByLabelText('Who received it'), 'member-alice')
@@ -111,7 +122,7 @@ describe('RecordPayment — dropdowns layout', () => {
 
   it('keeps Submit disabled for zero or negative amounts', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
 
     await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
@@ -128,7 +139,7 @@ describe('RecordPayment — dropdowns layout', () => {
 
   it('records the payment with the right ids and amount, then navigates back to the group', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
 
     await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
@@ -136,14 +147,18 @@ describe('RecordPayment — dropdowns layout', () => {
     await user.type(screen.getByPlaceholderText('0.00'), '12.50')
     await user.click(screen.getByRole('button', { name: 'Record payment' }))
 
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1'))
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1', {
+        state: { notice: 'Payment recorded. Alice paid Bob €12.50.', confirmed: true },
+      })
+    )
     expect(mockFrom).toHaveBeenCalledWith('payments')
   })
 
   it('shows an error and stays put when recording the payment fails', async () => {
     const user = userEvent.setup({ delay: null })
     paymentsInsertResult = { error: { message: 'could not record payment' } }
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
 
     await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
@@ -157,7 +172,7 @@ describe('RecordPayment — dropdowns layout', () => {
 
   it("shows an error when the group itself can't be loaded", async () => {
     groupsSelectResult = { data: null, error: { message: 'network error' } }
-    render(<RecordPayment />)
+    renderPage()
     expect(await screen.findByText(/Couldn't load this group: network error/)).toBeInTheDocument()
   })
 
@@ -166,7 +181,7 @@ describe('RecordPayment — dropdowns layout', () => {
       data: null,
       error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' },
     }
-    render(<RecordPayment />)
+    renderPage()
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith('/', { state: { notice: 'This group is no longer available.' } })
     )
@@ -174,7 +189,7 @@ describe('RecordPayment — dropdowns layout', () => {
 
   it("shows an error when the group's members can't be loaded", async () => {
     mockFetchAllGroupMembers.mockRejectedValue(new Error('members query failed'))
-    render(<RecordPayment />)
+    renderPage()
     expect(await screen.findByText(/Couldn't load this group's members: members query failed/)).toBeInTheDocument()
   })
 })
@@ -186,7 +201,7 @@ describe('RecordPayment — avatars layout', () => {
 
   it('picks a payer and recipient by tapping their avatar', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
 
     // Each member's avatar appears twice — once in the "Who paid" row,
@@ -203,7 +218,7 @@ describe('RecordPayment — avatars layout', () => {
 
   it('disables a person on the opposite row once picked on this one, in both directions', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
 
     const [whoPaidAlice, paidToAlice] = screen.getAllByRole('button', { name: 'Alice' })
@@ -228,7 +243,7 @@ describe('RecordPayment — people who have left', () => {
   const pastOption = () => screen.queryAllByRole('option', { name: 'Dave (left)' })
 
   it('only offers current members by default', async () => {
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
     await screen.findAllByRole('option', { name: 'Alice' })
 
@@ -238,7 +253,7 @@ describe('RecordPayment — people who have left', () => {
 
   it('offers them, marked as having left, once the option is ticked — and records a payment with them', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
 
     await user.click(await screen.findByRole('checkbox', { name: "Show people who've left" }))
@@ -248,12 +263,12 @@ describe('RecordPayment — people who have left', () => {
     await user.selectOptions(screen.getByLabelText('Who received it'), 'member-alice')
     await user.type(screen.getByPlaceholderText('0.00'), '8')
     await user.click(screen.getByRole('button', { name: 'Record payment' }))
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1'))
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1', expect.anything()))
   })
 
   it('drops a picked past member when the option is unticked again', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
     const toggle = await screen.findByRole('checkbox', { name: "Show people who've left" })
 
@@ -268,7 +283,7 @@ describe('RecordPayment — people who have left', () => {
 
   it("doesn't show the option at all when nobody has left", async () => {
     mockFetchAllGroupMembers.mockResolvedValue(MEMBERS.filter((m) => m.active))
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
     await screen.findAllByRole('option', { name: 'Alice' })
 
@@ -278,7 +293,7 @@ describe('RecordPayment — people who have left', () => {
   it('works the same in the avatars layout', async () => {
     setGroupViewPreferences({ paymentFormLayout: 'avatars' })
     const user = userEvent.setup({ delay: null })
-    render(<RecordPayment />)
+    renderPage()
     await screen.findByRole('link', { name: 'Beach Trip' })
     await screen.findAllByRole('button', { name: 'Alice' })
     expect(screen.queryAllByRole('button', { name: 'Dave (left)' })).toHaveLength(0)
@@ -287,6 +302,115 @@ describe('RecordPayment — people who have left', () => {
     const daves = screen.getAllByRole('button', { name: 'Dave (left)' })
     expect(daves).toHaveLength(2)
     expect(daves[0]).toHaveClass('former')
+  })
+})
+
+describe('RecordPayment — suggestions', () => {
+  const withMe = MEMBERS.map((m) => (m.id === 'member-alice' ? { ...m, userId: 'user-me' } : m))
+  const balances = (byId) => ({
+    data: Object.entries(byId).map(([member_id, balance]) => ({ member_id, balance: String(balance) })),
+    error: null,
+  })
+  beforeEach(() => {
+    groupViewCache.clear()
+    mockFetchAllGroupMembers.mockResolvedValue(withMe)
+  })
+
+  it('starts on you paying the one person you owe, and fills in the amount on request', async () => {
+    mockRpc.mockResolvedValue(balances({ 'member-alice': -12.5, 'member-bob': 12.5 }))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    await waitFor(() => expect(screen.getByLabelText('Who paid')).toHaveValue('member-alice'))
+    expect(screen.getByLabelText('Who received it')).toHaveValue('member-bob')
+    expect(screen.getByText(/You owe Bob/)).toHaveTextContent('You owe Bob €12.50.')
+    // Nothing is filled in, or can be recorded, without you.
+    expect(screen.getByPlaceholderText('0.00')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Use this amount' }))
+    expect(screen.getByPlaceholderText('0.00')).toHaveValue('12.50')
+    expect(screen.queryByRole('button', { name: 'Use this amount' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeEnabled()
+  })
+
+  it("starts on the person paying you when you're only owed", async () => {
+    mockRpc.mockResolvedValue(balances({ 'member-alice': 8, 'member-carol': -8 }))
+    renderPage()
+    await waitFor(() => expect(screen.getByLabelText('Who paid')).toHaveValue('member-carol'))
+    expect(screen.getByLabelText('Who received it')).toHaveValue('member-alice')
+  })
+
+  it("never changes what you've picked when the balances arrive late", async () => {
+    let answer
+    mockRpc.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    await screen.findAllByRole('option', { name: 'Carol' })
+    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-carol')
+    await act(async () => answer(balances({ 'member-alice': -12.5, 'member-bob': 12.5 })))
+    expect(screen.getByLabelText('Who paid')).toHaveValue('member-carol')
+    expect(screen.getByLabelText('Who received it')).toHaveValue('')
+  })
+
+  it('online, ignores the saved balances and waits for fresh ones', async () => {
+    groupViewCache.set('group-1', {
+      group: { id: 'group-1', name: 'Beach Trip' },
+      allMembers: withMe,
+      settlement: [{ from: 'member-alice', to: 'member-bob', amount: 5 }],
+    })
+    let answer
+    mockRpc.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    expect(screen.getByLabelText('Who received it')).toHaveValue('')
+    expect(screen.queryByText(/You owe/)).toBeNull()
+    await act(async () => answer(balances({ 'member-alice': -9, 'member-carol': 9 })))
+    expect(screen.getByLabelText('Who received it')).toHaveValue('member-carol')
+    // The button goes away once used, without losing the keyboard's place.
+    await user.click(screen.getByRole('button', { name: 'Use this amount' }))
+    expect(screen.getByText(/You owe Carol/).closest('p')).toHaveFocus()
+  })
+
+  it('never fills in who to pay after an amount was typed', async () => {
+    let answer
+    mockRpc.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    await screen.findAllByRole('option', { name: 'Carol' })
+    await user.type(screen.getByPlaceholderText('0.00'), '5')
+    await act(async () => answer(balances({ 'member-alice': -12.5, 'member-bob': 12.5 })))
+    expect(screen.getByLabelText('Who paid')).toHaveValue('')
+    expect(screen.getByLabelText('Who received it')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+  })
+
+  it('never swaps a suggestion already on screen when the connection comes back', async () => {
+    groupViewCache.set('group-1', {
+      group: { id: 'group-1', name: 'Beach Trip' },
+      allMembers: withMe,
+      settlement: [{ from: 'member-alice', to: 'member-bob', amount: 5 }],
+    })
+    mockRpc.mockResolvedValue(balances({ 'member-alice': -9, 'member-carol': 9 }))
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    act(() => void window.dispatchEvent(new Event('offline')))
+    renderPage()
+    expect(screen.getByLabelText('Who received it')).toHaveValue('member-bob')
+
+    onLine.mockReturnValue(true)
+    await act(async () => void window.dispatchEvent(new Event('online')))
+    await waitFor(() => expect(mockRpc).toHaveBeenCalled())
+    await act(async () => {})
+    expect(screen.getByLabelText('Who received it')).toHaveValue('member-bob')
+    onLine.mockRestore()
+  })
+
+  it("works as before when the balances can't be loaded", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockRpc.mockResolvedValue({ data: null, error: { message: 'down' } })
+    renderPage()
+    await screen.findAllByRole('option', { name: 'Alice' })
+    expect(screen.getByLabelText('Who paid')).toHaveValue('')
+    expect(screen.queryByText('down')).toBeNull()
   })
 })
 
@@ -316,7 +440,7 @@ describe('RecordPayment offline drafts', () => {
       allMembers: MEMBERS.slice(0, 2),
     })
     const user = userEvent.setup({ delay: null })
-    const { container, unmount } = render(<RecordPayment />)
+    const { container, unmount } = renderPage()
     expect(
       screen.getByText("You're offline — this payment will save as a draft and sync when you reconnect.")
     ).toBeInTheDocument()
@@ -348,7 +472,7 @@ describe('RecordPayment offline drafts', () => {
     fireEvent.submit(form)
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1', {
-        state: { notice: 'Payment saved offline — will sync when you reconnect.' },
+        state: { notice: 'Payment saved offline — will sync when you reconnect.', confirmed: true },
       })
     )
     await new Promise((r) => setTimeout(r, 30))
@@ -361,7 +485,7 @@ describe('RecordPayment offline drafts', () => {
 
     // Fewer than 2 cached members stays disabled offline
     groupViewCache.set('group-1', { group: { id: 'group-1', name: 'Beach Trip' }, allMembers: [MEMBERS[0]] })
-    const singleView = render(<RecordPayment />)
+    const singleView = renderPage()
     expect(screen.getByText(OFFLINE_READ_ONLY_MESSAGE)).toBeInTheDocument()
     expect(screen.getByPlaceholderText('0.00')).toBeDisabled()
     expect(singleView.container.querySelector('form button[type="submit"]')).toBeDisabled()

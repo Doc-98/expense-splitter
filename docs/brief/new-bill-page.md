@@ -34,7 +34,8 @@ Owner, 2026-12-23 (logged on issue #77). Mockups: https://claude.ai/artifact/X1V
 7. Choosing a service for a scan does not change the service chosen in Scan settings (bank import and automatic
    categories use that one).
 8. Without items there is one Amount field. It takes sums like `12+3,50`. Blank or 0 saves a bill with no items.
-9. Details: Paid by (default: you), Split with (default: everyone active), Category, Date (default: today), Note.
+9. Details: Paid by (default: you), Split with (default: everyone active), Category (default: the one the group's latest bill
+   of the same name has), Date (default: today), Note.
    Personal has no Paid by or Split with. Each item can have its own split and category.
 10. Save needs a group and a name. It opens the saved bill, and Back from there goes past the new bill page.
 11. Closing the page with something filled in asks "Discard this bill?" first. Leaving any other way (phone Back, another bill in the list) keeps it in memory: opening the page again at the same address shows it as it was, with "Start over".

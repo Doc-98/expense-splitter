@@ -9,5 +9,10 @@ export function validatePayerDraft(draft, billTotal) {
   const roundedBillTotal = Math.round(Number(billTotal) * 100) / 100
   const hasAnyPayer = Object.keys(draft).length > 0
   const sumsMatch = Math.abs(roundedEntered - roundedBillTotal) < 0.01
-  return { roundedEntered, roundedBillTotal, hasAnyPayer, sumsMatch, isValid: hasAnyPayer && sumsMatch }
+  // What's still to assign: positive while short of the total, negative once
+  // past it. A refund's total is negative, so there it's measured the other
+  // way round.
+  const gap = Math.round((roundedBillTotal - roundedEntered) * 100) / 100
+  const remaining = sumsMatch ? 0 : roundedBillTotal < 0 ? -gap : gap
+  return { roundedEntered, roundedBillTotal, remaining, hasAnyPayer, sumsMatch, isValid: hasAnyPayer && sumsMatch }
 }

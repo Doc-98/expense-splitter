@@ -37,6 +37,14 @@ describe('validatePayerDraft', () => {
     expect(result.isValid).toBe(true)
   })
 
+  it('says how much is left, or too much, including for a refund', () => {
+    expect(validatePayerDraft({ a: '6.50' }, 10).remaining).toBe(3.5)
+    expect(validatePayerDraft({ a: '12' }, 10).remaining).toBe(-2)
+    expect(validatePayerDraft({ a: '0.1', b: '0.2' }, 0.3).remaining).toBe(0)
+    expect(validatePayerDraft({ a: '-2' }, -5).remaining).toBe(3)
+    expect(validatePayerDraft({ a: '-7' }, -5).remaining).toBe(-2)
+  })
+
   it('treats an unparseable amount as 0 rather than throwing', () => {
     const result = validatePayerDraft({ 'member-1': 'abc', 'member-2': '10.00' }, 10)
     expect(result.roundedEntered).toBe(10)
@@ -122,13 +130,17 @@ describe('MultiPayerModal', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'Alice' }))
     await user.type(screen.getByLabelText("Alice's amount"), '4')
-    expect(screen.getByText('These amounts need to add up to exactly the bill total.')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('€6.00 left')
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
 
     await user.click(screen.getByRole('checkbox', { name: 'Bob' }))
     await user.type(screen.getByLabelText("Bob's amount"), '6')
-    expect(screen.queryByText('These amounts need to add up to exactly the bill total.')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Adds up to the total.')
     expect(screen.getByRole('button', { name: 'Confirm' })).not.toBeDisabled()
+
+    await user.type(screen.getByLabelText("Bob's amount"), '.5')
+    expect(screen.getByRole('status')).toHaveTextContent('€0.50 too much')
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
   })
 
   it('confirms with the parsed amounts for exactly the checked members', async () => {

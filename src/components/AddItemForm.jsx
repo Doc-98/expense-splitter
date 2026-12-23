@@ -17,6 +17,10 @@ export default function AddItemForm({ nameRef, onAdd, onPendingChange, disabled 
     onPendingChange?.(pending)
     return () => onPendingChange?.(false)
   }, [pending, onPendingChange])
+  // A ref as well as state: two Enter presses can land
+  // before a re-render, and each would add its own item.
+  const submittingRef = useRef(false)
+  const [submitting, setSubmitting] = useState(false)
 
   // Price alone goes through parseAmount, not plain parseNumber — this is
   // the one field someone might type a quick "2,30-1,25" into by hand
@@ -35,10 +39,17 @@ export default function AddItemForm({ nameRef, onAdd, onPendingChange, disabled 
 
   async function addItem(e) {
     e.preventDefault()
-    if (disabled || !newItem.name.trim() || !priceValid) return
-    const quantity = parseNumber(newItem.quantity) || 1
-    const added = await onAdd(newItem.name.trim(), parsedPrice(), quantity)
-    if (!added) return
+    if (disabled || !newItem.name.trim() || !priceValid || submittingRef.current) return
+    submittingRef.current = true
+    setSubmitting(true)
+    try {
+      const quantity = parseNumber(newItem.quantity) || 1
+      const added = await onAdd(newItem.name.trim(), parsedPrice(), quantity)
+      if (!added) return
+    } finally {
+      submittingRef.current = false
+      setSubmitting(false)
+    }
     setNewItem({ name: '', price: '', quantity: '1' })
     // Ready for the next item without reaching for the mouse.
     nameRef.current?.focus()
@@ -110,7 +121,7 @@ export default function AddItemForm({ nameRef, onAdd, onPendingChange, disabled 
       <button
         type="submit"
         className="row-submit-btn"
-        disabled={disabled || !newItem.name.trim() || !priceValid}
+        disabled={disabled || !newItem.name.trim() || !priceValid || submitting}
         aria-label="Add item"
       >
         <ArrowRightIcon size={16} />

@@ -1050,6 +1050,9 @@ it just falls back to uncategorized.
 
 A bill's category is the common case (one tap covers the whole receipt); an
 individual item can override it when it genuinely belongs somewhere else.
+A new bill starts with the category of the group's latest bill of the same name
+(`src/lib/categoryFromLastTime.js`), filled in while
+you type the name on the new bill page, and changeable there.
 
 Each category has a color, shown as a small dot wherever the category
 appears — a 7-color preset (one per default category) plus the browser's own
@@ -1280,7 +1283,11 @@ anywhere on the page). `src/lib/billFilters.js` combines all of it
 client-side against already-loaded data, so typing never fires its own
 round-trip:
 
-- **Search** — a bill's title or note, case-insensitive substring match.
+- **Search** — a bill's title or note, ignoring case, accents and word order
+  (`tuesday lidl` finds "Lidl - Tuesday"); part of a word is enough. Only
+  when nothing in the group matches as typed does it list similar names
+  instead, allowing a typo per word (two from 8 letters up, none under 4),
+  and the page says so.
 - **Tags** — a bill's effective tag set is every item's own category (or the
   bill's, or "uncategorized"); a **Match any / Match all** switch decides
   whether one selected tag is enough or every selected tag must appear
@@ -1748,7 +1755,8 @@ payment they were ever part of is simply theirs — nothing to migrate.
 
 **Multiple payers** — "Multiple payers…" opens a modal where several people
 split fronting a bill, each with their own amount; nothing saves until the
-amounts sum to exactly the bill's current total. `bill_payers` only gets
+amounts sum to exactly the bill's current total, and the modal counts down
+what's left (or too much) as you type. `bill_payers` only gets
 rows once this is used — the common single-payer case still just uses
 `bills.paid_by` — and `settlement.js` funnels both through one
 `creditPayers()` helper.

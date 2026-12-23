@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -6,6 +6,7 @@ import { useCurrency } from '../context/CurrencyContext'
 import { CurrencyOverride } from '../context/CurrencyProvider'
 import { parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 import { applyDateInputValue, toDateInputValue } from '../lib/billDate'
+import { categoryFromLastTime } from '../lib/categoryFromLastTime'
 import { editItem, itemsFromScan, itemsTotal, makeItem, removeNewBill, saveNewBill } from '../lib/newBill'
 import {
   clearHandoff,
@@ -104,7 +105,8 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
   // null for these means "the usual": paid by you, split with everyone.
   const [paidByChoice, setPaidByChoice] = useState(start.paidByChoice || null)
   const [buyersChoice, setBuyersChoice] = useState(start.buyersChoice || null)
-  const [categoryId, setCategoryId] = useState(start.categoryId || null)
+  // undefined until picked: then it's the one the last bill of this name had.
+  const [categoryChoice, setCategoryChoice] = useState(start.categoryChoice)
   const [date, setDate] = useState(() => start.date || toDateInputValue(new Date()))
   const [note, setNote] = useState(start.note || '')
   const [pickingGroup, setPickingGroup] = useState(false)
@@ -116,7 +118,9 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
   const billIdRef = useRef(start.billId || null)
   const [tried, setTried] = useState(start.tried || false)
 
-  const { group, members, categories } = groupData
+  const { group, members, categories, bills } = groupData
+  const suggestedCategoryId = useMemo(() => categoryFromLastTime(name, bills, categories), [name, bills, categories])
+  const categoryId = categoryChoice === undefined ? suggestedCategoryId : categoryChoice
   const activeMembers = members.filter((m) => m.active)
   const me = activeMembers.find((m) => m.userId === user.id)
   const paidBy = paidByChoice || me?.id || null
@@ -152,7 +156,7 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
     setGroupId(id)
     setPaidByChoice(null)
     setBuyersChoice(null)
-    setCategoryId(null)
+    setCategoryChoice(undefined)
     setItems((current) => current.map((it) => ({ ...it, category_id: null, buyerIds: null })))
   }
 
@@ -164,7 +168,7 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
     itemizing,
     paidByChoice,
     buyersChoice,
-    categoryId,
+    categoryChoice,
     date,
     note,
     file: receipt.file,
@@ -280,6 +284,7 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
       })
       finish(result.ok ? null : result.error, `/groups/${groupId}`, {
         notice: 'Saved offline — will sync when you reconnect.',
+        confirmed: true,
       })
       return
     }
@@ -546,7 +551,7 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
                   onToggleBuyer={(id) => setBuyersChoice(toggle(buyerIds, id))}
                   onOnlyBuyer={(id) => setBuyersChoice([id])}
                   categoryId={categoryId}
-                  onCategory={setCategoryId}
+                  onCategory={setCategoryChoice}
                   date={date}
                   onDate={setDate}
                   note={note}

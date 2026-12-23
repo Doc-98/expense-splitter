@@ -14,7 +14,8 @@ import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
 import FloatingBillButtons from '../components/FloatingBillButtons'
 import NewBill from './NewBill'
 
-const { mockWrite, mockSave, mockRemove, mockParse, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
+const { mockBills, mockWrite, mockSave, mockRemove, mockParse, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
+  mockBills: vi.fn(),
   mockWrite: vi.fn(),
   mockSave: vi.fn(),
   mockRemove: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock('../lib/onlineStatus', async (original) => ({
 }))
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: (id) => Promise.resolve(MEMBERS[id]) }))
 vi.mock('../lib/categories', () => ({ fetchCategories: (id) => Promise.resolve(CATEGORIES[id]) }))
+vi.mock('../lib/groupViewSnapshot', async (original) => ({ ...(await original()), fetchGroupBills: mockBills }))
 vi.mock('../lib/groupsList', async (original) => ({
   ...(await original()),
   fetchMyGroups: () => Promise.resolve([GROUPS.g1, GROUPS.g2]),
@@ -112,6 +114,7 @@ beforeEach(() => {
   clearUnfinished()
   online.value = true
   mockRemove.mockReset().mockResolvedValue()
+  mockBills.mockReset().mockResolvedValue([])
   mockSave.mockReset().mockResolvedValue({ error: null })
   mockParse.mockReset().mockResolvedValue({ items: SCANNED })
   mockEnqueue.mockReset().mockResolvedValue({ ok: true })
@@ -247,6 +250,21 @@ describe('New bill: typing it in', () => {
     expect(screen.getByText(/nobody|no one/i)).toBeInTheDocument()
     await user.click(saveButton())
     expect(savedBill().items[0].buyerIds).toEqual([])
+  })
+
+  it('starts on the category the last bill of that name had, until you pick one', async () => {
+    mockBills.mockResolvedValue([{ id: 'b1', title: 'Caffè Roma', category_id: 'c1', created_at: '2026-12-01', items: [] }])
+    const user = userEvent.setup()
+    await openGroup()
+    const category = screen.getByLabelText('Category')
+    expect(category).toHaveValue('')
+    await user.type(screen.getByLabelText('Bill name'), 'caffe roma')
+    await waitFor(() => expect(category).toHaveValue('c1'))
+    await user.selectOptions(category, '')
+    await user.type(screen.getByLabelText('Bill name'), ' ')
+    expect(category).toHaveValue('')
+    await user.click(saveButton())
+    expect(savedBill().categoryId).toBeNull()
   })
 
   it('turns the amount into the first item when listing items, and never drops a half-typed one', async () => {
@@ -562,6 +580,18 @@ describe('New bill: offline', () => {
       expect.objectContaining({ userId: 'me', groupId: 'g1', title: 'Train', amount: 18.5, paidBy: 'm1', categoryId: 'c1', buyerIds: ['m1', 'm2'] })
     )
     expect(mockSave).not.toHaveBeenCalled()
+  })
+
+  it('reuses the last category in a draft too', async () => {
+    const bills = [{ id: 'b1', title: 'Train', category_id: 'c1', created_at: '2026-12-01', items: [] }]
+    groupViewCache.set('g1', { group: GROUPS.g1, allMembers: MEMBERS.g1, categories: CATEGORIES.g1, bills })
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText('Bill name'), 'Train')
+    await user.click(saveButton())
+    await screen.findByText('At /groups/g1')
+    expect(mockEnqueue).toHaveBeenCalledWith(expect.objectContaining({ categoryId: 'c1' }))
+    expect(mockBills).not.toHaveBeenCalled()
   })
 
   it('says why separate items have to wait', async () => {

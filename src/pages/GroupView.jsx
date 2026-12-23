@@ -10,6 +10,7 @@ import { shareOrCopyText } from '../lib/shareText'
 import { useEscapeKey } from '../lib/useEscapeKey'
 import { useListKeyboardNav } from '../lib/useListKeyboardNav'
 import { useConfirm } from '../lib/useConfirm'
+import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { subscribeOutboxSynced, useOutboxStatus } from '../lib/offlineOutbox'
 import { useCurrency } from '../context/CurrencyContext'
@@ -28,6 +29,7 @@ import { SearchIcon, PieChartIcon, SettingsIcon, ReceiptIcon, OfflineIcon, Dange
 import BackButton from '../components/BackButton'
 import { LoadingState, Skeleton, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
+import ConfirmedStatus from '../components/ConfirmedStatus'
 import ConfirmSheet from '../components/ConfirmSheet'
 import DraftBillSheet from '../components/DraftBillSheet'
 
@@ -73,7 +75,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
     refreshBills,
   } = useGroupViewData(groupId)
   const filters = useBillFilters({ groupId, bills, stickyFilters, isConfirming })
-  const { searchQuery, searchOpen, setSearchOpen, filtersActive, filteredBills, clearFilters } = filters
+  const { searchQuery, searchOpen, setSearchOpen, filtersActive, filteredBills, closeMatches, clearFilters } = filters
 
   const [billsPage, setBillsPage] = useState(0)
   // Carried over router state from a page that just bounced back here
@@ -86,16 +88,23 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   // On a wide screen this page doesn't remount when a bill beside it is
   // deleted (see GroupSplit.jsx), so a notice arriving later is picked up
   // here too, not only the one present when the page first mounted.
-  const [notice, setNotice] = useState(() => location.state?.notice || null)
+  // `confirmed` marks one that reports something you just did (a payment
+  // recorded), which gets the tick — see ConfirmedStatus.
+  const [notice, setNotice] = useState(() =>
+    location.state?.notice ? { text: location.state.notice, confirmed: Boolean(location.state.confirmed) } : null
+  )
   useEffect(() => {
     if (!location.state?.notice) return
-    setNotice(location.state.notice)
+    setNotice({ text: location.state.notice, confirmed: Boolean(location.state.confirmed) })
     navigate(location.pathname, { replace: true, state: {} })
   }, [location.state, location.pathname, navigate])
   // ...and it's about the bill that was open, so it goes once another is.
   useEffect(() => {
     if (activeBillId) setNotice(null)
   }, [activeBillId])
+  // Bills whose delete is on its way: their rows fold shut straight away,
+  // and open again if the delete fails.
+  const [leavingIds, setLeavingIds] = useState(() => new Set())
   const [selectMode, setSelectMode] = useState(false)
   // Select mode's only entry point is a bill's own "..." menu or a long
   // press (see enterSelectModeWith below) — there's no dedicated "Select
@@ -184,8 +193,17 @@ export default function GroupView({ activeBillId = null, printable = true }) {
     })
     if (!confirmed) return
     setError(null)
-    const { error: deleteError } = await supabase.from('bills').delete().eq('id', bill.id)
-    if (deleteError) setError(deleteError.message)
+    setLeavingIds((prev) => new Set(prev).add(bill.id))
+    const { error: deleteError } = await supabase
+      .from('bills')
+      .delete()
+      .eq('id', bill.id)
+      // Anything thrown counts as failed too, or the row would stay folded.
+      .then((result) => result, (err) => ({ error: err }))
+    if (deleteError) {
+      setError(loadErrorMessage(deleteError))
+      setLeavingIds((prev) => new Set([...prev].filter((id) => id !== bill.id)))
+    }
     // Just this bill: gone if the delete worked, back as it was if not.
     refreshBills([bill.id])
   }
@@ -374,7 +392,12 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         </Link>
       </header>
 
-      {notice && <p className="status-success">{notice}</p>}
+      {notice &&
+        (notice.confirmed ? (
+          <ConfirmedStatus>{notice.text}</ConfirmedStatus>
+        ) : (
+          <p className="status-success">{notice.text}</p>
+        ))}
       {error && <p className="status-error">{error}</p>}
 
       {bills && bills.length > 0 && searchOpen && <BillSearchPanel filters={filters} categories={categories} />}
@@ -551,6 +574,12 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         </EmptyState>
       )}
 
+      {closeMatches && filteredBills.length > 0 && (
+        <p className="muted close-matches" role="status">
+          No exact match for “{searchQuery.trim()}”. Showing similar names.
+        </p>
+      )}
+
       <GroupBillList
         groupId={groupId}
         group={group}
@@ -570,6 +599,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         setError={setError}
         refreshBills={refreshBills}
         disabled={!isOnline}
+        leavingIds={leavingIds}
       />
       <Pagination page={billsPage} setPage={setBillsPage} totalItems={filteredBills.length} pageSize={BILLS_PAGE_SIZE} />
 

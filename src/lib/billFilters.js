@@ -2,16 +2,79 @@
 // — kept separate from GroupView.jsx, same convention as csv.js/recapText.js,
 // so each piece is testable standalone before ever touching a component.
 
-// Case-insensitive substring match against a bill's title and note
-// together — same shape as the in-app guide's own search (Guide.jsx): one
-// plain .includes() check on lowercased text, not a per-word split, so a
-// fragment like "read" still matches "Sourdough bread" via the title alone
-// even if the note has nothing to do with it.
-export function matchesSearch(bill, query) {
-  const q = query.trim().toLowerCase()
-  if (!q) return true
-  const haystack = `${bill.title || ''} ${bill.note || ''}`.toLowerCase()
-  return haystack.includes(q)
+// Lowercase, without accents: "Caffè" and "caffe" are the same word here.
+export function foldText(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+}
+
+const wordsOf = (foldedText) => foldedText.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+const searchableText = (bill) => foldText(`${bill.title || ''} ${bill.note || ''}`)
+
+// Every word typed has to be somewhere in the bill's title or note, in any
+// order, ignoring case and accents. Part of a word is enough, so "read"
+// still matches "Sourdough bread".
+function matchesExactly(text, q, words) {
+  // Nothing but symbols or an emoji: look for exactly that.
+  if (words.length === 0) return text.includes(q)
+  return words.every((word) => text.includes(word))
+}
+
+// How many typos apart two words are: a letter missing, extra, wrong, or
+// two neighbours swapped each count as one. `b` may also carry on past
+// where `a` stops, so a word matches while it's still being typed. Gives
+// up past `max`.
+function typosFromStartOf(b, a, max) {
+  if (a.length - b.length > max) return max + 1
+  b = b.slice(0, a.length + max)
+  let beforePrev = []
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i]
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        row[j] = Math.min(row[j], beforePrev[j - 2] + 1)
+      }
+    }
+    if (Math.min(...row) > max) return max + 1
+    beforePrev = prev
+    prev = row
+  }
+  return Math.min(...prev)
+}
+
+// Same as matchesExactly, but a word of 4+ letters may have a typo (two from
+// 8 letters up), against a whole word or the start of a longer one, so it
+// works mid-typing too. Shorter words must be right: nearly everything is
+// one letter away from "bar".
+function nearlyMatches(text, words) {
+  const textWords = wordsOf(text)
+  return (
+    words.length > 0 &&
+    words.every((word) => {
+      if (text.includes(word)) return true
+      if (word.length < 4) return false
+      const max = word.length >= 8 ? 2 : 1
+      return textWords.some((w) => typosFromStartOf(w, word, max) <= max)
+    })
+  )
+}
+
+// Similar names only come in when nothing matches as typed, so they never
+// dilute a search that worked. `closeMatches` says that's what happened.
+export function searchBills(bills, query) {
+  const q = foldText(query).trim()
+  if (!q) return { bills, closeMatches: false }
+  const words = wordsOf(q)
+  const searchable = bills.map((bill) => ({ bill, text: searchableText(bill) }))
+  const found = (matches) => searchable.filter(({ text }) => matches(text)).map(({ bill }) => bill)
+
+  const exact = found((text) => matchesExactly(text, q, words))
+  if (exact.length > 0) return { bills: exact, closeMatches: false }
+  return { bills: found((text) => nearlyMatches(text, words)), closeMatches: true }
 }
 
 // A bill's effective set of tags — every item's own category if set, else
@@ -61,15 +124,14 @@ export function matchesPriceRange(total, min, max) {
   return true
 }
 
-// Combines all three — a bill has to pass every active filter to appear.
-// Each filter is a no-op when "unset" (empty query, no tags selected,
+// The filters panel's two, applied to what the search found — a bill has
+// to pass both to appear. Each is a no-op when "unset" (no tags selected,
 // min/max both null), so this degrades cleanly back to "show everything"
 // with nothing configured, same as landing on the page before ever
 // touching the filter panel.
-export function filterBills(bills, { query = '', tagIds, tagMode = 'any', minPrice, maxPrice } = {}) {
+export function filterBills(bills, { tagIds, tagMode = 'any', minPrice, maxPrice } = {}) {
   return bills.filter(
     (bill) =>
-      matchesSearch(bill, query) &&
       matchesTags(bill, tagIds, tagMode) &&
       matchesPriceRange(billTotal(bill), minPrice, maxPrice)
   )
