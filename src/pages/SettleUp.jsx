@@ -166,19 +166,33 @@ export default function SettleUp() {
     updatePaid((map) => map.set(key, 'saving'))
     setError(null)
     setConfirmation(null)
-    const { error: paymentError } = await supabase.from('payments').insert({
-      group_id: groupId,
-      from_member: fromMemberId,
-      to_member: toMemberId,
-      amount,
-      created_by: user.id,
-    })
+    const { error: paymentError } = await supabase
+      .from('payments')
+      .insert({
+        group_id: groupId,
+        from_member: fromMemberId,
+        to_member: toMemberId,
+        amount,
+        created_by: user.id,
+      })
+      // Anything thrown counts as a failed save too, or the row would stay
+      // locked with no message.
+      .then((result) => result, (err) => ({ error: err }))
     if (paymentError) {
       updatePaid((map) => map.delete(key))
-      setError(paymentError.message)
+      setError(loadErrorMessage(paymentError))
       return
     }
     updatePaid((map) => map.set(key, 'saved'))
+    // The saved copy this page paints from first, too: leaving and coming
+    // straight back mustn't offer the same debt again.
+    const saved = groupViewCache.get(groupId)
+    if (saved?.settlement) {
+      groupViewCache.set(groupId, {
+        ...saved,
+        settlement: saved.settlement.filter((t) => debtKey(t.from, t.to) !== key),
+      })
+    }
     const paidText = describePayment({
       from: fromMemberId,
       to: toMemberId,
@@ -227,11 +241,11 @@ export default function SettleUp() {
         <>
           {mine.length > 0 ? (
             <ul className="settlement-list settle-your-debts">
-              {mine.map((t, i) => {
+              {mine.map((t) => {
                 const iOwe = t.from === myParticipantId
                 const colorClass = iOwe ? 'balance-negative' : 'balance-positive'
                 return (
-                  <li key={i}>
+                  <li key={debtKey(t.from, t.to)}>
                     <span className={`debtor ${colorClass}`}>{iOwe ? 'You' : nameOf(t.from)}</span>
                     <span className={`settlement-verb ${colorClass}`}>{iOwe ? 'owe' : 'owes'}</span>
                     <span className={`creditor ${colorClass}`}>{iOwe ? nameOf(t.to) : 'you'}</span>
@@ -260,8 +274,8 @@ export default function SettleUp() {
                 Other debts in this group ({others.length})
               </summary>
               <ul className="settlement-list">
-                {others.map((t, i) => (
-                  <li key={i}>
+                {others.map((t) => (
+                  <li key={debtKey(t.from, t.to)}>
                     <span className="debtor">{nameOf(t.from)}</span>
                     <span className="settlement-verb">owes</span>
                     <span className="creditor">{nameOf(t.to)}</span>

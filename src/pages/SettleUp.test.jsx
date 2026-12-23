@@ -305,9 +305,52 @@ describe('SettleUp — marking paid twice', () => {
     expect(within(again).getByRole('button', { name: 'Mark paid' })).toBeEnabled()
   })
 
-  it('can be tapped again after a failure', async () => {
+  it("doesn't offer a paid debt again when you leave and come straight back", async () => {
     const user = userEvent.setup({ delay: null })
-    mockPaymentsInsert.mockResolvedValueOnce({ error: { message: 'nope' } })
+    groupViewCache.set('group-1', {
+      group: { id: 'group-1', name: 'Beach Trip' },
+      allMembers: [
+        { id: 'member-alice', userId: 'user-me', name: 'Alice', active: true },
+        { id: 'member-carol', userId: null, name: 'Carol', active: true },
+      ],
+      settlement: [{ from: 'member-carol', to: 'member-alice', amount: 10 }],
+    })
+    mockRpc.mockReturnValue(new Promise(() => {})) // fresh balances never arrive
+    const { unmount } = renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Mark paid' }))
+    await screen.findByText(/Payment recorded/)
+    unmount()
+
+    renderPage()
+    expect(screen.queryByRole('button', { name: 'Mark paid' })).toBeNull()
+  })
+
+  it("gives the next debt its own button, not the paid one's", async () => {
+    const user = userEvent.setup({ delay: null })
+    mockRpc.mockResolvedValue({
+      data: [
+        { member_id: 'member-alice', balance: '15' },
+        { member_id: 'member-carol', balance: '-10' },
+        { member_id: 'member-bob', balance: '-5' },
+      ],
+      error: null,
+    })
+    renderPage()
+    const carols = within((await findMineDebtor()).closest('li')).getByRole('button', { name: 'Mark paid' })
+    const bobs = within(screen.getByText('Bob', { selector: '.debtor' }).closest('li')).getByRole('button')
+    mockRpc.mockReturnValue(new Promise(() => {}))
+    await user.click(carols)
+    await screen.findByText(/Payment recorded/)
+    expect(carols).not.toBeInTheDocument()
+    expect(bobs).toBeInTheDocument()
+  })
+
+  it.each([
+    ['an error comes back', () => mockPaymentsInsert.mockResolvedValueOnce({ error: { message: 'nope' } })],
+    ['the request itself throws', () => mockPaymentsInsert.mockRejectedValueOnce(new Error('nope'))],
+  ])('can be tapped again after a failure: %s', async (_name, fail) => {
+    const user = userEvent.setup({ delay: null })
+    fail()
     renderPage()
     const row = (await findMineDebtor()).closest('li')
     await user.click(within(row).getByRole('button', { name: 'Mark paid' }))

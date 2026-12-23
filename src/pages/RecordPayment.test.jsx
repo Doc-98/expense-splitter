@@ -352,7 +352,7 @@ describe('RecordPayment — suggestions', () => {
     expect(screen.getByLabelText('Who received it')).toHaveValue('')
   })
 
-  it("never swaps who you're paying once you've typed an amount", async () => {
+  it('online, ignores the saved balances and waits for fresh ones', async () => {
     groupViewCache.set('group-1', {
       group: { id: 'group-1', name: 'Beach Trip' },
       allMembers: withMe,
@@ -362,9 +362,46 @@ describe('RecordPayment — suggestions', () => {
     mockRpc.mockReturnValue(new Promise((resolve) => { answer = resolve }))
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await user.type(screen.getByPlaceholderText('0.00'), '5')
+    expect(screen.getByLabelText('Who received it')).toHaveValue('')
+    expect(screen.queryByText(/You owe/)).toBeNull()
     await act(async () => answer(balances({ 'member-alice': -9, 'member-carol': 9 })))
+    expect(screen.getByLabelText('Who received it')).toHaveValue('member-carol')
+    // The button goes away once used, without losing the keyboard's place.
+    await user.click(screen.getByRole('button', { name: 'Use this amount' }))
+    expect(screen.getByText(/You owe Carol/).closest('p')).toHaveFocus()
+  })
+
+  it('never fills in who to pay after an amount was typed', async () => {
+    let answer
+    mockRpc.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    await screen.findAllByRole('option', { name: 'Carol' })
+    await user.type(screen.getByPlaceholderText('0.00'), '5')
+    await act(async () => answer(balances({ 'member-alice': -12.5, 'member-bob': 12.5 })))
+    expect(screen.getByLabelText('Who paid')).toHaveValue('')
+    expect(screen.getByLabelText('Who received it')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+  })
+
+  it('never swaps a suggestion already on screen when the connection comes back', async () => {
+    groupViewCache.set('group-1', {
+      group: { id: 'group-1', name: 'Beach Trip' },
+      allMembers: withMe,
+      settlement: [{ from: 'member-alice', to: 'member-bob', amount: 5 }],
+    })
+    mockRpc.mockResolvedValue(balances({ 'member-alice': -9, 'member-carol': 9 }))
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    act(() => void window.dispatchEvent(new Event('offline')))
+    renderPage()
     expect(screen.getByLabelText('Who received it')).toHaveValue('member-bob')
+
+    onLine.mockReturnValue(true)
+    await act(async () => void window.dispatchEvent(new Event('online')))
+    await waitFor(() => expect(mockRpc).toHaveBeenCalled())
+    await act(async () => {})
+    expect(screen.getByLabelText('Who received it')).toHaveValue('member-bob')
+    onLine.mockRestore()
   })
 
   it("works as before when the balances can't be loaded", async () => {

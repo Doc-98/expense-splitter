@@ -41,15 +41,21 @@ export default function RecordPayment() {
   const [group, setGroup] = useState(cached?.group ?? null)
   const [allMembers, setAllMembers] = useState(cached?.allMembers ?? [])
   // Who owes whom, only to suggest who's paying and how much — the form
-  // works the same without it.
-  const [settlement, setSettlement] = useState(cached?.settlement ?? null)
-  // Null until you pick someone: until then the form shows the suggested
-  // people (see defaultPaymentSides), which may still change as the
-  // balances load. Picking someone or typing an amount settles both sides,
-  // so a late answer can't swap who you're about to pay.
+  // works the same without it. The copy saved on this device is only used
+  // offline: online it can be out of date (a debt just settled on Settle
+  // up), and what's suggested must never change once it's on screen.
+  const [settlement, setSettlement] = useState(isOnline ? null : (cached?.settlement ?? null))
+  // Null until the first of these, which settles both sides for good: the
+  // balances arrive and suggest them (see defaultPaymentSides), you pick
+  // someone, or you type an amount. Later answers never change who you're
+  // about to pay.
   const [picked, setPicked] = useState(null)
   const myParticipantId = allMembers.find((m) => m.userId && m.userId === user?.id)?.id
-  const { from, to } = picked ?? defaultPaymentSides({ settlement, members: allMembers, myParticipantId })
+  if (!picked && settlement && myParticipantId) {
+    setPicked(defaultPaymentSides({ settlement, members: allMembers, myParticipantId }))
+  }
+  const { from, to } = picked ?? { from: '', to: '' }
+  const owedRef = useRef(null)
   const [amount, setAmount] = useState('')
   const [error, setError] = useState(null)
   const submittingRef = useRef(false)
@@ -115,7 +121,7 @@ export default function RecordPayment() {
 
   function changeAmount(next) {
     setAmount(next)
-    if (from || to) setPicked({ from, to })
+    if (!picked) setPicked({ from, to })
   }
 
   // Hiding them again also drops a past member already picked, rather than
@@ -294,7 +300,7 @@ export default function RecordPayment() {
           />
         </label>
         {owed !== null && (
-          <p className="payment-owed muted">
+          <p className="payment-owed muted" ref={owedRef} tabIndex={-1}>
             <span>
               {from === myParticipantId ? 'You owe' : `${nameOf(from)} owes`}{' '}
               {to === myParticipantId ? 'you' : nameOf(to)} <span className="mono">{owedText}</span>.
@@ -303,7 +309,12 @@ export default function RecordPayment() {
               <button
                 type="button"
                 className="btn-link"
-                onClick={() => changeAmount(Number.isInteger(owed) ? String(owed) : owed.toFixed(2))}
+                onClick={() => {
+                  changeAmount(Number.isInteger(owed) ? String(owed) : owed.toFixed(2))
+                  // This button goes away once used: keep the keyboard's
+                  // place, so the next Tab reaches Record payment.
+                  owedRef.current?.focus()
+                }}
               >
                 Use this amount
               </button>

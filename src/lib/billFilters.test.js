@@ -1,10 +1,16 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { matchesSearch, getBillTagIds, matchesTags, billTotal, matchesPriceRange, filterBills } from './billFilters'
+import { searchBills, getBillTagIds, matchesTags, billTotal, matchesPriceRange, filterBills } from './billFilters'
 
 const bill = (over = {}) => ({ id: 'b1', title: 'Sourdough bread', note: 'for the party', items: [], ...over })
 
-describe('matchesSearch', () => {
+// Whether a bill is found as typed, not as a similar name.
+function matchesSearch(candidate, query) {
+  const { bills, closeMatches } = searchBills([candidate], query)
+  return !closeMatches && bills.length === 1
+}
+
+describe('searching as typed', () => {
   it('matches everything on an empty or whitespace-only query', () => {
     expect(matchesSearch(bill(), '')).toBe(true)
     expect(matchesSearch(bill(), '   ')).toBe(true)
@@ -25,7 +31,7 @@ describe('matchesSearch', () => {
 
 describe('forgiving search', () => {
   const named = (title, note = null) => ({ title, note, items: [] })
-  const titles = (query, bills) => filterBills(bills, { query }).map((b) => b.title)
+  const titles = (query, bills) => searchBills(bills, query).bills.map((b) => b.title)
 
   it('ignores accents, both ways, and word order', () => {
     expect(matchesSearch(named('Caffè Roma'), 'caffe')).toBe(true)
@@ -48,6 +54,15 @@ describe('forgiving search', () => {
     expect(titles('lidl', bills)).toEqual(['Lidl'])
     expect(titles('zzzzzz', bills)).toEqual([])
     expect(titles('lxd', bills)).toEqual([]) // too short to guess
+    expect(searchBills(bills, 'lild').closeMatches).toBe(true)
+    expect(searchBills(bills, 'lidl').closeMatches).toBe(false)
+    expect(searchBills(bills, '').closeMatches).toBe(false)
+  })
+
+  it('forgives a missing or doubled letter while the word is still being typed', () => {
+    const bills = [named('Restaurant'), named('Groceries'), named('Taxi')]
+    expect(titles('restur', bills)).toEqual(['Restaurant'])
+    expect(titles('grocce', bills)).toEqual(['Groceries'])
   })
 
   it('does not offer similar names because another filter hid the real match', () => {
@@ -55,7 +70,7 @@ describe('forgiving search', () => {
       { title: 'Lidl', items: [{ total_price: 50 }] },
       { title: 'Lido', items: [{ total_price: 5 }] },
     ]
-    expect(filterBills(bills, { query: 'lidl', maxPrice: 10 })).toEqual([])
+    expect(filterBills(searchBills(bills, 'lidl').bills, { maxPrice: 10 })).toEqual([])
   })
 })
 
@@ -133,7 +148,7 @@ describe('filterBills', () => {
   })
 
   it('requires a bill to pass every active filter', () => {
-    const out = filterBills(bills, { query: 'coop', tagIds: new Set(['fun']), minPrice: 50 })
+    const out = filterBills(bills, { tagIds: new Set(['fun']), minPrice: 50 })
     expect(out.map((b) => b.id)).toEqual(['3'])
   })
 

@@ -10,6 +10,7 @@ import { shareOrCopyText } from '../lib/shareText'
 import { useEscapeKey } from '../lib/useEscapeKey'
 import { useListKeyboardNav } from '../lib/useListKeyboardNav'
 import { useConfirm } from '../lib/useConfirm'
+import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { subscribeOutboxSynced, useOutboxStatus } from '../lib/offlineOutbox'
 import { useCurrency } from '../context/CurrencyContext'
@@ -196,9 +197,14 @@ export default function GroupView({ activeBillId = null, printable = true }) {
     if (!confirmed) return
     setError(null)
     setLeavingIds((prev) => new Set(prev).add(bill.id))
-    const { error: deleteError } = await supabase.from('bills').delete().eq('id', bill.id)
+    const { error: deleteError } = await supabase
+      .from('bills')
+      .delete()
+      .eq('id', bill.id)
+      // Anything thrown counts as failed too, or the row would stay folded.
+      .then((result) => result, (err) => ({ error: err }))
     if (deleteError) {
-      setError(deleteError.message)
+      setError(loadErrorMessage(deleteError))
       setLeavingIds((prev) => new Set([...prev].filter((id) => id !== bill.id)))
     }
     // Just this bill: gone if the delete worked, back as it was if not.
