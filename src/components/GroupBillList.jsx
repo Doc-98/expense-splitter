@@ -24,6 +24,7 @@ export default function GroupBillList({
   billPersonalTotals,
   myParticipantId,
   showLentBorrowedStatus,
+  uninvolvedBillDisplay = 'dash',
   selectMode,
   selectedIds,
   onToggleSelected,
@@ -142,11 +143,25 @@ export default function GroupBillList({
     // direction" — computeSpendingTotals only creates an entry for someone
     // who paid and/or had at least one item assigned, same convention as
     // the group's own overall balance.
-    const mine = billPersonalTotals[bill.id]?.[myParticipantId]
+    const billTotals = billPersonalTotals[bill.id]
+    const mine = billTotals?.[myParticipantId]
     const net = mine ? Math.round((mine.paid - mine.consumed) * 100) / 100 : null
+    // Only once the totals and who you are here are both known: until then
+    // a bill of yours would flash up as one you're not in.
+    const uninvolved = Boolean(group && !group.is_personal && myParticipantId && billTotals && !mine)
     const billAmount = (
       <span className="bill-amount-block">
-        <span className="mono bill-amount-total">{format(billTotal(bill))}</span>
+        {uninvolved ? (
+          // Settings > Layout's "Bills you're not in": a dash, or the total
+          // in grey. The dash alone says nothing to a screen reader, so when
+          // the line below is off its words are still there to be read out.
+          <span className="mono bill-amount-total is-uninvolved">
+            {uninvolvedBillDisplay === 'amount' ? format(billTotal(bill)) : <span aria-hidden="true">–</span>}
+            {!showLentBorrowedStatus && <span className="visually-hidden">You are not involved</span>}
+          </span>
+        ) : (
+          <span className="mono bill-amount-total">{format(billTotal(bill))}</span>
+        )}
         {/* "Lent"/"borrowed" only means anything when there's someone else
             in the bill to lend to or borrow from — in the Personal space
             it's always just your own money, so this line never says
@@ -154,9 +169,9 @@ export default function GroupBillList({
         {group &&
           !group.is_personal &&
           showLentBorrowedStatus &&
-          (net === null ? (
+          (uninvolved ? (
             <span className="bill-amount-status bill-amount-status-neutral">You are not involved</span>
-          ) : net === 0 ? null : net < 0 ? (
+          ) : !net ? null : net < 0 ? (
             <span className="bill-amount-status balance-negative">
               You borrowed <span className="balance-amount">{format(-net)}</span>
             </span>

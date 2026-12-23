@@ -20,7 +20,7 @@ a { color: var(--accent-dark); text-decoration: underline; text-decoration-thick
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Inside containers that clip overflow, draw it just inside instead */
 .bill-row-shell :focus-visible, .guest-row-shell :focus-visible,
-.item-row-head-shell :focus-visible, .bill-summary :focus-visible,
+.item-row-head-shell :focus-visible, .bill-summary :focus-visible, .bill-parts-body :focus-visible,
 .provider-item :focus-visible, .modal-panel :focus-visible,
 .stats-table :focus-visible { outline-offset: -2px; }
 .ds-focus { outline: 2px solid var(--accent); outline-offset: 2px; } /* preview only: shows the ring without a keyboard */
@@ -126,6 +126,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .bill-row-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .bill-amount-block { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .bill-amount-total { font-size: inherit; font-weight: 600; }
+.bill-amount-total.is-uninvolved { color: var(--ink-soft); font-weight: 400; }
 .bill-amount-status { font-size: 12px; font-weight: 400; font-style: italic; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bill-amount-status-neutral { color: var(--ink-soft); }
 .balance-positive { color: var(--accent-dark); }
@@ -484,6 +485,72 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   margin-top: 4px;
   border-top: 1px solid var(--ink);
 }
+
+/* ---------- Everyone's part (BillParts.jsx) ----------
+   A stub hanging off the receipt's torn edge (hence the dashed top), folded
+   until tapped. Per person: their share over the middle of a seesaw whose
+   bar runs right for what they lent, left for what they borrowed. The bar
+   never speaks alone: "lent"/"borrowed" and the amount sit above its end. */
+/* The receipt keeps its own bottom margin for the pages without a stub;
+   this pulls the stub up to just under the torn edge. */
+.bill-parts {
+  margin: calc(10px - var(--space-lg)) 0 var(--space-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px dashed var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.bill-parts-head {
+  width: 100%; min-height: 48px; display: flex; align-items: center; gap: var(--space-sm);
+  background: none; border: none; padding: var(--space-sm) var(--space-md); cursor: pointer;
+  text-align: left; color: var(--ink); font-size: 14px; font-weight: 500;
+}
+.bill-parts-avatars { display: flex; margin-left: auto; }
+.bill-parts-avatar {
+  width: 26px; height: 26px; border-radius: 50%; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); background: var(--surface-tint); color: var(--ink-soft);
+  font-size: 11px; font-weight: 600;
+}
+.bill-parts-avatar + .bill-parts-avatar { margin-left: -6px; }
+.bill-parts-chevron, .bill-part-chevron { color: var(--ink-soft); flex: none; transition: transform 0.2s ease; }
+.bill-parts.is-open .bill-parts-chevron, .is-person-open .bill-part-chevron { transform: rotate(90deg); color: var(--accent); }
+.bill-parts-body { padding: 0 var(--space-md) 14px; }
+.bill-parts-list, .bill-part-items { list-style: none; margin: 0; padding: 0; }
+.bill-part-row {
+  display: block; width: 100%; padding: var(--space-sm) 0;
+  background: none; border: none; color: var(--ink); text-align: left;
+}
+button.bill-part-row { cursor: pointer; border-radius: 4px; }
+/* The outer columns are equal, so the share always sits over the pivot. */
+.bill-part-figures { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 8px; align-items: end; }
+.bill-part-name { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 16px; font-weight: 500; line-height: 24px; }
+.bill-part-name-text { min-width: 0; overflow-wrap: anywhere; }
+.bill-part-label { display: block; font-size: 12px; }
+.bill-part-share { text-align: center; }
+.bill-part-share .bill-part-label { color: var(--ink-soft); }
+.bill-part-share .mono { display: block; font-size: 18px; font-weight: 600; line-height: 24px; }
+.bill-part-net { text-align: right; color: var(--ink-soft); }
+.bill-part-net.balance-positive { color: var(--accent-dark); }
+.bill-part-net.balance-negative { color: var(--negative); }
+.bill-part-net .mono { display: block; font-size: 14px; font-weight: 600; line-height: 24px; }
+.bill-part-seesaw { display: block; position: relative; height: 10px; margin-top: 8px; border-radius: 999px; background: var(--accent-light); }
+.bill-part-bar { position: absolute; top: 0; bottom: 0; border-radius: 999px; }
+.bill-part-bar.is-lent { left: 50%; background: var(--accent); }
+.bill-part-bar.is-borrowed { right: 50%; background: var(--negative); }
+.bill-part-pivot { position: absolute; left: calc(50% - 1px); top: -3px; width: 2px; height: 16px; background: var(--ink-soft); }
+.bill-part-paid { display: block; margin-top: 6px; font-size: 13px; color: var(--ink-soft); }
+.bill-part-items { margin-bottom: 8px; padding-top: var(--space-xs); border-top: 1px dashed var(--border); font-size: 13px; color: var(--ink-soft); }
+.bill-part-items li { display: flex; justify-content: space-between; gap: var(--space-sm); padding: 2px 0; }
+.bill-part-items li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.bill-parts-line { display: flex; justify-content: space-between; gap: var(--space-sm); margin: 0; font-size: 13px; }
+.bill-parts-line.is-unassigned { padding: var(--space-xs) 0; color: var(--warn); }
+.bill-parts-line.is-total { margin-top: var(--space-xs); padding-top: var(--space-sm); border-top: 1px solid var(--border); color: var(--ink-soft); }
+@media (prefers-reduced-motion: reduce) {
+  .bill-parts-chevron, .bill-part-chevron { transition: none; }
+}
+/* The app folds the body with its .xwrap pattern; here it simply shows when open. */
+.bill-parts:not(.is-open) .bill-parts-body, .bill-part-items[hidden] { display: none; }
 
 /* Preview scaffolding only */
 .ds-pad { padding: 16px; }

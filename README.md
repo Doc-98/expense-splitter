@@ -267,8 +267,8 @@ related changes are hooks too: `useBillFilters.js` (search and filters on
 the group page) and `useBillItemActions.js` (everything done to a bill's
 items). Each part of the screen is its own component: on the group page
 `BillSearchPanel`, `GroupBalanceSummary`, `NewBillForm`, `BulkSelectBar`
-and `GroupBillList`; on the bill page `BillDetails`, `SimpleBillAmount`
-and `AddItemForm`. The page file itself (`GroupView.jsx`, `BillView.jsx`)
+and `GroupBillList`; on the bill page `BillDetails`, `SimpleBillAmount`,
+`BillParts` and `AddItemForm`. The page file itself (`GroupView.jsx`, `BillView.jsx`)
 puts those together and keeps only what ties them to each other, such as
 paging and selecting bills, or the bill's own payers and date. Start
 reading a page there; follow a hook or component when you need its
@@ -685,6 +685,15 @@ anyone who has left but is still on that particular item.
   the first item's people into it, so the second item starts out split the
   same way.
 
+**Everyone's part** (`src/components/BillParts.jsx`, maths in
+`src/lib/billParts.js`) sums that up under the receipt, folded until tapped:
+per person their share, what they paid, and what they lent or borrowed, with
+the items behind a share one tap further. It's there from two items up, and
+never in the Personal space. The figures come from `computeSpendingTotals()`,
+the same maths as the bill row's "You lent/borrowed", so the two always
+agree; items nobody splits get their own "Not assigned to anyone" line.
+Nothing is stored or fetched for it, so it works offline too.
+
 ## Backdating (or postdating) a bill
 
 There's no separate date column — `created_at` already doubles as a bill's
@@ -703,7 +712,8 @@ group you're in, with a way to leave one directly, plus Sticky filters),
 **Layout** (every per-device display preference — theme, the color-blind
 category palette, default stats period, where Budgets sits, group-page
 display toggles, where your net balance in a group shows (above the debts,
-as a total under them, as a small footnote, or not at all), whether a bill's
+as a total under them, as a small footnote, or not at all), what a bill
+you're not in shows in the list, whether a bill's
 items show their category under each item
 or grouped under a heading per category with subtotals — most with a small
 live preview of what the setting changes), **Budgets**, **Scan**, **How to
@@ -1233,6 +1243,14 @@ for you personally: **"You borrowed [x]"**, **"You lent [x]"**, or **"You
 are not involved"** — independent of the group's overall running balance
 shown at the top of the page, since fronting one bill doesn't mean you're
 "owed" overall if you're behind on others.
+
+A bill you're not part of (you neither paid nor share any of it) steps back:
+a grey dash stands in for its total by default, or the total itself in the
+same grey (Settings → Layout → "Bills you're not in", per device,
+`uninvolvedBillDisplay` in `src/lib/groupViewPreferences.js`). It's
+independent of the lent/borrowed line: with that off, the dash still shows.
+Until the bill's totals and your own membership are known, the row shows the
+normal amount, so none of your bills flashes up as someone else's.
 
 ## Searching and filtering bills
 

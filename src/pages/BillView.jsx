@@ -12,10 +12,12 @@ import ShareButton from '../components/ShareButton'
 import MultiPayerModal from '../components/MultiPayerModal'
 import BillDetails from '../components/BillDetails'
 import SimpleBillAmount from '../components/SimpleBillAmount'
+import BillParts from '../components/BillParts'
 import AddItemForm from '../components/AddItemForm'
 import { PrintableBillRecap } from '../components/PrintableRecap'
 import BackButton from '../components/BackButton'
 import { ReceiptIcon } from '../components/icons'
+import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
@@ -36,6 +38,7 @@ import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 export default function BillView() {
   const { groupId, billId } = useParams()
   const navigate = useNavigate()
+  const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
 
@@ -466,6 +469,18 @@ export default function BillView() {
               <span className="mono">{itemsStatus === 'ready' ? format(total) : '—'}</span>
             </div>
           </div>
+
+          {/* A single item's split is already plain from the item itself,
+              and in the Personal space everything is yours. */}
+          {bill && group && !group.is_personal && items.length > 1 && (
+            <BillParts
+              bill={bill}
+              billPayers={billPayers}
+              items={items}
+              members={allMembers}
+              myParticipantId={allMembers.find((m) => m.userId === user?.id)?.id}
+            />
+          )}
 
           <AddItemForm nameRef={nameRef} onAdd={addItem} disabled={!isOnline} />
 

@@ -16,11 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Fixed: tapping "Mark paid" or adding an item twice in a row no longer saves it twice',
-  'After recording a payment you now get a clear confirmation of who paid whom and how much',
-  'Record a payment starts on you and the person you owe, and can fill in the amount for you',
-  'Search ignores accents and word order, and shows similar names when you make a typo',
-  'A new bill starts with the category you gave the last bill with the same name',
-  'With multiple payers, you see how much is left, or too much, as you type, with each person on one line',
-  'A deleted bill folds away at once instead of vanishing a moment later',
+  "New on every group bill with two items or more: tap “Everyone's part” under the receipt to see each person's share, what they paid, and what they lent or borrowed. Tap a person to see which items make up their share",
+  "Bills you're not part of now show a grey dash instead of their amount, so your own stand out. Prefer to see it? Choose “Grey amount” in Settings → Layout, under “Bills you're not in”",
 ]

@@ -41,7 +41,7 @@ function query(table) {
       return { data: null, error: null }
     }
     if (table === 'bills') return { data: db.bill, error: null }
-    if (table === 'groups') return { data: { is_personal: false }, error: null }
+    if (table === 'groups') return { data: { is_personal: db.isPersonal }, error: null }
     if (table === 'items') return { data: structuredClone(db.items), error: null }
     return { data: [], error: null }
   }
@@ -74,6 +74,7 @@ vi.mock('../supabaseClient', () => {
     },
   }
 })
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-alice' } }) }))
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
 vi.mock('../lib/categories', () => ({ fetchCategories: async () => [] }))
 vi.mock('../components/ScanReceiptButton', () => ({ default: () => null }))
@@ -89,7 +90,7 @@ vi.mock('react-router-dom', () => ({
 }))
 
 const MEMBERS = [
-  { id: 'm-alice', name: 'Alice', active: true, isGuest: false },
+  { id: 'm-alice', userId: 'user-alice', name: 'Alice', active: true, isGuest: false },
   { id: 'm-bob', name: 'Bob', active: true, isGuest: false },
   { id: 'm-carl', name: 'Carl', active: true, isGuest: false },
 ]
@@ -100,6 +101,7 @@ beforeEach(() => {
   rpcCalls.length = 0
   window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
   mockFetchAllGroupMembers.mockResolvedValue(MEMBERS)
+  db.isPersonal = false
   db.bill = {
     id: 'bill-1',
     title: 'Dinner',
@@ -239,5 +241,39 @@ describe('changing payers', () => {
       })
     )
     expect(writes.filter((w) => w.table === 'bill_payers')).toEqual([])
+  })
+})
+
+describe('"Everyone\'s part"', () => {
+  const secondItem = () => ({ ...db.items[0], id: 'item-2', name: 'Wine', total_price: '12.00', item_shares: shares('m-bob') })
+  const renderPage = () =>
+    render(
+      <CurrencyProvider>
+        <BillView />
+      </CurrencyProvider>
+    )
+  const part = () => screen.queryByRole('button', { name: "Everyone's part" })
+
+  it('is there from two items up, with you as "You"', async () => {
+    db.items.push(secondItem())
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: "Everyone's part" }))
+    expect(screen.getByRole('button', { name: /^You Share €10.00 lent €32.00 paid €42.00$/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Bob Share €22.00 borrowed €22.00 paid nothing$/ })).toBeInTheDocument()
+  })
+
+  it("isn't there for a one-item bill, even while adding a second item", async () => {
+    const { user } = await renderBill()
+    expect(part()).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add another item' }))
+    expect(part()).not.toBeInTheDocument()
+  })
+
+  it("isn't there in the Personal space", async () => {
+    db.isPersonal = true
+    db.items.push(secondItem())
+    renderPage()
+    await screen.findAllByText('Wine')
+    expect(part()).not.toBeInTheDocument()
   })
 })
