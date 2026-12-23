@@ -57,7 +57,10 @@
   cursor: pointer;
   padding: 0 4px;
 }
-.btn-icon:hover { color: var(--warn); }
+@media (hover: hover) and (pointer: fine) {
+  .btn-icon:hover { color: var(--warn); }
+}
+.btn-icon:active { color: var(--warn); }
 
 /* A plain SVG-icon button/link — GroupView.jsx's header (Share/Stats/
    Settings) and anywhere else an icons.jsx glyph stands in for what used
@@ -78,7 +81,10 @@
   border-radius: var(--radius-sm);
   text-decoration: none;
 }
-.icon-btn:hover { background: var(--accent-light); color: var(--accent-dark); }
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn:hover { background: var(--accent-light); color: var(--accent-dark); }
+}
+.icon-btn:active { background: var(--accent-light); color: var(--accent-dark); }
 /* Marks an icon-button toggle as currently "on" — so far just Settings'
    own hamburger, tinted while its expanded nav is showing. */
 .icon-btn.active-toggle { background: var(--accent-light); color: var(--accent-dark); }

@@ -86,7 +86,10 @@
   color: var(--ink-soft);
   font-family: inherit;
 }
-.avatar-picker-trigger:hover { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .avatar-picker-trigger:hover { color: var(--ink); }
+}
+.avatar-picker-trigger:active { color: var(--ink); }
 .avatar-picker-current {
   width: 34px;
   height: 34px;

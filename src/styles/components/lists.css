@@ -17,7 +17,9 @@
   color: var(--ink);
   font-weight: 500;
 }
-.card-list-item:hover { border-color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .card-list-item:hover { border-color: var(--accent); }
+}
 /* Instant feedback the moment a press starts — whether it turns into a
    plain tap or gets held long enough to trigger useLongPress.js's own
    select-mode gesture, so there's never a dead stretch where nothing on
@@ -159,7 +161,9 @@
   border-radius: var(--radius);
   padding-right: 6px;
 }
-.bill-row-outer:hover { border-color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .bill-row-outer:hover { border-color: var(--accent); }
+}
 .bill-row-outer:active { border-color: var(--accent); background: var(--accent-light); }
 .list-row-focused .bill-row-outer { border-color: var(--accent); background: var(--accent-light); }
 /* The bill open beside the list on a wide screen (GroupSplit.jsx): the

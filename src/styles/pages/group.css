@@ -47,7 +47,10 @@
   flex: none; border: 0; background: none; color: var(--ink-soft); cursor: pointer;
   font-size: var(--text-xl); line-height: 1; padding: 2px var(--space-xs); border-radius: var(--radius-xs);
 }
-.avatar-clash-dismiss:hover { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .avatar-clash-dismiss:hover { color: var(--ink); }
+}
+.avatar-clash-dismiss:active { color: var(--ink); }
 
 /* The three buttons right under the balance summary — Settle up, Record
    payment, History (all three now their own page: SettleUp.jsx,

@@ -16,5 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Names in the round chips (bill filters, subscriptions, imports) are centred again, with the category dot beside the name',
+  'On phones, rows and buttons no longer stay highlighted after you tap them; they light up only while your finger is down',
+  'The sign-in and loading screens now fit the visible part of the screen in mobile browsers',
 ]

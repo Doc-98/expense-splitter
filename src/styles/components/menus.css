@@ -39,7 +39,10 @@
   cursor: pointer;
   padding: 4px 8px;
 }
-.bill-menu-btn:hover { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .bill-menu-btn:hover { color: var(--ink); }
+}
+.bill-menu-btn:active { color: var(--ink); }
 .bill-menu-popover {
   position: absolute;
   right: 0;
@@ -66,7 +69,10 @@
   cursor: pointer;
   padding: 4px 8px;
 }
-.row-menu-btn:hover { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .row-menu-btn:hover { color: var(--ink); }
+}
+.row-menu-btn:active { color: var(--ink); }
 .row-menu-popover {
   position: absolute;
   right: 0;

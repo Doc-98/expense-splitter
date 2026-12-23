@@ -12,7 +12,9 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 /* Plain in-text links (a bare <a>, no class): accent-dark, always underlined;
    hover thickens the underline, never changes colour. Component links set their own. */
 a { color: var(--accent-dark); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.15em; }
-a:hover { text-decoration-thickness: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  a:hover { text-decoration-thickness: 2px; }
+}
 
 /* Focus: one ring for every control, keyboard only (:focus-visible) */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -41,7 +43,10 @@ a:hover { text-decoration-thickness: 2px; }
 .btn-link { background: none; border: none; color: var(--accent-dark); font-size: 14px; font-weight: 500; cursor: pointer; padding: 4px 0; text-decoration: none; }
 .btn-with-icon { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; background: none; border: none; color: var(--ink-soft); cursor: pointer; padding: 6px; border-radius: 8px; text-decoration: none; }
-.icon-btn:hover { background: var(--accent-light); color: var(--accent-dark); }
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn:hover { background: var(--accent-light); color: var(--accent-dark); }
+}
+.icon-btn:active { background: var(--accent-light); color: var(--accent-dark); }
 .icon-btn.active-toggle { background: var(--accent-light); color: var(--accent-dark); }
 /* Touch targets: an invisible ::after grows every small control's tap area
    to at least 44×44 without changing how it looks. Links and tabs grow
@@ -95,7 +100,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   display: flex; justify-content: space-between; align-items: center; background: var(--surface-tint);
   border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; text-decoration: none; color: var(--ink); font-weight: 500;
 }
-.card-list-item:hover { border-color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .card-list-item:hover { border-color: var(--accent); }
+}
 .card-list-item:active { border-color: var(--accent); background: var(--accent-light); }
 .list-row-focused .card-list-item { border-color: var(--accent); background: var(--accent-light); }
 /* The bill open beside the list on a wide screen (the app puts this on .bill-row-outer). */
@@ -157,7 +164,10 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .avatar-clash-body strong { font-weight: 600; }
 .avatar-clash-action { white-space: nowrap; }
 .avatar-clash-dismiss { flex: none; border: 0; background: none; color: var(--ink-soft); cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: var(--radius-xs); }
-.avatar-clash-dismiss:hover { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .avatar-clash-dismiss:hover { color: var(--ink); }
+}
+.avatar-clash-dismiss:active { color: var(--ink); }
 
 /* Category colours: --category-1…7 come from tokens.css (per theme). The
    colour-blind palette swaps slots 1–6 when data-palette="colorblind" is on
@@ -194,7 +204,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .draft-section { margin: var(--space-md) 0; }
 .draft-section-heading { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 600; color: var(--ink-soft); margin: 0 0 var(--space-xs); }
 .card-list-item.is-draft { border-style: dashed; border-color: var(--border-strong); cursor: pointer; width: 100%; text-align: left; font: inherit; color: inherit; }
-.card-list-item.is-draft:hover:not(:disabled) { border-color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .card-list-item.is-draft:hover:not(:disabled) { border-color: var(--accent); }
+}
 .card-list-item.is-draft:active:not(:disabled) { border-color: var(--accent); background: var(--accent-light); }
 .card-list-item.is-draft:disabled { opacity: 0.55; cursor: default; }
 .card-list-item.is-draft-failed { border-style: solid; border-color: var(--warn); }

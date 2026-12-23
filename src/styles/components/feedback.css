@@ -6,7 +6,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-sm);
-  height: 100vh;
+  height: 100dvh;
   color: var(--ink-soft);
 }
 .inline-progress {
@@ -267,8 +267,10 @@
   font: inherit;
   color: inherit;
 }
-.card-list-item.is-draft:hover:not(:disabled) {
-  border-color: var(--accent);
+@media (hover: hover) and (pointer: fine) {
+  .card-list-item.is-draft:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
 }
 .card-list-item.is-draft:active:not(:disabled) {
   border-color: var(--accent);
