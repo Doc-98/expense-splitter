@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { CURRENCIES, DEFAULT_CURRENCY, currencyLabel, currencySymbol, formatMoney, normalizeCurrencyCode } from './currency'
+import { CURRENCIES, DEFAULT_CURRENCY, currencyLabel, currencySymbol, formatMoney, formatSignedMoney, normalizeCurrencyCode } from './currency'
 
 describe('currency helpers', () => {
   it('exposes EUR as the default currency and lists all required 3-letter ISO codes', () => {
@@ -31,6 +31,13 @@ describe('currency helpers', () => {
     expect(formatMoney(undefined, 'CHF')).toBe('Fr.0.00')
     expect(formatMoney(10, 'BRL')).toBe('BRL 10.00')
     expect(formatMoney(5, 'EUR')).not.toBe(formatMoney(5, 'USD'))
+  })
+
+  it('formats signed money with leading Unicode minus before the symbol', () => {
+    expect(formatSignedMoney(20, 'EUR')).toBe('+€20.00')
+    expect(formatSignedMoney(0, 'EUR')).toBe('+€0.00')
+    expect(formatSignedMoney(-5000, 'JPY')).toBe('−¥5000.00')
+    expect(formatSignedMoney(-12.34, 'EUR')).toBe('−€12.34')
   })
 
   it('returns readable labels and symbols for known and unknown ISO codes', () => {

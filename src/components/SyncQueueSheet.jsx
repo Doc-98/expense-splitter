@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useConfirm } from '../lib/useConfirm'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { formatShortDate } from '../lib/billDate'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import {
   discardOutboxDraft,
@@ -142,9 +143,7 @@ export default function SyncQueueSheet({ open, onClose, groupId = null, onEditBi
                   ? entry.payload?.title || 'Untitled bill'
                   : `${nameOf(entry.payload?.fromMember)} → ${nameOf(entry.payload?.toMember)}`
                 const amount = entry.payload?.amount
-                const dateLabel = entry.createdAt
-                  ? new Date(entry.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-                  : ''
+                const dateLabel = formatShortDate(entry.createdAt, { includeYear: false })
                 const isBusy = busyId === entry.id || entry.status === 'syncing'
 
                 return (

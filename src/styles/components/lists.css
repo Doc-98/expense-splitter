@@ -12,7 +12,7 @@
   background: var(--surface-tint);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 14px 16px;
+  padding: 14px var(--space-md);
   text-decoration: none;
   color: var(--ink);
   font-weight: 500;
@@ -69,7 +69,7 @@
    before this existed. flex-shrink: 0 keeps this side at its natural
    width under a long title/note — .card-list-item-main's own min-width:0
    is what lets the *left* side shrink/ellipsize instead. */
-.bill-row-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.bill-row-right { display: flex; align-items: center; gap: var(--space-sm); flex-shrink: 0; }
 /* Two lines pairing with .card-list-item-main's own two (name/note) —
    the total sized to match the name (font-size: inherit, same ambient
    size, just bold for emphasis as the headline figure), the status line
@@ -104,7 +104,7 @@
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--ink-soft);
-  margin: var(--space-sm) 2px 6px;
+  margin: var(--space-sm) 2px var(--space-xs);
 }
 
 /* No display/width rule needed here on purpose — .bill-list-item (this
@@ -185,6 +185,7 @@
    .bill-select-row, never inside a shell — keeps its own border
    exactly as it already did. */
 .bill-row-shell .card-list-item {
+  position: relative;
   border: none;
   border-radius: 0;
   /* The swipe-to-delete foreground (bills here, payments in History):
@@ -207,7 +208,7 @@
   background: var(--surface-tint);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 14px 16px;
+  padding: 14px var(--space-md);
 }
 
 /* Reuses the same "receipt tape" search bar treatment as the in-app
@@ -238,7 +239,7 @@
    — this is a plain two-way switch sitting in a header row, not its own
    section. */
 .bill-filters-tag-mode { display: inline-flex; width: auto; margin-bottom: 0; }
-.bill-filters-tag-mode .tab { flex: none; padding: 4px 10px; font-size: var(--text-sm); }
+.bill-filters-tag-mode .tab { flex: none; padding: 4px var(--space-sm); font-size: var(--text-sm); }
 
 .bulk-select-bar {
   display: flex;
@@ -246,7 +247,7 @@
   justify-content: space-between;
   gap: var(--space-md);
   margin-bottom: var(--space-md);
-  padding: 10px 14px;
+  padding: var(--space-sm) 14px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -283,7 +284,7 @@
 .bill-select-row { flex-direction: row; gap: 12px; font-size: inherit; margin-bottom: 0; cursor: pointer; }
 .bill-select-row input[type='checkbox'] { flex-shrink: 0; width: 18px; height: 18px; }
 
-.member-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.member-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); }
 .member-list-item {
   display: flex;
   justify-content: space-between;
@@ -291,22 +292,22 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 10px 14px;
+  padding: var(--space-sm) 14px;
   font-size: var(--text-md);
 }
 .member-list-item.former { border-style: dashed; }
 /* Members and Guests rows that start with the person's avatar in this
    group (MemberAvatar.jsx). The row card holds the row itself and, folded
    underneath (.xwrap, opened by .is-open), the avatar picker. */
-.member-list-item.has-avatar { display: block; padding: 6px 6px 6px 10px; }
+.member-list-item.has-avatar { display: block; padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm); }
 .member-row { display: flex; align-items: center; gap: 12px; }
 .member-row-name { flex: 1; min-width: 0; }
 .member-row-avatar.is-static { cursor: default; }
 .member-row-avatar.is-editing { border-color: var(--accent); color: var(--accent-dark); box-shadow: 0 0 0 2px var(--accent-light); }
-.member-avatar-panel { padding: 4px 4px 6px; }
-.member-avatar-panel .avatar-picker { margin: 4px 0 6px; }
+.member-avatar-panel { padding: 4px 4px var(--space-xs); }
+.member-avatar-panel .avatar-picker { margin: 4px 0 var(--space-xs); }
 .member-avatar-hint { font-size: var(--text-xs); margin: 0; }
-.member-list-actions { display: flex; gap: 10px; }
+.member-list-actions { display: flex; gap: var(--space-sm); }
 .guest-rename-form { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
 .guest-rename-form input { flex: 1; min-width: 0; }
 /* Active guest rows (GroupGuestsSection.jsx) — swipe-to-delete, same red
@@ -343,20 +344,20 @@
   align-items: center;
   gap: 4px;
   background: var(--surface);
-  padding: 10px 14px;
+  padding: var(--space-sm) 14px;
   font-size: var(--text-md);
   touch-action: pan-y;
 }
 /* With the avatar first: a little less padding, more room between it and
    the name. The picker folds out under the row card. */
-.guest-row-name.has-avatar { gap: 12px; padding: 6px 14px 6px 10px; }
+.guest-row-name.has-avatar { gap: 12px; padding: var(--space-xs) 14px var(--space-xs) var(--space-sm); }
 .guest-row-outer > .row-menu-wrap { align-self: center; }
 .guest-row > .xwrap .member-avatar-panel { padding: 4px 4px 2px; }
 .guest-row > .guest-rename-form {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 10px 14px;
+  padding: var(--space-sm) 14px;
 }
 
 /* Sticky to the bottom of the viewport rather than sitting inline at the
@@ -388,7 +389,7 @@
   justify-content: center;
   gap: var(--space-md);
   margin: var(--space-md) auto var(--space-lg);
-  padding: 6px 14px;
+  padding: var(--space-xs) 14px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);

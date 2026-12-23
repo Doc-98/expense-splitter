@@ -143,7 +143,7 @@ export default function GroupCategoriesSection() {
   }
 
   return (
-    <fieldset disabled={!isOnline} style={{ border: 'none', padding: 0, margin: 0 }}>
+    <fieldset disabled={!isOnline} className="offline-fieldset">
       <h2 className="settings-section-title">Categories</h2>
       <p className="muted">
         Tag a bill (or an individual item, if it belongs somewhere else) with one of these to see

@@ -262,7 +262,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   // "Share" — see groupBillActions.js for why it fetches fresh.
   async function shareBills(billIds) {
     if (!isOnline) {
-      setError("You're offline — reconnect to share full bill recaps from this list.")
+      setError(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
     setError(null)
@@ -285,7 +285,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
 
   async function exportCsv() {
     if (!isOnline) {
-      setError("You're offline — reconnect to export the full group CSV.")
+      setError(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
     setError(null)

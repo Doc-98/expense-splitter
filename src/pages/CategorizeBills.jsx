@@ -233,10 +233,10 @@ export default function CategorizeBills() {
       </header>
 
       {!isOnline ? (
-        <p className="status-error">{OFFLINE_READ_ONLY_MESSAGE}</p>
+        <p className="status-error" role="alert">{OFFLINE_READ_ONLY_MESSAGE}</p>
       ) : (
         <>
-          {error && <p className="status-error">{error}</p>}
+          {error && <p className="status-error" role="alert">{error}</p>}
 
       {step === 'loading' && (
         <LoadingState label="Loading bills…">
@@ -316,9 +316,10 @@ export default function CategorizeBills() {
       )}
 
       {step === 'running' && (
-        <p className="page-loading">
-          {progress ? `Asking AI about ${progress.done} of ${progress.total} titles…` : 'Matching against your categories…'}
-        </p>
+        <div className="inline-progress" role="status">
+          <span className="inline-spinner" aria-hidden="true" />
+          <span>{progress ? `Asking AI about ${progress.done} of ${progress.total} titles…` : 'Matching against your categories…'}</span>
+        </div>
       )}
 
       {step === 'review' && (
@@ -435,7 +436,7 @@ export default function CategorizeBills() {
 
       {step === 'done' && (
         <>
-          <p className="status-success">
+          <p className="status-success" role="status">
             Categorized {appliedCount} bill{appliedCount === 1 ? '' : 's'}.
           </p>
           <Link to={`/groups/${groupId}/settings`} className="btn-primary confirm-btn">

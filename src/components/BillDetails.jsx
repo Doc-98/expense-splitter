@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { toDateInputValue } from '../lib/billDate'
+import { toDateInputValue, formatShortDate } from '../lib/billDate'
 import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
 import InlineEditable from './InlineEditable'
 import BuyerPicker from './BuyerPicker'
@@ -80,7 +80,7 @@ export default function BillDetails({
   }
   summaryParts.push(billCategory ? billCategory.name : 'Uncategorized')
   if (bill) {
-    summaryParts.push(new Date(bill.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
+    summaryParts.push(formatShortDate(bill.created_at, { includeYear: false }))
   }
   if (noteDraft.trim()) summaryParts.push('note added')
   const summaryText = summaryParts.join(' · ')
@@ -174,11 +174,7 @@ export default function BillDetails({
                   inputClassName="item-editable-input"
                   inputType="date"
                   value={toDateInputValue(bill.created_at)}
-                  display={new Date(bill.created_at).toLocaleDateString(undefined, {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                  })}
+                  display={formatShortDate(bill.created_at)}
                   onSave={onDateSave}
                   ariaLabel="Bill date"
                   disabled={disabled}

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { toDateInputValue, applyDateInputValue } from './billDate'
+import { toDateInputValue, applyDateInputValue, formatShortDate, formatMonthLabel } from './billDate'
 
 describe('toDateInputValue', () => {
   it('formats a timestamp as YYYY-MM-DD using local calendar components', () => {
@@ -31,5 +31,35 @@ describe('applyDateInputValue', () => {
     const existing = new Date(2026, 5, 1, 9, 0).toISOString()
     const updated = applyDateInputValue(existing, '2026-06-01')
     expect(toDateInputValue(updated)).toBe('2026-06-01')
+  })
+})
+
+describe('formatShortDate', () => {
+  it('returns empty string for missing or invalid dates', () => {
+    expect(formatShortDate('')).toBe('')
+    expect(formatShortDate(null)).toBe('')
+    expect(formatShortDate('not-a-date')).toBe('')
+  })
+
+  it('formats YYYY-MM-DD and ISO timestamps consistently with or without year', () => {
+    const withYear = formatShortDate('2026-03-05')
+    const withoutYear = formatShortDate('2026-03-05', { includeYear: false })
+    expect(withYear).toContain('2026')
+    expect(withoutYear).not.toContain('2026')
+    expect(withYear).toMatch(/Mar.*5|5.*Mar/)
+    expect(formatShortDate(new Date(2026, 2, 5, 14, 30).toISOString())).toBe(withYear)
+  })
+})
+
+describe('formatMonthLabel', () => {
+  it('formats YYYY-MM as full month and year', () => {
+    const label = formatMonthLabel('2026-10')
+    expect(label).toContain('2026')
+    expect(label).toMatch(/October/i)
+  })
+
+  it('returns the input unchanged when invalid', () => {
+    expect(formatMonthLabel('')).toBe('')
+    expect(formatMonthLabel('bad')).toBe('bad')
   })
 })

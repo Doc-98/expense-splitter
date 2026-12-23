@@ -121,7 +121,7 @@ describe('SettingsGroupsSection', () => {
     const beachRow = (await screen.findByText('Beach Trip')).closest('li')
     await user.click(within(beachRow).getByRole('button', { name: 'Group actions' }))
     await user.click(within(beachRow).getByText('Leave group'))
-    await user.click(screen.getByRole('button', { name: 'Leave' }))
+    await user.click(screen.getByRole('button', { name: 'Leave group' }))
 
     expect(mockFrom).toHaveBeenCalledWith('categories')
     expect(mockSnapshotAndRemoveMember).toHaveBeenCalledWith({
@@ -160,7 +160,7 @@ describe('SettingsGroupsSection', () => {
     const beachRow = (await screen.findByText('Beach Trip')).closest('li')
     await user.click(within(beachRow).getByRole('button', { name: 'Group actions' }))
     await user.click(within(beachRow).getByText('Leave group'))
-    await user.click(screen.getByRole('button', { name: 'Leave' }))
+    await user.click(screen.getByRole('button', { name: 'Leave group' }))
 
     expect(await screen.findByText('could not load categories')).toBeInTheDocument()
     expect(mockSnapshotAndRemoveMember).not.toHaveBeenCalled()
@@ -175,7 +175,7 @@ describe('SettingsGroupsSection', () => {
     const beachRow = (await screen.findByText('Beach Trip')).closest('li')
     await user.click(within(beachRow).getByRole('button', { name: 'Group actions' }))
     await user.click(within(beachRow).getByText('Leave group'))
-    await user.click(screen.getByRole('button', { name: 'Leave' }))
+    await user.click(screen.getByRole('button', { name: 'Leave group' }))
 
     expect(await screen.findByText('could not leave group')).toBeInTheDocument()
     expect(screen.getByText('Beach Trip')).toBeInTheDocument()

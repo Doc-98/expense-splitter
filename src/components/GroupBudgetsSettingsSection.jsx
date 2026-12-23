@@ -15,6 +15,8 @@ import { isNotFoundError } from '../lib/notFound'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { LoadingState, SkeletonLines } from './Skeleton'
+import EmptyState from './EmptyState'
+import { BudgetIcon } from './icons'
 
 const BUDGET_PERIOD_LABELS = { week: 'Week', month: 'Month' }
 
@@ -215,7 +217,7 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
       ) : (
         <>
           <div className="settings-row">
-            <span>Display period</span>
+            <span>Budget period</span>
           </div>
           <div className="tab-row">
             {BUDGET_PERIOD_OPTIONS.map((p) => (
@@ -223,6 +225,7 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
                 key={p}
                 type="button"
                 className={`tab ${period === p ? 'active' : ''}`}
+                aria-pressed={period === p}
                 onClick={() => updatePeriod(p)}
               >
                 {BUDGET_PERIOD_LABELS[p]}
@@ -234,7 +237,7 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
             <>
               <p className="muted">
                 Enter a {period === 'week' ? 'weekly' : 'monthly'} limit for any category. Leave blank to remove a
-                budget. Everyone in the group sees these budgets and their progress on Group Stats.
+                budget. Everyone in the group sees these budgets and their progress on Group stats.
               </p>
               <ul className="member-list">
                 {categories.map((cat) => (
@@ -263,7 +266,9 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
             <>
               <p className="muted">Only the group admin can edit group budgets.</p>
               {configuredRows.length === 0 ? (
-                <p className="muted">No category budgets have been set yet.</p>
+                <EmptyState icon={BudgetIcon} title="No category budgets set yet">
+                  Ask the group admin to add category limits in this group&rsquo;s settings.
+                </EmptyState>
               ) : (
                 <ul className="member-list">
                   {configuredRows.map((cat) => (

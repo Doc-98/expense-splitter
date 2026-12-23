@@ -52,6 +52,7 @@
 .offline-banner-wrap > .status-offline,
 .offline-banner-wrap > .status-error {
   margin-top: 0;
+  margin-bottom: 0;
 }
 .offline-banner-wrap > .status-offline + .status-error {
   margin-top: var(--space-xs);

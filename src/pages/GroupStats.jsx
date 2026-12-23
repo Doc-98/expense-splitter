@@ -12,6 +12,7 @@ import { groupStatsForRange } from '../lib/statsPayload'
 import { groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import { getPeriodRange } from '../lib/timeRange'
+import { formatMonthLabel } from '../lib/billDate'
 import { comparePeriods } from '../lib/periodComparison'
 import { getStatsPreferences } from '../lib/statsPreferences'
 import { formatGroupStatsRecap } from '../lib/recapText'
@@ -23,16 +24,10 @@ import ComparisonBadge from '../components/ComparisonBadge'
 import ShareButton from '../components/ShareButton'
 import { PrintableGroupStatsRecap } from '../components/PrintableRecap'
 import BackButton from '../components/BackButton'
-import { LineChartIcon, PieChartIcon } from '../components/icons'
+import { LineChartIcon, PieChartIcon, ReceiptIcon } from '../components/icons'
 import { isNotFoundError } from '../lib/notFound'
 import { StatsSkeleton } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
-
-function monthLabel(key) {
-  const [year, month] = key.split('-')
-  const d = new Date(Number(year), Number(month) - 1, 1)
-  return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
-}
 
 export default function GroupStats() {
   const { groupId } = useParams()
@@ -250,7 +245,7 @@ export default function GroupStats() {
       share: totals[m.id]?.consumed || 0,
     })),
     categoryRows,
-    monthlyRows: showMonthly ? monthlyRows.map(([key, amount]) => ({ key, label: monthLabel(key), amount })) : [],
+    monthlyRows: showMonthly ? monthlyRows.map(([key, amount]) => ({ key, label: formatMonthLabel(key), amount })) : [],
     biggestBills: biggestBills.map((b) => ({
       id: b.id,
       title: b.title,
@@ -264,7 +259,7 @@ export default function GroupStats() {
       <header className="page-header">
         <BackButton to={`/groups/${groupId}`} />
         <div className="page-header-titles">
-          <h1>Group Stats</h1>
+          <h1>Group stats</h1>
           {groupName && <p className="page-header-subtitle">{groupName}</p>}
         </div>
         {/* Share (icon mode, same as GroupView.jsx's header) sits left of
@@ -288,10 +283,22 @@ export default function GroupStats() {
         </Link>
       </header>
 
-      {error && <p className="status-error">Couldn't load stats: {error}</p>}
+      {error && <p className="status-error" role="alert">Couldn't load stats: {error}</p>}
 
       {!loaded ? (
         <StatsSkeleton label="Loading stats…" />
+      ) : !error && (payload?.days || []).length === 0 ? (
+        <EmptyState
+          icon={ReceiptIcon}
+          title="No bills yet"
+          action={
+            <Link to={`/groups/${groupId}`} className="btn-secondary">
+              Back to the group
+            </Link>
+          }
+        >
+          Add a bill to start tracking spending here.
+        </EmptyState>
       ) : (
         <>
         {thresholdsPosition === 'top' && budgetsSection}
@@ -411,7 +418,7 @@ export default function GroupStats() {
           <div className="stats-bars">
             {monthlyRows.map(([key, value]) => (
               <div key={key} className="stats-bar-row">
-                <span className="stats-bar-label">{monthLabel(key)}</span>
+                <span className="stats-bar-label">{formatMonthLabel(key)}</span>
                 <div className="stats-bar-track">
                   <div className="stats-bar-fill" style={{ width: `${Math.max(0, (value / maxMonthly) * 100)}%` }} />
                 </div>

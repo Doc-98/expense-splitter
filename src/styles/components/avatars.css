@@ -1,7 +1,7 @@
 /* Avatars, avatar and size pickers, buyer chips.
    Layer: components (see src/styles.css for the order). */
 
-.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 
 /* ---------- Compact avatar picker ----------
    "Split with," as small initialed circles instead of full-name chips —
@@ -39,10 +39,10 @@
 
 /* The size picker itself — three buttons, each previewing its size with a
    real (non-interactive) .avatar circle rather than just a text label. */
-.size-picker { display: flex; gap: 8px; margin: 10px 0 4px; }
+.size-picker { display: flex; gap: 8px; margin: var(--space-sm) 0 4px; }
 .size-picker-option {
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 10px 16px; border-radius: var(--radius-md);
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md);
   border: 1px solid var(--border); color: var(--ink-soft); background: var(--surface);
   font-size: var(--text-xs); cursor: pointer;
 }
@@ -54,7 +54,7 @@
    see MemberAvatar.jsx) both use this, see
    AvatarPicker.jsx. Same 36px as .avatar and the same 8px gap, so each
    option also gets a full 44px tap area (see "Touch targets"). */
-.avatar-picker { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.avatar-picker { display: flex; flex-wrap: wrap; gap: 8px; margin: var(--space-sm) 0; }
 .avatar-picker-option {
   width: 36px; height: 36px; border-radius: 50%; flex: none; padding: 0;
   display: flex; align-items: center; justify-content: center;
@@ -77,7 +77,7 @@
 .avatar-picker-trigger {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   background: none;
   border: none;
   padding: 2px;
@@ -103,7 +103,7 @@
 }
 .avatar-picker-trigger-chevron { flex: none; transition: transform 0.2s ease; }
 .is-open .avatar-picker-trigger-chevron { transform: rotate(90deg); color: var(--accent); }
-.avatar-picker-panel-inner { padding: 10px 0 4px; }
+.avatar-picker-panel-inner { padding: var(--space-sm) 0 4px; }
 
 /* Still used by ImportBills.jsx's own review-wizard chips (see the
    .paid-by-row comment above) and Group View's category filter — not by
@@ -111,9 +111,10 @@
 .buyer-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
+  min-height: 44px;
+  gap: var(--space-xs);
   font-size: var(--text-sm);
-  padding: 4px 10px;
+  padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   color: var(--ink-soft);

@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import EmptyState from '../components/EmptyState'
+import { LoadingState, SkeletonLines } from '../components/Skeleton'
 import { GroupsNavIcon } from '../components/icons'
 
 export default function JoinGroup() {
@@ -31,9 +32,9 @@ export default function JoinGroup() {
   if (!isOnline) {
     return (
       <div className="page">
-        <p className="status-error">You're offline — reconnect to join this group.</p>
-        <Link to="/" className="btn-link">
-          ← Back to your groups
+        <p className="status-error" role="alert">You're offline — reconnect to join this group.</p>
+        <Link to="/" className="btn-secondary">
+          Go to your groups
         </Link>
       </div>
     )
@@ -59,13 +60,18 @@ export default function JoinGroup() {
   if (status === 'error') {
     return (
       <div className="page">
-        <p className="status-error">Couldn't join that group — try again.</p>
+        <p className="status-error" role="alert">Couldn't join that group — try again.</p>
+        <Link to="/" className="btn-secondary">
+          Go to your groups
+        </Link>
       </div>
     )
   }
   return (
     <div className="page">
-      <p className="muted">Joining group…</p>
+      <LoadingState label="Joining group…">
+        <SkeletonLines count={2} />
+      </LoadingState>
     </div>
   )
 }

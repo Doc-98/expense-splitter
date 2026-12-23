@@ -12,7 +12,7 @@ export default function BulkSelectBar({ selectedCount, adminOnlyDelete, disabled
         </button>
         <button
           type="button"
-          className="btn-danger"
+          className="btn-secondary"
           disabled={disabled || selectedCount === 0 || adminOnlyDelete}
           onClick={onDelete}
         >

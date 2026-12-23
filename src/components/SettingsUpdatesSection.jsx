@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { APP_VERSION, WHATS_NEW } from '../lib/appVersion'
+import { CheckIcon } from './icons'
 
 // "Check for updates" only means something because vite.config.js sets
 // registerType: 'prompt' — a newly-deployed service worker installs in the
@@ -82,7 +83,9 @@ export default function SettingsUpdatesSection() {
         ) : (
           checkedOnce && (
             <div className="update-status">
-              <span className="update-ok">✓ You're up to date</span>
+              <p className="status-success" role="status">
+                <CheckIcon size={16} /> You're up to date
+              </p>
             </div>
           )
         )}

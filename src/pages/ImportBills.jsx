@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -9,6 +9,7 @@ import { fetchAllRows } from '../lib/fetchAllRows'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { parseSplitwiseCsv, checkImportBalances } from '../lib/splitwiseImport'
 import { splitEvenly } from '../lib/splitEvenly'
+import { formatShortDate } from '../lib/billDate'
 import MultiPayerModal from '../components/MultiPayerModal'
 import BackButton from '../components/BackButton'
 
@@ -26,6 +27,7 @@ export default function ImportBills() {
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
+  const fileInputRef = useRef(null)
 
   const [members, setMembers] = useState(null)
   const [parsed, setParsed] = useState(null)
@@ -530,7 +532,7 @@ export default function ImportBills() {
         <h1>Import from Splitwise</h1>
       </header>
 
-      {!isOnline && <p className="status-error">{OFFLINE_READ_ONLY_MESSAGE}</p>}
+      {!isOnline && <p className="status-error" role="alert">{OFFLINE_READ_ONLY_MESSAGE}</p>}
 
       {isOnline && !parsed && (
         <>
@@ -542,16 +544,26 @@ export default function ImportBills() {
             as editable afterward as any other. A recorded settle-up between two people (not a
             purchase) is recognized separately and imported as a payment instead of a bill.
           </p>
-          <input type="file" accept=".csv,text/csv" onChange={handleFile} />
+          <button type="button" className="btn-primary" onClick={() => fileInputRef.current?.click()}>
+            Choose CSV file
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            aria-label="Splitwise CSV file"
+            onChange={handleFile}
+            style={{ display: 'none' }}
+          />
         </>
       )}
 
-      {error && <p className="status-error">{error}</p>}
+      {error && <p className="status-error" role="alert">{error}</p>}
 
       {parsed && !result && step === 'match' && (
         <>
           {parsed.warnings.length > 0 && (
-            <div className="status-error">
+            <div className="status-error" role="alert">
               {parsed.warnings.map((w, i) => (
                 <p key={i}>{w}</p>
               ))}
@@ -614,7 +626,7 @@ export default function ImportBills() {
             {currentReviewItem.category ? ` — ${currentReviewItem.category}` : ''}
           </p>
           <p className="muted">
-            {currentReviewItem.date ? new Date(currentReviewItem.date).toLocaleDateString() : 'Unknown date'} ·{' '}
+            {currentReviewItem.date ? formatShortDate(currentReviewItem.date) : 'Unknown date'} ·{' '}
             <span className="mono">{format(currentReviewItem.cost)}</span>
           </p>
 
@@ -670,7 +682,7 @@ export default function ImportBills() {
           </div>
 
           <div className="modal-actions">
-            <button type="button" className="btn-link" onClick={() => nextReviewItem(true)} disabled={importing}>
+            <button type="button" className="btn-secondary" onClick={() => nextReviewItem(true)} disabled={importing}>
               Skip for now
             </button>
             <button
@@ -708,7 +720,7 @@ export default function ImportBills() {
 
       {result && (
         <>
-          <p className="status-success">
+          <p className="status-success" role="status">
             Imported {result.imported} of {result.total}
             {parsed.transfers.length > 0
               ? ` (${parsed.expenses.length + parsed.needsReview.length} bills, ${parsed.transfers.length} settle-up${parsed.transfers.length === 1 ? '' : 's'})`
@@ -724,12 +736,12 @@ export default function ImportBills() {
           {result.balanceCheck && (
             <>
               {result.balanceCheck.allMatch ? (
-                <p className="status-success">
+                <p className="status-success" role="status">
                   Balances match Splitwise's own records for everyone — the import looks correct.
                 </p>
               ) : (
                 <>
-                  <p className="status-error">
+                  <p className="status-error" role="alert">
                     Some balances don't match Splitwise's own records — worth a manual check before
                     trusting this group's numbers. You can still continue; nothing here is undone
                     automatically.

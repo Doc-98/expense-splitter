@@ -164,7 +164,7 @@ export default function GroupMembersSection() {
   const formerRealMembers = members.filter((m) => !m.active && !m.isGuest)
 
   return (
-    <fieldset disabled={!isOnline} style={{ border: 'none', padding: 0, margin: 0 }}>
+    <fieldset disabled={!isOnline} className="offline-fieldset">
       <div className="settings-section-title-row">
         <h2 className="settings-section-title">Members ({activeRealMembers.length})</h2>
         <InviteMenu inviteUrl={inviteCode ? `${window.location.origin}/join/${inviteCode}` : ''} groupName={name} />
@@ -188,7 +188,7 @@ export default function GroupMembersSection() {
                 <span className="member-row-name">
                   {m.name}
                   {isSelf && <span className="muted"> (you)</span>}
-                  {isThisMemberAdmin && <span className="muted"> (admin)</span>}
+                  {isThisMemberAdmin && <span className="role-tag"> (admin)</span>}
                 </span>
                 {(canChangeAvatar || canManage) && (
                   <MemberMenu
@@ -208,7 +208,7 @@ export default function GroupMembersSection() {
       </ul>
       {!isAdmin && (
         <p className="muted">
-          Only the group admin can remove other members or change their avatars — see Danger Zone to
+          Only the group admin can remove other members or change their avatars — see Danger zone to
           leave yourself, any time.
         </p>
       )}

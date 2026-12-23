@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import GroupBudgetsSection from './GroupBudgetsSection'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
@@ -67,9 +68,11 @@ afterEach(() => vi.useRealTimers())
 
 function renderSection(props = {}) {
   return render(
-    <CurrencyProvider>
-      <GroupBudgetsSection groupId="beach" budgetPeriod="month" {...props} />
-    </CurrencyProvider>
+    <MemoryRouter>
+      <CurrencyProvider>
+        <GroupBudgetsSection groupId="beach" budgetPeriod="month" {...props} />
+      </CurrencyProvider>
+    </MemoryRouter>
   )
 }
 
@@ -139,9 +142,11 @@ describe('GroupBudgetsSection', () => {
     const { rerender } = renderSection()
     expect(await screen.findByText(/Couldn.t load your budgets/)).toBeInTheDocument()
     rerender(
-      <CurrencyProvider>
-        <GroupBudgetsSection groupId="flat" budgetPeriod="month" />
-      </CurrencyProvider>
+      <MemoryRouter>
+        <CurrencyProvider>
+          <GroupBudgetsSection groupId="flat" budgetPeriod="month" />
+        </CurrencyProvider>
+      </MemoryRouter>
     )
     expect(await screen.findByText('Your budgets')).toBeInTheDocument()
     expect(screen.queryByText(/Couldn.t load your budgets/)).not.toBeInTheDocument()
@@ -151,9 +156,11 @@ describe('GroupBudgetsSection', () => {
     const { rerender } = renderSection()
     expect(await screen.findByText(/this month\b/)).toBeInTheDocument()
     rerender(
-      <CurrencyProvider>
-        <GroupBudgetsSection groupId="beach" budgetPeriod="week" />
-      </CurrencyProvider>
+      <MemoryRouter>
+        <CurrencyProvider>
+          <GroupBudgetsSection groupId="beach" budgetPeriod="week" />
+        </CurrencyProvider>
+      </MemoryRouter>
     )
     expect(await screen.findByText(/this week/)).toBeInTheDocument()
     expect(statsCalls()).toHaveLength(1)

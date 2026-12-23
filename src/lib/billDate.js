@@ -31,3 +31,21 @@ export function applyDateInputValue(currentDateStr, newDateInputValue) {
   const existing = new Date(currentDateStr)
   return new Date(y, m - 1, day, existing.getHours(), existing.getMinutes(), existing.getSeconds()).toISOString()
 }
+
+// Formats a date or ISO timestamp consistently across bills, drafts,
+// subscriptions, and push devices. Returns '' for missing/invalid values.
+export function formatShortDate(dateStr, { includeYear = true } = {}) {
+  if (!dateStr) return ''
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr)) ? `${dateStr}T00:00:00` : dateStr
+  const d = new Date(normalized)
+  if (Number.isNaN(d.getTime())) return ''
+  const opts = includeYear ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' }
+  return d.toLocaleDateString(undefined, opts)
+}
+
+// Formats a "YYYY-MM" bucket key as a full month + year label (e.g. "October 2026").
+export function formatMonthLabel(ym) {
+  const [y, m] = String(ym || '').split('-').map(Number)
+  if (!y || !m) return String(ym || '')
+  return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+}

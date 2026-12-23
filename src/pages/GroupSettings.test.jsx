@@ -139,10 +139,10 @@ describe('GroupSettings ?section= sync', () => {
     expect(where()).toContain('section=categories')
   })
 
-  it('selecting the Danger Zone updates ?section=danger', async () => {
+  it('selecting the Danger zone updates ?section=danger', async () => {
     const user = userEvent.setup({ delay: null })
     renderAt([BASE])
-    await user.click(screen.getByRole('button', { name: 'Danger Zone' }))
+    await user.click(screen.getByRole('button', { name: 'Danger zone' }))
     expect(where()).toContain('section=danger')
   })
 

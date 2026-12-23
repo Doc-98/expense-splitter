@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { fetchGroupMuted, setGroupMuted } from '../lib/pushNotifications'
+import { OfflineIcon } from './icons'
 
 // Per-user mute toggle inside Group Settings -> General (shared groups only).
 // Stored in group_notification_settings under (user.id, groupId) — strictly
@@ -82,9 +83,10 @@ export default function GroupNotificationToggle({ groupId }) {
     <>
       <h2 className="settings-section-title">Notifications</h2>
       {!isOnline && (
-        <p className="status-offline" role="status">
-          {OFFLINE_READ_ONLY_MESSAGE}
-        </p>
+        <div className="status-offline" role="status">
+          <OfflineIcon size={16} className="status-offline-icon" />
+          <span>{OFFLINE_READ_ONLY_MESSAGE}</span>
+        </div>
       )}
       <div className="settings-row" aria-busy={loading && !loaded && isOnline ? 'true' : undefined}>
         <span>Mute notifications for this group</span>

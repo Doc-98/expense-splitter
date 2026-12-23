@@ -31,7 +31,7 @@
    It shows the two identical circles, overlapping, so the problem is seen
    and not only described. */
 .avatar-clash-note {
-  display: flex; align-items: flex-start; gap: 10px;
+  display: flex; align-items: flex-start; gap: var(--space-sm);
   margin: 0 0 var(--space-md); padding: var(--space-sm) var(--space-md);
   background: var(--surface-tint); border: 1px solid var(--border); border-radius: var(--radius);
   font-size: var(--text-md); line-height: 1.4;
@@ -45,7 +45,7 @@
 .avatar-clash-action { white-space: nowrap; }
 .avatar-clash-dismiss {
   flex: none; border: 0; background: none; color: var(--ink-soft); cursor: pointer;
-  font-size: var(--text-xl); line-height: 1; padding: 2px 6px; border-radius: var(--radius-xs);
+  font-size: var(--text-xl); line-height: 1; padding: 2px var(--space-xs); border-radius: var(--radius-xs);
 }
 .avatar-clash-dismiss:hover { color: var(--ink); }
 
@@ -66,8 +66,12 @@
 .settle-actions .btn-primary, .settle-actions .btn-secondary {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 10px clamp(3px, 2.1vw, 18px);
-  font-size: clamp(11px, 3vw, 15px);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-sm) clamp(3px, 2.1vw, 18px);
+  font-size: clamp(0.6875rem, 3vw, var(--text-base));
   white-space: nowrap;
   text-align: center;
 }
@@ -103,11 +107,11 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 10px 14px;
+  padding: var(--space-sm) 14px;
   font-size: var(--text-md);
 }
 .debtor { font-weight: 600; }
-.creditor { font-weight: 600; color: var(--accent-dark); }
+.creditor { font-weight: 600; }
 .settlement-verb { color: var(--ink-soft); }
 /* Groups the amount with its action button so the two always move
    together — previously margin-left:auto sat on .amount alone, so if the
@@ -116,7 +120,7 @@
    staying right-aligned alongside the amount. */
 .settlement-action { margin-left: auto; display: flex; align-items: center; gap: var(--space-xs); flex-wrap: nowrap; }
 .amount { font-weight: 600; }
-.mark-paid-btn { padding: 6px 12px; font-size: var(--text-sm); }
+.mark-paid-btn { min-height: 44px; padding: var(--space-xs) 12px; font-size: var(--text-sm); }
 
 .payment-form-title {
   font-family: var(--font-display);

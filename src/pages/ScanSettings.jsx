@@ -22,8 +22,8 @@ export default function ScanSettings() {
 
       <ScanSettingsSection />
 
-      <button type="button" className="btn-primary confirm-btn" onClick={goBack}>
-        Confirm
+      <button type="button" className="btn-secondary confirm-btn" onClick={goBack}>
+        Done
       </button>
     </div>
   )

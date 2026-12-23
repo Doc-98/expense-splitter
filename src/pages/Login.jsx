@@ -265,7 +265,7 @@ export default function Login() {
         )}
 
         {status && (
-          <p className={status.type === 'error' ? 'status-error' : 'status-success'}>
+          <p className={status.type === 'error' ? 'status-error' : 'status-success'} role={status.type === 'error' ? 'alert' : 'status'}>
             {status.text}
           </p>
         )}

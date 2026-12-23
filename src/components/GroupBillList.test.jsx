@@ -1,6 +1,6 @@
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupBillList from './GroupBillList'
 import { CurrencyProvider } from '../context/CurrencyProvider'
@@ -240,12 +240,48 @@ describe('GroupBillList — active bill, selection, actions & list updates', () 
     )
 
     await user.click(screen.getByRole('button', { name: 'Actions for Groceries' }))
-    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await user.click(within(document.querySelector('.bill-menu-popover')).getByRole('button', { name: 'Delete' }))
     expect(onDelete).toHaveBeenCalledWith(bills[1])
 
     await user.click(screen.getByRole('button', { name: 'Actions for Dinner' }))
     await user.click(screen.getByRole('button', { name: 'Select' }))
     expect(onEnterSelectMode).toHaveBeenCalledWith('bill-0')
+  })
+
+  it('hides the lent/borrowed status line when net balance on a bill is €0.00', () => {
+    const bill = makeBill(0, 0, {
+      title: 'Own coffee',
+      items: [{ id: 'i0', total_price: 5, category_id: null, item_shares: [{ member_id: 'member-alice', shares: 1 }] }],
+    })
+    const totals = { [bill.id]: { 'member-alice': { paid: 5, consumed: 5 } } }
+    render(
+      <MemoryRouter>
+        <CurrencyProvider>
+          <GroupBillList
+            groupId="group-1"
+            group={GROUP}
+            billGroups={groupItemsByDate([bill])}
+            visibleBills={[bill]}
+            billNav={{ active: false, focusedIndex: -1, rowRef: null }}
+            activeBillId={null}
+            billPersonalTotals={totals}
+            myParticipantId="member-alice"
+            showLentBorrowedStatus
+            selectMode={false}
+            selectedIds={new Set()}
+            onToggleSelected={vi.fn()}
+            onEnterSelectMode={vi.fn()}
+            onShare={vi.fn()}
+            onDelete={vi.fn()}
+            setError={vi.fn()}
+            refreshBills={vi.fn()}
+          />
+        </CurrencyProvider>
+      </MemoryRouter>
+    )
+    expect(screen.getByText('Own coffee')).toBeInTheDocument()
+    expect(screen.queryByText(/You lent/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/You borrowed/i)).not.toBeInTheDocument()
   })
 
   it('recomputes bill indices accurately when bills are prepended or removed', async () => {

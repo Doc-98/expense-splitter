@@ -16,7 +16,7 @@ import {
   overallBalanceByCurrency,
   makeSpendForRangeFromPayload,
 } from '../lib/statsPayload'
-import { formatMoney } from '../lib/currency'
+import { formatMoney, formatSignedMoney } from '../lib/currency'
 import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { getStatsPreferences } from '../lib/statsPreferences'
@@ -29,6 +29,7 @@ import {
   BUDGET_TRACK_RECORD_PERIODS,
 } from '../lib/budgets'
 import { getPeriodRange } from '../lib/timeRange'
+import { formatMonthLabel } from '../lib/billDate'
 import { comparePeriods } from '../lib/periodComparison'
 import { formatAccountStatsRecap } from '../lib/recapText'
 import TimeRangeSelector from '../components/TimeRangeSelector'
@@ -40,12 +41,6 @@ import { LineChartIcon, PieChartIcon } from '../components/icons'
 import { StatsSkeleton } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import BudgetBars from '../components/BudgetBars'
-
-function monthLabel(key) {
-  const [year, month] = key.split('-')
-  const d = new Date(Number(year), Number(month) - 1, 1)
-  return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
-}
 
 export default function AccountStats() {
   const { user } = useAuth()
@@ -286,7 +281,7 @@ export default function AccountStats() {
       fronted: g.paid,
       share: g.consumed,
     })),
-    monthlyRows: showMonthly ? monthlyRows.map(([key, amount]) => ({ key, label: monthLabel(key), amount })) : [],
+    monthlyRows: showMonthly ? monthlyRows.map(([key, amount]) => ({ key, label: formatMonthLabel(key), amount })) : [],
   }
 
   async function markSettled(snapshotId) {
@@ -345,7 +340,7 @@ export default function AccountStats() {
       <table className="stats-table">
         <thead>
           <tr>
-            <th>Budget</th>
+            <th>Category</th>
             <th>
               Last {BUDGET_TRACK_RECORD_PERIODS} {budgetUnit}s
             </th>
@@ -354,8 +349,11 @@ export default function AccountStats() {
         <tbody>
           {thresholdRows.map((t) => (
             <tr key={t.key}>
-              <td>{t.name}</td>
-              <td className={trackRecord[t.key] > 0 ? 'balance-negative' : undefined}>
+              <td>
+                <span className="category-dot" style={{ background: t.color, marginRight: 'var(--space-xs)' }} />
+                {t.name}
+              </td>
+              <td className={trackRecord[t.key] > 0 ? 'balance-negative' : 'muted'}>
                 {describeTrackRecord(trackRecord[t.key], budgetPeriod)}
               </td>
             </tr>
@@ -367,9 +365,9 @@ export default function AccountStats() {
         {budgetUnit} picked here rather than the page&rsquo;s own period; past {budgetUnit}s are
         compared with each budget as it is today. Manage budgets, or
         switch between weekly and monthly, from{' '}
-        <strong><Link to="/settings?section=budgets">Settings → Budgets</Link></strong>; where this
+        <Link to="/settings?section=budgets">Settings → Budgets</Link>; where this
         section sits on the page is set from{' '}
-        <strong><Link to="/settings?section=layout">Settings → Layout</Link></strong>.
+        <Link to="/settings?section=layout">Settings → Layout</Link>.
       </p>
     </section>
   )
@@ -407,7 +405,7 @@ export default function AccountStats() {
           check alone would otherwise show "Join or create a group" instead
           of the actual error, which is exactly the kind of silently
           misleading result this is meant to prevent. */}
-      {error && <p className="status-error">Couldn't load your stats: {error}</p>}
+      {error && <p className="status-error" role="alert">Couldn't load your stats: {error}</p>}
 
       {!loaded ? (
         <StatsSkeleton label="Loading your stats…" />
@@ -484,14 +482,12 @@ export default function AccountStats() {
                     key={currencyCode}
                     className={`stats-summary-value mono ${balance < 0 ? 'balance-negative' : 'balance-positive'}`}
                   >
-                    {balance >= 0 ? '+' : ''}
-                    {formatMoney(balance, currencyCode)} {currencyCode}
+                    {formatSignedMoney(balance, currencyCode)} {currencyCode}
                   </span>
                 ))
               ) : (
                 <span className={`stats-summary-value mono ${overallBalance < 0 ? 'balance-negative' : 'balance-positive'}`}>
-                  {overallBalance >= 0 ? '+' : ''}
-                  {formatActive(overallBalance)}
+                  {formatSignedMoney(overallBalance, activeCurrency)}
                 </span>
               )}
               <span className="muted">overall balance (now)</span>
@@ -606,7 +602,7 @@ export default function AccountStats() {
               <div className="stats-bars">
                 {monthlyRows.map(([key, value]) => (
                   <div key={key} className="stats-bar-row">
-                    <span className="stats-bar-label">{monthLabel(key)}</span>
+                    <span className="stats-bar-label">{formatMonthLabel(key)}</span>
                     <div className="stats-bar-track">
                       <div className="stats-bar-fill" style={{ width: `${Math.max(0, (value / maxMonthly) * 100)}%` }} />
                     </div>

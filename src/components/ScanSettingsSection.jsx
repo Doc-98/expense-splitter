@@ -140,7 +140,7 @@ export default function ScanSettingsSection() {
             Runs on a computer on your own network — nothing about the receipt ever leaves your house.
             No cost, no account, but needs a decent computer and some setup.
           </p>
-          <p className="status-error">
+          <p className="status-error" role="alert">
             Important: Ollama blocks requests from other origins by default. On the machine running
             Ollama, set the environment variable <code>OLLAMA_ORIGINS</code> to include this app's
             address (or <code>*</code> to allow anywhere), then restart Ollama — otherwise every scan
@@ -188,7 +188,7 @@ export default function ScanSettingsSection() {
         placeholder="eng+ita"
       />
 
-      {saved && <p className="status-success">Saved</p>}
+      {saved && <p className="status-success" role="status">Saved</p>}
     </>
   )
 }

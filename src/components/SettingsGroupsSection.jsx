@@ -11,7 +11,7 @@ import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import ConfirmSheet from './ConfirmSheet'
 import { LoadingState, SkeletonRows } from './Skeleton'
 import EmptyState from './EmptyState'
-import { GroupsNavIcon } from './icons'
+import { GroupsNavIcon, OfflineIcon } from './icons'
 
 // The "⋮" per-row menu — same shape as BillActionsMenu.jsx's, just with
 // one item so far (see the .row-menu-* rules in styles.css, a copy of
@@ -75,7 +75,6 @@ export default function SettingsGroupsSection() {
 
   useEffect(() => {
     if (!isOnline) {
-      if (groups === null) setGroups([])
       return
     }
     let cancelled = false
@@ -144,7 +143,11 @@ export default function SettingsGroupsSection() {
 
       {error && <p className="status-error">{error}</p>}
 
-      {groups === null ? (
+      {groups === null && !isOnline ? (
+        <EmptyState icon={OfflineIcon} title="Groups aren't saved on this device yet">
+          Reconnect to load your groups.
+        </EmptyState>
+      ) : groups === null ? (
         <LoadingState label="Loading your groups…">
           <SkeletonRows count={3} />
         </LoadingState>
@@ -199,14 +202,15 @@ export default function SettingsGroupsSection() {
       </p>
       <p className="muted">
         What shows on a group page itself (Quick stats, "You lent/borrowed", balance-line coloring)
-        and the Record a payment layout both moved to Settings &gt; Layout.
+        and the Record a payment layout both moved to{' '}
+        <Link to="/settings?section=layout">Settings → Layout</Link>.
       </p>
 
       {pendingLeave && (
         <ConfirmSheet
           title={`Leave ${pendingLeave.name}?`}
           body="You'll lose access to its bills and balance unless someone invites you back in. Your stats for this group are kept, just frozen as of right now."
-          confirmLabel={leaving ? 'Leaving…' : 'Leave'}
+          confirmLabel={leaving ? 'Leaving…' : 'Leave group'}
           onConfirm={confirmLeave}
           onCancel={() => !leaving && setPendingLeave(null)}
         />

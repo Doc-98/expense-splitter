@@ -48,7 +48,7 @@ const SECTIONS = [
   { id: 'notifications', label: 'Notifications', Icon: BellIcon },
   { id: 'budgets', label: 'Budgets', Icon: BudgetIcon },
   { id: 'scan', label: 'Scan', Icon: ScanIcon },
-  { id: 'guide', label: 'How to Use', Icon: GuideIcon },
+  { id: 'guide', label: 'How to use', Icon: GuideIcon },
   { id: 'updates', label: 'Updates', Icon: UpdatesIcon },
   { id: 'about', label: 'About', Icon: AboutIcon },
 ]
@@ -284,7 +284,7 @@ function ProfileSection() {
       <h2 className="settings-section-title">Currency</h2>
       <div className="settings-row">
         <span>Default for new groups</span>
-        <select value={code} onChange={(e) => setCurrency(e.target.value)}>
+        <select aria-label="Default currency" value={code} onChange={(e) => setCurrency(e.target.value)}>
           {CURRENCIES.map((c) => (
             <option key={c.code} value={c.code}>
               {c.symbol} {c.code}

@@ -9,7 +9,7 @@
   border: 1px solid var(--border);
   background: var(--surface);
   border-radius: var(--radius-pill);
-  padding: 6px 14px;
+  padding: var(--space-xs) 14px;
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink);
@@ -20,6 +20,7 @@
 /* ---------- Buttons & inputs ---------- */
 .btn-primary, .btn-secondary, .btn-danger {
   display: inline-block;
+  min-height: 44px;
   border: none;
   border-radius: var(--radius);
   padding: 12px 18px;
@@ -73,7 +74,7 @@
   border: none;
   color: var(--ink-soft);
   cursor: pointer;
-  padding: 6px;
+  padding: var(--space-xs);
   border-radius: var(--radius-sm);
   text-decoration: none;
 }
@@ -93,10 +94,12 @@
    .input-submit-btn is absolutely positioned already, which is all the
    ::after needs; the rest get position: relative for it. */
 .icon-btn, .btn-icon, .btn-link, .row-submit-btn, .install-banner-dismiss, .avatar-clash-dismiss,
-.account-chip, .app-header-brand, .tab, .avatar, .avatar-picker-option, .avatar-picker-trigger { position: relative; }
+.account-chip, .app-header-brand, .tab, .avatar, .avatar-picker-option, .avatar-picker-trigger,
+.bill-menu-btn, .row-menu-btn, .item-remove-btn, .item-editable { position: relative; }
 .icon-btn::after, .btn-icon::after, .row-submit-btn::after, .input-submit-btn::after,
 .install-banner-dismiss::after, .avatar-clash-dismiss::after, .account-chip::after, .app-header-brand::after, .avatar::after,
-.avatar-picker-option::after, .avatar-picker-trigger::after {
+.avatar-picker-option::after, .avatar-picker-trigger::after,
+.bill-menu-btn::after, .row-menu-btn::after, .item-remove-btn::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -105,9 +108,9 @@
   height: max(100%, 44px);
   transform: translate(-50%, -50%);
 }
-/* Text links and tabs are already wide enough and often sit side by side
-   (Save / Cancel), so theirs only grows vertically. */
-.btn-link::after, .tab::after {
+/* Text links, tabs, and inline editables are already wide enough and often
+   sit side by side (Save / Cancel), so theirs only grows vertically. */
+.btn-link::after, .tab::after, .item-editable::after {
   content: '';
   position: absolute;
   left: 0;
@@ -196,6 +199,7 @@
 }
 .tab {
   flex: 1;
+  min-width: 44px;
   border: none;
   background: none;
   padding: 8px;

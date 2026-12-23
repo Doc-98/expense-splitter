@@ -74,6 +74,7 @@ export default function TimeRangeSelector({
             key={g}
             type="button"
             className={['tab', granularity === g && 'active'].filter(Boolean).join(' ')}
+            aria-pressed={granularity === g}
             onClick={() => changeGranularity(g)}
           >
             {granularityLabel(g)}

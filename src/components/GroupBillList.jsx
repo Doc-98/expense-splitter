@@ -155,7 +155,7 @@ export default function GroupBillList({
           showLentBorrowedStatus &&
           (net === null ? (
             <span className="bill-amount-status bill-amount-status-neutral">You are not involved</span>
-          ) : net < 0 ? (
+          ) : net === 0 ? null : net < 0 ? (
             <span className="bill-amount-status balance-negative">
               You borrowed <span className="balance-amount">{format(-net)}</span>
             </span>
@@ -222,7 +222,7 @@ export default function GroupBillList({
         <div className="bill-row-outer">
           <div className="bill-row-shell">
             <button type="button" className="item-row-delete-action" {...billBind.deleteButton}>
-              Remove
+              Delete
             </button>
             <Link
               to={`/groups/${groupId}/bills/${bill.id}`}

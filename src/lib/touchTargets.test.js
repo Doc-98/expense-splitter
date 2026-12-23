@@ -50,4 +50,43 @@ describe('icon button touch targets', () => {
     expect(after).toMatch(/width:\s*max\(100%,\s*44px\)/)
     expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
   })
+
+  it('keeps menu buttons, item controls, chips, and primary/secondary buttons at >= 44px', () => {
+    for (const sel of ['.bill-menu-btn', '.row-menu-btn', '.item-remove-btn']) {
+      expect(ruleFor(sel)).toMatch(/position:\s*relative/)
+      const after = ruleFor(`${sel}::after`)
+      expect(after).toMatch(/width:\s*max\(100%,\s*44px\)/)
+      expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
+    }
+    expect(ruleFor('.item-editable')).toMatch(/position:\s*relative/)
+    expect(ruleFor('.item-editable::after')).toMatch(/height:\s*max\(100%,\s*44px\)/)
+    for (const sel of [
+      '.btn-primary',
+      '.dropdown-item',
+      '.buyer-chip',
+      '.mark-paid-btn',
+      '.settle-actions .btn-primary',
+      '.pie-chart-legend-btn',
+      '.guide-group-tab',
+      '.bank-tx-card-include',
+      '.settings-row-label-btn',
+    ]) {
+      expect(ruleFor(sel)).toMatch(/min-height:\s*44px/)
+    }
+    for (const sel of [
+      'input[type="text"]',
+      'input[type="email"]',
+      'input[type="password"]',
+      'input[type="date"]',
+      'input[type="time"]',
+      'input:not([type])',
+    ]) {
+      expect(ruleFor(sel)).toMatch(/min-height:\s*44px/)
+    }
+    expect(ruleFor('.tab')).toMatch(/min-width:\s*44px/)
+  })
+
+  it('keeps .bill-row-shell .card-list-item positioned so offline swipe-delete never covers row text', () => {
+    expect(ruleFor('.bill-row-shell .card-list-item')).toMatch(/position:\s*relative/)
+  })
 })
