@@ -131,9 +131,9 @@
 }
 
 /* A text input with its own submit control living inside it, right-aligned
-   — "Create a new group" (Groups.jsx) and "Add bill" (GroupView.jsx). The
+   — for example "Create a new group" (Groups.jsx). The
    button is genuinely `disabled` until the field holds at least one
-   non-whitespace character (both callers wire that up themselves), and
+   non-whitespace character (callers wire that up themselves), and
    that's the only state this needs: opacity/scale key off `:disabled`
    directly, so "invisible and unclickable while empty" and "fades in once
    you start typing" are the same rule, not two things kept in sync. */

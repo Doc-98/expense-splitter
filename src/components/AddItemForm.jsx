@@ -97,7 +97,7 @@ export default function AddItemForm({ nameRef, onAdd, onPendingChange, disabled 
         onKeyDown={handleQtyKeyDown}
         disabled={disabled}
       />
-      {/* Same fading arrow-submit button Create group/Add bill/New
+      {/* Same fading arrow-submit button Create group/New
           category use, not the plain "Add" text button this used to be
           — reusing that pattern here even though it's a flex sibling
           rather than living inside a single input the way it does

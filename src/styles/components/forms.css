@@ -102,7 +102,7 @@ input.item-editable-input, textarea.item-editable-input {
 
 /* ---------- Stacked multi-field form (fading submit) ----------
    For a form whose submit control can't live inside one field the way
-   Create group/Add bill's own input-with-submit does — several fields
+   Create group's own input-with-submit does — several fields
    gate it at once here — so it stays a normal labeled button at the end
    of the form instead, genuinely hidden (not just dimmed) until valid.
    Each field/row gets its own line via `gap`, full width via

@@ -262,8 +262,11 @@ const GROUPS = [
         body: (
           <>
             <p>
-              Inside a group, <strong>Start</strong> a new bill, then add items by typing them in
-              or scanning a receipt photo (see <strong>Scanning a receipt</strong> below).
+              Tap the green <strong>+</strong> in the corner of the groups page or of any group.
+              Pick the group (already filled in when you start from one), name the bill, and type
+              one amount or list the items. You can also scan the receipt (see{' '}
+              <strong>Scanning a receipt</strong> below). Nothing is added to the group until you
+              tap <strong>Save bill</strong>.
             </p>
             <p>
               Each item sits on the receipt as one line — name and total, nothing else — until you
@@ -404,12 +407,16 @@ const GROUPS = [
         body: (
           <>
             <p>
-              <strong>Scan a receipt</strong> offers two entry points: <strong>Take photo</strong>{' '}
-              jumps straight to your camera; <strong>Choose file</strong> opens your normal file
-              picker instead, and also accepts a receipt saved as a PDF, or a plain-text/HTML
-              export (an emailed confirmation, say) — not just a photo.
+              Tap the <strong>camera</strong> button above the green + to photograph the receipt
+              and start a new bill with it. On the new bill page you can also pick a photo from
+              your <strong>Gallery</strong> or a <strong>File</strong>: a PDF, or a plain-text/HTML
+              export (an emailed confirmation, say).
             </p>
-            <p>Three ways to actually read whichever file you give it:</p>
+            <p>
+              Then choose what reads it. The photo stays on the page so you can check the items
+              against it; tap it to see it full screen. It isn't kept once the bill is saved.
+            </p>
+            <p>Three ways to read it:</p>
             <ul>
               <li>
                 <strong>Free OCR</strong> — no setup, entirely on your phone. Reads a photo, and a
@@ -427,8 +434,9 @@ const GROUPS = [
               </li>
             </ul>
             <p>
-              Whichever you pick is remembered on that device going forward — everyone in a group
-              can use a different method if they want.
+              The one you used last is picked for you next time, on that device. Everyone in a
+              group can use a different one. Scanning into a bill that already exists uses the
+              method set in <SettingsLink section="scan">Settings → Scan</SettingsLink>.
             </p>
           </>
         ),

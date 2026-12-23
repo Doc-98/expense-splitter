@@ -9,16 +9,19 @@ const BADGE_ICONS = { device: DeviceIcon, cloud: CloudIcon, network: NetworkIcon
 // says why.
 export default function ScanServicePicker({ heading, services, selectedId, onSelect, onSetUp }) {
   const { lastScanStrategyId } = getReceiptSettings()
+  // The ones that can read this right now come first.
+  const usable = (s) => s.ready && !s.problem
+  const ordered = [...services].sort((a, b) => usable(b) - usable(a))
   return (
     <section>
       <h2 className="new-bill-heading" id="scan-services-heading">
         {heading}
       </h2>
       <div className="svc-list" role="radiogroup" aria-labelledby="scan-services-heading">
-        {services.map((s) => {
+        {ordered.map((s) => {
           const BadgeIcon = BADGE_ICONS[s.badge]
           const selected = s.id === selectedId
-          const available = s.ready && !s.problem
+          const available = usable(s)
           const head = (
             <>
               <span className="provider-badge">

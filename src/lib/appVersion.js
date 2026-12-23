@@ -16,5 +16,8 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'If your connection comes back while the app is still opening, it now goes back online by itself instead of staying in offline mode',
+  'Two new buttons in the corner of the groups page and every group: the green + starts a bill, the camera scans a receipt into a new one',
+  'New bills have their own page: pick the group, type one amount or list the items, and nothing is added until you save',
+  'Your receipt photo stays on screen while it is read and while you check the items; tap it to see it full screen',
+  'Scan from the camera, your gallery or a file, and choose which service reads it',
 ]

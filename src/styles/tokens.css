@@ -84,7 +84,7 @@
   --text-5xl: 2.125rem;  /* 34px */
 
   /* Stacking order, lowest to highest. */
-  --z-sticky: 5;      /* sticky bars inside the page (pagination) */
+  --z-sticky: 5;      /* pagination, floating buttons, save bar */
   --z-popover: 10;    /* dropdown menus and pickers */
   --z-floating: 50;   /* the install banner */
   --z-overlay: 100;   /* modal and bottom-sheet backdrops */

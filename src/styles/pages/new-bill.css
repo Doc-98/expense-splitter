@@ -179,7 +179,7 @@ label.svc { cursor: pointer; }
 .svc.is-off { cursor: default; }
 .svc.is-off strong { color: var(--ink-soft); }
 .svc:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-.svc .btn-link { flex: none; min-height: 44px; font-weight: 600; }
+.svc .btn-link { flex: none; min-width: 44px; min-height: 44px; font-weight: 600; }
 
 .scan-line { display: flex; align-items: center; gap: 8px; font-size: var(--text-md); font-weight: 500; }
 .scan-line > span { flex: 1; }

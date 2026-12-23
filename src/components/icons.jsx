@@ -92,9 +92,9 @@ export function BackArrowIcon({ size = 20, ...props }) {
 }
 
 // Mirrors BackArrowIcon's shaft-plus-arrowhead, pointed the other way —
-// the inline submit glyph for "Create a new group" / "Add bill" (see the
+// the inline submit glyph for "Create a new group" (see the
 // `.input-with-submit` pattern in styles.css). A directional "go" glyph
-// rather than a checkmark: both of these forms navigate you straight into
+// rather than a checkmark: that form navigates you straight into
 // what you just created, so "submit and go" is the more honest read than
 // "confirm."
 export function ArrowRightIcon({ size = 20, ...props }) {

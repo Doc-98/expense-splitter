@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { fileToBase64, guessMediaType } from '../lib/receiptFile'
 import { mediaKindFor } from '../lib/receipt-parsing/mediaKind'
+import { renderPdfPageToImage } from '../lib/receipt-parsing/pdfText'
 import { useEscapeKey } from '../lib/useEscapeKey'
 import { CloseIcon, ExpandIcon, FileIcon } from './icons'
 
@@ -64,7 +65,6 @@ export default function ReceiptPhoto({ file, compact = false }) {
 }
 
 async function renderFirstPage(file) {
-  const { renderPdfPageToImage } = await import('../lib/receipt-parsing/pdfText')
   const { base64, mediaType } = await renderPdfPageToImage(await fileToBase64(file))
   return `data:${mediaType};base64,${base64}`
 }
