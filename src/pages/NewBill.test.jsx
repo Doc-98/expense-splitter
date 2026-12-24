@@ -16,12 +16,16 @@ import { clearQueue, getQueue } from '../lib/receiptQueue'
 import FloatingBillButtons from '../components/FloatingBillButtons'
 import NewBill from './NewBill'
 
-const { mockBills, mockWrite, mockSave, mockRemove, mockParse, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
+const { mockBills, mockWrite, mockSave, mockRemove, mockParse, mockPast, mockSaveRenames, mockRenameRows, mockSuggest, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
   mockBills: vi.fn(),
   mockWrite: vi.fn(),
   mockSave: vi.fn(),
   mockRemove: vi.fn(),
   mockParse: vi.fn(),
+  mockPast: vi.fn(async () => []),
+  mockSaveRenames: vi.fn(),
+  mockRenameRows: vi.fn(),
+  mockSuggest: vi.fn(),
   mockEnqueue: vi.fn(),
   mockRpc: vi.fn(),
   online: { value: true },
@@ -65,6 +69,9 @@ vi.mock('../lib/groupsList', async (original) => ({
 vi.mock('../lib/newBill', async (original) => ({ ...(await original()), saveNewBill: mockSave, removeNewBill: mockRemove }))
 vi.mock('../lib/offlineOutbox', () => ({ enqueueBillDraft: mockEnqueue }))
 vi.mock('../lib/receipt-parsing', async (original) => ({ ...(await original()), parseReceipt: mockParse }))
+vi.mock('../lib/fetchPastCategories', () => ({ fetchPastCategories: mockPast }))
+vi.mock('../lib/itemRenames', () => ({ fetchRenames: async () => new Map(), fetchRenameRows: mockRenameRows, saveRenames: mockSaveRenames }))
+vi.mock('../lib/receipt-parsing/suggestNames', () => ({ namingServiceName: () => 'Google Gemini', suggestNames: mockSuggest }))
 vi.mock('../lib/receiptFile', async (original) => ({ ...(await original()), fileToBase64: (file) => Promise.resolve(file.name) }))
 
 function Elsewhere() {
@@ -122,6 +129,9 @@ beforeEach(() => {
   mockBills.mockReset().mockResolvedValue([])
   mockSave.mockReset().mockResolvedValue({ error: null })
   mockParse.mockReset().mockResolvedValue({ items: SCANNED })
+  mockSaveRenames.mockReset()
+  mockRenameRows.mockReset().mockResolvedValue([])
+  mockSuggest.mockReset()
   mockEnqueue.mockReset().mockResolvedValue({ ok: true })
   mockRpc.mockReset().mockResolvedValue({ data: { id: 'p1', currency_code: 'EUR' }, error: null })
   URL.createObjectURL = vi.fn(() => 'blob:photo')
@@ -350,13 +360,117 @@ describe('New bill: scanning', () => {
     await openGroup()
     await scan(user)
     await screen.findByText('2 items found with Free OCR')
-    expect(mockParse.mock.calls[0].slice(3)).toEqual([['Groceries'], 'spatial'])
+    expect(mockParse.mock.calls[0].slice(3, 5)).toEqual([['Groceries'], 'spatial'])
+    expect(mockPast).toHaveBeenLastCalledWith('g1', CATEGORIES.g1)
     expect(screen.getByRole('button', { name: 'View full photo' })).toBeInTheDocument()
     expect(screen.getByLabelText('Bill name')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Save bill · €4.53' })).toBeDisabled()
     await user.type(screen.getByLabelText('Bill name'), 'Shop')
     await user.click(saveButton())
     expect(savedBill().items.map((i) => [i.name, i.total_price, i.category_id])).toEqual([['Milk', 2.58, 'c1'], ['Soap', 1.95, null]])
+  })
+
+  describe('names', () => {
+    const NAMED = [
+      { name: 'Pomodori ciliegini', printed: 'POMOD. CILIEG.', suggested: true, unit_price: 1, quantity: 1 },
+      { name: 'Detersivo piatti', printed: 'DET PIATTI', suggested: true, unit_price: 2, quantity: 1 },
+      { name: 'Frutti rossi', printed: 'FR ROSSA', suggested: false, unit_price: 3, quantity: 1 },
+    ]
+    const rowOf = (name) => screen.getByRole('button', { name }).closest('.item-row')
+    const remembered = () => mockSaveRenames.mock.calls.at(-1)[2].map((it) => [it.printed_name, it.name])
+
+    it('checks suggested names one by one in their rows, and saves what was decided', async () => {
+      mockParse.mockResolvedValueOnce({ items: NAMED })
+      const user = userEvent.setup()
+      await openGroup()
+      await scan(user)
+      expect(await screen.findByText('2 names suggested')).toBeInTheDocument()
+      await user.click(within(rowOf(/^Pomodori/)).getByRole('button', { name: 'Use printed: POMOD. CILIEG.' }))
+      expect(screen.getByText('1 name suggested')).toBeInTheDocument()
+      await user.click(within(rowOf(/^Detersivo/)).getByRole('button', { name: 'Keep name: Detersivo piatti' }))
+      expect(screen.queryByText(/suggested/)).toBeNull()
+      expect(within(rowOf(/^Frutti/)).getByText('FR ROSSA')).toBeInTheDocument()
+      await user.type(screen.getByLabelText('Bill name'), 'Lidl')
+      expect(mockSaveRenames).not.toHaveBeenCalled()
+      await user.click(saveButton())
+      expect(savedBill().items.map((i) => [i.name, i.printed_name, i.name_suggested])).toEqual([
+        ['Pomod. cilieg.', 'POMOD. CILIEG.', false],
+        ['Detersivo piatti', 'DET PIATTI', false],
+        ['Frutti rossi', 'FR ROSSA', false],
+      ])
+      await waitFor(() => expect(mockSaveRenames).toHaveBeenCalled())
+      expect(mockSaveRenames.mock.calls[0].slice(0, 2)).toEqual(['g1', 'Lidl'])
+      expect(remembered()).toEqual([['POMOD. CILIEG.', 'Pomod. cilieg.'], ['DET PIATTI', 'Detersivo piatti']])
+    })
+
+    it.each([
+      ['Keep all', ['Pomodori ciliegini', 'Detersivo piatti', 'Frutti rossi']],
+      ['Use all printed', ['Pomod. cilieg.', 'Det piatti', 'Frutti rossi']],
+    ])('settles them all at once with "%s"', async (button, names) => {
+      mockParse.mockResolvedValueOnce({ items: NAMED })
+      const user = userEvent.setup()
+      await openGroup()
+      await scan(user)
+      await user.click(await screen.findByRole('button', { name: 'Check' }))
+      const sheet = screen.getByRole('dialog', { name: 'Check the names' })
+      expect(within(sheet).queryByText('Frutti rossi')).toBeNull()
+      await user.click(within(sheet).getByRole('button', { name: button }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await user.type(screen.getByLabelText('Bill name'), 'Lidl')
+      await user.click(saveButton())
+      expect(savedBill().items.map((i) => i.name)).toEqual(names)
+      expect(savedBill().items.some((i) => i.name_suggested)).toBe(false)
+    })
+
+    it('leaves names nobody looked at as suggestions, and learns nothing from them', async () => {
+      mockParse.mockResolvedValueOnce({ items: NAMED })
+      const user = userEvent.setup()
+      await openGroup()
+      await scan(user)
+      await user.type(await screen.findByLabelText('Bill name'), 'Lidl')
+      await user.click(saveButton())
+      expect(savedBill().items.map((i) => i.name_suggested)).toEqual([true, true, false])
+      await waitFor(() => expect(mockSaveRenames).toHaveBeenCalled())
+      expect(remembered()).toEqual([])
+    })
+
+    it("follows the group and the shop chosen after the scan", async () => {
+      const row = (shop, name) => ({ printed_key: 'det plattl', shop, name })
+      mockRenameRows.mockImplementation(async (id) => (id === 'g1' ? [row('coop', 'Coop soap'), row('lidl', 'Lidl soap')] : []))
+      mockParse.mockResolvedValueOnce({ items: NAMED })
+      const user = userEvent.setup()
+      await openGroup()
+      await scan(user)
+      expect(await screen.findByRole('button', { name: /^Coop soap/ })).toBeInTheDocument()
+      expect(screen.getByText('1 name suggested')).toBeInTheDocument()
+      await user.type(screen.getByLabelText('Bill name'), 'Lidl 3/4')
+      expect(screen.getByRole('button', { name: /^Lidl soap/ })).toBeInTheDocument()
+      await user.click(within(rowOf(/^Pomodori/)).getByRole('button', { name: 'Keep name: Pomodori ciliegini' }))
+      await user.click(screen.getByRole('button', { name: /^Group/ }))
+      await user.click(await screen.findByRole('button', { name: /Lisbon trip/ }))
+      expect(await screen.findByRole('button', { name: /^Detersivo piatti/ })).toBeInTheDocument()
+      // The one somebody kept stays decided.
+      expect(screen.getByText('1 name suggested')).toBeInTheDocument()
+    })
+
+    it('asks an AI for clearer names after Free OCR, once, with the printed names only', async () => {
+      const items = [{ name: 'Fr rossa', printed: 'FR ROSSA', unit_price: 1, quantity: 1 }, { name: 'Sconto', printed: 'SCONTO', unit_price: -1, quantity: 1 }]
+      mockParse.mockResolvedValueOnce({ items })
+      mockSuggest.mockRejectedValueOnce(new Error('No more credit')).mockResolvedValueOnce(['Frutti rossi'])
+      const user = userEvent.setup()
+      await openGroup()
+      await scan(user)
+      const button = await screen.findByRole('button', { name: 'Make names readable' })
+      expect(screen.getByText('Sends only the item names to Google Gemini.')).toBeInTheDocument()
+      await user.click(button)
+      expect(await screen.findByText('No more credit')).toBeInTheDocument()
+      await user.click(button)
+      expect(await screen.findByText('1 name suggested')).toBeInTheDocument()
+      expect(mockSuggest).toHaveBeenLastCalledWith(['FR ROSSA'])
+      expect(screen.getByRole('button', { name: /^Frutti rossi/ })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Use printed: FR ROSSA' }))
+      expect(screen.queryByRole('button', { name: 'Make names readable' })).toBeNull()
+    })
   })
 
   it('lets one item have its own split', async () => {
@@ -370,6 +484,27 @@ describe('New bill: scanning', () => {
     await waitFor(() => expect(within(row).getByRole('button', { name: 'Luca' })).toHaveAttribute('aria-pressed', 'false'))
     await user.click(saveButton())
     expect(savedBill().items.map((i) => i.buyerIds)).toEqual([['m1', 'm2'], ['m1']])
+  })
+
+  it("says when the items don't add up to the receipt's total, until they do", async () => {
+    mockParse.mockResolvedValueOnce({ items: SCANNED, total: 5.53 })
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    expect(await screen.findByText(/items add up to/)).toHaveTextContent('The items add up to €4.53, but the receipt says €5.53.')
+    await user.type(screen.getByPlaceholderText('Item'), 'Bag')
+    await user.type(screen.getByPlaceholderText('Price'), '1')
+    await user.click(screen.getByRole('button', { name: 'Add item' }))
+    expect(screen.queryByText(/items add up to/)).toBeNull()
+  })
+
+  it('says nothing when they add up, or when no total was found', async () => {
+    mockParse.mockResolvedValueOnce({ items: SCANNED, total: 4.53 })
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await screen.findByText('2 items found with Free OCR')
+    expect(screen.queryByText(/items add up to/)).toBeNull()
   })
 
   it('keeps the photo and offers the services again when nothing is found', async () => {
@@ -426,6 +561,41 @@ describe('New bill: scanning', () => {
     await user.click(screen.getByRole('button', { name: 'Scan again' }))
     await user.click(screen.getByRole('button', { name: 'Keep the items as they are' }))
     expect(screen.getByPlaceholderText('Item')).toHaveValue('Bag')
+  })
+
+  it('shows what is found while it reads, then the items themselves', async () => {
+    let answer, live
+    mockParse.mockImplementationOnce((...args) => ((live = args[5]), new Promise((resolve) => (answer = resolve))))
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await waitFor(() => expect(live).toBeTruthy())
+    expect(screen.queryByRole('region', { name: 'Found so far' })).toBeNull()
+    act(() => live.onItems(SCANNED.slice(0, 1)))
+    const soFar = within(screen.getByRole('region', { name: 'Found so far' }))
+    expect(soFar.getAllByRole('listitem')).toHaveLength(1)
+    expect(soFar.getByText('Milk')).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+    expect(screen.getByText(/^1 item so far/)).toBeInTheDocument()
+    act(() => live.onItems(SCANNED))
+    expect(soFar.getAllByRole('listitem')).toHaveLength(2)
+    await act(async () => answer({ items: SCANNED }))
+    expect(screen.queryByRole('region', { name: 'Found so far' })).toBeNull()
+    expect(screen.getByRole('button', { name: /^Milk/ })).toBeInTheDocument()
+  })
+
+  it('tells the service to stop, and drops what it had found', async () => {
+    let live
+    mockParse.mockImplementationOnce((...args) => ((live = args[5]), new Promise(() => {})))
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await waitFor(() => expect(live).toBeTruthy())
+    act(() => live.onItems(SCANNED))
+    expect(live.signal.aborted).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(live.signal.aborted).toBe(true)
+    expect(screen.queryByText('Milk')).toBeNull()
   })
 
   it('ignores the answer after Stop', async () => {
@@ -890,6 +1060,13 @@ describe('New bill: several receipts on one bill', () => {
     await user.type(screen.getByLabelText('Bill name'), 'Shop')
     await user.click(saveButton())
     expect(savedBill().items.map((i) => i.name).sort()).toEqual(['Bag', 'Bread', 'Milk', 'Milk', 'Soap'])
+  })
+
+  it("says which photo's items don't add up", async () => {
+    mockParse.mockResolvedValueOnce({ items: SCANNED, total: 4.53 }).mockResolvedValueOnce({ items: SCANNED, total: 6 })
+    const user = userEvent.setup()
+    await oneBill(user, 'milk', 'bread')
+    expect(await screen.findByText(/items add up to/)).toHaveTextContent('Photo 2: the items add up to €4.53, but the receipt says €6.00.')
   })
 
   it('offers the services again when none can be read', async () => {

@@ -1,117 +1,204 @@
-import { parseNumber } from '../parseNumber'
+import { isBoilerplate, isCharge, isDiscount, isSubtotal, isTotal } from './lineWords'
 
-// A price sits at the right edge of a receipt line, in the near-universal
-// "1 to 4 digits, decimal separator, exactly 2 digits" shape — this is what
-// makes the whole approach store-agnostic: it's a layout convention, not
-// knowledge about any particular store's format.
-const PRICE_RE = /^-?\d{1,4}[.,]\d{2}$/
-const SINGLE_LETTER_RE = /^[A-Za-z]$/
+// Reads a receipt from its lines of words, by layout: names on the left,
+// prices on the right. No knowledge of any particular store.
 
-// Boilerplate that shows up on receipts but isn't a purchased item. Kept
-// intentionally short and generic (not a store-specific list) — this is a
-// noise filter, not a parser for any particular receipt format.
-const NOISE_WORDS = [
-  'total',
-  'subtotal',
-  'tax',
-  'vat',
-  'change',
-  'cash',
-  'card',
-  'balance',
-  'totale',
-  'subtotale',
-  'iva',
-  'resto',
-  'contanti',
-  'carta',
-  'cassa',
-  'scontrino',
-  'cassiere',
-  'grazie',
-  'thank you',
-  'thanks',
-  'pagamento',
-]
+const cents = (n) => Math.round(n * 100) / 100
 
-function isNoiseLine(name) {
-  const lower = name.toLowerCase()
-  return NOISE_WORDS.some((w) => lower.includes(w))
+// "3,50", "-0.50", "0,50-", "1.299,00", with a currency sign or a one-letter
+// VAT code stuck to it ("€1,50", "1,29A", "2,49*"). Only the letters used as
+// codes: "1,50L" is a size.
+const PRICE_RE = /^(-?)[€$£]?(-?)(\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,5}[.,]\d{2})(-?)[€$£]?(-?)[A-FNTX*#]?$/
+const CURRENCY_RE = /^(€|\$|£|eur|euro|usd|gbp|chf)$/i
+const VAT_CODE_RE = /^[A-Za-z*#]$/
+const QUANTITY_RE = /^(\d{1,3})[x×]$/i
+
+// How a quantity or a weight is priced, on its own row or after the name's:
+// "2 x 1,50", "2x1,50 3,00", "0,620 kg x 1,99 €/kg 1,23".
+const MEASURE_RE =
+  /^(\d{1,4}(?:[.,]\d{1,3})?)\s*(kg|g|gr|hg|l|lt|pz|pcs|st|stk|lb|lbs|oz)?\s*[x×*@]\s*[€$£]?\s*(\d{1,4}[.,]\d{2,3})\s*(?:€|eur)?\s*(?:\/\s*\p{L}{1,3})?(?:\s+(\S+))?$/iu
+
+const amount = (text) => Number(text.replace(',', '.'))
+
+function readPrice(text) {
+  // Failing that, with an O read in place of a zero put right: "1,5O".
+  const match = PRICE_RE.exec(text) || (/\d/.test(text) && PRICE_RE.exec(text.replace(/[Oo]/g, '0')))
+  if (!match) return null
+  const [, before, afterSign, digits, trailing, last] = match
+  const separator = digits.at(-3)
+  const value = Number(digits.replace(separator === ',' ? /\./g : /,/g, '').replace(',', '.'))
+  return before || afterSign || trailing || last ? -value : value
 }
 
-// A subset of NOISE_WORDS that specifically mark a receipt's total line,
-// rather than just one boilerplate line among others — everything on a
-// receipt always comes *before* its total, so hitting one of these means
-// every line after it is payment/footer metadata (card details, a second
-// "thank you" copy, sometimes a whole duplicate merchant-copy receipt), not
-// more purchased items. isNoiseLine alone would only skip that one line and
-// keep scanning, which is how a card brand name or "Payment successful"
-// sitting next to its own total figure further down could otherwise get
-// picked up as a fake extra item.
-const TOTAL_MARKERS = ['total', 'subtotal', 'totale', 'subtotale']
-
-function isTotalLine(name) {
-  const lower = name.toLowerCase()
-  return TOTAL_MARKERS.some((w) => lower.includes(w))
+// Left to right, one minus sign for all its look-alikes, and prices that came
+// apart ("1, 50") put back together.
+function tidyWords(words) {
+  const texts = [...words]
+    .sort((a, b) => a.x - b.x)
+    .flatMap((w) => w.text.replace(/[−–—]/g, '-').trim().split(/\s+/))
+    .filter(Boolean)
+  const tidy = []
+  for (const text of texts) {
+    const previous = tidy.at(-1)
+    const split =
+      previous && ((/^-?\d{1,4}[.,]$/.test(previous) && /^\d{2}$/.test(text)) || (/^-?\d{1,4}$/.test(previous) && /^[.,]\d{2}$/.test(text)))
+    if (split) tidy[tidy.length - 1] = previous + text
+    else tidy.push(text)
+  }
+  return tidy
 }
 
-// Input: an array of "lines", each an array of {text, x} words already
-// grouped by whatever produced them (Tesseract's own line segmentation, in
-// practice) — x is each word's horizontal position, left to right.
-// Output: parsed items in the same {name, unit_price, quantity} shape every
-// other strategy returns.
-export function extractItemsFromLines(lines) {
-  const items = []
+// One line as { name, price, quantity }; price null when there's none.
+function readLine(texts) {
+  let at = texts.length - 1
+  while (at >= 0 && readPrice(texts[at]) === null) at -= 1
+  if (at === -1) return { name: texts.join(' '), price: null, quantity: 1 }
 
-  for (const words of lines) {
-    if (!words || words.length === 0) continue
-    const sorted = [...words].sort((a, b) => a.x - b.x)
+  let price = readPrice(texts[at])
+  const name = texts.slice(0, at)
+  // Specks read as symbols before the name, but not a minus of its own.
+  while (name.length > 1 && /^[^\p{L}\d]+$/u.test(name[0])) name.shift()
+  while (name.length && CURRENCY_RE.test(name.at(-1))) name.pop()
 
-    // The price is the rightmost word on the line that looks like one.
-    let priceIndex = -1
-    for (let i = sorted.length - 1; i >= 0; i--) {
-      if (PRICE_RE.test(sorted[i].text)) {
-        priceIndex = i
-        break
-      }
-    }
-    if (priceIndex === -1) continue
+  // A minus standing apart, before or after. Beside an ordinary name it's more
+  // likely a dash between the two ("Pizza - 8,50") or a speck on the photo.
+  const dashBefore = name.at(-1) === '-'
+  if (dashBefore) name.pop()
+  if ((dashBefore || texts[at + 1] === '-') && (!name.length || isDiscount(name.join(' ')))) price = -Math.abs(price)
 
-    const price = parseNumber(sorted[priceIndex].text)
-    // Zero isn't a real price and usually means a bad OCR read, but a
-    // negative price is a legitimate discount line (e.g. "-0.50" right
-    // after an item) and should come through as its own line rather than
-    // being silently dropped — this used to filter those out too.
-    if (!Number.isFinite(price) || price === 0) continue
-
-    let nameWords = sorted.slice(0, priceIndex).map((w) => w.text)
-
-    // Pull a leading "2x" / "3 x" quantity prefix out of the name, if present.
-    let quantity = 1
-    if (nameWords.length && /^\d+[x×]$/i.test(nameWords[0])) {
-      quantity = parseInt(nameWords[0], 10) || 1
-      nameWords = nameWords.slice(1)
-    }
-
-    // A single stray letter right before the price is a per-line VAT-rate
-    // code (e.g. Italian fiscal receipts print "A"/"B"/"E" in their own
-    // column just left of the price, one per tax band) — never part of a
-    // real item name, so it's stripped the same way the quantity prefix
-    // above is. Left in place otherwise: a real one-letter item name isn't
-    // a realistic thing to lose, and this only ever touches the one word
-    // immediately adjacent to the price.
-    if (nameWords.length > 1 && SINGLE_LETTER_RE.test(nameWords[nameWords.length - 1])) {
-      nameWords = nameWords.slice(0, -1)
-    }
-
-    const name = nameWords.join(' ').trim()
-    if (!name) continue
-    // Stop entirely, not just skip this one line — see TOTAL_MARKERS above.
-    if (isTotalLine(name)) break
-    if (isNoiseLine(name)) continue
-
-    items.push({ name, unit_price: price, quantity })
+  let quantity = 1
+  const prefix = name.length && QUANTITY_RE.exec(name[0])
+  if (prefix) {
+    quantity = Number(prefix[1]) || 1
+    name.shift()
+  } else if (name.length > 2 && /^\d{1,3}$/.test(name[0]) && /^[x×]$/i.test(name[1])) {
+    quantity = Number(name[0]) || 1
+    name.splice(0, 2)
   }
 
-  return items
+  // A stray letter just before the price is a VAT code (Italian receipts
+  // print A/B/E in a column of their own), unless it's the whole name.
+  if (name.length > 1 && VAT_CODE_RE.test(name.at(-1))) name.pop()
+  return { name: name.join(' ').trim(), price, quantity }
+}
+
+// A "2 x 1,50" row as { quantity, total, printed }: total is what it comes
+// to, printed is whether the row says so itself. Weights count as one item.
+function readMeasure(texts) {
+  // Without the VAT code at its end: "2 x 1,50 A", "2 x 1,50A".
+  const row = texts.length > 1 && VAT_CODE_RE.test(texts.at(-1)) ? texts.slice(0, -1) : texts
+  const match = MEASURE_RE.exec(row.join(' ').replace(/(\d)[A-FNTX*#]$/, '$1'))
+  if (!match) return null
+  const [, count, unit, each, end] = match
+  const printed = end ? readPrice(end) : null
+  if (end && printed === null) return null
+  const whole = /^\d+$/.test(count) && (!unit || /^(pz|pcs|st|stk)$/i.test(unit))
+  return {
+    quantity: whole ? Number(count) || 1 : 1,
+    total: printed ?? cents(amount(count) * amount(each)),
+    printed: printed !== null,
+  }
+}
+
+const makeItem = (name, total, quantity = 1) => ({
+  name,
+  unit_price: cents(total / quantity),
+  quantity,
+  total_price: total,
+})
+
+// Input: an array of lines, each an array of {text, x} words (x is the
+// word's horizontal position). Output: { items, total }, where each item's
+// total_price is the figure printed for it, and `total` is the receipt's own
+// total, null if it wasn't found.
+export function readReceiptLines(lines) {
+  const items = []
+  let total = null
+  let title = null // a line with no price: maybe the name of the next one
+  // A "2 x 1,50" row still to be placed. It belongs to the next line if that
+  // costs as much; otherwise to `title`, the name above it, if there was one.
+  let measure = null
+  let totalNext = false // "TOTAL" with its figure on the next line
+  let afterSubtotal = false
+
+  function settleMeasure() {
+    if (measure?.title) items.push(makeItem(measure.title, measure.total, measure.quantity))
+    measure = null
+  }
+
+  for (const words of lines) {
+    const texts = tidyWords(words || [])
+    if (!texts.length) continue
+
+    const measured = readMeasure(texts)
+    if (measured) {
+      if (afterSubtotal) continue
+      settleMeasure()
+      const last = items.at(-1)
+      if (title && measured.printed) items.push(makeItem(title, measured.total, measured.quantity))
+      else if (last && last.quantity === 1 && last.total_price === measured.total) {
+        items[items.length - 1] = makeItem(last.name, last.total_price, measured.quantity)
+      } else measure = { ...measured, title }
+      title = null
+      continue
+    }
+
+    const { name, price, quantity } = readLine(texts)
+    const hasLetters = /\p{L}/u.test(name)
+    if (measure?.title && price !== measure.total) settleMeasure()
+
+    if (isTotal(name)) {
+      settleMeasure()
+      title = null
+      totalNext = price === null
+      if (price === null) continue
+      total = price
+      break
+    }
+    if (price === null) {
+      title = hasLetters && !isBoilerplate(name) && !isSubtotal(name) ? name : null
+      // "2 x 1,50  3,00", then the name.
+      if (title && measure?.printed) {
+        items.push(makeItem(title, measure.total, measure.quantity))
+        title = null
+        measure = null
+      }
+      continue
+    }
+    if (isSubtotal(name)) {
+      afterSubtotal = true
+      title = null
+      continue
+    }
+    if (!name && totalNext && price > 0) {
+      total = price
+      break
+    }
+    totalNext = false
+
+    const heading = title
+    title = null
+    if (price === 0 || isBoilerplate(name)) continue
+
+    if (price < 0) {
+      // Nothing but a negative price: it's off the item just above. After a
+      // subtotal it's off the whole receipt.
+      const last = items.at(-1)
+      if (!hasLetters && !afterSubtotal && last && last.total_price + price >= 0) {
+        items[items.length - 1] = makeItem(last.name, cents(last.total_price + price), last.quantity)
+      } else items.push(makeItem(hasLetters ? name : heading || 'Discount', price))
+      continue
+    }
+
+    // Between the subtotal and the total only discounts and charges count.
+    if (afterSubtotal && !isCharge(name)) continue
+    const label = name || heading || measure?.title
+    if (!label) continue
+    const count = quantity === 1 && measure?.total === price ? measure.quantity : quantity
+    items.push(makeItem(label, price, count))
+    measure = null
+  }
+
+  settleMeasure()
+  return { items, total }
 }

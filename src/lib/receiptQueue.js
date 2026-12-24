@@ -22,12 +22,13 @@ import { generateUuid } from './uuid'
 // `outcome`: null, 'saved' (then `bill` is { id, groupId, title, total,
 // currency }, id null for one saved offline) or 'skipped'. `draft`: what the
 // page had filled in. `saving`: a save is on its way, even if its page was
-// left; `saveError`: why the last one failed. `scan`: { state, run, items, progress, error }, where
+// left; `saveError`: why the last one failed. `scan`: { state, run, items, soFar, progress, error }, where
 // state is 'waiting', 'reading', 'done', 'failed', 'choose' (picking a
-// service again) or 'typed' (typed in instead).
+// service again) or 'typed' (typed in instead). `soFar`: the items found
+// while it's being read.
 let queue = null
 let group = null // the one being filled in, as useNewBillGroup loaded it
-let reading = null // the scan under way; replaced or dropped, its answer is ignored
+let reading = null // the scan under way, { id, stopper }; dropped, its answer is ignored
 const listeners = new Set()
 
 function set(next) {
@@ -71,7 +72,7 @@ function newReceipt(file, serviceId, id = generateUuid()) {
     saving: false,
     saveError: null,
     found: null,
-    scan: { state: 'waiting', run: 0, items: null, progress: null, error: null },
+    scan: { state: 'waiting', run: 0, items: null, soFar: [], progress: null, error: null },
   }
 }
 
@@ -87,8 +88,13 @@ export function startQueue({ path, userId, receipts, serviceId, carry, group: lo
   readNext()
 }
 
-export function clearQueue() {
+function dropReading() {
+  reading?.stopper.abort()
   reading = null
+}
+
+export function clearQueue() {
+  dropReading()
   group = null
   window.removeEventListener('online', readNext)
   if (queue) set(null)
@@ -173,7 +179,7 @@ export function replaceFile(id, file) {
 
 // `state`: what the receipt's scan becomes, 'choose', 'typed' or 'waiting'.
 export function stopReading(id, state = 'choose', more = () => ({})) {
-  if (reading?.id === id) reading = null
+  if (reading?.id === id) dropReading()
   patch(id, (r) => ({ ...more(r), scan: { ...r.scan, state, error: null } }))
   readNext()
 }
@@ -183,20 +189,24 @@ async function readNext() {
   const waiting = queue.receipts.filter((r) => r.scan.state === 'waiting' && !r.outcome)
   const next = waiting.find((r) => r.id === queue.currentId) || waiting[0]
   if (!next) return
-  const run = { id: next.id }
+  const run = { id: next.id, stopper: new AbortController() }
   reading = run
   const isCurrent = () => reading === run
   const setScan = (change, more) => patch(next.id, (r) => ({ ...more, scan: { ...r.scan, ...change } }))
-  setScan({ state: 'reading', progress: null })
+  setScan({ state: 'reading', progress: null, soFar: [] })
   try {
-    const items = await readReceipt({
+    const { items, total } = await readReceipt({
       file: next.file,
       serviceId: next.serviceId,
-      categoryNames: (group?.categories || []).map((c) => c.name),
+      groupId: group?.group?.id,
+      categories: group?.categories || [],
+      title: next.draft?.name,
       onProgress: (progress) => isCurrent() && setScan({ progress }),
+      onItems: (soFar) => isCurrent() && setScan({ soFar }),
+      signal: run.stopper.signal,
     })
     if (!isCurrent()) return
-    setScan({ state: 'done', items, run: next.scan.run + 1 }, { found: { count: items.length, serviceId: next.serviceId } })
+    setScan({ state: 'done', items, run: next.scan.run + 1 }, { found: { count: items.length, total, serviceId: next.serviceId } })
   } catch (err) {
     if (!isCurrent()) return
     // Lost the connection: it waits its turn again instead of failing.

@@ -40,7 +40,8 @@ export function describeProviderError(providerLabel, status, bodyText) {
   // screen to the console, where debugging actually happens.
   console.error(`${providerLabel} API error (${status}):`, bodyText)
 
-  if (status === 503) {
+  // 529 is Claude's own.
+  if (status === 503 || status === 529) {
     return `${providerLabel} is overloaded right now — this happens sometimes, especially on a free-tier key. Wait a bit and try again, or switch providers in Scan settings.`
   }
   if (status === 429) {

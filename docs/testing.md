@@ -368,7 +368,8 @@ sign-in.
 with more to mock), and most of the AI-calling strategy modules themselves
 (`billCategorization/strategies/`, `bank-statement-parsing/`,
 `receipt-parsing/`). Their shared transport, `aiClients.js`, is covered by
-`aiClients.test.js` with `fetch` stubbed (`vi.stubGlobal('fetch', …)`), and
+`aiClients.test.js` and, for streamed answers, `aiStream.test.js`, with `fetch`
+stubbed (`vi.stubGlobal('fetch', …)`), and
 `receipt-parsing/strategies/claudeStrategy.test.js` shows the pattern for a
 strategy: mock `receiptSettings` and stub `fetch`, so the test still runs
 the real request building and answer parsing. If you're adding a test for

@@ -476,6 +476,20 @@ const GROUPS = [
               group can use a different one. Scanning into a bill that already exists uses the
               method set in <SettingsLink section="scan">Settings → Scan</SettingsLink>.
             </p>
+            <p>
+              Receipts shorten names, so an AI service suggests a readable one. Suggested names are
+              underlined until you decide: open an item to keep the name or use the printed one, or
+              tap <strong>Check</strong> above the items to go through them all. What you choose, and
+              any name you type yourself, is used the next time your group scans the same item. After
+              Free OCR, <strong>Make names readable</strong> asks the AI service you've set up,
+              sending it only the item names.
+            </p>
+            <p>
+              Scans learn from your group's earlier items: correct an item's category twice and
+              later scans usually follow it. For this, an AI service is also sent the names of some
+              earlier items and their categories, but no prices, no imported bank transactions, and
+              not who bought them.
+            </p>
           </>
         ),
       },

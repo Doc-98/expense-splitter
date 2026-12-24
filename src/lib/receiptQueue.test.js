@@ -33,6 +33,12 @@ afterEach(() => {
 })
 
 describe('reading', () => {
+  it('says which group it is for', () => {
+    const categories = [{ id: 'c1', name: 'Food' }]
+    startQueue({ path: '/bills/new', userId: 'me', serviceId: 'spatial', carry: {}, receipts: [{ id: 'a', file: { name: 'a' } }], group: { group: { id: 'g1' }, categories } })
+    expect(mockRead.mock.calls[0][0]).toMatchObject({ groupId: 'g1', categories })
+  })
+
   it('goes one at a time, and carries on after a failure', async () => {
     begin()
     expect(states()).toEqual(['reading', 'waiting', 'waiting'])
@@ -40,20 +46,34 @@ describe('reading', () => {
     await settled()
     expect(states()).toEqual(['failed', 'reading', 'waiting'])
     expect(getQueue().receipts[0].scan.error).toBe('Too dark')
-    answers.b.resolve([{ name: 'Milk' }])
+    answers.b.resolve({ items: [{ name: 'Milk' }], total: 5 })
     await settled()
     expect(states()).toEqual(['failed', 'done', 'reading'])
-    expect(getQueue().receipts[1].found).toEqual({ count: 1, serviceId: 'spatial' })
+    expect(getQueue().receipts[1].found).toEqual({ count: 1, total: 5, serviceId: 'spatial' })
+  })
+
+  it('keeps what is found so far, and stops the service with the reading', async () => {
+    begin()
+    const { onItems, signal } = mockRead.mock.calls[0][0]
+    onItems([{ name: 'Milk' }])
+    expect(getQueue().receipts[0].scan.soFar).toEqual([{ name: 'Milk' }])
+    stopReading('a')
+    expect(signal.aborted).toBe(true)
+    onItems([{ name: 'Milk' }, { name: 'Bread' }])
+    expect(getQueue().receipts[0].scan.soFar).toHaveLength(1)
+    const second = mockRead.mock.calls[1][0].signal
+    clearQueue()
+    expect(second.aborted).toBe(true)
   })
 
   it('reads the open receipt before the others, and not a skipped one', async () => {
     begin(['a', 'b', 'c', 'd'])
     openReceipt('d')
     settleReceipt('b', 'skipped')
-    answers.a.resolve([{}])
+    answers.a.resolve({ items: [{}], total: 5 })
     await settled()
     expect(states()).toEqual(['done', 'waiting', 'waiting', 'reading'])
-    answers.d.resolve([{}])
+    answers.d.resolve({ items: [{}], total: 5 })
     await settled()
     expect(states()).toEqual(['done', 'waiting', 'reading', 'done'])
   })
@@ -62,11 +82,11 @@ describe('reading', () => {
     begin()
     stopReading('a')
     expect(states()).toEqual(['choose', 'reading', 'waiting'])
-    answers.a.resolve([{}])
+    answers.a.resolve({ items: [{}], total: 5 })
     await settled()
     expect(states()).toEqual(['choose', 'reading', 'waiting'])
     clearQueue()
-    answers.b.resolve([{}])
+    answers.b.resolve({ items: [{}], total: 5 })
     await settled()
     expect(getQueue()).toBeNull()
     expect(mockRead).toHaveBeenCalledTimes(2)
@@ -76,10 +96,10 @@ describe('reading', () => {
     begin(['a', 'b'])
     settleReceipt('a', 'skipped')
     expect(states()).toEqual(['waiting', 'reading'])
-    answers.a.resolve([{}])
+    answers.a.resolve({ items: [{}], total: 5 })
     await settled()
     expect(states()).toEqual(['waiting', 'reading'])
-    answers.b.resolve([{}])
+    answers.b.resolve({ items: [{}], total: 5 })
     await settled()
     expect(states()).toEqual(['waiting', 'done'])
     openReceipt('a')

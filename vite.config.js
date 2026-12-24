@@ -86,6 +86,9 @@ export default defineConfig({
         // installed app keeps its typefaces offline instead of falling back
         // to Georgia and the system font.
         globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webmanifest,woff2}'],
+        // The HEIC converter (src/lib/readablePhoto.js): 3 MB that most people
+        // never need, so it's downloaded when it's needed instead.
+        globIgnores: ['**/node_modules/**/*', '**/heic-to-*.js'],
       },
       manifest: {
         name: 'Spesa - Expense Splitter',

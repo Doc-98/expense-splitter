@@ -1,4 +1,5 @@
-import { extractItemsFromLines } from '../lineParser'
+import { readReceiptLines } from '../lineParser'
+import { betterReading, seemsIncomplete } from '../readings'
 import { getReceiptSettings } from '../../receiptSettings'
 import { preprocessImageForOcr } from '../preprocessImage'
 import { mediaKindFor } from '../mediaKind'
@@ -21,44 +22,81 @@ function collectLines(page) {
   return lines
 }
 
+// Runs work that can be given up on: Tesseract can't be stopped partway, and
+// once shut down it never answers.
+function untilStopped(signal) {
+  const stopped = new Promise((_, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
+  stopped.catch(() => {}) // nothing may be running when it comes
+  return (work) => {
+    signal?.throwIfAborted()
+    return Promise.race([work(), stopped])
+  }
+}
+
 // Dynamically imported rather than a static import at the top of the file —
 // this keeps Tesseract.js's JS wrapper out of the main bundle entirely for
 // anyone who never uses this fallback (e.g. everyone who prefers Gemini),
 // fetched only the moment it's actually needed.
-export async function runSpatialOCR(imageBase64, mediaType, language, onProgress) {
+export async function runSpatialOCR(imageBase64, mediaType, language, onProgress, { onItems, signal } = {}) {
   const { createWorker } = await import('tesseract.js')
-  const worker = await createWorker(language || 'eng', 1, {
+  signal?.throwIfAborted()
+  const orStop = untilStopped(signal)
+  let report = () => {}
+  const starting = createWorker(language || 'eng', 1, {
     logger: (m) => {
-      if (m.status === 'recognizing text' && onProgress) onProgress(m.progress)
+      if (m.status === 'recognizing text') report(m.progress)
     },
   })
-  try {
-    // Cleans up lighting/contrast before OCR sees the photo at all — falls
-    // back to the untouched original if preprocessing itself has a
-    // problem, rather than losing the scan over it.
-    let processedBase64 = imageBase64
-    let processedMediaType = mediaType
-    try {
-      const processed = await preprocessImageForOcr(imageBase64, mediaType)
-      processedBase64 = processed.base64
-      processedMediaType = processed.mediaType
-    } catch {
-      // fall through with the original image
+
+  starting.catch(() => {}) // dealt with where it's waited for
+
+  // One strip after another, moving the progress bar from `from` to `to`.
+  async function read({ strips }, [from, to], onFound) {
+    const worker = await orStop(() => starting)
+    const lines = []
+    let reading
+    for (const [i, strip] of strips.entries()) {
+      report = (p) => onProgress?.(from + ((i + p) / strips.length) * (to - from))
+      const dataUrl = `data:${strip.mediaType};base64,${strip.base64}`
+      const { data } = await orStop(() => worker.recognize(dataUrl, {}, { blocks: true }))
+
+      // This just adapts Tesseract's structure into the plain {text, x} shape
+      // readReceiptLines expects, keeping the actual parsing heuristic
+      // decoupled from Tesseract's specific API and independently testable.
+      lines.push(...collectLines(data).map((line) => (line.words || []).map((w) => ({ text: w.text, x: w.bbox.x0 }))))
+      reading = readReceiptLines(lines)
+      if (reading.items.length) onFound?.(reading.items)
+      // Nothing below the total counts.
+      if (reading.total !== null) break
     }
+    report(1)
+    return reading
+  }
 
-    const dataUrl = `data:${processedMediaType};base64,${processedBase64}`
-    const { data } = await worker.recognize(dataUrl, {}, { blocks: true })
+  try {
+    // Cuts the receipt out, straightens it and cleans up the lighting first —
+    // falls back to the untouched original if that itself has a problem,
+    // rather than losing the scan over it.
+    const original = { strips: [{ base64: imageBase64, mediaType }], cut: false }
+    const photo = await preprocessImageForOcr(imageBase64, mediaType).catch(() => original)
+    // Room is left on the progress bar for the second reading below.
+    const firstPart = photo.cut ? 0.7 : 1
+    const reading = await read(photo, [0, firstPart], onItems)
+    if (!photo.cut || !seemsIncomplete(reading)) return reading
 
-    // This just adapts Tesseract's structure into the plain {text, x} shape
-    // extractItemsFromLines expects, keeping the actual parsing heuristic
-    // decoupled from Tesseract's specific API and independently testable.
-    const lines = collectLines(data).map((line) =>
-      (line.words || []).map((w) => ({ text: w.text, x: w.bbox.x0 }))
-    )
-
-    return extractItemsFromLines(lines)
+    // Perhaps part of the receipt was cut away.
+    try {
+      const whole = await read(await preprocessImageForOcr(imageBase64, mediaType, { whole: true }), [firstPart, 1])
+      return betterReading(reading, whole)
+    } catch {
+      signal?.throwIfAborted()
+      return reading
+    }
   } finally {
-    await worker.terminate()
+    // Not waited for: stopped early, it may still be loading.
+    starting.then((worker) => worker.terminate()).catch(() => {})
   }
 }
 
@@ -82,7 +120,7 @@ export const spatialStrategy = {
   // own AI pass (see resolveClassifyStrategy() in billCategorization/index.js).
   // Items come back with no `category` field at all, same as before this
   // feature existed — plain undefined, nothing for the caller to resolve.
-  parse: (imageBase64, mediaType, onProgress) => {
+  parse: (imageBase64, mediaType, onProgress, categoryNames, live) => {
     const kind = mediaKindFor(mediaType)
     // A text/HTML export has no pixels and no positioned text runs either
     // (base64ToText's flat string has no x/y to sort by) — nothing this
@@ -93,10 +131,10 @@ export const spatialStrategy = {
       )
     }
     if (kind === 'document') {
-      return parsePdf(imageBase64, onProgress)
+      return parsePdf(imageBase64, onProgress, live)
     }
     const { ocrLanguage } = getReceiptSettings()
-    return runSpatialOCR(imageBase64, mediaType, ocrLanguage, onProgress)
+    return runSpatialOCR(imageBase64, mediaType, ocrLanguage, onProgress, live)
   },
 }
 
@@ -107,12 +145,12 @@ export const spatialStrategy = {
 // out to have no real text layer (i.e. it's actually a scanned photo saved
 // as a PDF) does this fall back to rendering its first page to an image
 // and reading that the same way a photo would be.
-async function parsePdf(imageBase64, onProgress) {
+async function parsePdf(imageBase64, onProgress, live) {
   const lines = await extractPdfLines(imageBase64)
   if (hasSubstantialText(lines)) {
-    return extractItemsFromLines(lines)
+    return readReceiptLines(lines)
   }
   const { ocrLanguage } = getReceiptSettings()
   const rendered = await renderPdfPageToImage(imageBase64)
-  return runSpatialOCR(rendered.base64, rendered.mediaType, ocrLanguage, onProgress)
+  return runSpatialOCR(rendered.base64, rendered.mediaType, ocrLanguage, onProgress, live)
 }

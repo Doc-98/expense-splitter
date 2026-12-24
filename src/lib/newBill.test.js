@@ -51,6 +51,13 @@ describe('saveNewBill', () => {
     ])
   })
 
+  it("saves a scanned item's printed name, and whether its name is only suggested", async () => {
+    const db = fakeSupabase()
+    const scanned = { ...milk, printed_name: 'MLK', name_suggested: true }
+    await saveNewBill(db, { ...bill, items: [scanned, soap] })
+    expect(db.log[1].payload.map((it) => [it.printed_name, it.name_suggested])).toEqual([['MLK', true], [null, false]])
+  })
+
   it('writes only the bill when there are no items, and no shares when no one splits', async () => {
     const empty = fakeSupabase()
     await saveNewBill(empty, { ...bill, items: [] })
@@ -102,6 +109,13 @@ describe('items on the page', () => {
     expect(items[0]).toMatchObject({ name: 'Milk', unit_price: 1.29, quantity: 2, total_price: 2.58, category_id: 'c1', scanned: true, buyerIds: null })
     expect(items[1]).toMatchObject({ name: 'Item', quantity: 1, total_price: 3, category_id: null })
     expect(items[0].id).not.toBe(items[1].id)
+  })
+
+  it("gives an item its past category only when the bill has none", () => {
+    const parsed = [{ name: 'Milk', unit_price: 1, pastCategory: 'Groceries' }]
+    const groups = [{ id: 'c1', name: 'Groceries' }]
+    expect(itemsFromScan(parsed, groups, null)[0].category_id).toBe('c1')
+    expect(itemsFromScan(parsed, groups, 'c2')[0].category_id).toBeNull()
   })
 
   it('keeps unit price, quantity and total agreeing', () => {

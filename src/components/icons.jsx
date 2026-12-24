@@ -526,3 +526,18 @@ export function CloseIcon({ size = 20, ...props }) {
     </svg>
   )
 }
+
+// A name an AI suggested, not yet kept or refused (ItemRow, ItemNames).
+export function SuggestedIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}

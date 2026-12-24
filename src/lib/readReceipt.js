@@ -1,21 +1,30 @@
 import { listScanServices, parseReceipt } from './receipt-parsing'
-import { fileToBase64, guessMediaType } from './receiptFile'
+import { receiptData } from './readablePhoto'
+import { guessMediaType } from './receiptFile'
+import { fetchPastCategories } from './fetchPastCategories'
+import { fetchRenames } from './itemRenames'
 
-// Reads one receipt with one service and returns the items found. Throws
-// with a message to show when it can't, or when there was nothing to find.
-export async function readReceipt({ file, serviceId, categoryNames, onProgress }) {
-  const base64 = await fileToBase64(file)
-  const { items } = await parseReceipt(
+// Reads one receipt with one service and returns { items, total }: what was
+// found, and the total printed on it (null if none was). Throws with a
+// message to show when it can't, or when there was nothing to find. `onItems`
+// and `signal`: see parseReceipt. `groupId` and `categories`: the group it's
+// for, if there is one yet. `title`: the bill's name so far.
+export async function readReceipt({ file, serviceId, groupId, categories, title, onProgress, onItems, signal }) {
+  const past = fetchPastCategories(groupId, categories)
+  const renames = fetchRenames(groupId, title)
+  const { base64, mediaType } = await receiptData(file)
+  const { items, total = null } = await parseReceipt(
     base64,
-    guessMediaType(file),
+    mediaType,
     (p) => onProgress(Math.round(p * 100)),
-    categoryNames,
-    serviceId
+    categories.map((c) => c.name),
+    serviceId,
+    { onItems, signal, past, renames }
   )
   if (!items?.length) {
     throw new Error(`${serviceName(serviceId)} couldn't find any items. Try another service, or take a sharper photo.`)
   }
-  return items
+  return { items, total }
 }
 
 export function serviceName(serviceId) {

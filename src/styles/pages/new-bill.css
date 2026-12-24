@@ -20,6 +20,7 @@
 .new-bill-receipt { gap: var(--space-sm); }
 .new-bill-receipt > .btn-link { align-self: flex-start; min-height: 44px; }
 .new-bill .receipt-tape + .add-item-form { margin-top: var(--space-sm); }
+.new-bill :is(.name-check, .name-ask, .name-ask-result) { margin-bottom: 0; }
 @container (min-width: 620px) {
   .new-bill-cols {
     display: grid;
@@ -359,6 +360,21 @@ label.svc { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .scan-bar i { transition: none; }
   .scan-bar.is-waiting i { width: 100%; opacity: 0.5; animation: none; }
+}
+
+/* What a scan has found while it's still reading: like the items it turns
+   into, without the frames, as there's nothing to press yet. */
+.new-bill .found-so-far { margin-bottom: var(--space-sm); }
+.found-so-far-head { margin: 0 0 6px; font-size: var(--text-sm); color: var(--ink-soft); }
+.found-so-far ul { list-style: none; margin: 0; padding: 0; }
+.found-so-far li { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; font-size: var(--text-md); animation: found-item 0.25s ease-out; }
+.found-so-far .item-name { min-width: 0; overflow-wrap: anywhere; }
+.found-so-far .item-dots { min-width: 12px; }
+@keyframes found-item {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .found-so-far li { animation: none; }
 }
 
 /* ---------- Save ---------- */

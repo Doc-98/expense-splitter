@@ -26,11 +26,12 @@ export function useQueuedReceipt({ receipt, ready, onItems }) {
   const service = pickService(services, pickedId ?? receipt.serviceId)
   const reading = pending || scan.state === 'waiting' || scan.state === 'reading'
   return {
-    receipts: [receipt],
+    receipts: [{ ...receipt, total: receipt.found?.total ?? null }],
     phase: reading ? 'reading' : scan.state === 'typed' ? 'skipped' : scan.state,
     waiting: scan.state === 'waiting',
     readingId: receipt.id,
     progress: scan.progress,
+    soFar: scan.state === 'waiting' ? [] : scan.soFar,
     error: scan.error,
     found: receipt.found && { count: receipt.found.count, name: serviceName(receipt.found.serviceId) },
     services,

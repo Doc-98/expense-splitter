@@ -17,7 +17,7 @@ export const claudeTextStrategy = {
     const raw = await callClaude({
       apiKey: claudeApiKey,
       model: claudeModel || DEFAULT_MODELS.claude,
-      maxTokens: 4000,
+      maxTokens: 8000,
       content: prompt,
     })
     return parseClassifyResponse(raw, titles, categoryNames)

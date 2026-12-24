@@ -1,4 +1,6 @@
 import { itemFieldPatch, scannedItemFields } from './itemMath'
+import { keptName, printedNameBack } from './itemNames'
+import { saveRenames } from './itemRenames'
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { loadErrorMessage } from './loadErrorMessage'
@@ -10,7 +12,9 @@ import { createKeyedQueue } from './keyedQueue'
 // items are split with (`defaultBuyerIds`), and the bill's own category,
 // which scanned items fall back to.
 export function useBillItemActions({
+  groupId,
   billId,
+  billTitle,
   items,
   setItems,
   refreshItems,
@@ -74,7 +78,7 @@ export function useBillItemActions({
     // batching doesn't change what gets assigned to whom, just how many
     // requests it takes to get there.
     const itemRows = parsedItems.map((p) => {
-      const fields = scannedItemFields(p, categories)
+      const fields = scannedItemFields(p, categories, billCategoryId)
       // Nothing the model was confident enough to name on its own (including
       // every item from the OCR-only strategy, which never suggests one at
       // all) falls back to whatever category was already set on the bill
@@ -189,15 +193,48 @@ export function useBillItemActions({
     refreshItems()
   }
 
+  // Names a person decided on, for the next scan. They're kept by shop, which
+  // isn't known until the bill has loaded (its items can be there first).
+  function remember(named) {
+    if (billTitle != null) saveRenames(groupId, billTitle, named)
+  }
+
   // Each of ItemRow's four click-to-edit fields (name, unit price,
   // quantity, total price) edits independently; itemFieldPatch keeps the
   // three money fields agreeing with each other.
   async function updateItemField(item, field, value) {
     const patch = itemFieldPatch(item, field, value)
-    const { error: updateError } = await supabase.from('items').update(patch).eq('id', item.id)
+    const { data: changed, error: updateError } = await supabase.from('items').update(patch).eq('id', item.id).select('id')
     if (updateError) setError(updateError.message)
+    // None changed: somebody removed the item meanwhile.
+    else if (field === 'name' && changed?.length) remember([{ ...item, ...patch }])
     refreshItems()
   }
+
+  // Changes the names of several items at once, shown right away. `changes`:
+  // [{ item, patch }]. One renamed or removed meanwhile is left alone. Resolves
+  // to the changes that were saved.
+  async function patchNames(changes) {
+    const patches = new Map(changes.map(({ item, patch }) => [item.id, patch]))
+    setItems((current) => current.map((it) => (patches.has(it.id) ? { ...it, ...patches.get(it.id) } : it)))
+    const results = await Promise.all(
+      changes.map(({ item, patch }) => supabase.from('items').update(patch).eq('id', item.id).eq('name', item.name).select('id'))
+    )
+    const failed = results.find((r) => r.error)
+    if (failed) setError(`Couldn't save the names: ${loadErrorMessage(failed.error)}`)
+    refreshItems()
+    return changes.filter((_, i) => results[i].data?.length)
+  }
+
+  async function decideNames(chosen, patchFor) {
+    const saved = await patchNames(chosen.map((item) => ({ item, patch: patchFor(item) })))
+    if (saved.length) remember(saved.map(({ item, patch }) => ({ ...item, ...patch })))
+  }
+  const keepNames = (chosen) => decideNames(chosen, keptName)
+  const putPrintedBack = (chosen) => decideNames(chosen, printedNameBack)
+  // `suggestions`: [{ item, name }]
+  const suggestNames = (suggestions) =>
+    patchNames(suggestions.map(({ item, name }) => ({ item, patch: { name, name_suggested: true } })))
 
   async function setItemCategory(itemId, categoryId) {
     const { error: updateError } = await supabase
@@ -211,5 +248,5 @@ export function useBillItemActions({
     refreshItems()
   }
 
-  return { addItem, addScannedItems, toggleBuyer, setOnlyBuyer, deleteItem, updateItemField, setItemCategory }
+  return { addItem, addScannedItems, toggleBuyer, setOnlyBuyer, deleteItem, updateItemField, setItemCategory, keepNames, putPrintedBack, suggestNames }
 }

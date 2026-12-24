@@ -296,7 +296,11 @@ person-readable errors — lives once in `src/lib/aiClients.js`
 HTTP status, so a batch run like bill categorization can stop and say so on
 an error that would repeat on every batch (a rejected key, an unknown
 model, a rate limit — `isFatalAiError`) instead of quietly returning no
-suggestions.
+suggestions. An answer that was cut off, refused or garbled is an error too,
+never "nothing found". Passing a `schema` makes the service hold its answer to
+that JSON Schema (receipts do). A default model isn't saved in a person's
+settings, so changing `DEFAULT_MODELS` reaches everyone who hasn't typed in
+another.
 
 **Why plain CSS files instead of CSS-in-JS or per-component
 stylesheets.** Same reasoning as this app's charts being hand-rolled
@@ -621,7 +625,8 @@ would otherwise open it in place of the app.
   one item of the same name (the simple bill view); listed or scanned items
   are saved as they are.
 - **The photo stays on the page** while a service reads it and while you check
-  the items (tap it for full screen). It goes only to the service you pick, and it
+  the items (tap it for full screen). What's found so far is listed as it reads
+  (`FoundSoFar.jsx`), only to look at: the real items replace it at the end. It goes only to the service you pick, and it
   isn't kept after saving. Items get a
   category only if a group was chosen before the scan. Scans fill in items only: the bill's name is typed by you and
   the date starts as today.
@@ -660,31 +665,104 @@ with an actionable message on anything else, rather than mishandling it.
 | Strategy | Setup | Notes |
 |---|---|---|
 | **Free OCR** (default) | None | Runs on-device (Tesseract.js). Best on a clear, well-lit, two-column receipt (item left, price right). |
-| **Google Gemini** | Your own key ([aistudio.google.com](https://aistudio.google.com/app/apikey), free tier) | More accurate on messy or unusual receipts. |
-| **Anthropic Claude** | Your own key ([console.anthropic.com](https://console.anthropic.com)) | Not a free tier, but well under a cent per scan. |
+| **Google Gemini** | Your own key ([aistudio.google.com](https://aistudio.google.com/app/apikey), free tier) | More accurate on messy or unusual receipts. On the free tier Google can use what's sent to improve its products. |
+| **Anthropic Claude** | Your own key ([console.anthropic.com](https://console.anthropic.com)) | No free tier: roughly 1 to 3 cents per scan (an estimate from token prices, not measured). |
 | **Local Ollama** | A vision model already pulled (`ollama pull qwen2.5vl`) | Fully private — nothing leaves your network. ⚠️ Set `OLLAMA_ORIGINS` (to this app's address, or `*`) and restart Ollama, or every scan fails with a network error even though Ollama is running fine. |
 
 All three model-backed strategies also suggest each item's category (only
 from the group's own existing list — never inventing one, and `null` when
 unsure) and merge an obvious discount into the item it belongs to. Free OCR
-keeps a discount as its own line instead, since a rule-based parser can't
-safely tell which item it applies to.
+does that only for a row with nothing but a negative price, which comes off the
+item above; a discount with a name stays a line of its own, since a rule-based
+parser can't safely tell which item it applies to.
+
+**Categories follow what the group did before** (`src/lib/pastItemCategories.js`),
+with nothing extra stored: a scan reads the group's latest 1,000 items that have
+a category of their own. An item seen before, by name, gets the category it had
+most often in its last three times, the latest one if that's a draw. That fills
+a blank when the bill has no category either, so Free OCR gets categories too. It
+overrules an AI service's guess only if the item had it twice while its bill
+didn't. What's saved can't tell a correction from a guess nobody looked at, so one
+time isn't enough. The AI services also see up to 40 of these as examples: the
+names go to the service that reads the receipt, without prices or who bought
+them. Imported bills, and items named after their bill (one typed amount), are
+left out, since those can be a bank's text with a person's name in it.
+
+**Readable names** (`src/lib/itemNames.js`). A scanned item keeps the receipt's
+own text in `items.printed_name`, next to the name it goes by, which is the
+first of these there is:
+
+1. what the group called the same text before (`item_renames`, read by
+   `itemRenames.js`; one from a bill with the same name goes before a later one
+   from another shop). On a bill not saved yet these follow the group and bill
+   name chosen after the scan (`useGroupRenames.js`), so one group's names never
+   end up in another;
+2. an AI's suggestion, marked with `items.name_suggested` until somebody keeps
+   it or puts the printed text back, in the item's row or for all at once
+   (`ItemNames.jsx`). One with a number that isn't on the receipt is dropped;
+3. the printed text in normal capitals.
+
+Only names a person typed, kept or put back are remembered, never a suggestion
+nobody looked at. The same text is recognised whatever its capitals, accents and
+punctuation, and through what OCR mixes up (0/O, 1/I/L, 5/S, 8/B), but no
+further: a near miss can be another product. Department lines ("REPARTO 1",
+"GASTRONOMIA") and discounts aren't remembered, as they mean something else each
+time. Free OCR can't suggest names, so after it **Make names readable** asks an
+AI service that's already set up (`receipt-parsing/suggestNames.js`), sending
+the printed names and nothing else.
+
+**The printed total is the check.** Every strategy returns `{ items, total }`,
+`total` being the one printed on the receipt (null if it wasn't found). When
+the items don't add up to it, the bill says so under its total
+(`receiptTotal.js`, `ReceiptTotalCheck.jsx`): on the new bill page until they
+do, on an existing bill after a scan, following the items as they're corrected. It never changes or blocks anything,
+and the printed total isn't saved. An item's `total_price` is the amount
+printed for its line, so 3 for 1.00 stays 1.00 rather than 3 × 0.33.
 
 <details>
 <summary>Implementation details, and adding a new provider</summary>
 
-Free OCR: `src/lib/receipt-parsing/imagePreprocess.js` grayscales and
-binarizes the photo using a local, per-region contrast threshold (handles an
+Photos are prepared first, on the device (`src/lib/receipt-parsing/
+preprocessImage.js`). `findReceipt.js` looks for the paper on a small copy: a
+big bright patch, close to a rectangle, with a crisp edge on every side. When
+in doubt it finds nothing and the photo is used whole, since a wrong cut would
+lose items without a word. `straighten.js` lays the piece flat, also when
+photographed at an angle, and levels the print. The AI services get it in
+colour with a small margin, at most 2576px long: more is shrunk by Claude
+anyway, and it refuses a picture over 10 MB.
+
+A HEIC photo (iPhone) becomes a JPEG first, for the preview as well as the
+scan (`src/lib/readablePhoto.js`): by the browser if it can, else by
+[heic-to](https://github.com/hoppergee/heic-to) (LGPL-3.0, about 800 KB). That
+is its own chunk, downloaded only when needed and left out of the service
+worker's precache, so converting one needs a connection the first time.
+
+**Items show up while it reads.** Every strategy calls `onItems` with all the
+items found so far, and stops when its `signal` is aborted (Stop, another photo,
+leaving the page; a bill for each receipt keeps reading). The AI services stream their answer (`aiStream.js`, only
+when `aiClients.js` is given an `onText`), and `readItemsSoFar()` takes the
+complete items out of the unfinished JSON. The finished answer is still checked
+as a whole, so one that breaks off is an error, never a shorter list. Free OCR
+reads the picture in strips cut between two lines of print (`strips.js`), and
+is done once it has the total.
+
+Free OCR: `imagePreprocess.js` grayscales and
+binarizes the receipt using a local, per-region contrast threshold (handles an
 unevenly-lit phone photo better than one global cutoff) before Tesseract
-runs; `lineParser.js` then pairs recognized words into item/price lines by
-their position on the page.
+runs. If the cut-out receipt gives no total, or items worth well under it, the
+whole photo is read too and the better reading kept (`readings.js`).
+`lineParser.js` then pairs recognized words into item/price lines by
+their position on the page. It also reads quantities and weights printed on a
+row of their own (`2 x 1,50`), and stops at the total. The words that mark
+totals, taxes and payments are in `lineWords.js`, in five languages, matched as
+whole words so that olives (`iva`) and baking paper (`carta`) stay items.
 
 All three cloud/local strategies share one prompt
 (`src/lib/receipt-parsing/extractionPrompt.js`). Adding another provider
 (OpenAI, Mistral, …) means one new file under
 `src/lib/receipt-parsing/strategies/` matching the existing shape (`id`,
 `label`, `isConfigured()`, `parse(imageBase64, mediaType, onProgress,
-categoryNames)`), listed in `src/lib/receipt-parsing/index.js`.
+categoryNames, { onItems, signal })`), listed in `src/lib/receipt-parsing/index.js`.
 `spatialStrategy` (Free OCR) always stays available as the no-config
 fallback.
 
@@ -1742,8 +1820,9 @@ future run rather than retyped per group.
 | `group_members` | Every participant — a real account (`user_id` set) or a guest (`user_id` null, `display_name` set directly). `active=false` = left/removed, kept not deleted |
 | `bills` | One receipt/expense. `paid_by`, `default_buyer_ids`, `category_id` |
 | `bill_payers` | Rows only once a bill's switched to multiple payers — the source of truth for who fronted it when present, `paid_by` cleared |
-| `items` | One line item; `category_id` can override the bill's |
+| `items` | One line item; `category_id` can override the bill's. A scanned one keeps the receipt's text in `printed_name`, and `name_suggested` while nobody has checked an AI's name for it |
 | `item_shares` | Who owes how much of each item (`member_id`, weighted `shares`) |
+| `item_renames` | What a group calls a text printed on receipts, per shop (the bill's name), for the next scan |
 | `payments` | A recorded cash transfer between two participants |
 | `categories` | A group's own spending categories, seeded on creation |
 | `recurring_bills` | A repeating-bill template; each occurrence is a normal `bills` row, linked via `recurring_bill_id` |
@@ -1861,8 +1940,9 @@ project, built as time and interest allow.
 - A departure snapshot's day-by-day totals are trusted from the client
   (its balance is computed server-side) — reasonable for a personal-use
   app, worth revisiting for less-trusted users
-- Free OCR expects an item's name and price on the same line; a wrapped item
-  name won't parse correctly for that line
+- Free OCR expects an item's name and price on the same row, or the price on the
+  next one; a longer wrapped name loses its first part
+- A receipt photographed sideways or upside down isn't turned for Free OCR
 - OpenAI and other providers aren't built, but would follow the existing
   `ReceiptParserStrategy` shape
 - A subscription covers one payer and a fixed split only — switch a

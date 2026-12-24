@@ -1,4 +1,5 @@
 import { describeProviderError, describeNetworkError } from './aiProviderError'
+import { readStream } from './aiStream'
 
 // The one place this app talks HTTP to an AI provider. Every feature that
 // asks a model something — receipt scanning (receipt-parsing/), bill
@@ -11,12 +12,15 @@ import { describeProviderError, describeNetworkError } from './aiProviderError'
 // All three return the model's raw text answer (or undefined when the
 // response has none); turning that into items/transactions/categories
 // stays with each feature's own prompt module.
+//
+// With `onText`, all three stream: it gets the whole text so far, each time
+// more arrives. `signal` stops the call, which then rejects with an AbortError.
 
 // Shared with receiptSettings.js's DEFAULTS, so a fresh install and a
 // strategy whose setting was cleared fall back to the same model.
 export const DEFAULT_MODELS = {
-  claude: 'claude-sonnet-5',
-  gemini: 'gemini-2.5-flash',
+  claude: 'claude-sonnet-5-6',
+  gemini: 'gemini-3.5-flash-lite',
   ollama: 'qwen2.5vl',
 }
 
@@ -58,14 +62,32 @@ export function isFatalAiError(err) {
 function timeoutSignal(timeoutMs, signal) {
   const timeout = AbortSignal.timeout(timeoutMs)
   if (!signal) return timeout
-  return typeof AbortSignal.any === 'function' ? AbortSignal.any([timeout, signal]) : signal
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([timeout, signal])
+  const either = new AbortController()
+  for (const one of [timeout, signal]) {
+    if (one.aborted) either.abort(one.reason)
+    one.addEventListener('abort', () => either.abort(one.reason), { once: true })
+  }
+  return either.signal
 }
 
 function describeTimeout(providerLabel, timeoutMs) {
   return `${providerLabel} took too long to answer (over ${Math.round(timeoutMs / 1000)} seconds). Try again, or switch providers in Scan settings.`
 }
 
-async function postJson(url, { provider, headers, body, timeoutMs = DEFAULT_TIMEOUT_MS, signal, networkMessage }) {
+const describeDrop = (provider) => `The connection to ${provider} dropped before the answer was complete. Try again.`
+
+// What went wrong on the way, as something to show. A caller's own abort (the
+// person cancelling) passes through as it is.
+function describeFailure(err, provider, timeoutMs, networkMessage) {
+  if (err instanceof AiProviderError || err?.name === 'AbortError') return err
+  const message = err?.name === 'TimeoutError' ? describeTimeout(provider, timeoutMs) : networkMessage
+  return new AiProviderError(message, { provider, cause: err })
+}
+
+// With `onData`, the answer is a stream and each piece of it goes there;
+// otherwise it's returned whole.
+async function postJson(url, { provider, headers, body, timeoutMs = DEFAULT_TIMEOUT_MS, signal, networkMessage, onData }) {
   let response
   try {
     response = await fetch(url, {
@@ -75,12 +97,7 @@ async function postJson(url, { provider, headers, body, timeoutMs = DEFAULT_TIME
       signal: timeoutSignal(timeoutMs, signal),
     })
   } catch (err) {
-    if (err?.name === 'TimeoutError') {
-      throw new AiProviderError(describeTimeout(provider, timeoutMs), { provider, cause: err })
-    }
-    // A caller's own abort (the person cancelling) passes through as-is.
-    if (err?.name === 'AbortError') throw err
-    throw new AiProviderError(networkMessage || describeNetworkError(provider), { provider, cause: err })
+    throw describeFailure(err, provider, timeoutMs, networkMessage || describeNetworkError(provider))
   }
 
   if (!response.ok) {
@@ -91,13 +108,60 @@ async function postJson(url, { provider, headers, body, timeoutMs = DEFAULT_TIME
     })
   }
 
-  return response.json()
+  try {
+    return await (onData ? readStream(response, onData) : response.json())
+  } catch (err) {
+    const unreadable = err instanceof SyntaxError
+    const message = unreadable ? `What came back from ${provider} couldn't be read. Try again, or check it in Scan settings.` : describeDrop(provider)
+    throw describeFailure(err, provider, timeoutMs, message)
+  }
 }
 
+// An error that came inside a stream, after it had started well.
+function streamError(provider, status, event) {
+  return new AiProviderError(describeProviderError(provider, status, JSON.stringify(event)), { provider, status })
+}
+
+// An answer that arrived but can't be used. Each provider says so in its own
+// way; without this check a cut-off answer reads as "nothing found".
+function unusable(provider, why) {
+  const messages = {
+    cut: `${provider}'s answer was cut off because it got too long. Try again, or with a smaller file.`,
+    refused: `${provider} wouldn't read this one. Try another service.`,
+    garbled: `${provider}'s answer came out garbled. Try again.`,
+  }
+  return new AiProviderError(messages[why], { provider })
+}
+
+// Every call here copies or sorts what it's given, so a little thinking is
+// enough, and thinking counts towards both the cost and `maxTokens`. Only for
+// the default model: one typed in by hand may not accept the setting.
+const CLAUDE_EFFORT = 'low'
+
+const CLAUDE_STOPS = { max_tokens: 'cut', refusal: 'refused', schema_enforcement_failed: 'garbled' }
+
+// The errors Claude can send mid-stream, by the status they'd have had.
+const CLAUDE_ERRORS = { overloaded_error: 529, rate_limit_error: 429 }
+
+// `schema`, in all three: a JSON Schema the answer has to follow.
+//
 // `content` is a Messages API content value: a plain prompt string, or an
 // array of blocks (an image/document block ahead of the prompt text).
-export async function callClaude({ apiKey, model = DEFAULT_MODELS.claude, content, maxTokens, timeoutMs, signal }) {
-  const data = await postJson('https://api.anthropic.com/v1/messages', {
+export async function callClaude({ apiKey, model = DEFAULT_MODELS.claude, content, maxTokens, schema, timeoutMs, signal, onText }) {
+  const outputConfig = {
+    ...(model === DEFAULT_MODELS.claude && { effort: CLAUDE_EFFORT }),
+    ...(schema && { format: { type: 'json_schema', schema } }),
+  }
+  const streamed = { stop_reason: null, content: [] }
+  function onData(event) {
+    if (event.type === 'error') throw streamError('Claude', CLAUDE_ERRORS[event.error?.type] || 500, event)
+    if (event.type === 'message_delta') streamed.stop_reason = event.delta.stop_reason
+    if (event.delta?.type !== 'text_delta') return
+    if (!streamed.content.length) streamed.content.push({ type: 'text', text: '' })
+    streamed.content[0].text += event.delta.text
+    onText(streamed.content[0].text)
+  }
+  const answer = await postJson('https://api.anthropic.com/v1/messages', {
     provider: 'Claude',
     headers: {
       'x-api-key': apiKey,
@@ -109,27 +173,66 @@ export async function callClaude({ apiKey, model = DEFAULT_MODELS.claude, conten
       // shared secret serving every visitor of a deployed app.
       'anthropic-dangerous-direct-browser-access': 'true',
     },
-    body: { model, max_tokens: maxTokens, messages: [{ role: 'user', content }] },
+    body: {
+      model,
+      max_tokens: maxTokens,
+      messages: [{ role: 'user', content }],
+      ...(Object.keys(outputConfig).length && { output_config: outputConfig }),
+      ...(onText && { stream: true }),
+    },
     timeoutMs,
     signal,
+    onData: onText && onData,
   })
+  if (onText && !streamed.stop_reason) throw new AiProviderError(describeDrop('Claude'), { provider: 'Claude' })
+  const data = onText ? streamed : answer
+  const problem = CLAUDE_STOPS[data.stop_reason]
+  if (problem) throw unusable('Claude', problem)
   return data.content?.find((block) => block.type === 'text')?.text
 }
 
 // `parts` is Gemini's parts array (inline_data and/or text parts). Every
-// caller here wants JSON back, so responseMimeType is always set;
+// caller here wants JSON back, so that is always asked for;
 // `maxOutputTokens` only when a caller needs a specific ceiling.
-export async function callGemini({ apiKey, model = DEFAULT_MODELS.gemini, parts, maxOutputTokens, timeoutMs, signal }) {
-  const generationConfig = { responseMimeType: 'application/json' }
+export async function callGemini({ apiKey, model = DEFAULT_MODELS.gemini, parts, maxOutputTokens, schema, timeoutMs, signal, onText }) {
+  const generationConfig = schema
+    ? { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema } } }
+    : { responseMimeType: 'application/json' }
   if (maxOutputTokens) generationConfig.maxOutputTokens = maxOutputTokens
-  const data = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  const textOf = (candidate) =>
+    (candidate?.content?.parts || [])
+      .filter((part) => part.text && !part.thought)
+      .map((part) => part.text)
+      .join('') || undefined
+  let streamedText = ''
+  let last = null // the candidate that said why it ended
+  let promptFeedback
+  function onData(event) {
+    if (event.error) throw streamError('Gemini', event.error.code || 500, event)
+    promptFeedback ??= event.promptFeedback
+    const candidate = event.candidates?.[0]
+    if (candidate?.finishReason) last = candidate
+    const more = textOf(candidate)
+    if (more) onText((streamedText += more))
+  }
+  const method = onText ? 'streamGenerateContent?alt=sse' : 'generateContent'
+  const data = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${method}`, {
     provider: 'Gemini',
     headers: { 'x-goog-api-key': apiKey },
     body: { contents: [{ parts }], generationConfig },
     timeoutMs,
     signal,
+    onData: onText && onData,
   })
-  return data.candidates?.[0]?.content?.parts?.[0]?.text
+  if (onText && !last && !promptFeedback?.blockReason) throw new AiProviderError(describeDrop('Gemini'), { provider: 'Gemini' })
+  const answer = onText ? last : data.candidates?.[0]
+  if (answer?.finishReason === 'MAX_TOKENS') throw unusable('Gemini', 'cut')
+  const text = onText ? streamedText || undefined : textOf(answer)
+  const blocked = (onText ? promptFeedback : data.promptFeedback)?.blockReason
+  if (!text && (blocked || (answer?.finishReason && answer.finishReason !== 'STOP'))) {
+    throw unusable('Gemini', 'refused')
+  }
+  return text
 }
 
 // A local model, often on modest hardware — LONG_TIMEOUT_MS by default
@@ -139,16 +242,28 @@ export async function callOllama({
   model = DEFAULT_MODELS.ollama,
   prompt,
   images,
+  schema,
   timeoutMs = LONG_TIMEOUT_MS,
   signal,
+  onText,
 }) {
   const message = { role: 'user', content: prompt }
   if (images) message.images = images
-  const data = await postJson(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
+  const streamed = { message: { content: '' }, done: false }
+  function onData(event) {
+    if (event.error) throw streamError('Ollama', 500, event)
+    streamed.done ||= event.done
+    streamed.done_reason ??= event.done_reason
+    if (!event.message?.content) return
+    streamed.message.content += event.message.content
+    onText(streamed.message.content)
+  }
+  const answer = await postJson(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
     provider: 'Ollama',
-    body: { model, messages: [message], stream: false, format: 'json' },
+    body: { model, messages: [message], stream: Boolean(onText), format: schema || 'json' },
     timeoutMs,
     signal,
+    onData: onText && onData,
     // Ollama blocks cross-origin browser requests by default — by far the
     // most likely reason a request never gets an answer at all, so it gets
     // a specific, actionable message rather than a generic network error.
@@ -157,5 +272,8 @@ export async function callOllama({
       `OLLAMA_ORIGINS is set to allow this app's address — Ollama blocks browser ` +
       `requests from other origins by default. See Scan settings for details.`,
   })
+  if (onText && !streamed.done) throw new AiProviderError(describeDrop('Ollama'), { provider: 'Ollama' })
+  const data = onText ? streamed : answer
+  if (data.done_reason === 'length') throw unusable('Ollama', 'cut')
   return data.message?.content
 }

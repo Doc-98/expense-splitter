@@ -15,7 +15,7 @@ export const geminiColumnStrategy = {
       apiKey: geminiApiKey,
       model: geminiModel || DEFAULT_MODELS.gemini,
       parts: [{ text: prompt }],
-      maxOutputTokens: 1000,
+      maxOutputTokens: 4000,
     })
     return parseColumnResponse(raw, header.length)
   },

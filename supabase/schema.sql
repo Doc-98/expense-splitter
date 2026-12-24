@@ -5,7 +5,7 @@
 -- Section index (search for the marker below instead of reading the whole file):
 --   "create table profiles"           — Tables (profiles, groups, group_members,
 --                                       categories, recurring_bills, bills, items,
---                                       item_shares, bill_payers, payments,
+--                                       item_renames, item_shares, bill_payers, payments,
 --                                       departure_snapshots, spending_thresholds,
 --                                       group_budgets, bank_import_drafts,
 --                                       push_subscriptions, notification_preferences,
@@ -282,7 +282,10 @@ create table bills (
 -- items: one line on a bill, either typed manually or extracted by a
 -- receipt scan. category_id is null by default, meaning "inherit the
 -- bill's category" — only set when a specific item genuinely belongs
--- somewhere else (a gift bought during a grocery run).
+-- somewhere else (a gift bought during a grocery run). printed_name is the
+-- receipt's own text for a scanned item, kept however it's renamed;
+-- name_suggested means `name` is an AI's suggestion nobody has kept or refused
+-- yet.
 -- ---------------------------------------------------------------------------
 create table items (
   id uuid primary key default gen_random_uuid(),
@@ -292,7 +295,23 @@ create table items (
   quantity numeric(10,2) not null default 1,
   total_price numeric(10,2) not null default 0,
   category_id uuid references categories(id) on delete set null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  printed_name text,
+  name_suggested boolean not null default false
+);
+
+-- ---------------------------------------------------------------------------
+-- item_renames: what a group calls an item that's printed some way, from
+-- names somebody typed or kept. printed_key is the printed text as
+-- itemNames.js compares it; shop is the bill's name, '' without one.
+-- ---------------------------------------------------------------------------
+create table item_renames (
+  group_id uuid not null references groups(id) on delete cascade,
+  printed_key text not null check (printed_key <> ''),
+  shop text not null default '',
+  name text not null check (char_length(btrim(name)) > 0),
+  updated_at timestamptz not null default now(),
+  primary key (group_id, printed_key, shop)
 );
 
 -- ---------------------------------------------------------------------------
@@ -577,6 +596,7 @@ create index bills_group_id_created_at_idx on bills (group_id, created_at desc);
 create index items_bill_id_idx on items (bill_id);
 create index payments_group_id_idx on payments (group_id);
 create index categories_group_id_idx on categories (group_id);
+create index item_renames_group_id_updated_at_idx on item_renames (group_id, updated_at desc);
 create index recurring_bills_group_id_idx on recurring_bills (group_id);
 create index group_members_user_id_idx on group_members (user_id);
 create index departure_snapshots_user_id_idx on departure_snapshots (user_id);
@@ -641,6 +661,7 @@ alter table categories enable row level security;
 alter table recurring_bills enable row level security;
 alter table bills enable row level security;
 alter table items enable row level security;
+alter table item_renames enable row level security;
 alter table item_shares enable row level security;
 alter table bill_payers enable row level security;
 alter table payments enable row level security;
@@ -855,6 +876,10 @@ create trigger guard_member_active_change
 -- person" concern that real-member removal is specifically about.
 create policy "members can manage categories" on categories
   for all to authenticated using (private.is_group_member(group_id));
+
+-- item_renames: the group's own names for printed items, so any active member.
+create policy "members can manage item renames" on item_renames
+  for all to authenticated using (private.is_group_member(group_id)) with check (private.is_group_member(group_id));
 
 -- recurring_bills: same reasoning as categories — shared group
 -- configuration any active member can set up or adjust, not a
@@ -3724,6 +3749,9 @@ grant update (name) on groups to authenticated;
 
 revoke update on group_members from anon, authenticated;
 grant update (display_name, active, avatar_icon) on group_members to authenticated;
+
+revoke all on table public.item_renames from public, anon, authenticated;
+grant select, insert, update on table public.item_renames to authenticated;
 
 revoke all on table public.push_outbox from public, anon, authenticated;
 revoke all on table public.budget_alert_sent from public, anon, authenticated;

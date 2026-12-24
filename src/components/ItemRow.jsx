@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useCurrency } from '../context/CurrencyContext'
 import { parseNumber, parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 import BuyerPicker from './BuyerPicker'
 import InlineEditable from './InlineEditable'
-import { ChevronIcon, TrashIcon } from './icons'
+import { NameChoice } from './ItemNames'
+import { ChevronIcon, SuggestedIcon, TrashIcon } from './icons'
 import { categoryColor } from '../lib/categoryPalette'
+import { printedDiffers } from '../lib/itemNames'
 
 // onUpdate(field, value) is called with one of 'name' | 'unit_price' |
 // 'quantity' | 'total_price' and the raw new value — useBillItemActions.js's
@@ -23,6 +25,10 @@ import { categoryColor } from '../lib/categoryPalette'
 // on the collapsed head; the same delete also stays reachable without the
 // gesture via the "Remove item" button inside the expanded body, per that
 // hook's own reasoning for never making a gesture the only way in.
+//
+// A scanned item whose name isn't what the receipt says shows the printed text
+// inside, with a way back to it. A name an AI suggested is marked until it's
+// kept or refused: `onKeepName` and `onPrintedName`.
 export default function ItemRow({
   item,
   members,
@@ -34,6 +40,8 @@ export default function ItemRow({
   onDelete,
   onCategoryChange,
   onUpdate,
+  onKeepName,
+  onPrintedName,
   bindSwipe,
   avatarSize,
   showCategory = true,
@@ -55,6 +63,8 @@ export default function ItemRow({
   // item.quantity, same convention used everywhere else in this app.
   const quantity = Number(item.quantity) || 1
   const unassigned = !hideBuyers && buyerIds.length === 0
+
+  const suggested = Boolean(item.name_suggested && item.printed_name)
 
   function saveName(value) {
     const trimmed = value.trim()
@@ -81,6 +91,13 @@ export default function ItemRow({
     if (!Number.isNaN(total)) onUpdate('total_price', total)
   }
 
+  // Deciding on the name takes its buttons away, so back to the row.
+  const headRef = useRef(null)
+  const decide = (decision) => () => {
+    headRef.current?.focus({ preventScroll: true, focusVisible: false })
+    decision()
+  }
+
   const swipe = disabled ? { row: {}, deleteButton: { disabled: true } } : bindSwipe(item.id, onDelete)
 
   return (
@@ -89,7 +106,7 @@ export default function ItemRow({
         <button type="button" className="item-row-delete-action" {...swipe.deleteButton}>
           Remove
         </button>
-        <button type="button" className="item-row-head" onClick={() => setOpen((o) => !o)} {...swipe.row}>
+        <button type="button" className="item-row-head" ref={headRef} onClick={() => setOpen((o) => !o)} {...swipe.row}>
           {/* The category's name sits on its own small line under the item
               name, dot included: a colour is never shown without its name
               (phones can't show a tooltip). Off when BillView groups the
@@ -97,7 +114,13 @@ export default function ItemRow({
               and when the group has no categories at all. */}
           <span className="item-row-main">
             <span className="item-row-name-line">
-              <span className="item-name">{item.name}</span>
+              <span className={`item-name ${suggested ? 'is-suggested' : ''}`}>{item.name}</span>
+              {suggested && (
+                <span className="item-name-mark">
+                  <SuggestedIcon size={14} />
+                  <span className="visually-hidden">Suggested name</span>
+                </span>
+              )}
               {quantity !== 1 && <span className="item-qty-badge">{quantity}&times;</span>}
             </span>
             {showCategory && categories.length > 0 && (
@@ -135,6 +158,21 @@ export default function ItemRow({
                 disabled={disabled}
               />
             </div>
+            {(suggested || printedDiffers(item)) && (
+              <>
+                <div className="item-body-row">
+                  <span className="item-body-label">On the receipt</span>
+                  <span className="printed-name mono">{item.printed_name}</span>
+                </div>
+                {suggested ? (
+                  <NameChoice item={item} onKeep={decide(onKeepName)} onPrinted={decide(onPrintedName)} disabled={disabled} />
+                ) : (
+                  <button type="button" className="btn-link item-printed-back" onClick={decide(onPrintedName)} disabled={disabled}>
+                    Use the printed name
+                  </button>
+                )}
+              </>
+            )}
             {quantity !== 1 && (
               <div className="item-body-row">
                 <span className="item-body-label">Unit price</span>
