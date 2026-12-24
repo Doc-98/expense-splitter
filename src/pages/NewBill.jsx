@@ -50,6 +50,7 @@ import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import AddItemForm from '../components/AddItemForm'
 import AddReceiptButton from '../components/AddReceiptButton'
 import ConfirmSheet from '../components/ConfirmSheet'
+import FoundSoFar from '../components/FoundSoFar'
 import GroupPickerSheet from '../components/GroupPickerSheet'
 import ItemRow from '../components/ItemRow'
 import NewBillDetails from '../components/NewBillDetails'
@@ -698,7 +699,10 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
               <span className={`scan-bar ${receipt.progress === null ? 'is-waiting' : ''}`} aria-hidden="true">
                 <i style={receipt.progress === null ? undefined : { width: `${receipt.progress}%` }} />
               </span>
-              <p className="muted">You can fill in the rest while it reads.</p>
+              <p className="muted">
+                {receipt.soFar.length > 0 && `${receipt.soFar.length} item${receipt.soFar.length === 1 ? '' : 's'} so far. `}
+                You can fill in the rest while it reads.
+              </p>
             </div>
           )}
           {notRead.map((r) => (
@@ -920,6 +924,9 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
                     </button>
                   )}
                 </>
+              )}
+              {reading && receipt.soFar.length > 0 && (
+                <FoundSoFar items={receipt.soFar} label={several ? `Photo ${numberOf(receipt.readingId)}` : null} />
               )}
             </div>
 

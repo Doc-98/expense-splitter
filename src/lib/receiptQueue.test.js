@@ -46,6 +46,20 @@ describe('reading', () => {
     expect(getQueue().receipts[1].found).toEqual({ count: 1, total: 5, serviceId: 'spatial' })
   })
 
+  it('keeps what is found so far, and stops the service with the reading', async () => {
+    begin()
+    const { onItems, signal } = mockRead.mock.calls[0][0]
+    onItems([{ name: 'Milk' }])
+    expect(getQueue().receipts[0].scan.soFar).toEqual([{ name: 'Milk' }])
+    stopReading('a')
+    expect(signal.aborted).toBe(true)
+    onItems([{ name: 'Milk' }, { name: 'Bread' }])
+    expect(getQueue().receipts[0].scan.soFar).toHaveLength(1)
+    const second = mockRead.mock.calls[1][0].signal
+    clearQueue()
+    expect(second.aborted).toBe(true)
+  })
+
   it('reads the open receipt before the others, and not a skipped one', async () => {
     begin(['a', 'b', 'c', 'd'])
     openReceipt('d')

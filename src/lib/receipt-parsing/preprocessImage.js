@@ -1,5 +1,6 @@
 import { adaptiveThreshold, preprocessPixels, toGrayscale } from './imagePreprocess'
 import { findReceipt } from './findReceipt'
+import { cutStrips } from './strips'
 import { flatSize, grow, layFlat, printTilt, turn, wholePhoto } from './straighten'
 
 // Photos are opened no bigger than this: enough for small print, and within
@@ -73,8 +74,8 @@ function levelPrint(photo, corners) {
   return turn(corners, printTilt(adaptiveThreshold(gray, width, height), width, height))
 }
 
-// For Free OCR: the receipt cut out, straight, in black and white. `cut` says
-// whether it was found; `whole: true` leaves everything in.
+// For Free OCR: the receipt cut out, straight, in black and white, as `strips`
+// to read from top to bottom. `cut` says whether the receipt was found; `whole: true` leaves everything in.
 export async function preprocessImageForOcr(imageBase64, mediaType, { whole = false } = {}) {
   const img = await openPhoto(imageBase64, mediaType)
   const photo = pixelsOf(img, MAX_OPENED)
@@ -84,7 +85,8 @@ export async function preprocessImageForOcr(imageBase64, mediaType, { whole = fa
   // Levelling the print can bring some table back in, so that's left out.
   const pixels = preprocessPixels(layFlat(photo, corners, width, height, found), width, height)
   // PNG (lossless): no compression marks on a picture just cleaned up.
-  return { ...encode(pixels, width, height, 'image/png'), cut: Boolean(found) }
+  const strips = cutStrips(pixels, width, height).map((s) => encode(s.pixels, width, s.height, 'image/png'))
+  return { strips, cut: Boolean(found) }
 }
 
 // For the AI services: the receipt with a little around it, in colour, no

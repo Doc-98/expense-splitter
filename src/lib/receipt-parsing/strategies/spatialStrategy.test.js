@@ -19,13 +19,13 @@ const names = ({ items }) => items.map((item) => item.name)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  Object.keys(pages).forEach((name) => delete pages[name])
   recognize.mockImplementation(async (url) => {
     hooks.logger({ status: 'recognizing text', progress: 1 })
     return { data: pages[url.split(',')[1]] }
   })
   preprocessImageForOcr.mockImplementation(async (base64, mediaType, { whole } = {}) => ({
-    base64: whole ? 'whole' : 'cut',
-    mediaType: 'image/png',
+    strips: (whole ? ['whole'] : ['cut', 'cut2']).filter((name) => name in pages || name !== 'cut2').map((base64) => ({ base64, mediaType: 'image/png' })),
     cut: !whole,
   }))
 })
@@ -73,6 +73,35 @@ describe('runSpatialOCR', () => {
   it("doesn't read again over one misread price", async () => {
     pages.cut = page('LATTE 3,00', 'PANE 1,80', 'TOTALE 5,00')
     await runSpatialOCR('photo', 'image/jpeg', 'ita')
+    expect(recognize).toHaveBeenCalledTimes(1)
+  })
+
+  it('hands over what it has found after each strip', async () => {
+    pages.cut = page('LATTE 3,00', 'PANE 2,00')
+    pages.cut2 = page('SCONTO -1,00', 'TOTALE 4,00')
+    const onItems = vi.fn()
+    const progress = vi.fn()
+    const reading = await runSpatialOCR('photo', 'image/jpeg', 'ita', progress, { onItems })
+    expect(onItems.mock.calls.map(([items]) => names({ items }))).toEqual([['LATTE', 'PANE'], ['LATTE', 'PANE', 'SCONTO']])
+    expect(reading.total).toBe(4)
+    expect(progress.mock.calls.flat()[0]).toBeCloseTo(0.35)
+  })
+
+  it('stops at the total', async () => {
+    pages.cut = page('LATTE 3,00', 'TOTALE 3,00')
+    pages.cut2 = page('CONTANTI 5,00')
+    await runSpatialOCR('photo', 'image/jpeg', 'ita')
+    expect(recognize).toHaveBeenCalledTimes(1)
+  })
+
+  it('shuts down at once when stopped, though Tesseract never answers', async () => {
+    recognize.mockReturnValue(new Promise(() => {}))
+    const stopper = new AbortController()
+    const scan = runSpatialOCR('photo', 'image/jpeg', 'ita', null, { signal: stopper.signal })
+    await vi.waitFor(() => expect(recognize).toHaveBeenCalled())
+    stopper.abort()
+    await expect(scan).rejects.toMatchObject({ name: 'AbortError' })
+    expect(terminate).toHaveBeenCalled()
     expect(recognize).toHaveBeenCalledTimes(1)
   })
 

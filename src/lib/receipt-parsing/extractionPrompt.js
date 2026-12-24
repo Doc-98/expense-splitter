@@ -70,28 +70,58 @@ function strictObject(properties) {
   return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }
 }
 
-// The model's answer as { items, total }, items in the shape every strategy
-// returns. A category is matched against the group's actual names,
+// One item of the answer, in the shape every strategy returns. A category is matched against the group's actual names,
 // case-insensitive, and never anything the model invented outside that list
 // (same as parseClassifyResponse() in billCategorization/classifyPrompt.js);
 // null when there's no match.
+function toItem({ name, quantity, line_total, category }, categoryNames) {
+  const count = Number(quantity) > 0 ? Number(quantity) : 1
+  const lineTotal = Number(line_total) || 0
+  const wanted = typeof category === 'string' ? category.trim().toLowerCase() : null
+  return {
+    name,
+    quantity: count,
+    unit_price: Math.round((lineTotal / count) * 100) / 100,
+    total_price: lineTotal,
+    ...(categoryNames.length > 0 && { category: categoryNames.find((c) => c.toLowerCase() === wanted) || null }),
+  }
+}
+
+// The model's answer as { items, total }.
 export function readExtraction(rawText, categoryNames = []) {
   const { items, total } = parseJsonResponse(rawText)
-  const byLowercase = new Map(categoryNames.map((name) => [name.toLowerCase(), name]))
   return {
-    items: (items || []).map(({ name, quantity, line_total, category }) => {
-      const count = Number(quantity) > 0 ? Number(quantity) : 1
-      const lineTotal = Number(line_total) || 0
-      return {
-        name,
-        quantity: count,
-        unit_price: Math.round((lineTotal / count) * 100) / 100,
-        total_price: lineTotal,
-        ...(categoryNames.length > 0 && {
-          category: (typeof category === 'string' && byLowercase.get(category.trim().toLowerCase())) || null,
-        }),
-      }
-    }),
+    items: (items || []).map((item) => toItem(item, categoryNames)),
     total: typeof total === 'number' ? total : null,
+  }
+}
+
+const WHOLE_OBJECT = /\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\}/g
+
+// The items already complete in an answer that's still arriving.
+export function readItemsSoFar(text, categoryNames = []) {
+  const list = /"items"\s*:\s*\[/.exec(text)
+  if (!list) return []
+  const items = []
+  for (const [json] of text.slice(list.index + list[0].length).matchAll(WHOLE_OBJECT)) {
+    try {
+      items.push(toItem(JSON.parse(json), categoryNames))
+    } catch {
+      return items
+    }
+  }
+  return items
+}
+
+// An `onText` for aiClients.js that hands `onItems` all the items so far,
+// each time there's one more.
+export function itemsAsTheyCome(onItems, categoryNames) {
+  if (!onItems) return undefined
+  let count = 0
+  return (text) => {
+    const items = readItemsSoFar(text, categoryNames)
+    if (items.length <= count) return
+    count = items.length
+    onItems(items)
   }
 }

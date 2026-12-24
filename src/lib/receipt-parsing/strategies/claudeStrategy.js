@@ -1,5 +1,5 @@
 import { getReceiptSettings } from '../../receiptSettings'
-import { buildExtractionPrompt, extractionSchema, readExtraction } from '../extractionPrompt'
+import { buildExtractionPrompt, extractionSchema, itemsAsTheyCome, readExtraction } from '../extractionPrompt'
 import { mediaKindFor, base64ToText } from '../mediaKind'
 import { callClaude, DEFAULT_MODELS, LONG_TIMEOUT_MS } from '../../aiClients'
 
@@ -21,7 +21,7 @@ function buildAttachmentBlock(imageBase64, mediaType, kind) {
   }
 }
 
-async function parseWithClaude(imageBase64, mediaType, apiKey, model, categoryNames) {
+async function parseWithClaude(imageBase64, mediaType, apiKey, model, categoryNames, { onItems, signal }) {
   const kind = mediaKindFor(mediaType)
   const text = await callClaude({
     apiKey,
@@ -29,6 +29,8 @@ async function parseWithClaude(imageBase64, mediaType, apiKey, model, categoryNa
     maxTokens: MAX_TOKENS,
     timeoutMs: LONG_TIMEOUT_MS,
     schema: extractionSchema(categoryNames),
+    onText: itemsAsTheyCome(onItems, categoryNames),
+    signal,
     content: [
       buildAttachmentBlock(imageBase64, mediaType, kind),
       { type: 'text', text: buildExtractionPrompt(categoryNames, kind) },
@@ -44,11 +46,11 @@ export const claudeStrategy = {
   shortLabel: 'Anthropic Claude',
   badge: 'cloud',
   isConfigured: () => Boolean(getReceiptSettings().claudeApiKey),
-  parse: (imageBase64, mediaType, onProgress, categoryNames = []) => {
+  parse: (imageBase64, mediaType, onProgress, categoryNames = [], live = {}) => {
     const { claudeApiKey, claudeModel } = getReceiptSettings()
     if (!claudeApiKey) {
       throw new Error('No Claude API key saved yet — add one in Scan settings.')
     }
-    return parseWithClaude(imageBase64, mediaType, claudeApiKey, claudeModel || DEFAULT_MODELS.claude, categoryNames)
+    return parseWithClaude(imageBase64, mediaType, claudeApiKey, claudeModel || DEFAULT_MODELS.claude, categoryNames, live)
   },
 }

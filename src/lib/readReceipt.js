@@ -4,15 +4,17 @@ import { guessMediaType } from './receiptFile'
 
 // Reads one receipt with one service and returns { items, total }: what was
 // found, and the total printed on it (null if none was). Throws with a
-// message to show when it can't, or when there was nothing to find.
-export async function readReceipt({ file, serviceId, categoryNames, onProgress }) {
+// message to show when it can't, or when there was nothing to find. `onItems`
+// and `signal`: see parseReceipt.
+export async function readReceipt({ file, serviceId, categoryNames, onProgress, onItems, signal }) {
   const { base64, mediaType } = await receiptData(file)
   const { items, total = null } = await parseReceipt(
     base64,
     mediaType,
     (p) => onProgress(Math.round(p * 100)),
     categoryNames,
-    serviceId
+    serviceId,
+    { onItems, signal }
   )
   if (!items?.length) {
     throw new Error(`${serviceName(serviceId)} couldn't find any items. Try another service, or take a sharper photo.`)

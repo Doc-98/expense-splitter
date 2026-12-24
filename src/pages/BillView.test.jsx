@@ -186,6 +186,8 @@ describe("scanning onto a bill, against the receipt's own total", () => {
         <BillView />
       </CurrencyProvider>
     )
+    // Not before the bill is there as it is now: a saved copy of it shows first.
+    await screen.findByRole('button', { name: /^Wine/ })
     await user.click(await screen.findByRole('button', { name: 'Fake scan' }))
     await screen.findByRole('button', { name: /^Milk/ })
     return user

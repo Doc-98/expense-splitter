@@ -31,6 +31,7 @@ export function useQueuedReceipt({ receipt, ready, onItems }) {
     waiting: scan.state === 'waiting',
     readingId: receipt.id,
     progress: scan.progress,
+    soFar: scan.state === 'waiting' ? [] : scan.soFar,
     error: scan.error,
     found: receipt.found && { count: receipt.found.count, name: serviceName(receipt.found.serviceId) },
     services,

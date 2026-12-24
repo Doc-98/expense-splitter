@@ -15,6 +15,7 @@ export default function ScanReceiptButton({ scanning, setScanning, onScanned, on
   const cameraInputRef = useRef(null)
   const browseInputRef = useRef(null)
   const [progress, setProgress] = useState(null)
+  const [foundCount, setFoundCount] = useState(0)
   const { shortLabel, badge } = currentStrategySummary()
   const BadgeIcon = BADGE_ICONS[badge]
 
@@ -25,12 +26,15 @@ export default function ScanReceiptButton({ scanning, setScanning, onScanned, on
 
     setScanning(true)
     setProgress(null)
+    setFoundCount(0)
     onError(null)
 
     try {
       const { base64, mediaType } = await receiptData(file)
       const categoryNames = categories.map((c) => c.name)
-      const { items, total } = await parseReceipt(base64, mediaType, (p) => setProgress(Math.round(p * 100)), categoryNames)
+      const { items, total } = await parseReceipt(base64, mediaType, (p) => setProgress(Math.round(p * 100)), categoryNames, null, {
+        onItems: (found) => setFoundCount(found.length),
+      })
       if (!items?.length) {
         throw new Error('No items found on that receipt — try a clearer photo, or add items manually.')
       }
@@ -47,7 +51,8 @@ export default function ScanReceiptButton({ scanning, setScanning, onScanned, on
     <div className="scan-row">
       {scanning ? (
         <p className="scan-status muted">
-          {progress !== null ? `Reading receipt… ${progress}%` : 'Reading receipt…'}
+          Reading receipt…{progress !== null && ` ${progress}%`}
+          {foundCount > 0 && ` · ${foundCount} ${foundCount === 1 ? 'item' : 'items'} so far`}
         </p>
       ) : (
         <div className="scan-buttons">

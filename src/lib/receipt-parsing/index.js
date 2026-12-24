@@ -32,14 +32,18 @@ function resolveStrategy() {
 // Resolves to { items, total }: each item is { name, quantity, unit_price,
 // total_price, category }, and `total` is the one printed on the receipt, null
 // when it wasn't found.
-export async function parseReceipt(imageBase64, mediaType, onProgress, categoryNames = [], strategyId = null) {
+//
+// `live.onItems` gets the items found so far, all of them, each time there are
+// more; the last word is the result's. `live.signal` stops the scan.
+export async function parseReceipt(imageBase64, mediaType, onProgress, categoryNames = [], strategyId = null, live = {}) {
   const strategy = STRATEGIES.find((s) => s.id === strategyId && s.isConfigured()) || resolveStrategy()
   let photo = { base64: imageBase64, mediaType }
   // Free OCR prepares its own. If this can't, the service gets it as it came.
   if (strategy !== spatialStrategy && mediaKindFor(mediaType) === 'image') {
     photo = await preparePhotoForAi(imageBase64, mediaType).catch(() => photo)
   }
-  const { items, total } = await strategy.parse(photo.base64, photo.mediaType, onProgress, categoryNames)
+  live.signal?.throwIfAborted()
+  const { items, total } = await strategy.parse(photo.base64, photo.mediaType, onProgress, categoryNames, live)
   return { items, total, strategyLabel: strategy.label }
 }
 

@@ -16,6 +16,8 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
+  'Items show up on the new bill as they are found, while the receipt is still being read',
+  'Stop now really stops a scan: AI services are told to stop, and Free OCR shuts down at once',
   'Receipt photos are cropped and straightened before they are read, so Free OCR finds far more on a tilted or distant photo',
   'HEIC photos from an iPhone can be scanned in any browser',
   'Large photos work with Claude too, and upload faster to every AI service',

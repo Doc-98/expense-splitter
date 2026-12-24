@@ -625,7 +625,8 @@ would otherwise open it in place of the app.
   one item of the same name (the simple bill view); listed or scanned items
   are saved as they are.
 - **The photo stays on the page** while a service reads it and while you check
-  the items (tap it for full screen). It goes only to the service you pick, and it
+  the items (tap it for full screen). What's found so far is listed as it reads
+  (`FoundSoFar.jsx`), only to look at: the real items replace it at the end. It goes only to the service you pick, and it
   isn't kept after saving. Items get a
   category only if a group was chosen before the scan. Scans fill in items only: the bill's name is typed by you and
   the date starts as today.
@@ -701,6 +702,15 @@ scan (`src/lib/readablePhoto.js`): by the browser if it can, else by
 is its own chunk, downloaded only when needed and left out of the service
 worker's precache, so converting one needs a connection the first time.
 
+**Items show up while it reads.** Every strategy calls `onItems` with all the
+items found so far, and stops when its `signal` is aborted (Stop, another photo,
+leaving the page; a bill for each receipt keeps reading). The AI services stream their answer (`aiStream.js`, only
+when `aiClients.js` is given an `onText`), and `readItemsSoFar()` takes the
+complete items out of the unfinished JSON. The finished answer is still checked
+as a whole, so one that breaks off is an error, never a shorter list. Free OCR
+reads the picture in strips cut between two lines of print (`strips.js`), and
+is done once it has the total.
+
 Free OCR: `imagePreprocess.js` grayscales and
 binarizes the receipt using a local, per-region contrast threshold (handles an
 unevenly-lit phone photo better than one global cutoff) before Tesseract
@@ -717,7 +727,7 @@ All three cloud/local strategies share one prompt
 (OpenAI, Mistral, …) means one new file under
 `src/lib/receipt-parsing/strategies/` matching the existing shape (`id`,
 `label`, `isConfigured()`, `parse(imageBase64, mediaType, onProgress,
-categoryNames)`), listed in `src/lib/receipt-parsing/index.js`.
+categoryNames, { onItems, signal })`), listed in `src/lib/receipt-parsing/index.js`.
 `spatialStrategy` (Free OCR) always stays available as the no-config
 fallback.
 

@@ -350,7 +350,7 @@ describe('New bill: scanning', () => {
     await openGroup()
     await scan(user)
     await screen.findByText('2 items found with Free OCR')
-    expect(mockParse.mock.calls[0].slice(3)).toEqual([['Groceries'], 'spatial'])
+    expect(mockParse.mock.calls[0].slice(3, 5)).toEqual([['Groceries'], 'spatial'])
     expect(screen.getByRole('button', { name: 'View full photo' })).toBeInTheDocument()
     expect(screen.getByLabelText('Bill name')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Save bill · €4.53' })).toBeDisabled()
@@ -447,6 +447,41 @@ describe('New bill: scanning', () => {
     await user.click(screen.getByRole('button', { name: 'Scan again' }))
     await user.click(screen.getByRole('button', { name: 'Keep the items as they are' }))
     expect(screen.getByPlaceholderText('Item')).toHaveValue('Bag')
+  })
+
+  it('shows what is found while it reads, then the items themselves', async () => {
+    let answer, live
+    mockParse.mockImplementationOnce((...args) => ((live = args[5]), new Promise((resolve) => (answer = resolve))))
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await waitFor(() => expect(live).toBeTruthy())
+    expect(screen.queryByRole('region', { name: 'Found so far' })).toBeNull()
+    act(() => live.onItems(SCANNED.slice(0, 1)))
+    const soFar = within(screen.getByRole('region', { name: 'Found so far' }))
+    expect(soFar.getAllByRole('listitem')).toHaveLength(1)
+    expect(soFar.getByText('Milk')).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+    expect(screen.getByText(/^1 item so far/)).toBeInTheDocument()
+    act(() => live.onItems(SCANNED))
+    expect(soFar.getAllByRole('listitem')).toHaveLength(2)
+    await act(async () => answer({ items: SCANNED }))
+    expect(screen.queryByRole('region', { name: 'Found so far' })).toBeNull()
+    expect(screen.getByRole('button', { name: /^Milk/ })).toBeInTheDocument()
+  })
+
+  it('tells the service to stop, and drops what it had found', async () => {
+    let live
+    mockParse.mockImplementationOnce((...args) => ((live = args[5]), new Promise(() => {})))
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await waitFor(() => expect(live).toBeTruthy())
+    act(() => live.onItems(SCANNED))
+    expect(live.signal.aborted).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(live.signal.aborted).toBe(true)
+    expect(screen.queryByText('Milk')).toBeNull()
   })
 
   it('ignores the answer after Stop', async () => {

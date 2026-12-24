@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
-import { extractionSchema, readExtraction } from './extractionPrompt'
+import { describe, expect, it, vi } from 'vitest'
+import { extractionSchema, itemsAsTheyCome, readExtraction, readItemsSoFar } from './extractionPrompt'
 
 const read = (answer, categories) => readExtraction(JSON.stringify(answer), categories)
 
@@ -31,5 +31,30 @@ describe('extractionSchema', () => {
     expect(items.items.required).toEqual(['name', 'quantity', 'line_total', 'category'])
     expect(items.items.additionalProperties).toBe(false)
     expect(extractionSchema().properties.items.items.required).not.toContain('category')
+  })
+})
+
+describe('an answer still arriving', () => {
+  const ANSWER = JSON.stringify({
+    items: [
+      { name: 'Pane {"1 kg"}', quantity: 2, line_total: 3, category: 'food' },
+      { name: 'Vino \\ [rosso]', quantity: 1, line_total: 8.5, category: null },
+    ],
+    total: 11.5,
+  })
+
+  it('gives each item once it is complete, never half of one', () => {
+    const counts = Array.from({ length: ANSWER.length + 1 }, (_, n) => readItemsSoFar(ANSWER.slice(0, n)).length)
+    expect(counts).toEqual([...counts].sort())
+    expect(counts.indexOf(1)).toBe(ANSWER.indexOf('},{') + 1)
+    expect(readItemsSoFar(ANSWER, ['Food'])).toEqual(readExtraction(ANSWER, ['Food']).items)
+  })
+
+  it('speaks up only when there is one more', () => {
+    const onItems = vi.fn()
+    const onText = itemsAsTheyCome(onItems, [])
+    for (let n = 1; n <= ANSWER.length; n++) onText(ANSWER.slice(0, n))
+    expect(onItems.mock.calls.map(([items]) => items.length)).toEqual([1, 2])
+    expect(itemsAsTheyCome(undefined, [])).toBeUndefined()
   })
 })

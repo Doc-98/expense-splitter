@@ -1,5 +1,5 @@
 import { getReceiptSettings } from '../../receiptSettings'
-import { buildExtractionPrompt, extractionSchema, readExtraction } from '../extractionPrompt'
+import { buildExtractionPrompt, extractionSchema, itemsAsTheyCome, readExtraction } from '../extractionPrompt'
 import { mediaKindFor, base64ToText } from '../mediaKind'
 import { callGemini, DEFAULT_MODELS, LONG_TIMEOUT_MS } from '../../aiClients'
 
@@ -14,13 +14,15 @@ function buildAttachmentPart(imageBase64, mediaType, kind) {
   return { inline_data: { mime_type: mediaType, data: imageBase64 } }
 }
 
-async function parseWithGemini(imageBase64, mediaType, apiKey, model, categoryNames) {
+async function parseWithGemini(imageBase64, mediaType, apiKey, model, categoryNames, { onItems, signal }) {
   const kind = mediaKindFor(mediaType)
   const raw = await callGemini({
     apiKey,
     model,
     timeoutMs: LONG_TIMEOUT_MS,
     schema: extractionSchema(categoryNames),
+    onText: itemsAsTheyCome(onItems, categoryNames),
+    signal,
     parts: [buildAttachmentPart(imageBase64, mediaType, kind), { text: buildExtractionPrompt(categoryNames, kind) }],
   })
   return readExtraction(raw, categoryNames)
@@ -33,11 +35,11 @@ export const geminiStrategy = {
   shortLabel: 'Google Gemini',
   badge: 'cloud',
   isConfigured: () => Boolean(getReceiptSettings().geminiApiKey),
-  parse: (imageBase64, mediaType, onProgress, categoryNames = []) => {
+  parse: (imageBase64, mediaType, onProgress, categoryNames = [], live = {}) => {
     const { geminiApiKey, geminiModel } = getReceiptSettings()
     if (!geminiApiKey) {
       throw new Error('No Gemini API key saved yet — add one in Scan settings.')
     }
-    return parseWithGemini(imageBase64, mediaType, geminiApiKey, geminiModel || DEFAULT_MODELS.gemini, categoryNames)
+    return parseWithGemini(imageBase64, mediaType, geminiApiKey, geminiModel || DEFAULT_MODELS.gemini, categoryNames, live)
   },
 }
