@@ -1,6 +1,6 @@
 // Carries things to the new bill page (pages/NewBill.jsx) that can't go in
 // a URL, in memory only, so nothing about an unsaved bill is ever stored:
-//   - the photo just taken with the floating camera button
+//   - the receipts just added with the floating camera or upload button
 //   - everything filled in so far, when "Set up" leads away to Scan
 //     settings, so coming back finds the page as it was
 // One thing at a time, under a key the page recognises. Reading doesn't

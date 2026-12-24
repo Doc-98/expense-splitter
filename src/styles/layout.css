@@ -203,5 +203,5 @@
   .group-split-detail { grid-area: 1 / 2; }
   .group-split-list > .page { max-width: none; }
   .group-split-detail > .page, .drop-pane > .page { max-width: 640px; }
-  .group-split-detail > .page.new-bill { max-width: none; }
+  .group-split-detail > .page:is(.new-bill, .has-queue) { max-width: none; }
 }

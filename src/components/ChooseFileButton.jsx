@@ -1,20 +1,20 @@
 import { useRef } from 'react'
-import { RECEIPT_FILE_ACCEPT, receiptFileProblem } from '../lib/receiptFile'
+import { RECEIPT_FILE_ACCEPT, pickReceiptFiles } from '../lib/receiptFile'
 import { UploadIcon } from './icons'
 
 // One button for any kind of receipt, for computers, where camera, gallery
 // and file would all open the same file picker. The picker can be told to
 // show every file, so what comes back is checked: `onProblem` gets a message,
-// or null for a good one.
-export default function ChooseFileButton({ onFile, onProblem, children }) {
+// or null when every file is good.
+export default function ChooseFileButton({ onFiles, onProblem, room, children }) {
   const inputRef = useRef(null)
   function handleChange(e) {
-    const file = e.target.files?.[0]
+    const chosen = Array.from(e.target.files || [])
     e.target.value = '' // allow choosing the same file again
-    if (!file) return
-    const problem = receiptFileProblem(file)
+    if (!chosen.length) return
+    const { files, problem } = pickReceiptFiles(chosen, { room })
     onProblem(problem)
-    if (!problem) onFile(file)
+    if (files.length) onFiles(files)
   }
   return (
     <>
@@ -22,7 +22,7 @@ export default function ChooseFileButton({ onFile, onProblem, children }) {
         <UploadIcon size={16} />
         {children}
       </button>
-      <input ref={inputRef} type="file" accept={RECEIPT_FILE_ACCEPT} onChange={handleChange} aria-label="Receipt file" hidden />
+      <input ref={inputRef} type="file" multiple={room !== 1} accept={RECEIPT_FILE_ACCEPT} onChange={handleChange} aria-label="Receipt file" hidden />
     </>
   )
 }

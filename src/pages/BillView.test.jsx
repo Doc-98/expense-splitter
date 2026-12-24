@@ -5,6 +5,7 @@ import BillView from './BillView'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { billViewCache } from '../lib/billViewCache'
 import { clearAllLruCaches } from '../lib/lruCache'
+import { clearQueue, settleReceipt, startQueue } from '../lib/receiptQueue'
 
 // Who splits a one-item bill: set right on the amount card, no detour
 // through "Add another item" — and that item's split carries over as the
@@ -78,6 +79,7 @@ vi.mock('../supabaseClient', () => {
 })
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-alice' } }) }))
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
+vi.mock('../lib/readReceipt', () => ({ readReceipt: () => new Promise(() => {}) }))
 vi.mock('../lib/categories', () => ({ fetchCategories: async () => [] }))
 vi.mock('../components/ScanReceiptButton', () => ({ default: () => null }))
 vi.mock('../components/PrintableRecap', () => ({ PrintableBillRecap: () => null }))
@@ -143,6 +145,26 @@ async function renderBill() {
 }
 
 const pressed = (button) => button.getAttribute('aria-pressed') === 'true'
+
+describe('a bill saved from several receipts', () => {
+  afterEach(clearQueue)
+
+  it('shows the receipts and the way back, with its total up to date', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:photo')
+    URL.revokeObjectURL = vi.fn()
+    startQueue({
+      path: '/groups/group-1/bills/new',
+      userId: 'user-alice',
+      serviceId: 'spatial',
+      carry: {},
+      receipts: ['a', 'b'].map((id) => ({ id, file: new File(['x'], `${id}.jpg`, { type: 'image/jpeg' }) })),
+    })
+    settleReceipt('a', 'saved', { id: 'bill-1', groupId: 'group-1', title: 'Dinner', total: 12, currency: 'EUR' })
+    await renderBill()
+    expect(screen.getByRole('button', { name: 'Back to receipt 2' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Receipt 1, Dinner, saved, €30.00' })).toBeInTheDocument()
+  })
+})
 
 describe('a one-item bill', () => {
   it('shows who splits it on the amount card, and no "Next item split with" row', async () => {

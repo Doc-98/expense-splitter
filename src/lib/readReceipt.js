@@ -1,0 +1,31 @@
+import { listScanServices, parseReceipt } from './receipt-parsing'
+import { fileToBase64, guessMediaType } from './receiptFile'
+
+// Reads one receipt with one service and returns the items found. Throws
+// with a message to show when it can't, or when there was nothing to find.
+export async function readReceipt({ file, serviceId, categoryNames, onProgress }) {
+  const base64 = await fileToBase64(file)
+  const { items } = await parseReceipt(
+    base64,
+    guessMediaType(file),
+    (p) => onProgress(Math.round(p * 100)),
+    categoryNames,
+    serviceId
+  )
+  if (!items?.length) {
+    throw new Error(`${serviceName(serviceId)} couldn't find any items. Try another service, or take a sharper photo.`)
+  }
+  return items
+}
+
+export function serviceName(serviceId) {
+  return listScanServices().find((s) => s.id === serviceId)?.name
+}
+
+// Every service, for files that will all be read by the same one: it has to
+// be able to read each of them.
+export function servicesForFiles(files) {
+  const types = [...new Set(files.map(guessMediaType))]
+  const [first, ...rest] = (types.length ? types : [undefined]).map((type) => listScanServices(type))
+  return first.map((s, i) => ({ ...s, problem: s.problem || rest.find((list) => list[i].problem)?.[i].problem || null }))
+}

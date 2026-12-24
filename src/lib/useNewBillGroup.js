@@ -7,11 +7,16 @@ import { groupViewCache } from './groupViewCache'
 import { setCachedGroupCurrency } from './groupCurrencyCache'
 import { loadErrorMessage } from './loadErrorMessage'
 import { useOnlineStatus } from './onlineStatus'
+import { getQueueGroup } from './receiptQueue'
 
 const EMPTY = { group: null, members: [], categories: [], bills: null }
 
 function fromCache(groupId) {
-  const cached = groupId ? groupViewCache.get(groupId) : null
+  if (!groupId) return EMPTY
+  // Going through several receipts, the last one had it already.
+  const kept = getQueueGroup()
+  if (kept?.group?.id === groupId) return { group: kept.group, members: kept.members, categories: kept.categories, bills: kept.bills }
+  const cached = groupViewCache.get(groupId)
   return cached ? { group: cached.group, members: cached.allMembers, categories: cached.categories, bills: cached.bills ?? null } : EMPTY
 }
 

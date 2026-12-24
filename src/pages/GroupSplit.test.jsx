@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, Link, useParams } from 'react-router-dom'
+import { clearQueue, settleReceipt, startQueue } from '../lib/receiptQueue'
 import GroupSplit from './GroupSplit'
 
 // Stand-ins for the two real pages: each shows the route params it sees
@@ -136,6 +137,19 @@ describe('GroupSplit on a wide screen', () => {
     renderAt('/groups/g1/bills/b1')
     expect(screen.getByTestId('group')).toHaveTextContent('group g1 · open b1 · no print')
     expect(screen.getByTestId('bill')).toHaveTextContent('bill b1 of g1')
+  })
+
+  it('hides the corner buttons on a bill saved from receipts still being added', () => {
+    vi.stubGlobal('navigator', { ...navigator, onLine: false })
+    startQueue({ path: '/groups/g1/bills/new', userId: 'me', carry: {}, receipts: ['a', 'b'].map((id) => ({ id, file: new File([], id) })) })
+    act(() => settleReceipt('a', 'saved', { id: 'b1', groupId: 'g1' }))
+    setWide(true)
+    const page = renderAt('/groups/g1/bills/b1')
+    expect(screen.queryByRole('button', { name: /new bill/i })).toBeNull()
+    page.unmount()
+    clearQueue()
+    renderAt('/groups/g1/bills/b1')
+    expect(screen.getByRole('button', { name: /new bill/i })).toBeInTheDocument()
   })
 
   it('keeps the same group page mounted when another bill is opened', async () => {

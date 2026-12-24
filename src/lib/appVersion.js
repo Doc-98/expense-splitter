@@ -16,7 +16,7 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'On a computer, drop a receipt where it says "No bill open" to start a bill with it, or onto the new bill page',
-  'On a wide screen, the New bill and receipt buttons sit in the bottom right corner, with words on them until you open a bill',
-  'On a computer, the camera button is now "Upload a receipt" and opens a file picker',
+  'Add up to 10 receipts at once, as one bill with all the items or as a bill for each',
+  'With a bill for each, you check and save them one by one while the next ones are read',
+  'Tap the small pictures at the top to go back to any receipt, even one you just saved',
 ]

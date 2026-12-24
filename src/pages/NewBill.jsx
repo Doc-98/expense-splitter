@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -16,24 +16,48 @@ import {
   peekHandoff,
   peekUnfinished,
 } from '../lib/newBillHandoff'
+import { useFileDrop } from '../lib/fileDrop'
 import { enqueueBillDraft } from '../lib/offlineOutbox'
 import { getCachedGroupCurrency } from '../lib/groupCurrencyCache'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 import { recordGroupVisit } from '../lib/recentGroups'
+import { MAX_RECEIPTS, pickReceiptFiles } from '../lib/receiptFile'
+import {
+  addToQueue,
+  clearQueue,
+  failSaving,
+  getQueue,
+  keepDraft,
+  keepQueueGroup,
+  openReceipt,
+  setCarry,
+  settleReceipt,
+  startQueue,
+  startSaving,
+  useReceiptQueue,
+} from '../lib/receiptQueue'
 import { generateUuid } from '../lib/uuid'
 import { useConfirm } from '../lib/useConfirm'
 import { useNewBillGroup } from '../lib/useNewBillGroup'
 import { useOnlineStatus } from '../lib/onlineStatus'
-import { useReceiptScan } from '../lib/useReceiptScan'
+import { COMPUTER_QUERY, useMediaQuery } from '../lib/useMediaQuery'
+import { useQueuedReceipt } from '../lib/useQueuedReceipt'
+import { makeReceipt, useReceiptScan } from '../lib/useReceiptScan'
 import { useSafeBack } from '../lib/useSafeBack'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import AddItemForm from '../components/AddItemForm'
+import AddReceiptButton from '../components/AddReceiptButton'
 import ConfirmSheet from '../components/ConfirmSheet'
 import GroupPickerSheet from '../components/GroupPickerSheet'
 import ItemRow from '../components/ItemRow'
 import NewBillDetails from '../components/NewBillDetails'
 import PhotoSources from '../components/PhotoSources'
+import QueueDone from '../components/QueueDone'
+import QueueStrip from '../components/QueueStrip'
+import ReceiptModeChoice from '../components/ReceiptModeChoice'
+import ReceiptPhoto from '../components/ReceiptPhoto'
+import ReceiptStrip from '../components/ReceiptStrip'
 import ReceiptSwap from '../components/ReceiptSwap'
 import ScanServicePicker from '../components/ScanServicePicker'
 import { CheckIcon, ChevronIcon, CloseIcon, GroupsNavIcon, PlusIcon } from '../components/icons'
@@ -47,28 +71,88 @@ import { CheckIcon, ChevronIcon, CloseIcon, GroupsNavIcon, PlusIcon } from '../c
 // closing it leaves nothing behind. Leaving some other way (the phone's
 // Back) keeps it in memory for the next time. Money shows in the chosen group's
 // currency, which isn't always the one in the URL.
+//
+// Several receipts can become a bill each: then the page goes through them
+// one at a time (lib/receiptQueue.js), starting over for every receipt with
+// what's already filled in on it.
 export default function NewBill() {
+  const { user } = useAuth()
+  const location = useLocation()
   const [round, setRound] = useState(0)
-  return <NewBillStart key={round} onStartOver={() => setRound((n) => n + 1)} />
+  const inMemory = useReceiptQueue()
+  // One that was finished is only shown when coming back from its bills.
+  const [oldQueueId] = useState(() => {
+    const old = getQueue()
+    return old && !old.currentId && !location.state?.queue ? old.id : null
+  })
+  const queue =
+    inMemory?.id !== oldQueueId && inMemory?.path === location.pathname && inMemory.userId === user.id ? inMemory : null
+
+  // Receipts left from an earlier visit; any just added go behind them.
+  const [arrival, setArrival] = useState(() => {
+    if (!queue) return {}
+    const carried = peekHandoff(location.state?.handoff)
+    const cameBack = location.state?.queue || peekHandoff(location.key)
+    const open = queue.receipts.filter((r) => !r.outcome).length
+    const joining = pickReceiptFiles(carried?.files || [], { check: false, room: Math.max(0, MAX_RECEIPTS - open) })
+    return {
+      receiptId: queue.currentId,
+      resumed: !cameBack,
+      files: joining.files,
+      fileProblem: joining.problem || carried?.fileProblem,
+    }
+  })
+  // Said once, on the receipt this visit started with.
+  if (arrival.receiptId && queue?.currentId !== arrival.receiptId) setArrival({})
+  const [hadQueue] = useState(Boolean(queue))
+  useEffect(() => {
+    if (oldQueueId && getQueue()?.id === oldQueueId) clearQueue()
+    if (!hadQueue) return
+    const handedOver = peekHandoff(location.state?.handoff)?.files
+    clearHandoff()
+    if (handedOver && arrival.files?.length) addToQueue(arrival.files)
+  }, [hadQueue, oldQueueId, location.state?.handoff, arrival.files])
+
+  if (queue && !queue.currentId) return <QueueDone queue={queue} />
+  const receipt = queue?.receipts.find((r) => r.id === queue.currentId)
+  return (
+    <NewBillStart
+      key={receipt?.id ?? round}
+      queue={queue}
+      receipt={receipt}
+      arrival={arrival}
+      onStartOver={() => setRound((n) => n + 1)}
+    />
+  )
 }
 
-function NewBillStart({ onStartOver }) {
+function NewBillStart({ queue, receipt, arrival, onStartOver }) {
   const { user } = useAuth()
   const { groupId: routeGroupId } = useParams()
   const location = useLocation()
-  // What was carried here: a photo from the camera button, or everything
+  // What was carried here: receipts from the floating button, or everything
   // filled in before a trip to Scan settings (see newBillHandoff.js).
   const [start] = useState(() => {
+    if (receipt) return { ...queue.carry, ...receipt.draft, ...(arrival.receiptId === receipt.id && arrival) }
     const carried = peekHandoff(location.state?.handoff) || peekHandoff(location.key)
     const unfinished = peekUnfinished(location.pathname, user.id)
-    // A receipt on its own joins the unfinished bill instead of wiping it.
-    if (unfinished && (!carried || !carried.items)) return { ...unfinished, ...carried, ...(carried && { phase: 'choose' }), resumed: true }
-    return carried || {}
+    if (carried?.items) return carried
+    // Receipts on their own join the unfinished bill instead of wiping it.
+    const joined = pickReceiptFiles(carried?.files || [], { check: false, room: MAX_RECEIPTS - (unfinished?.receipts.length || 0) })
+    return {
+      ...unfinished,
+      resumed: Boolean(unfinished),
+      receipts: [...(unfinished?.receipts || []), ...joined.files.map(makeReceipt)],
+      ...(joined.files.length && { phase: 'choose' }),
+      fileProblem: joined.problem || carried?.fileProblem,
+    }
   })
+  const inQueue = Boolean(receipt)
   useEffect(() => {
+    if (inQueue) return
     clearHandoff()
     if (peekUnfinished(location.pathname, user.id)) clearUnfinished()
-  }, [location.pathname, user.id])
+  }, [inQueue, location.pathname, user.id])
   const [groupId, setGroupId] = useState(start.groupId || routeGroupId || null)
   const groupData = useNewBillGroup(groupId)
   const currency = groupId ? groupData.group?.currency_code || getCachedGroupCurrency(groupId) : null
@@ -77,6 +161,8 @@ function NewBillStart({ onStartOver }) {
     <CurrencyOverride code={currency}>
       <NewBillPage
         start={start}
+        queue={queue}
+        queued={receipt}
         groupId={groupId}
         setGroupId={setGroupId}
         groupData={groupData}
@@ -86,10 +172,10 @@ function NewBillStart({ onStartOver }) {
   )
 }
 
-function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
+function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onStartOver }) {
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
-  const { format } = useCurrency()
+  const { format, code: currencyCode } = useCurrency()
   const navigate = useNavigate()
   const location = useLocation()
   const { groupId: routeGroupId } = useParams()
@@ -111,8 +197,11 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
   const [date, setDate] = useState(() => start.date || toDateInputValue(new Date()))
   const [note, setNote] = useState(start.note || '')
   const [pickingGroup, setPickingGroup] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState(null)
+  const [savingHere, setSaving] = useState(false)
+  // Or by this page as it was before leaving and coming back.
+  const saving = savingHere || Boolean(queued?.saving)
+  const [ownError, setError] = useState(null)
+  const error = ownError || (!saving && queued?.saveError)
   // One id for as long as the bill is being made, so trying again can't
   // save it twice (see saveNewBill). `tried`: a save was sent, so part of
   // the bill may already be there.
@@ -127,12 +216,35 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
   const paidBy = paidByChoice || me?.id || null
   const buyerIds = buyersChoice || activeMembers.map((m) => m.id)
 
-  const receipt = useReceiptScan({
-    initial: start,
-    categories,
-    // Scanning again replaces what the last scan found, not items typed in.
-    onItems: (parsed) => setItems((current) => [...current.filter((it) => !it.scanned), ...itemsFromScan(parsed, categories)]),
+  // Scanning again replaces what the last scan of that receipt found, and
+  // anything from a receipt no longer here, but not items typed in.
+  function addScanned(parsed, receiptId) {
+    const others = receipt.receipts.filter((r) => r.id !== receiptId).map((r) => r.id)
+    setItems((current) => [
+      ...current.filter((it) => !it.scanned || others.includes(it.receiptId)),
+      ...itemsFromScan(parsed, categories).map((it) => ({ ...it, receiptId })),
+    ])
+  }
+  const ownScan = useReceiptScan({ initial: start, categories, onItems: addScanned })
+  const queuedScan = useQueuedReceipt({
+    receipt: queued,
+    ready: !groupId || Boolean(group) || Boolean(groupData.error),
+    onItems: addScanned,
   })
+  // The one receipt of the queue this page is on, or all those of this bill.
+  const receipt = queuedScan || ownScan
+  const several = receipt.receipts.length > 1
+  const [mode, setMode] = useState(start.mode || 'each')
+  const [fileProblem, setFileProblem] = useState(start.fileProblem || null)
+  // Items already read into this bill settle the question.
+  const askMode = several && receipt.receipts.every((r) => r.count === null)
+  const eachItsOwn = askMode && mode === 'each'
+  const queueIds = queue?.receipts.map((r) => r.id)
+  const leftToDo = queue?.receipts.filter((r) => !r.outcome).length
+  useEffect(() => {
+    if (queued && group) keepQueueGroup({ group, members, categories, bills })
+  }, [queued, group, members, categories, bills])
+
   const reading = receipt.phase === 'reading'
   const pickingService = isOnline && (receipt.phase === 'choose' || receipt.phase === 'failed')
 
@@ -145,10 +257,31 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
   // Straight to the name when there's nothing else to do first.
   const nameRef = useRef(null)
   const itemNameRef = useRef(null)
-  const focusNameRef = useRef(Boolean(groupId) && !start.file && !location.state?.scan)
+  const focusNameRef = useRef(Boolean(groupId) && !queued && !start.receipts?.length && !location.state?.scan)
   useEffect(() => {
     if (focusNameRef.current) nameRef.current?.focus()
   }, [])
+  // The next receipt starts at its top, not where Save was pressed.
+  const headingRef = useRef(null)
+  const inQueue = Boolean(queued)
+  useEffect(() => {
+    if (!inQueue) return
+    headingRef.current.focus({ preventScroll: true })
+    headingRef.current.scrollIntoView?.({ block: 'end' })
+  }, [inQueue])
+
+  // Removing a picture takes its button away: on to the next one's.
+  const sectionRef = useRef(null)
+  const removedAtRef = useRef(null)
+  const receiptCount = receipt.receipts.length
+  useEffect(() => {
+    const at = removedAtRef.current
+    removedAtRef.current = null
+    if (at === null) return
+    const crosses = [...sectionRef.current.querySelectorAll('.strip-remove')]
+    const next = crosses[Math.min(at, crosses.length - 1)] || sectionRef.current.querySelector('button')
+    next?.focus()
+  }, [receiptCount])
 
   function pickGroup(id) {
     setPickingGroup(false)
@@ -172,18 +305,115 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
     categoryChoice,
     date,
     note,
-    file: receipt.file,
-    phase: receipt.phase === 'done' || receipt.phase === 'skipped' ? receipt.phase : 'choose',
-    found: receipt.found,
-    serviceId: receipt.service?.id,
+    ...(queued
+      ? { appliedRun: queuedScan.appliedRun }
+      : {
+          receipts: receipt.receipts,
+          phase: receipt.phase === 'done' || receipt.phase === 'skipped' ? receipt.phase : 'choose',
+          foundBy: receipt.foundBy,
+          serviceId: receipt.service?.id,
+          mode,
+        }),
     billId: billIdRef.current,
     tried,
   }
-  const started = Boolean(name.trim() || amountText.trim() || note.trim() || hasItems || receipt.file)
+  const started = Boolean(name.trim() || amountText.trim() || note.trim() || hasItems || receipt.receipts.length)
+
+  // What the next receipts start with, unless they have their own already.
+  const carry = { groupId, paidByChoice, buyersChoice }
+
+  async function startOneByOne() {
+    // Those of another group's new bill page, say.
+    const other = getQueue()
+    if (other?.currentId) {
+      const left = other.receipts.filter((r) => !r.outcome).length
+      const ok = await confirm({
+        title: 'Stop the earlier receipts?',
+        body: `You still have ${left} ${left === 1 ? 'receipt' : 'receipts'} left from before. Starting these means ${left === 1 ? "it won't" : "they won't"} be added.`,
+        confirmLabel: 'Start these',
+        cancelLabel: 'Not now',
+      })
+      if (!ok) return
+      takeBackTried(other)
+    }
+    settledRef.current = true
+    startQueue({
+      group: { group, members, categories, bills },
+      path: location.pathname,
+      userId: user.id,
+      receipts: receipt.receipts,
+      serviceId: receipt.service.id,
+      carry,
+      draft: { ...filledIn, receipts: undefined, phase: undefined },
+    })
+  }
+
+  // Another receipt of the queue, with this one kept as it is.
+  function openOther(other) {
+    if (saving) return
+    if (itemPending) {
+      setError("Add the item you're typing, or clear it, before opening another receipt.")
+      return
+    }
+    settledRef.current = true
+    keepDraft(queued.id, filledIn)
+    setCarry(carry)
+    if (other.outcome === 'saved') {
+      navigate(`/groups/${other.bill.groupId}/bills/${other.bill.id}`, { replace: true })
+    } else {
+      openReceipt(other.id)
+    }
+  }
+
+  function skipReceipt() {
+    if (saving) return
+    if (itemPending) {
+      setError("Add the item you're typing, or clear it, before skipping this receipt.")
+      return
+    }
+    if (tried && !isOnline) {
+      setError("You're offline and part of this bill may already be saved. Reconnect to skip it.")
+      return
+    }
+    settledRef.current = true
+    keepDraft(queued.id, filledIn)
+    setCarry(carry)
+    if (tried) removeNewBill(supabase, billIdRef.current).catch(() => {})
+    settleReceipt(queued.id, 'skipped')
+  }
+
+  // Best effort, for receipts whose save failed partway.
+  function takeBackTried({ receipts }) {
+    if (!isOnline) return
+    for (const r of receipts) {
+      if (r.id !== queued?.id && !r.outcome && !r.saving && r.draft?.tried) removeNewBill(supabase, r.draft.billId).catch(() => {})
+    }
+  }
+
+  async function stopQueue() {
+    if (saving) return
+    if (queue.receipts.some((r) => r.saving)) {
+      setError('Another of these bills is still being saved. Try again in a moment.')
+      return
+    }
+    const saved = queue.receipts.filter((r) => r.outcome === 'saved').length
+    const kept =
+      saved === 0 ? 'Nothing has been saved yet.' : saved === 1 ? 'Your saved bill stays.' : `Your ${saved} saved bills stay.`
+    const lost = leftToDo === 1 ? "The receipt left won't be added." : `The ${leftToDo} receipts left won't be added.`
+    const unsure =
+      !isOnline && (tried || queue.receipts.some((r) => !r.outcome && r.draft?.tried))
+        ? " You're offline and part of a bill may already be saved. If it shows up in the group later, delete it there."
+        : ''
+    if (!(await confirm({ title: 'Stop here?', body: `${unsure && !saved ? '' : `${kept} `}${lost}${unsure}`, confirmLabel: 'Stop', cancelLabel: 'Keep going' }))) return false
+    discard()
+    takeBackTried(queue)
+    return true
+  }
 
   // Scan settings is another page: keep everything for the way back.
   function setUpService(serviceId) {
     holdHandoff(location.key, { ...filledIn, phase: 'choose', serviceId })
+    if (queued) keepDraft(queued.id, filledIn)
     settledRef.current = true
     navigate('/scan-settings')
   }
@@ -191,17 +421,24 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
   // Leaving any other way than Save or Discard keeps what was filled in.
   // Leaving during a save doesn't, unless that save turns out to fail.
   const settledRef = useRef(false)
+  const stoppedRef = useRef(false)
   const savingRef = useRef(false)
   const openRef = useRef(true)
   const keepRef = useRef(null)
   useEffect(() => {
-    keepRef.current = () => started && keepUnfinished(location.pathname, user.id, filledIn)
+    keepRef.current = () => {
+      if (queued) {
+        keepDraft(queued.id, filledIn)
+        setCarry(carry)
+      } else if (started) keepUnfinished(location.pathname, user.id, filledIn)
+    }
   })
   useEffect(() => {
     openRef.current = true
     return () => {
       openRef.current = false
-      if (!settledRef.current && !savingRef.current) keepRef.current()
+      if (stoppedRef.current) clearQueue()
+      else if (!settledRef.current && !savingRef.current) keepRef.current()
     }
   }, [])
 
@@ -229,6 +466,13 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
 
   async function close() {
     if (saving) return
+    if (queued) {
+      if (!(await stopQueue())) return
+      // Forgotten once the page is gone, so no empty form shows on the way.
+      stoppedRef.current = true
+      leave()
+      return
+    }
     const body = !tried
       ? 'Nothing has been saved yet.'
       : isOnline
@@ -252,7 +496,8 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
       if (groupData.error) return "This group hasn't loaded."
       return isOnline ? 'Loading the group…' : "This group isn't saved on this device. Reconnect to add a bill to it."
     }
-    if (reading) return 'You can save once the receipt is read.'
+    // Offline nothing is being read, and an amount can still be saved.
+    if (reading && !(queued && !isOnline)) return several ? 'You can save once the receipts are read.' : 'You can save once the receipt is read.'
     if (!name.trim()) return 'Give the bill a name to save it.'
     if (!showItems && !amountValid) return "That amount isn't a number."
     if (showItems && itemPending) return "Add the item you're typing, or clear it, to save."
@@ -263,13 +508,16 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
   const blocked = blockedReason()
 
   async function save() {
-    if (blocked || savingRef.current) return
+    if (blocked || saving || savingRef.current) return
     savingRef.current = true
     setSaving(true)
     setError(null)
     const title = name.trim()
     const now = new Date().toISOString()
     const createdAt = date === toDateInputValue(now) ? now : applyDateInputValue(now, date)
+
+    if (isOnline) billIdRef.current ??= generateUuid()
+    if (queued) startSaving(queued.id, { ...filledIn, billId: billIdRef.current, tried: isOnline || tried })
 
     if (!isOnline) {
       const result = await enqueueBillDraft({
@@ -283,14 +531,10 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
         buyerIds,
         createdAt,
       })
-      finish(result.ok ? null : result.error, `/groups/${groupId}`, {
-        notice: 'Saved offline — will sync when you reconnect.',
-        confirmed: true,
-      })
+      finish(result.ok ? null : result.error, null)
       return
     }
 
-    billIdRef.current ??= generateUuid()
     const rows = showItems
       ? items
       : total
@@ -314,35 +558,79 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
       { retry: tried }
     )
     setTried(true)
-    finish(result.error, `/groups/${groupId}/bills/${billIdRef.current}`)
+    finish(result.error, billIdRef.current)
   }
 
-  function finish(problem, to, state) {
+  // `savedId`: null for a draft saved offline, which has no page yet.
+  function finish(problem, savedId) {
     if (problem) {
       savingRef.current = false
       setSaving(false)
       setError(problem)
-      if (!openRef.current) {
+      if (queued) failSaving(queued.id, problem)
+      else if (!openRef.current) {
         keepUnfinished(location.pathname, user.id, { ...filledIn, billId: billIdRef.current, tried: isOnline || tried })
       }
       return
     }
     settledRef.current = true
     recordGroupVisit(groupId)
+    if (queued) {
+      setCarry(carry)
+      settleReceipt(queued.id, 'saved', { id: savedId, groupId, title: name.trim(), total, currency: currencyCode })
+      return
+    }
     // Gone back already while it was saving: stay where they are now.
     if (!openRef.current) return
     // Replaces this page, so Back from the bill doesn't return to the form.
-    navigate(to, { replace: true, state })
+    if (savedId) navigate(`/groups/${groupId}/bills/${savedId}`, { replace: true })
+    else {
+      navigate(`/groups/${groupId}`, {
+        replace: true,
+        state: { notice: 'Saved offline — will sync when you reconnect.', confirmed: true },
+      })
+    }
   }
 
   const knownName = groupsListCache.get(GROUPS_LIST_CACHE_KEY)?.find((g) => g.id === groupId)?.name
   const groupName = !groupId ? 'Choose a group' : group?.name || knownName || 'Your group'
 
+  // One file takes the place of the only receipt; several join it.
+  function swapFiles(files) {
+    if (files.length === 1) receipt.replaceWith(files)
+    else if (queued) setFileProblem('Choose one receipt to replace this one.')
+    else receipt.add(files)
+  }
+
+  function removeReceipt(id) {
+    removedAtRef.current = numberOf(id) - 1
+    receipt.remove(id)
+    setFileProblem(null)
+    setItems((current) => current.filter((it) => it.receiptId !== id))
+  }
+
+  function startScan() {
+    setFileProblem(null)
+    if (eachItsOwn) startOneByOne()
+    else receipt.scan()
+  }
+
+  const saveLabel = !queued ? 'Save bill' : leftToDo > 1 ? 'Save and next' : 'Save and finish'
+  const only = receipt.receipts[0]
+  const room = MAX_RECEIPTS - receipt.receipts.length
+  const numberOf = (id) => receipt.receipts.findIndex((r) => r.id === id) + 1
+  const toRead = several ? receipt.receipts.filter((r) => r.todo).length : 1
+  const notRead = several && receipt.phase === 'done' ? receipt.receipts.filter((r) => r.count === null || r.error) : []
+  const readingBy = queuedScan?.readBy || receipt.service?.name
+
+  // Adding more also works once some are read: only the new ones are left to do.
+  const canAdd = isOnline && !reading && !queued && room > 0
+
   const receiptSection = (
-    <section className="new-bill-receipt" aria-label="Receipt">
-      {!receipt.file ? (
+    <section ref={sectionRef} className="new-bill-receipt" aria-label="Receipt">
+      {!only ? (
         isOnline ? (
-          <PhotoSources onFile={receipt.chooseFile} />
+          <PhotoSources onFiles={receipt.replaceWith} onProblem={setFileProblem} />
         ) : (
           <div className="photo-empty">
             <p>You're offline. Scanning a receipt needs a connection.</p>
@@ -350,17 +638,57 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
         )
       ) : (
         <>
-          <ReceiptSwap
-            file={receipt.file}
-            compact={receipt.phase === 'done'}
-            canDrop={isOnline && !reading}
-            canChoose={pickingService}
-            onFile={receipt.chooseFile}
-          />
+          {several ? (
+            <ReceiptsArea canDrop={canAdd} room={room} onFiles={receipt.add} onProblem={setFileProblem}>
+              <ReceiptStrip
+                entries={receipt.receipts.map((r, i) => ({
+                  id: r.id,
+                  file: r.file,
+                  label: i + 1,
+                  name: `Receipt ${i + 1}`,
+                  done: r.count !== null && !r.todo,
+                  current: r.id === receipt.readingId,
+                  onRemove: pickingService ? () => removeReceipt(r.id) : undefined,
+                }))}
+              >
+                {canAdd && (
+                  <AddReceiptButton className="strip-add" room={room} onFiles={receipt.add} onProblem={setFileProblem}>
+                    <span className="strip-picture">
+                      <PlusIcon size={20} />
+                    </span>
+                    <span className="strip-label">Add</span>
+                  </AddReceiptButton>
+                )}
+              </ReceiptStrip>
+            </ReceiptsArea>
+          ) : (
+            <>
+              <ReceiptSwap
+                file={only.file}
+                compact={receipt.phase === 'done' || inQueue}
+                canDrop={isOnline && !reading}
+                canChoose={pickingService}
+                room={queued ? 1 : room}
+                onFiles={swapFiles}
+                onProblem={setFileProblem}
+              />
+              {canAdd && (
+                <AddReceiptButton className="btn-link" room={room} onFiles={receipt.add} onProblem={setFileProblem}>
+                  Add another receipt
+                </AddReceiptButton>
+              )}
+            </>
+          )}
           {reading && (
             <div className="scan-progress">
               <div className="scan-line">
-                <span role="status">Reading the receipt with {receipt.service?.name}…</span>
+                <span role="status">
+                  {!isOnline
+                    ? "You're offline. This is read once you're back."
+                    : receipt.waiting
+                      ? 'Waiting for the receipt before it…'
+                      : `Reading ${several ? `receipt ${numberOf(receipt.readingId)} of ${receipt.receipts.length}` : 'the receipt'} with ${readingBy}…`}
+                </span>
                 <button type="button" className="btn-link" onClick={receipt.stop}>
                   Stop
                 </button>
@@ -371,6 +699,19 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
               <p className="muted">You can fill in the rest while it reads.</p>
             </div>
           )}
+          {notRead.map((r) => (
+            <div key={r.id} className={`scan-line ${r.error ? 'scan-bad' : ''}`}>
+              <span role="status">
+                Photo {numberOf(r.id)} {r.error ? "couldn't be read" : "hasn't been read"}
+                {r.error && <span className="scan-why">{r.error}</span>}
+              </span>
+              {isOnline && (
+                <button type="button" className="btn-link" aria-label={r.error ? `Try again, photo ${numberOf(r.id)}` : `Read it, photo ${numberOf(r.id)}`} onClick={() => receipt.readOne(r.id)}>
+                  {r.error ? 'Try again' : 'Read it'}
+                </button>
+              )}
+            </div>
+          ))}
           {receipt.phase === 'done' && receipt.found && (
             <div className="scan-line scan-ok">
               <CheckIcon size={16} />
@@ -386,16 +727,48 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
           )}
           {receipt.phase === 'skipped' && isOnline && (
             <button type="button" className="btn-link" onClick={receipt.scanAgain}>
-              Scan this receipt
+              {several ? 'Scan these receipts' : 'Scan this receipt'}
             </button>
           )}
           {!isOnline && !reading && receipt.phase !== 'done' && (
-            <p className="muted">You're offline. This receipt can be scanned once you're back.</p>
+            <p className="muted">
+              You're offline. {several ? 'These receipts' : 'This receipt'} can be scanned once you're back.
+            </p>
           )}
         </>
       )}
+      {fileProblem && !reading && (
+        <p className="status-error" role="alert">
+          {fileProblem}
+        </p>
+      )}
     </section>
   )
+
+  const itemRow = (item) => (
+    <ItemRow
+      key={item.id}
+      item={{ ...item, item_shares: (item.buyerIds || buyerIds).map((id) => ({ member_id: id, shares: 1 })) }}
+      members={activeMembers}
+      categories={categories}
+      billCategoryId={categoryId}
+      hideBuyers={!group || group.is_personal}
+      onToggleBuyer={(id) => updateItem(item.id, (it) => ({ ...it, buyerIds: toggle(it.buyerIds || buyerIds, id) }))}
+      onOnlyBuyer={(id) => updateItem(item.id, (it) => ({ ...it, buyerIds: [id] }))}
+      onDelete={() => setItems((current) => current.filter((it) => it.id !== item.id))}
+      onCategoryChange={(id) => updateItem(item.id, (it) => ({ ...it, category_id: id || null }))}
+      onUpdate={(field, value) => updateItem(item.id, (it) => editItem(it, field, value))}
+      bindSwipe={bindSwipe}
+      avatarSize={avatarSize}
+    />
+  )
+  // Several receipts on one bill: their items under each one's photo.
+  const itemGroups = several
+    ? receipt.receipts
+        .map((r) => ({ receipt: r, items: items.filter((it) => it.receiptId === r.id) }))
+        .filter((g) => g.items.length)
+    : []
+  const otherItems = items.filter((it) => !itemGroups.some((g) => g.receipt.id === it.receiptId))
 
   return (
     <>
@@ -404,8 +777,19 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
           <button type="button" className="icon-btn" aria-label="Cancel" title="Cancel" disabled={saving} onClick={close}>
             <CloseIcon />
           </button>
-          <h1>New bill</h1>
+          <h1 ref={headingRef} tabIndex={inQueue ? -1 : undefined}>
+            New bill
+          </h1>
         </header>
+
+        {queued && (
+          <>
+            <QueueStrip queue={queue} shownId={queued.id} disabled={saving} onOpen={openOther} />
+            <p className="visually-hidden" role="status">
+              Receipt {queueIds.indexOf(queued.id) + 1} of {queueIds.length}
+            </p>
+          </>
+        )}
 
         <div className="new-bill-body">
           <div className="new-bill-cols">
@@ -425,13 +809,17 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
               </button>
               {start.resumed && !saving && (
                 <div className="new-bill-resumed">
-                  <span>You didn't finish this bill last time.</span>
+                  <span>{queued ? "You didn't finish these receipts last time." : "You didn't finish this bill last time."}</span>
                   <button
                     type="button"
                     className="btn-link"
-                    onClick={() => {
-                      discard()
-                      onStartOver()
+                    onClick={async () => {
+                      if (queued) {
+                        if (await stopQueue()) clearQueue()
+                      } else {
+                        discard()
+                        onStartOver()
+                      }
                     }}
                   >
                     Start over
@@ -448,13 +836,14 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
               )}
             </div>
 
-            {receipt.file && receiptSection}
+            {only && receiptSection}
 
             {pickingService && (
               <div className="new-bill-main">
                 {receipt.error && <p className="status-error">{receipt.error}</p>}
+                {askMode && <ReceiptModeChoice mode={mode} onChange={setMode} />}
                 <ScanServicePicker
-                  heading={receipt.phase === 'failed' ? 'Try again with' : 'Read it with'}
+                  heading={receipt.phase === 'failed' ? 'Try again with' : several ? 'Read them with' : 'Read it with'}
                   services={receipt.services}
                   selectedId={receipt.service?.id}
                   onSelect={receipt.selectService}
@@ -504,28 +893,14 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
                 <>
                   {hasItems && (
                     <div className="receipt-tape">
-                      {items.map((item) => (
-                        <ItemRow
-                          key={item.id}
-                          item={{
-                            ...item,
-                            item_shares: (item.buyerIds || buyerIds).map((id) => ({ member_id: id, shares: 1 })),
-                          }}
-                          members={activeMembers}
-                          categories={categories}
-                          billCategoryId={categoryId}
-                          hideBuyers={!group || group.is_personal}
-                          onToggleBuyer={(id) =>
-                            updateItem(item.id, (it) => ({ ...it, buyerIds: toggle(it.buyerIds || buyerIds, id) }))
-                          }
-                          onOnlyBuyer={(id) => updateItem(item.id, (it) => ({ ...it, buyerIds: [id] }))}
-                          onDelete={() => setItems((current) => current.filter((it) => it.id !== item.id))}
-                          onCategoryChange={(id) => updateItem(item.id, (it) => ({ ...it, category_id: id || null }))}
-                          onUpdate={(field, value) => updateItem(item.id, (it) => editItem(it, field, value))}
-                          bindSwipe={bindSwipe}
-                          avatarSize={avatarSize}
-                        />
+                      {itemGroups.map((g) => (
+                        <Fragment key={g.receipt.id}>
+                          <ReceiptPhoto file={g.receipt.file} label={`Photo ${numberOf(g.receipt.id)}`} />
+                          {g.items.map(itemRow)}
+                        </Fragment>
                       ))}
+                      {itemGroups.length > 0 && otherItems.length > 0 && <p className="photo-row-other">Added by hand</p>}
+                      {otherItems.map(itemRow)}
                       <div className="receipt-total-row">
                         <span>Total</span>
                         <span className="mono">{format(total)}</span>
@@ -542,7 +917,7 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
               )}
             </div>
 
-            {!receipt.file && receiptSection}
+            {!only && receiptSection}
 
             {!pickingService && (
               <div className="new-bill-details">
@@ -569,18 +944,27 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
         </div>
 
         <div className="save-bar">
-          {pickingService ? (
-            <button type="button" className="btn-primary" disabled={!receipt.service} onClick={receipt.scan}>
-              {receipt.service ? `Scan with ${receipt.service.name}` : 'No service can read this file'}
-            </button>
-          ) : (
-            <>
-              {error && <p className="status-error">{error}</p>}
-              {blocked && (
-                <p className="save-note" id="save-note">
-                  {blocked}
-                </p>
-              )}
+          {error && <p className="status-error">{error}</p>}
+          {!pickingService && blocked && (
+            <p className="save-note" id="save-note">
+              {blocked}
+            </p>
+          )}
+          <div className="save-actions">
+            {queued && (
+              <button type="button" className="btn-secondary" disabled={saving} onClick={skipReceipt}>
+                Skip
+              </button>
+            )}
+            {pickingService ? (
+              <button type="button" className="btn-primary" disabled={!receipt.service} onClick={startScan}>
+                {!receipt.service
+                  ? `No service can read ${several ? 'all of these files' : 'this file'}`
+                  : several
+                    ? `Scan ${toRead} receipt${toRead === 1 ? '' : 's'}`
+                    : `Scan with ${receipt.service.name}`}
+              </button>
+            ) : (
               <button
                 type="button"
                 className="btn-primary"
@@ -588,15 +972,31 @@ function NewBillPage({ start, groupId, setGroupId, groupData, onStartOver }) {
                 aria-describedby={blocked ? 'save-note' : undefined}
                 onClick={save}
               >
-                {saving ? 'Saving…' : total ? `Save bill · ${format(total)}` : 'Save bill'}
+                {saving ? 'Saving…' : total ? `${saveLabel} · ${format(total)}` : saveLabel}
               </button>
-            </>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
       {pickingGroup && <GroupPickerSheet onPick={pickGroup} onClose={() => setPickingGroup(false)} />}
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}
     </>
+  )
+}
+
+// The pictures of several receipts, where more can be dropped on a computer.
+function ReceiptsArea({ canDrop, room, onFiles, onProblem, children }) {
+  const computer = useMediaQuery(COMPUTER_QUERY)
+  const { over, dropProps } = useFileDrop({ onFiles, onProblem, room, disabled: !computer || !canDrop })
+  return (
+    <div className="receipt-swap" {...dropProps}>
+      {children}
+      {over && (
+        <div className="drop-zone">
+          <p className="empty-card-title">Drop to add more</p>
+        </div>
+      )}
+    </div>
   )
 }

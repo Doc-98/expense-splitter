@@ -17,11 +17,11 @@ export function useConfirm() {
   const [request, setRequest] = useState(null)
 
   const confirm = useCallback(
-    ({ title, body, confirmLabel, tone = 'danger' }) =>
+    ({ title, body, confirmLabel, cancelLabel, tone = 'danger' }) =>
       new Promise((resolve) => {
         setRequest((previous) => {
           previous?.resolve(false)
-          return { title, body, confirmLabel, tone, resolve }
+          return { title, body, confirmLabel, cancelLabel, tone, resolve }
         })
       }),
     []
@@ -40,6 +40,7 @@ export function useConfirm() {
     title: request.title,
     body: request.body,
     confirmLabel: request.confirmLabel,
+    cancelLabel: request.cancelLabel,
     tone: request.tone,
     onConfirm,
     onCancel,
