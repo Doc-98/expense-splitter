@@ -114,7 +114,7 @@ function toItem({ printed, name, quantity, line_total, category }, categoryNames
   const wanted = typeof category === 'string' ? category.trim().toLowerCase() : null
   return {
     name,
-    ...(typeof printed === 'string' && { printed }),
+    ...(printed !== undefined && { printed: typeof printed === 'string' ? printed : '' }),
     quantity: count,
     unit_price: Math.round((lineTotal / count) * 100) / 100,
     total_price: lineTotal,

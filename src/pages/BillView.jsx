@@ -77,6 +77,13 @@ export default function BillView() {
   const [scanCheck, setScanCheck] = useState(null)
   // The last scan was Free OCR, which reads names just as printed.
   const [readAsPrinted, setReadAsPrinted] = useState(false)
+  // Both are about one bill, and the page stays from one bill to the next.
+  const [scannedBillId, setScannedBillId] = useState(billId)
+  if (scannedBillId !== billId) {
+    setScannedBillId(billId)
+    setScanCheck(null)
+    setReadAsPrinted(false)
+  }
   // No stored "mode" — a bill with exactly one item shows the simple
   // amount-card view below instead of the itemized receipt, purely
   // because items.length === 1 (see the "+ Add another item" ghost row
@@ -423,6 +430,7 @@ export default function BillView() {
       ) : (
         <>
           <ItemNames
+            key={billId}
             items={items}
             offer={readAsPrinted}
             onKeep={keepNames}

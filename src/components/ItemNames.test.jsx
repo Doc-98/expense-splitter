@@ -1,7 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { setReceiptSettings } from '../lib/receiptSettings'
 
 const { mockSuggestNames, mockNamingServiceName } = vi.hoisted(() => ({
   mockSuggestNames: vi.fn(),
@@ -32,16 +31,11 @@ const plainItem = (id, name, printed_name, extra = {}) => ({
 })
 
 beforeEach(() => {
-  localStorage.clear()
   mockSuggestNames.mockReset()
   mockNamingServiceName.mockReset().mockReturnValue(null)
 })
 
-afterEach(() => {
-  localStorage.clear()
-})
-
-describe('ItemNames — checking suggested names (brief 22)', () => {
+describe('checking suggested names', () => {
   it('shows nothing when there are no suggested names and offer is false', () => {
     const { container } = render(
       <ItemNames
@@ -172,9 +166,8 @@ describe('ItemNames — checking suggested names (brief 22)', () => {
   })
 })
 
-describe('ItemNames — Make names readable (brief 25–27)', () => {
+describe('Make names readable', () => {
   it('shows Make names readable only when offer is true and an AI service is set up', () => {
-    setReceiptSettings({ geminiApiKey: 'key' })
     mockNamingServiceName.mockReturnValue('Google Gemini')
 
     const { rerender } = render(

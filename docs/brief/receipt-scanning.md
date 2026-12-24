@@ -41,7 +41,7 @@ Builds on `docs/brief/new-bill-page.md` and `docs/brief/multiple-receipts.md`; w
 ### Categories from before
 9. An item the group had before, by name (capitals, accents and punctuation don't matter), gets the category it had most
    often in its last three times; the latest one if that's a draw.
-10. That overrules an AI's category only if the item had it at least twice while its bill had a different one ("sure").
+10. That overrules an AI's category only if the item had it at least twice while its bill had a different one or none ("sure").
     Otherwise it only fills a blank, and only when the bill has no category of its own.
 11. Never learned from: imported bills (note starting "Imported from "), and an item named like its bill.
 12. AI services see at most 40 of these, as name and category only, taken from every category in turn. Names over 60
@@ -50,8 +50,9 @@ Builds on `docs/brief/new-bill-page.md` and `docs/brief/multiple-receipts.md`; w
 ### Names
 13. A scanned item's name is the first of: the group's own earlier name for that text; the AI's suggestion; the printed
     text in normal capitals ("LATTE INTERO 1L" is "Latte intero 1L"). Text that has any small letter stays as it is.
-14. An AI's name is dropped, and the printed text used, when it has a number the receipt doesn't ("LATTE" can't become
-    "Latte 2L"). One that only changes capitals, accents or punctuation isn't a suggestion.
+14. An AI's name is dropped, and the printed text used, when it has a number the receipt doesn't, or has it more often
+    ("LATTE" can't become "Latte 2L"). One that only changes capitals, accents or punctuation isn't a suggestion: the item
+    gets it unmarked, so "CAFFE" can be "Caffè".
 15. The same printed text is recognised through capitals, accents, punctuation, and these mix-ups: 0/O, 1/I/L, 5/S, 8/B.
     Nothing else: "FR ROSSA" isn't "FR ROSSO".
 16. The shop is the bill's name without its numbers ("Lidl 12/12" is Lidl). A name from the same shop goes before a later
@@ -60,8 +61,9 @@ Builds on `docs/brief/new-bill-page.md` and `docs/brief/multiple-receipts.md`; w
     letters.
 18. On a bill not saved yet, the group's names follow the group and bill name chosen **now**, also after the scan. Change
     the group and the old group's names go; names a person decided on stay.
-19. Names are remembered when the new bill is saved, and at once on a bill that exists. If saving a name fails, or
-    somebody else renamed the item meanwhile, nothing is learned and their name stays.
+19. Names are remembered when the new bill is saved, and at once on a bill that exists. If saving a name fails, or the
+    item is gone, nothing is learned. Keeping a name or using the printed one leaves an item somebody else renamed
+    meanwhile alone, and learns nothing. A name typed by hand is saved over theirs, like every other field of an item.
 
 ### Checking them
 20. A suggested name has a mark that a screen reader calls "Suggested name". The opened row shows "On the receipt" with the
@@ -115,14 +117,17 @@ Builds on `docs/brief/new-bill-page.md` and `docs/brief/multiple-receipts.md`; w
   - `renamesFor(rows, title) → Map(printed_key → name)`; rows, latest first: `{ printed_key, shop, name }`.
   - `withReadableNames(items, renames)`: items `{ name, printed }` get `name`, `printed` and `suggested`.
   - `withGroupNames(items, renames)`: point 18, for items `{ name, printed_name, name_suggested, named }`; `named` means a
-    person decided. An empty Map takes the group's names off again.
+    person decided. An empty Map takes the group's names off again: items it renamed carry `asRead` (`{ name,
+    name_suggested }`), the name without the group's.
   - `renameRows(groupId, title, items) → [{ group_id, printed_key, shop, name }]`, from items `{ printed_name, name }`.
 - `src/lib/receipt-parsing/suggestNames.js`: `namingServiceName() → string or null`,
-  `suggestNames(printedTexts) → Promise<(name or null)[]>`, in the same order.
+  `suggestNames(printedTexts) → Promise<(name or null)[]>`, in the same order. The service answers `{ "names": [{ "index",
+  "name" }] }`. An empty list asks nobody.
 - `src/lib/itemRenames.js`: `fetchRenameRows(groupId)`, `fetchRenames(groupId, title)`, `saveRenames(groupId, title, items)`.
   None of them ever rejects.
 - `src/lib/receipt-parsing/index.js`: `parseReceipt(...)` resolves to `{ items, total }`; mock it to test the pages. Its items:
-  `{ name, printed, suggested, quantity, unit_price, total_price, category }`.
+  `{ name, printed, suggested, quantity, unit_price, total_price, category }`. Its last argument has `onItems(items)`, called
+  with all the items found so far.
 - `src/components/ItemNames.jsx`: props `items` (`{ id, name, printed_name, name_suggested }`), `offer` (last scan was Free
   OCR), `onKeep(items)`, `onPrinted(items)`, `onSuggest([{ item, name }])`, `disabled`.
 - Labels: "Suggested name", "On the receipt", "Use printed: POMOD. CILIEG.", "Keep name: Pomodori ciliegini", "Use the printed

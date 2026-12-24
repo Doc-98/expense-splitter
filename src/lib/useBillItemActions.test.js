@@ -34,9 +34,9 @@ const ITEMS = [
 const setError = vi.fn()
 const refreshItems = vi.fn()
 
-function useActions() {
+function useActions(billTitle = 'Lidl') {
   const [items, setItems] = useState(ITEMS)
-  const actions = useBillItemActions({ groupId: 'g1', billId: 'b1', billTitle: 'Lidl', items, setItems, setError, refreshItems, categories: [], defaultBuyerIds: [] })
+  const actions = useBillItemActions({ groupId: 'g1', billId: 'b1', billTitle, items, setItems, setError, refreshItems, categories: [], defaultBuyerIds: [] })
   return { items, ...actions }
 }
 
@@ -48,7 +48,7 @@ beforeEach(() => {
 })
 
 it('keeps all suggested names at once, and remembers them', async () => {
-  const { result } = renderHook(useActions)
+  const { result } = renderHook(() => useActions())
   await act(() => result.current.keepNames(result.current.items))
   expect(result.current.items.map((it) => it.name_suggested)).toEqual([false, false])
   // Not over a name somebody else changed meanwhile.
@@ -57,14 +57,14 @@ it('keeps all suggested names at once, and remembers them', async () => {
 })
 
 it('puts the printed names back, and remembers that too', async () => {
-  const { result } = renderHook(useActions)
+  const { result } = renderHook(() => useActions())
   await act(() => result.current.putPrintedBack([ITEMS[1]]))
   expect(result.current.items.map((it) => it.name)).toEqual(['Pomodori ciliegini', 'Det piatti'])
   expect(save.mock.calls[0][2]).toEqual([{ ...ITEMS[1], name: 'Det piatti', name_suggested: false }])
 })
 
 it('remembers a name typed over a suggestion, but not a suggestion itself or one not saved', async () => {
-  const { result } = renderHook(useActions)
+  const { result } = renderHook(() => useActions())
   await act(() => result.current.suggestNames([{ item: ITEMS[0], name: 'Pomodorini' }]))
   expect(updates[0].patch).toEqual({ name: 'Pomodorini', name_suggested: true })
   expect(save).not.toHaveBeenCalled()
@@ -76,9 +76,19 @@ it('remembers a name typed over a suggestion, but not a suggestion itself or one
   answer.data = []
   await act(() => result.current.keepNames([ITEMS[1]]))
   expect(save).not.toHaveBeenCalled()
+  // Or removed it while this one was typing.
+  await act(() => result.current.updateItemField(ITEMS[1], 'name', 'Sapone'))
+  expect(save).not.toHaveBeenCalled()
   answer.data = null
   answer.error = { message: 'nope' }
   await act(() => result.current.keepNames([ITEMS[0]]))
   await waitFor(() => expect(setError).toHaveBeenCalled())
+  expect(save).not.toHaveBeenCalled()
+})
+
+it("learns nothing until the bill, and so its shop, has loaded", async () => {
+  const { result } = renderHook(() => useActions(null))
+  await act(() => result.current.keepNames([ITEMS[0]]))
+  expect(updates).toHaveLength(1)
   expect(save).not.toHaveBeenCalled()
 })

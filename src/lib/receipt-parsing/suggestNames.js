@@ -70,6 +70,7 @@ ${printed.map((text, i) => `${i}. ${JSON.stringify(text)}`).join('\n')}`
 
 // Resolves to a name for each printed text, null where there's none better.
 export async function suggestNames(printed) {
+  if (!printed.length) return []
   const service = namingService()
   if (!service) throw new Error('No AI service is set up. Add one in Scan settings.')
   const { names } = parseJsonResponse(await service.ask(service.settings, buildNamesPrompt(printed), SCHEMA))

@@ -76,3 +76,10 @@ describe('an answer still arriving', () => {
     expect(itemsAsTheyCome(undefined, [])).toBeUndefined()
   })
 })
+
+it("tells a row without text from a service that doesn't say what's printed", () => {
+  const read = (item) => readExtraction(JSON.stringify({ items: [{ name: 'Milk', quantity: 1, line_total: 2, ...item }] })).items[0]
+  expect(read({ printed: 'MLK' }).printed).toBe('MLK')
+  expect(read({ printed: null }).printed).toBe('')
+  expect(read({})).not.toHaveProperty('printed')
+})

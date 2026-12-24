@@ -58,13 +58,14 @@ export function tidyCapitals(text) {
 }
 
 // An AI's name for a printed text, or null when it's no use: the same words, or
-// with a number (a size, a count) that isn't on the receipt.
+// with a number (a size, a count) more often than the receipt has it.
 export function usableSuggestion(name, printed) {
   const tidy = tidyCapitals(name)
   if (!tidy || tidy.length > 120 || sameWords(tidy, printed)) return null
   const numbers = (text) => String(text).match(/\d+/g) || []
-  const onReceipt = numbers(printed)
-  return numbers(tidy).every((n) => onReceipt.includes(n)) ? tidy : null
+  const left = numbers(printed)
+  const isOnReceipt = (n) => left.includes(n) && left.splice(left.indexOf(n), 1)
+  return numbers(tidy).every(isOnReceipt) ? tidy : null
 }
 
 // The group's saved renames as printed key -> name. `rows` come latest first;
@@ -83,7 +84,7 @@ export function renamesFor(rows, title) {
 // `asRead`: what the name would be without the group's own.
 export function withReadableNames(items, renames = new Map()) {
   return items.map((item) => {
-    const printed = (item.printed ?? item.name ?? '').trim()
+    const printed = ((item.printed === undefined ? item.name : item.printed) || '').trim()
     if (!printed) return { ...item, printed: null, suggested: false }
     const suggestion = usableSuggestion(item.name, printed)
     const asPrinted = tidyCapitals(sameWords(item.name, printed) ? item.name : printed)

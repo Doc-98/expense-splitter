@@ -197,6 +197,7 @@ async function readNext() {
       serviceId: next.serviceId,
       groupId: group?.group?.id,
       categories: group?.categories || [],
+      title: next.draft?.name,
       onProgress: (progress) => isCurrent() && setScan({ progress }),
       onItems: (soFar) => isCurrent() && setScan({ soFar }),
       signal: run.stopper.signal,

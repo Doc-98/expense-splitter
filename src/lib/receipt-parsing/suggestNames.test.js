@@ -32,6 +32,12 @@ it('gives each printed text its own answer, and none that is made up', async () 
   expect(callGemini).not.toHaveBeenCalled()
 })
 
+it("doesn't ask about nothing", async () => {
+  setReceiptSettings({ claudeApiKey: 'k' })
+  expect(await suggestNames([])).toEqual([])
+  expect(callClaude).not.toHaveBeenCalled()
+})
+
 it('quotes the names as data', () => {
   expect(buildNamesPrompt(['A "B"', 'C'])).toContain('0. "A \\"B\\""\n1. "C"')
 })

@@ -445,10 +445,12 @@ describe('New bill: scanning', () => {
       expect(screen.getByText('1 name suggested')).toBeInTheDocument()
       await user.type(screen.getByLabelText('Bill name'), 'Lidl 3/4')
       expect(screen.getByRole('button', { name: /^Lidl soap/ })).toBeInTheDocument()
+      await user.click(within(rowOf(/^Pomodori/)).getByRole('button', { name: 'Keep name: Pomodori ciliegini' }))
       await user.click(screen.getByRole('button', { name: /^Group/ }))
       await user.click(await screen.findByRole('button', { name: /Lisbon trip/ }))
       expect(await screen.findByRole('button', { name: /^Detersivo piatti/ })).toBeInTheDocument()
-      expect(screen.getByText('2 names suggested')).toBeInTheDocument()
+      // The one somebody kept stays decided.
+      expect(screen.getByText('1 name suggested')).toBeInTheDocument()
     })
 
     it('asks an AI for clearer names after Free OCR, once, with the printed names only', async () => {

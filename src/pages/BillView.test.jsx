@@ -25,6 +25,7 @@ function apply({ table, op, payload, filters }) {
   if (table === 'items' && op === 'insert') {
     db.items.push(...[payload].flat().map((row, i) => ({ id: `new-${db.items.length + i}`, item_shares: [], ...row })))
   }
+  if (table === 'items' && op === 'update') db.items.filter(matches).forEach((row) => Object.assign(row, payload))
   if (table === 'items' && op === 'delete') db.items = db.items.filter((row) => !matches(row))
   if (table !== 'item_shares') return
   for (const item of db.items) {
@@ -94,7 +95,7 @@ vi.mock('../components/ScanReceiptButton', () => ({
 }))
 vi.mock('../components/PrintableRecap', () => ({ PrintableBillRecap: () => null }))
 vi.mock('react-router-dom', () => ({
-  useParams: () => ({ groupId: 'group-1', billId: 'bill-1' }),
+  useParams: () => ({ groupId: 'group-1', billId: db.bill.id }),
   useNavigate: () => vi.fn(),
   Link: ({ to, children, ...props }) => (
     <a href={to} {...props}>
@@ -177,15 +178,18 @@ describe('a bill saved from several receipts', () => {
 })
 
 describe("scanning onto a bill, against the receipt's own total", () => {
+  let rerender
   const scanOnto = async (receiptTotal) => {
     db.scanTotal = receiptTotal
     db.items.push({ ...db.items[0], id: 'item-2', name: 'Wine', total_price: '8.00', item_shares: [] })
     const user = userEvent.setup({ delay: null })
-    render(
+    const page = () => (
       <CurrencyProvider>
         <BillView />
       </CurrencyProvider>
     )
+    const view = render(page())
+    rerender = () => view.rerender(page())
     // Not before the bill is there as it is now: a saved copy of it shows first.
     await screen.findByRole('button', { name: /^Wine/ })
     await user.click(await screen.findByRole('button', { name: 'Fake scan' }))
@@ -202,9 +206,65 @@ describe("scanning onto a bill, against the receipt's own total", () => {
     await waitFor(() => expect(screen.queryByText(/items add up to/)).toBeNull())
   })
 
+  it("doesn't say it about the next bill, opened from the row of receipts", async () => {
+    await scanOnto(6)
+    expect(await screen.findByText(/items add up to/)).toBeInTheDocument()
+    db.bill = { ...db.bill, id: 'bill-2', title: 'Shop' }
+    db.items = ['Bread', 'Eggs'].map((name) => ({ ...db.items[0], id: name, name }))
+    rerender()
+    expect(await screen.findByRole('button', { name: /^Eggs/ })).toBeInTheDocument()
+    expect(screen.queryByText(/items add up to/)).toBeNull()
+  })
+
   it('says nothing when it adds up', async () => {
     await scanOnto(4)
     expect(screen.queryByText(/items add up to/)).toBeNull()
+  })
+})
+
+describe('names an AI suggested', () => {
+  const show = () => {
+    render(
+      <CurrencyProvider>
+        <BillView />
+      </CurrencyProvider>
+    )
+    return userEvent.setup({ delay: null })
+  }
+  beforeEach(() => {
+    Object.assign(db.items[0], { name: 'Pomodori ciliegini', printed_name: 'POMOD. CILIEG.', name_suggested: true })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    clearAllLruCaches()
+  })
+
+  it('shows the only item as a row until its name is checked', async () => {
+    const user = show()
+    expect(await screen.findByText('1 name suggested')).toBeInTheDocument()
+    expect(screen.getByText('Suggested name')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Keep name: Pomodori ciliegini' }))
+    expect(await screen.findByRole('button', { name: 'Bill amount' })).toBeInTheDocument()
+    expect(db.items[0]).toMatchObject({ name: 'Pomodori ciliegini', name_suggested: false })
+  })
+
+  it('takes a typed name as decided, and offers the printed one back', async () => {
+    db.items.push({ ...db.items[0], id: 'item-2', name: 'Wine', printed_name: null, name_suggested: false })
+    const user = show()
+    await user.click(await screen.findByRole('button', { name: 'Rename Pomodori ciliegini' }))
+    await user.clear(screen.getByRole('textbox', { name: /Pomodori/ }))
+    await user.keyboard('Pomodorini{Enter}')
+    await waitFor(() => expect(db.items[0]).toMatchObject({ name: 'Pomodorini', name_suggested: false }))
+    expect(await screen.findByRole('button', { name: 'Use the printed name' })).toBeInTheDocument()
+    // Nothing of the kind for the one typed in.
+    expect(screen.getAllByText('On the receipt')).toHaveLength(1)
+  })
+
+  it("can't be checked offline", async () => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    billViewCache.set('group-1:bill-1', { group: { is_personal: false }, bill: db.bill, billPayers: [], allMembers: MEMBERS, categories: [], items: db.items })
+    show()
+    expect(await screen.findByRole('button', { name: 'Check' })).toBeDisabled()
   })
 })
 

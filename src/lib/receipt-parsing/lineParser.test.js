@@ -182,6 +182,7 @@ describe('readReceiptLines', () => {
   it('reads the total from the next line, and has none when it is not printed', () => {
     expect(readReceiptLines([line('Pane', '2,00'), line('TOTALE'), line('2,00')])).toMatchObject({ items: [{}], total: 2 })
     expect(readReceiptLines([line('Pane', '2,00')]).total).toBeNull()
+    expect(readReceiptLines([line('Pane', '2,00'), line('CASH', '10,00'), line('CHANGE', '8,00')]).total).toBeNull()
   })
 
   it('reads a quantity on its own row, below or above its item', () => {
@@ -209,6 +210,15 @@ describe('readReceiptLines', () => {
   it('takes a total before tax as a subtotal', () => {
     const lines = [line('Bread', '1.00'), line('Total before tax', '1.00'), line('Tax', '0.07'), line('TOTAL', '1.07')]
     expect(readReceiptLines(lines)).toMatchObject({ items: [{ name: 'Bread' }], total: 1.07 })
+  })
+
+  it("keeps the line's printed total when the quantity doesn't divide it evenly", () => {
+    expect(read(line('MELA'), line('3', 'x', '0,33', '1,00'))).toEqual([['MELA', 3, 1]])
+  })
+
+  it('keeps what is charged on top: service, cover, delivery and tip', () => {
+    const names = ['Coperto', 'Service', 'Delivery', 'Tip']
+    expect(read(...names.map((n) => line(n, '2,00'))).map(([n]) => n)).toEqual(names)
   })
 
   it('reads a weight on its own row as one item', () => {

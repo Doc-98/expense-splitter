@@ -12,6 +12,11 @@ describe('receiptMismatches', () => {
     expect(receiptMismatches([{ id: 'a', total: 0.3 }], [item(0.1, 'a'), item(0.2, 'a')])).toEqual([])
   })
 
+  it('counts discounts, and a receipt nothing was found on', () => {
+    expect(receiptMismatches([{ id: 'a', total: 2.5 }], [item(3, 'a'), item(-0.5, 'a')])).toEqual([])
+    expect(receiptMismatches([{ id: 'a', total: 5 }], [])).toEqual([{ id: 'a', items: 0, receipt: 5 }])
+  })
+
   it('says nothing about a receipt with no total', () => {
     expect(receiptMismatches([{ id: 'a', total: null }, { id: 'b' }], [item(3, 'a')])).toEqual([])
   })

@@ -16,6 +16,7 @@ describe('printedKey', () => {
   it('sees through capitals, accents, punctuation and what OCR mixes up, and no more', () => {
     expect(printedKey('FR. R0SSA')).toBe(printedKey('Fr rossa'))
     expect(printedKey("CAFFE' 1L")).toBe(printedKey('Caffè IL'))
+    expect(printedKey('B8 S5 O0')).toBe(printedKey('88 55 00'))
     expect(printedKey('FR ROSSA')).not.toBe(printedKey('FR ROSSO'))
     expect(printedKey('LATTE 1L')).not.toBe(printedKey('LATTE 2L'))
   })
@@ -38,6 +39,8 @@ describe('usableSuggestion', () => {
     expect(usableSuggestion('Pomodori ciliegini', 'POMOD. CILIEG.')).toBe('Pomodori ciliegini')
     expect(usableSuggestion('Latte intero 1L', 'LATTE INT 1L')).toBe('Latte intero 1L')
     expect(usableSuggestion('Latte intero 1L', 'LATTE INT')).toBeNull()
+    expect(usableSuggestion('Latte 1% 1L', 'LATTE 1L')).toBeNull()
+    expect(usableSuggestion('Bicchieri 2 da 2L', 'BICCH. 2X2L')).toBe('Bicchieri 2 da 2L')
     expect(usableSuggestion('latte int', 'LATTE INT.')).toBeNull()
     expect(usableSuggestion(undefined, 'LATTE')).toBeNull()
   })
@@ -73,8 +76,13 @@ describe('withReadableNames', () => {
     expect(read({ name: 'Latte 2L', printed: 'LATTE' })).toEqual({ name: 'Latte', printed: 'LATTE', suggested: false })
   })
 
-  it('leaves a row without text as it is named', () => {
-    expect(read({ name: 'Discount', printed: '' })).toEqual({ name: 'Discount', printed: null, suggested: false })
+  it("takes the accents of an AI's name for the same words, as no suggestion", () => {
+    expect(read({ name: 'Caffè latte', printed: 'CAFFE-LATTE' })).toEqual({ name: 'Caffè latte', printed: 'CAFFE-LATTE', suggested: false })
+    expect(read({ name: '', printed: 'PANE FRESCO' })).toEqual({ name: 'Pane fresco', printed: 'PANE FRESCO', suggested: false })
+  })
+
+  it.each(['', null])('leaves a row without text (%j) as it is named', (printed) => {
+    expect(read({ name: 'Discount', printed })).toEqual({ name: 'Discount', printed: null, suggested: false })
   })
 })
 
@@ -113,8 +121,11 @@ describe('an item on a bill', () => {
       { ...item, name: 'Frutti di bosco' },
       { name: 'Prosciutto', printed_name: 'GASTRONOMIA' },
       { name: 'Pane', printed_name: 'REPARTO 1' },
+      { name: 'Biscotti', printed_name: '123456' },
+      { name: 'Busta', printed_name: '---' },
       { name: 'Typed in', printed_name: null },
     ])
     expect(rows).toEqual([{ group_id: 'g1', printed_key: 'fr rossa', shop: 'lidl', name: 'Frutti di bosco' }])
+    expect(renameRows('g1', '', [item])[0].shop).toBe('')
   })
 })

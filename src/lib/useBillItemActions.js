@@ -193,14 +193,21 @@ export function useBillItemActions({
     refreshItems()
   }
 
+  // Names a person decided on, for the next scan. They're kept by shop, which
+  // isn't known until the bill has loaded (its items can be there first).
+  function remember(named) {
+    if (billTitle != null) saveRenames(groupId, billTitle, named)
+  }
+
   // Each of ItemRow's four click-to-edit fields (name, unit price,
   // quantity, total price) edits independently; itemFieldPatch keeps the
   // three money fields agreeing with each other.
   async function updateItemField(item, field, value) {
     const patch = itemFieldPatch(item, field, value)
-    const { error: updateError } = await supabase.from('items').update(patch).eq('id', item.id)
+    const { data: changed, error: updateError } = await supabase.from('items').update(patch).eq('id', item.id).select('id')
     if (updateError) setError(updateError.message)
-    else if (field === 'name') saveRenames(groupId, billTitle, [{ ...item, ...patch }])
+    // None changed: somebody removed the item meanwhile.
+    else if (field === 'name' && changed?.length) remember([{ ...item, ...patch }])
     refreshItems()
   }
 
@@ -221,7 +228,7 @@ export function useBillItemActions({
 
   async function decideNames(chosen, patchFor) {
     const saved = await patchNames(chosen.map((item) => ({ item, patch: patchFor(item) })))
-    if (saved.length) saveRenames(groupId, billTitle, saved.map(({ item, patch }) => ({ ...item, ...patch })))
+    if (saved.length) remember(saved.map(({ item, patch }) => ({ ...item, ...patch })))
   }
   const keepNames = (chosen) => decideNames(chosen, keptName)
   const putPrintedBack = (chosen) => decideNames(chosen, printedNameBack)

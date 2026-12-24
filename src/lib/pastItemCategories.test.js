@@ -72,4 +72,13 @@ describe('categoryExamples', () => {
     expect(examples).toHaveLength(40)
     expect(examples).toContainEqual({ name: 'Soap', category: 'Household' })
   })
+
+  it('takes from every category in turn, but no name over sixty characters', () => {
+    const some = (category, sure) => Array.from({ length: 30 }, (_, i) => ({ name: `${category} ${i}`, category, sure }))
+    const examples = categoryExamples([...some('Groceries', false), ...some('Household', true)])
+    expect(examples.filter((e) => e.category === 'Groceries')).toHaveLength(20)
+    expect(examples[0].category).not.toBe(examples[1].category)
+    const named = (length) => ({ name: 'a'.repeat(length), category: 'Groceries', sure: true })
+    expect(categoryExamples([named(60), named(61)])).toEqual([{ name: named(60).name, category: 'Groceries' }])
+  })
 })
