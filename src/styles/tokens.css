@@ -48,6 +48,11 @@
   --on-accent: #FFFFFF;
   --on-warn: #FFFFFF;
 
+  /* The app icon's own green and cream, the same in both themes: only for
+     the icon and the launch animation that starts from it. */
+  --brand: #2A6253;
+  --on-brand: #FAF9F6;
+
   --font-display: 'Fraunces', Georgia, serif;
   --font-body: 'Inter', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -88,6 +93,7 @@
   --z-popover: 10;    /* dropdown menus and pickers */
   --z-floating: 50;   /* the install banner */
   --z-overlay: 100;   /* modal and bottom-sheet backdrops */
+  --z-launch: 200;    /* the launch animation, over everything */
 
   /* Shadows for the few things that float (see "Borders over shadows"):
      the active tab, popover menus, the install banner. Dark mode needs

@@ -13,12 +13,23 @@
     <meta name="theme-color" content="#2A6253" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#111C17" media="(prefers-color-scheme: dark)" />
     <meta name="description" content="Split receipts and expenses with your group, in real time." />
+    <!-- The theme, before the first paint, so opening in dark never flashes a
+         light page. Same rule as src/context/ThemeProvider.jsx. -->
+    <script>
+      try {
+        var stored = localStorage.getItem('spesa-theme')
+        var dark = stored === 'dark' || (stored !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+      } catch (e) {}
+    </script>
     <!-- Fonts are self-hosted (src/fonts.css), not loaded from Google, so
          the installed app keeps its typefaces offline. -->
     <title>Spesa — Expense Splitter</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- The app icon where the launch animation starts, on screen from the
+         first paint. React replaces it when it mounts. -->
+    <div id="root"><img src="/favicon.svg" alt="" width="64" height="64" style="position: fixed; inset: 0; margin: auto" /></div>
     <!-- Printable recaps (src/components/PrintPortal.jsx) render here via a
          React portal, as a sibling of #root rather than nested inside it —
          so the print stylesheet (see "Print / PDF recaps" in styles.css)

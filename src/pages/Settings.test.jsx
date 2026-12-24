@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import Settings from './Settings'
@@ -121,5 +121,57 @@ describe('Settings back arrow', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(where()).toBe('/other')
     expect(screen.getByText('Other page')).toBeInTheDocument()
+  })
+})
+
+describe('the secret section', () => {
+  const about = () => screen.getByRole('button', { name: 'About' })
+  const secret = () => screen.queryByRole('button', { name: 'Secret' })
+  async function tapAbout(user, times) {
+    for (let i = 0; i < times; i++) await user.click(about())
+  }
+  beforeEach(() => localStorage.clear())
+
+  it('opens after seven taps on About, and stays in the menu', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { unmount } = renderAt('/settings')
+    await tapAbout(user, 6)
+    expect(heading()).toHaveTextContent('About')
+    expect(secret()).not.toBeInTheDocument()
+    await tapAbout(user, 1)
+    expect(heading()).toHaveTextContent('Secret')
+    expect(where()).toBe('/settings?section=secret')
+    expect(screen.getByText(/You found the secret settings/)).toBeInTheDocument()
+    unmount()
+
+    renderAt('/settings?section=secret')
+    expect(heading()).toHaveTextContent('Secret')
+    expect(screen.queryByText(/You found the secret settings/)).not.toBeInTheDocument()
+  })
+
+  it("can't be opened by its link before it's found", () => {
+    renderAt('/settings?section=secret')
+    expect(heading()).toHaveTextContent('Profile')
+    expect(secret()).not.toBeInTheDocument()
+  })
+
+  it('chooses the opening animation and plays it', async () => {
+    localStorage.setItem('spesa-secret-settings', 'on')
+    const user = userEvent.setup({ delay: null })
+    renderAt('/settings?section=secret')
+    expect(screen.getByRole('button', { name: 'The split' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'The name' }))
+    expect(screen.getByRole('button', { name: 'The name' })).toHaveAttribute('aria-pressed', 'true')
+    expect(localStorage.getItem('spesa-launch-look')).toBe('name')
+    await waitFor(() => expect(document.querySelector('.launch')).toBeNull())
+  })
+
+  it('can be hidden again', async () => {
+    localStorage.setItem('spesa-secret-settings', 'on')
+    const user = userEvent.setup({ delay: null })
+    renderAt('/settings?section=secret')
+    await user.click(screen.getByRole('button', { name: 'Hide secret settings' }))
+    expect(heading()).toHaveTextContent('About')
+    expect(secret()).not.toBeInTheDocument()
   })
 })

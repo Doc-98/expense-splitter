@@ -163,6 +163,7 @@ fixes that came straight out of real use:
 - [Who splits a bill](#who-splits-a-bill)
 - [Backdating a bill](#backdating-or-postdating-a-bill)
 - [Settings page](#settings-page)
+- [Opening animation](#opening-animation)
 - [Group settings page](#group-settings-page)
 - [Updates section, and the service worker](#updates-section-and-the-service-worker)
 - [Offline mode](#offline-mode)
@@ -879,12 +880,23 @@ its own component, several of them shared:
 | How to Use | `GuideSection.jsx` — also `/guide` |
 | Updates | `SettingsUpdatesSection.jsx` |
 | About | `AboutSection.jsx` — also `/about` |
+| Secret | `SecretSettingsSection.jsx` — hidden, see below |
 
 The three with a standalone route too are shared components rather than two
 copies to keep in sync — the routes stay around for existing deep links
 elsewhere in the app (the scan button's "change" link). Budgets used to have
 one as well (`/budgets`, for Your Stats' own "Manage budgets →" link) — both
 are gone now that Settings → Budgets reaches the exact same component.
+
+**The secret section.** Tapping **About** in the nav seven times in a row
+(at most a second between taps; tapping anything else starts over) adds a
+**Secret** section under it, on that device only, until "Hide secret
+settings" takes it away. It's the home for small extras that don't deserve a
+place in the everyday settings; for now, the choice of
+[opening animation](#opening-animation). `src/lib/secretSettings.js` counts
+the taps and remembers the unlocking; until then `?section=secret` opens
+Profile like any unknown section, and nothing in the app or its guide
+mentions it.
 
 Sign Out (`src/lib/signOut.js`) and leaving a group from either entry point
 (`src/lib/leaveGroup.js`) are both pulled into shared `lib/` functions for
@@ -911,6 +923,33 @@ own `window.confirm()` is never used):
 - The app's existing centered **`.modal-panel`** dialogs stay as they are
   for anything content-heavy rather than a confirmation as such (the
   multi-payer split, a bill's own delete-selected count).
+
+## Opening animation
+
+Opening the app shows its icon, then one of two animations that end on the
+page: **The split** (the default: the icon fills the screen, a cut runs
+through the S and the halves slide apart) or **The name** (the S leaves the
+icon, the rest of the name follows, and it flies to its place in the header).
+Both last about 1.2 seconds. The choice is per device, in
+[Settings → Secret](#settings-page) (`src/lib/launchPreference.js`).
+
+- **It hides real loading.** The animation holds in the middle while we don't
+  know who's signed in, or while the page has a loading placeholder on screen:
+  every `LoadingState` (`Skeleton.jsx`) registers with
+  `src/lib/launchGate.js`, so no page needs to know about it. After 2.5
+  seconds of the page loading it stops waiting and shows the placeholders.
+- **It plays once per opening**, never when moving between pages. A refresh,
+  a device set to reduce motion, and a browser that can't animate get the
+  still logo and a short fade.
+- **It can't trap anyone.** If an animation throws, the cover comes off as
+  soon as there's a page to show, and taps reach the page the moment it
+  starts to appear.
+
+`LaunchAnimation.jsx` draws the pieces (in `<body>`),
+`src/lib/launchAnimations.js` moves them with the Web Animations API, and
+`Launch` in `App.jsx` decides when. `index.html` holds the same icon in the
+same spot, so it's there from the first paint, and sets the theme before
+anything is drawn. The name lands on `.app-header-wordmark`.
 
 ## Group settings page
 
