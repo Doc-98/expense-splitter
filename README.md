@@ -686,10 +686,27 @@ printed for its line, so 3 for 1.00 stays 1.00 rather than 3 × 0.33.
 <details>
 <summary>Implementation details, and adding a new provider</summary>
 
-Free OCR: `src/lib/receipt-parsing/imagePreprocess.js` grayscales and
-binarizes the photo using a local, per-region contrast threshold (handles an
+Photos are prepared first, on the device (`src/lib/receipt-parsing/
+preprocessImage.js`). `findReceipt.js` looks for the paper on a small copy: a
+big bright patch, close to a rectangle, with a crisp edge on every side. When
+in doubt it finds nothing and the photo is used whole, since a wrong cut would
+lose items without a word. `straighten.js` lays the piece flat, also when
+photographed at an angle, and levels the print. The AI services get it in
+colour with a small margin, at most 2576px long: more is shrunk by Claude
+anyway, and it refuses a picture over 10 MB.
+
+A HEIC photo (iPhone) becomes a JPEG first, for the preview as well as the
+scan (`src/lib/readablePhoto.js`): by the browser if it can, else by
+[heic-to](https://github.com/hoppergee/heic-to) (LGPL-3.0, about 800 KB). That
+is its own chunk, downloaded only when needed and left out of the service
+worker's precache, so converting one needs a connection the first time.
+
+Free OCR: `imagePreprocess.js` grayscales and
+binarizes the receipt using a local, per-region contrast threshold (handles an
 unevenly-lit phone photo better than one global cutoff) before Tesseract
-runs; `lineParser.js` then pairs recognized words into item/price lines by
+runs. If the cut-out receipt gives no total, or items worth well under it, the
+whole photo is read too and the better reading kept (`readings.js`).
+`lineParser.js` then pairs recognized words into item/price lines by
 their position on the page. It also reads quantities and weights printed on a
 row of their own (`2 x 1,50`), and stops at the total. The words that mark
 totals, taxes and payments are in `lineWords.js`, in five languages, matched as
@@ -1877,8 +1894,9 @@ project, built as time and interest allow.
 - A departure snapshot's day-by-day totals are trusted from the client
   (its balance is computed server-side) — reasonable for a personal-use
   app, worth revisiting for less-trusted users
-- Free OCR expects an item's name and price on the same line; a wrapped item
-  name won't parse correctly for that line
+- Free OCR expects an item's name and price on the same row, or the price on the
+  next one; a longer wrapped name loses its first part
+- A receipt photographed sideways or upside down isn't turned for Free OCR
 - OpenAI and other providers aren't built, but would follow the existing
   `ReceiptParserStrategy` shape
 - A subscription covers one payer and a fixed split only — switch a

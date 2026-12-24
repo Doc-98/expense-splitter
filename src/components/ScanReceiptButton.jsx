@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { parseReceipt, currentStrategySummary } from '../lib/receipt-parsing'
-import { RECEIPT_FILE_ACCEPT, fileToBase64, guessMediaType } from '../lib/receiptFile'
+import { receiptData } from '../lib/readablePhoto'
+import { RECEIPT_FILE_ACCEPT } from '../lib/receiptFile'
 import { ScanIcon, ImportIcon, DeviceIcon, CloudIcon, NetworkIcon, SettingsIcon } from './icons'
 
 const BADGE_ICONS = { device: DeviceIcon, cloud: CloudIcon, network: NetworkIcon }
@@ -27,9 +28,8 @@ export default function ScanReceiptButton({ scanning, setScanning, onScanned, on
     onError(null)
 
     try {
-      const base64 = await fileToBase64(file)
+      const { base64, mediaType } = await receiptData(file)
       const categoryNames = categories.map((c) => c.name)
-      const mediaType = guessMediaType(file)
       const { items, total } = await parseReceipt(base64, mediaType, (p) => setProgress(Math.round(p * 100)), categoryNames)
       if (!items?.length) {
         throw new Error('No items found on that receipt — try a clearer photo, or add items manually.')

@@ -1,14 +1,15 @@
 import { listScanServices, parseReceipt } from './receipt-parsing'
-import { fileToBase64, guessMediaType } from './receiptFile'
+import { receiptData } from './readablePhoto'
+import { guessMediaType } from './receiptFile'
 
 // Reads one receipt with one service and returns { items, total }: what was
 // found, and the total printed on it (null if none was). Throws with a
 // message to show when it can't, or when there was nothing to find.
 export async function readReceipt({ file, serviceId, categoryNames, onProgress }) {
-  const base64 = await fileToBase64(file)
+  const { base64, mediaType } = await receiptData(file)
   const { items, total = null } = await parseReceipt(
     base64,
-    guessMediaType(file),
+    mediaType,
     (p) => onProgress(Math.round(p * 100)),
     categoryNames,
     serviceId

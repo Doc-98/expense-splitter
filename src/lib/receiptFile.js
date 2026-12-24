@@ -23,7 +23,8 @@ const TYPE_BY_EXTENSION = new Map([
   ['html', 'text/html'],
 ])
 
-function knownType(file) {
+// Undefined when neither the browser nor the file's name says.
+export function knownType(file) {
   const extension = /[^.]\.([^.]+)$/.exec(file.name.toLowerCase())?.[1]
   return file.type || TYPE_BY_EXTENSION.get(extension)
 }

@@ -1,4 +1,5 @@
 import { readReceiptLines } from '../lineParser'
+import { betterReading, seemsIncomplete } from '../readings'
 import { getReceiptSettings } from '../../receiptSettings'
 import { preprocessImageForOcr } from '../preprocessImage'
 import { mediaKindFor } from '../mediaKind'
@@ -27,26 +28,14 @@ function collectLines(page) {
 // fetched only the moment it's actually needed.
 export async function runSpatialOCR(imageBase64, mediaType, language, onProgress) {
   const { createWorker } = await import('tesseract.js')
+  let report = () => {}
   const worker = await createWorker(language || 'eng', 1, {
     logger: (m) => {
-      if (m.status === 'recognizing text' && onProgress) onProgress(m.progress)
+      if (m.status === 'recognizing text') report(m.progress)
     },
   })
-  try {
-    // Cleans up lighting/contrast before OCR sees the photo at all — falls
-    // back to the untouched original if preprocessing itself has a
-    // problem, rather than losing the scan over it.
-    let processedBase64 = imageBase64
-    let processedMediaType = mediaType
-    try {
-      const processed = await preprocessImageForOcr(imageBase64, mediaType)
-      processedBase64 = processed.base64
-      processedMediaType = processed.mediaType
-    } catch {
-      // fall through with the original image
-    }
-
-    const dataUrl = `data:${processedMediaType};base64,${processedBase64}`
+  async function read(photo) {
+    const dataUrl = `data:${photo.mediaType};base64,${photo.base64}`
     const { data } = await worker.recognize(dataUrl, {}, { blocks: true })
 
     // This just adapts Tesseract's structure into the plain {text, x} shape
@@ -55,8 +44,28 @@ export async function runSpatialOCR(imageBase64, mediaType, language, onProgress
     const lines = collectLines(data).map((line) =>
       (line.words || []).map((w) => ({ text: w.text, x: w.bbox.x0 }))
     )
-
     return readReceiptLines(lines)
+  }
+  try {
+    // Cuts the receipt out, straightens it and cleans up the lighting first —
+    // falls back to the untouched original if that itself has a problem,
+    // rather than losing the scan over it.
+    const original = { base64: imageBase64, mediaType }
+    const photo = await preprocessImageForOcr(imageBase64, mediaType).catch(() => original)
+    // Room is left on the progress bar for the second reading below.
+    const firstPart = photo.cut ? 0.7 : 1
+    report = (p) => onProgress?.(p * firstPart)
+    const reading = await read(photo)
+    if (!photo.cut || !seemsIncomplete(reading)) return reading
+
+    // Perhaps part of the receipt was cut away.
+    report = (p) => onProgress?.(firstPart + p * (1 - firstPart))
+    try {
+      const whole = await read(await preprocessImageForOcr(imageBase64, mediaType, { whole: true }))
+      return betterReading(reading, whole)
+    } catch {
+      return reading
+    }
   } finally {
     await worker.terminate()
   }

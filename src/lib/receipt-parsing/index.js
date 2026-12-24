@@ -4,6 +4,7 @@ import { ollamaStrategy } from './strategies/ollamaStrategy'
 import { spatialStrategy } from './strategies/spatialStrategy'
 import { getReceiptSettings } from '../receiptSettings'
 import { mediaKindFor } from './mediaKind'
+import { preparePhotoForAi } from './preprocessImage'
 
 // Ordered roughly by "requires the most setup" first. spatialStrategy is
 // always last and always configured — it's the guaranteed fallback, so a
@@ -33,7 +34,12 @@ function resolveStrategy() {
 // when it wasn't found.
 export async function parseReceipt(imageBase64, mediaType, onProgress, categoryNames = [], strategyId = null) {
   const strategy = STRATEGIES.find((s) => s.id === strategyId && s.isConfigured()) || resolveStrategy()
-  const { items, total } = await strategy.parse(imageBase64, mediaType, onProgress, categoryNames)
+  let photo = { base64: imageBase64, mediaType }
+  // Free OCR prepares its own. If this can't, the service gets it as it came.
+  if (strategy !== spatialStrategy && mediaKindFor(mediaType) === 'image') {
+    photo = await preparePhotoForAi(imageBase64, mediaType).catch(() => photo)
+  }
+  const { items, total } = await strategy.parse(photo.base64, photo.mediaType, onProgress, categoryNames)
   return { items, total, strategyLabel: strategy.label }
 }
 

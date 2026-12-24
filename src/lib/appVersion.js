@@ -16,6 +16,9 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
+  'Receipt photos are cropped and straightened before they are read, so Free OCR finds far more on a tilted or distant photo',
+  'HEIC photos from an iPhone can be scanned in any browser',
+  'Large photos work with Claude too, and upload faster to every AI service',
   "After a scan, the bill tells you if the items don't add up to the total printed on the receipt",
   'Free OCR takes a discount printed alone under an item off that item, and no longer drops things like olives, baking paper or cashews',
   'Free OCR reads more kinds of receipt: quantities on their own row, prices with € or a letter attached, and totals in German, French and Spanish',

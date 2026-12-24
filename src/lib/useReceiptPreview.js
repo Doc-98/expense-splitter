@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { mayBeHeic, readablePhoto } from './readablePhoto'
 import { fileToBase64, guessMediaType } from './receiptFile'
 import { mediaKindFor } from './receipt-parsing/mediaKind'
 import { renderPdfPageToImage } from './receipt-parsing/pdfText'
@@ -17,7 +18,7 @@ async function renderFirstPage(file) {
 }
 
 // A picture of a receipt file: `url` once it's ready; `failed` for a text
-// file, or a photo this browser can't display (some phones' own formats).
+// file, or a photo that can't be displayed.
 // Put `onError` on the <img>.
 export function useReceiptPreview(file) {
   const [url, setUrl] = useState(null)
@@ -29,9 +30,17 @@ export function useReceiptPreview(file) {
     setUrl(null)
     setFailed(false)
     const kind = mediaKindFor(guessMediaType(file))
-    if (kind === 'image') {
-      objectUrl = URL.createObjectURL(file)
+    const show = (photo) => {
+      if (cancelled) return
+      objectUrl = URL.createObjectURL(photo)
       setUrl(objectUrl)
+    }
+    if (kind === 'image' && !mayBeHeic(file)) {
+      show(file)
+    } else if (kind === 'image') {
+      readablePhoto(file)
+        .then(show)
+        .catch(() => !cancelled && setFailed(true))
     } else if (kind === 'document') {
       firstPage(file)
         .then((dataUrl) => !cancelled && setUrl(dataUrl))
