@@ -16,7 +16,7 @@ export default function NoBillOpen({ groupId }) {
   const canDrop = useMediaQuery(COMPUTER_QUERY) && isOnline
   const startFromReceipts = useStartBillFromReceipts(groupId)
   const [problem, setProblem] = useState(null)
-  const { over, dropProps } = useFileDrop({ onFiles: startFromReceipts, onProblem: setProblem, disabled: !canDrop })
+  const { over, dropProps } = useFileDrop({ onFiles: startFromReceipts, onProblem: setProblem, disabled: !canDrop, room: Infinity })
   const knownGroup = groupViewCache.get(groupId)?.group || groupsListCache.get(GROUPS_LIST_CACHE_KEY)?.find((g) => g.id === groupId)
   const groupName = knownGroup?.name
 

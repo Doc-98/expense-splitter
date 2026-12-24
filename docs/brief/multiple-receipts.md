@@ -57,9 +57,11 @@ Owner, 2026-12-23 (logged on #77). Mockups: https://claude.ai/artifact/Pow1pNb9E
 ## Edge cases
 - Saving fails: the receipt stays current with everything on it; Save again never makes a second bill.
 - A save that finishes after leaving the page still marks that receipt saved. Coming back before then shows "Saving…",
-  and that receipt can't be saved again or skipped until it's done.
+  and that receipt can't be changed, saved again or skipped until it's done.
 - After a failed save, a receipt can't be skipped while offline: part of it may be saved.
-- Starting a bill for each while other receipts are still waiting at another address asks first.
+- Starting a bill for each while other receipts are still waiting at another address asks first; while one of
+  those is being saved, it says to try again in a moment.
+- Skipping a receipt while it's being read stops that, and the next one is read. Brought back, it's read again.
 - Connection lost: waiting receipts are read once it's back. A receipt with one typed amount can still be saved as a
   draft (tick and total, but no page to open yet).
 - Stop on a receipt still waiting or being read offers the services for that one; the rest carry on.

@@ -16,7 +16,7 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Add up to 10 receipts at once, as one bill with all the items or as a bill for each',
-  'With a bill for each, you check and save them one by one while the next ones are read',
-  'Tap the small pictures at the top to go back to any receipt, even one you just saved',
+  'With a bill for each receipt, skipping one goes straight to reading the next',
+  'A new bill can no longer be changed while it is being saved, so nothing you type gets lost',
+  'Adding too many receipts and one that can’t be read now tells you about both',
 ]
