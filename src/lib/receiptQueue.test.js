@@ -92,6 +92,20 @@ describe('reading', () => {
     expect(mockRead).toHaveBeenCalledTimes(2)
   })
 
+  it('stops reading one that is skipped, goes on to the next, and reads it if it comes back', async () => {
+    begin(['a', 'b'])
+    settleReceipt('a', 'skipped')
+    expect(states()).toEqual(['waiting', 'reading'])
+    answers.a.resolve({ items: [{}], total: 5 })
+    await settled()
+    expect(states()).toEqual(['waiting', 'reading'])
+    answers.b.resolve({ items: [{}], total: 5 })
+    await settled()
+    expect(states()).toEqual(['waiting', 'done'])
+    openReceipt('a')
+    expect(states()).toEqual(['reading', 'done'])
+  })
+
   it('waits for the connection to come back', async () => {
     begin()
     setOnline(false)

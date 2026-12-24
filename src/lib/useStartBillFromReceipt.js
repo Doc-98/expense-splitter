@@ -7,7 +7,8 @@ export function newBillPath(groupId) {
 }
 
 // Opens the new bill page with these receipts already in it. `problem`: a
-// message about any that were left out, to show there.
+// message about any that can't be read, to show there. That page also knows
+// how many still fit, so give it all the readable ones (`room: Infinity`).
 export function useStartBillFromReceipts(groupId) {
   const navigate = useNavigate()
   return (files, fileProblem = null) => {

@@ -64,6 +64,11 @@ export function pickReceiptFiles(files, { room = MAX_RECEIPTS, check = true, isW
   return { files: good.slice(0, room), problem: messages.join(' ') || null }
 }
 
+// Two of those messages in one, null when there's neither.
+export function joinProblems(...problems) {
+  return problems.filter(Boolean).join(' ') || null
+}
+
 export function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()

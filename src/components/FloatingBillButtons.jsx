@@ -49,7 +49,7 @@ export default function FloatingBillButtons({ groupId = null, billOpen = false }
     const chosen = Array.from(e.target.files || [])
     e.target.value = ''
     if (!chosen.length) return
-    const picked = pickReceiptFiles(chosen, { check: computer })
+    const picked = pickReceiptFiles(chosen, { check: computer, room: Infinity })
     setProblem(picked.problem)
     if (picked.files.length) startFromReceipts(picked.files, picked.problem)
   }

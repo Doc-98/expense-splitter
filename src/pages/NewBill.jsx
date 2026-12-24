@@ -24,7 +24,7 @@ import { getCachedGroupCurrency } from '../lib/groupCurrencyCache'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 import { recordGroupVisit } from '../lib/recentGroups'
-import { MAX_RECEIPTS, pickReceiptFiles } from '../lib/receiptFile'
+import { MAX_RECEIPTS, joinProblems, pickReceiptFiles } from '../lib/receiptFile'
 import {
   addToQueue,
   clearQueue,
@@ -106,7 +106,7 @@ export default function NewBill() {
       receiptId: queue.currentId,
       resumed: !cameBack,
       files: joining.files,
-      fileProblem: joining.problem || carried?.fileProblem,
+      fileProblem: joinProblems(carried?.fileProblem, joining.problem),
     }
   })
   // Said once, on the receipt this visit started with.
@@ -151,7 +151,7 @@ function NewBillStart({ queue, receipt, arrival, onStartOver }) {
       resumed: Boolean(unfinished),
       receipts: [...(unfinished?.receipts || []), ...joined.files.map(makeReceipt)],
       ...(joined.files.length && { phase: 'choose' }),
-      fileProblem: joined.problem || carried?.fileProblem,
+      fileProblem: joinProblems(carried?.fileProblem, joined.problem),
     }
   })
   const inQueue = Boolean(receipt)
@@ -338,6 +338,11 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   async function startOneByOne() {
     // Those of another group's new bill page, say.
     const other = getQueue()
+    setError(null)
+    if (other?.receipts.some((r) => r.saving)) {
+      setError('An earlier bill is still being saved. Try again in a moment.')
+      return
+    }
     if (other?.currentId) {
       const left = other.receipts.filter((r) => !r.outcome).length
       const ok = await confirm({
@@ -426,7 +431,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   // Scan settings is another page: keep everything for the way back.
   function setUpService(serviceId) {
     holdHandoff(location.key, { ...filledIn, phase: 'choose', serviceId })
-    if (queued) keepDraft(queued.id, filledIn)
+    if (queued) keepDraft(queued.id, { ...filledIn, serviceId })
     settledRef.current = true
     navigate('/scan-settings')
   }
@@ -621,9 +626,9 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   const groupName = !groupId ? 'Choose a group' : group?.name || knownName || 'Your group'
 
   // One file takes the place of the only receipt; several join it.
-  function swapFiles(files) {
+  function swapFiles(files, problem) {
     if (files.length === 1) receipt.replaceWith(files)
-    else if (queued) setFileProblem('Choose one receipt to replace this one.')
+    else if (queued) setFileProblem(joinProblems(problem, 'Choose one receipt to replace this one.'))
     else receipt.add(files)
   }
 
@@ -664,7 +669,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       ) : (
         <>
           {several ? (
-            <ReceiptsArea canDrop={canAdd} room={room} onFiles={receipt.add} onProblem={setFileProblem}>
+            <ReceiptsArea canDrop={canAdd && !saving} room={room} onFiles={receipt.add} onProblem={setFileProblem}>
               <ReceiptStrip
                 entries={receipt.receipts.map((r, i) => ({
                   id: r.id,
@@ -691,7 +696,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
               <ReceiptSwap
                 file={only.file}
                 compact={receipt.phase === 'done' || inQueue}
-                canDrop={isOnline && !reading}
+                canDrop={isOnline && !reading && !saving}
                 canChoose={pickingService}
                 room={queued ? 1 : room}
                 onFiles={swapFiles}
@@ -822,7 +827,8 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
           </>
         )}
 
-        <div className="new-bill-body">
+        {/* What's typed during a save wouldn't be in the bill it's writing. */}
+        <div className="new-bill-body" inert={saving}>
           <div className="new-bill-cols">
             <div className="new-bill-group">
               <button

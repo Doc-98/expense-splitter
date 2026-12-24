@@ -145,14 +145,17 @@ export function openReceipt(id) {
 }
 
 // Saved or skipped: on to the next one still open, after this one first,
-// then any left before it.
+// then any left before it. If it was being read, that stops, so the next one
+// doesn't wait for it; brought back, it's read again.
 export function settleReceipt(id, outcome, bill = null) {
   if (!queue?.receipts.some((r) => r.id === id)) return
   patch(id, () => ({ outcome, bill, saving: false, saveError: null }))
-  if (queue.currentId !== id) return
-  const at = queue.receipts.findIndex((r) => r.id === id)
-  const next = [...queue.receipts.slice(at), ...queue.receipts.slice(0, at)].find((r) => !r.outcome)
-  set({ ...queue, currentId: next?.id ?? null })
+  if (queue.currentId === id) {
+    const at = queue.receipts.findIndex((r) => r.id === id)
+    const next = [...queue.receipts.slice(at), ...queue.receipts.slice(0, at)].find((r) => !r.outcome)
+    set({ ...queue, currentId: next?.id ?? null })
+  }
+  if (reading?.id === id) stopReading(id, 'waiting')
 }
 
 // A saved bill was changed on its own page.
@@ -174,7 +177,7 @@ export function replaceFile(id, file) {
   stopReading(id, 'choose', () => ({ file, found: null }))
 }
 
-// `state`: what the receipt's scan becomes, 'choose' or 'typed'.
+// `state`: what the receipt's scan becomes, 'choose', 'typed' or 'waiting'.
 export function stopReading(id, state = 'choose', more = () => ({})) {
   if (reading?.id === id) dropReading()
   patch(id, (r) => ({ ...more(r), scan: { ...r.scan, state, error: null } }))
