@@ -10,7 +10,7 @@ import { pickService } from './useReceiptScan'
 // categories are there to match against; until then it still counts as being
 // read. `appliedRun` says which scan's items the page already has.
 export function useQueuedReceipt({ receipt, ready, onItems }) {
-  const [pickedId, setPickedId] = useState(null)
+  const [pickedId, setPickedId] = useState(receipt?.draft?.serviceId ?? null)
   const [appliedRun, setAppliedRun] = useState(receipt?.draft?.appliedRun ?? 0)
   const scan = receipt?.scan
   const pending = scan?.state === 'done' && scan.run !== appliedRun
