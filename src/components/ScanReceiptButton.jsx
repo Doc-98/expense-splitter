@@ -30,11 +30,11 @@ export default function ScanReceiptButton({ scanning, setScanning, onScanned, on
       const base64 = await fileToBase64(file)
       const categoryNames = categories.map((c) => c.name)
       const mediaType = guessMediaType(file)
-      const { items } = await parseReceipt(base64, mediaType, (p) => setProgress(Math.round(p * 100)), categoryNames)
+      const { items, total } = await parseReceipt(base64, mediaType, (p) => setProgress(Math.round(p * 100)), categoryNames)
       if (!items?.length) {
         throw new Error('No items found on that receipt — try a clearer photo, or add items manually.')
       }
-      onScanned(items)
+      onScanned(items, total)
     } catch (err) {
       onError(err.message || 'Could not read that receipt.')
     } finally {

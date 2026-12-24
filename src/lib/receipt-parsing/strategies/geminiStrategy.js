@@ -1,7 +1,7 @@
 import { getReceiptSettings } from '../../receiptSettings'
-import { buildExtractionPrompt, extractJsonItems } from '../extractionPrompt'
+import { buildExtractionPrompt, extractionSchema, readExtraction } from '../extractionPrompt'
 import { mediaKindFor, base64ToText } from '../mediaKind'
-import { callGemini, DEFAULT_MODELS } from '../../aiClients'
+import { callGemini, DEFAULT_MODELS, LONG_TIMEOUT_MS } from '../../aiClients'
 
 // Gemini attaches an image or a PDF the same way (inline_data carrying the
 // file's own mime type). Plain text (or an HTML export) has no such part
@@ -19,9 +19,11 @@ async function parseWithGemini(imageBase64, mediaType, apiKey, model, categoryNa
   const raw = await callGemini({
     apiKey,
     model,
+    timeoutMs: LONG_TIMEOUT_MS,
+    schema: extractionSchema(categoryNames),
     parts: [buildAttachmentPart(imageBase64, mediaType, kind), { text: buildExtractionPrompt(categoryNames, kind) }],
   })
-  return extractJsonItems(raw, categoryNames)
+  return readExtraction(raw, categoryNames)
 }
 
 export const geminiStrategy = {

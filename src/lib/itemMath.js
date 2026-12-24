@@ -18,7 +18,9 @@ export function itemFieldPatch(item, field, value) {
 
 // A scan service's item as item fields. The category is matched by name
 // against the group's own (the service was given exactly those names, so
-// this only covers a change of capitals); null when there's no match.
+// this only covers a change of capitals); null when there's no match. The
+// total is the one printed for the line where there is one: 3 for 1.00 is
+// 0.33 each, which only multiplies back to 0.99.
 export function scannedItemFields(parsed, categories) {
   const unitPrice = Number(parsed.unit_price) || 0
   const quantity = Number(parsed.quantity) || 1
@@ -27,7 +29,7 @@ export function scannedItemFields(parsed, categories) {
     name: parsed.name || 'Item',
     unit_price: unitPrice,
     quantity,
-    total_price: cents(unitPrice * quantity),
+    total_price: Number.isFinite(parsed.total_price) ? cents(parsed.total_price) : cents(unitPrice * quantity),
     category_id: (wanted && categories.find((c) => c.name.toLowerCase() === wanted)?.id) || null,
   }
 }

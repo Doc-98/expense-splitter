@@ -45,6 +45,7 @@ import { COMPUTER_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { useQueuedReceipt } from '../lib/useQueuedReceipt'
 import { makeReceipt, useReceiptScan } from '../lib/useReceiptScan'
 import { useSafeBack } from '../lib/useSafeBack'
+import { receiptMismatches } from '../lib/receiptTotal'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import AddItemForm from '../components/AddItemForm'
 import AddReceiptButton from '../components/AddReceiptButton'
@@ -58,6 +59,7 @@ import QueueStrip from '../components/QueueStrip'
 import ReceiptModeChoice from '../components/ReceiptModeChoice'
 import ReceiptPhoto from '../components/ReceiptPhoto'
 import ReceiptStrip from '../components/ReceiptStrip'
+import ReceiptTotalCheck from '../components/ReceiptTotalCheck'
 import ReceiptSwap from '../components/ReceiptSwap'
 import ScanServicePicker from '../components/ScanServicePicker'
 import { CheckIcon, ChevronIcon, CloseIcon, GroupsNavIcon, PlusIcon } from '../components/icons'
@@ -768,6 +770,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
         .map((r) => ({ receipt: r, items: items.filter((it) => it.receiptId === r.id) }))
         .filter((g) => g.items.length)
     : []
+  const mismatches = receipt.phase === 'done' ? receiptMismatches(receipt.receipts, items) : []
   const otherItems = items.filter((it) => !itemGroups.some((g) => g.receipt.id === it.receiptId))
 
   return (
@@ -905,6 +908,9 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
                         <span>Total</span>
                         <span className="mono">{format(total)}</span>
                       </div>
+                      {mismatches.map((m) => (
+                        <ReceiptTotalCheck key={m.id} items={m.items} receipt={m.receipt} label={several ? `Photo ${numberOf(m.id)}` : null} />
+                      ))}
                     </div>
                   )}
                   <AddItemForm nameRef={itemNameRef} onAdd={addItem} onPendingChange={setItemPending} />

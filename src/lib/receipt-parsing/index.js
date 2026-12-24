@@ -27,10 +27,14 @@ function resolveStrategy() {
 // plain item extraction, same as before this existed.
 // `strategyId` picks a service for this one scan (the new bill page asks
 // each time); without it, the one chosen in Scan settings reads it.
+//
+// Resolves to { items, total }: each item is { name, quantity, unit_price,
+// total_price, category }, and `total` is the one printed on the receipt, null
+// when it wasn't found.
 export async function parseReceipt(imageBase64, mediaType, onProgress, categoryNames = [], strategyId = null) {
   const strategy = STRATEGIES.find((s) => s.id === strategyId && s.isConfigured()) || resolveStrategy()
-  const items = await strategy.parse(imageBase64, mediaType, onProgress, categoryNames)
-  return { items, strategyLabel: strategy.label }
+  const { items, total } = await strategy.parse(imageBase64, mediaType, onProgress, categoryNames)
+  return { items, total, strategyLabel: strategy.label }
 }
 
 // Just the bits ScanReceiptButton.jsx's compact scan-method chip needs —

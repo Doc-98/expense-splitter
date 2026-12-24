@@ -372,6 +372,27 @@ describe('New bill: scanning', () => {
     expect(savedBill().items.map((i) => i.buyerIds)).toEqual([['m1', 'm2'], ['m1']])
   })
 
+  it("says when the items don't add up to the receipt's total, until they do", async () => {
+    mockParse.mockResolvedValueOnce({ items: SCANNED, total: 5.53 })
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    expect(await screen.findByText(/items add up to/)).toHaveTextContent('The items add up to €4.53, but the receipt says €5.53.')
+    await user.type(screen.getByPlaceholderText('Item'), 'Bag')
+    await user.type(screen.getByPlaceholderText('Price'), '1')
+    await user.click(screen.getByRole('button', { name: 'Add item' }))
+    expect(screen.queryByText(/items add up to/)).toBeNull()
+  })
+
+  it('says nothing when they add up, or when no total was found', async () => {
+    mockParse.mockResolvedValueOnce({ items: SCANNED, total: 4.53 })
+    const user = userEvent.setup()
+    await openGroup()
+    await scan(user)
+    await screen.findByText('2 items found with Free OCR')
+    expect(screen.queryByText(/items add up to/)).toBeNull()
+  })
+
   it('keeps the photo and offers the services again when nothing is found', async () => {
     mockParse.mockResolvedValueOnce({ items: [] })
     const user = userEvent.setup()
@@ -863,6 +884,13 @@ describe('New bill: several receipts on one bill', () => {
     await user.type(screen.getByLabelText('Bill name'), 'Shop')
     await user.click(saveButton())
     expect(savedBill().items.map((i) => i.name).sort()).toEqual(['Bag', 'Bread', 'Milk', 'Milk', 'Soap'])
+  })
+
+  it("says which photo's items don't add up", async () => {
+    mockParse.mockResolvedValueOnce({ items: SCANNED, total: 4.53 }).mockResolvedValueOnce({ items: SCANNED, total: 6 })
+    const user = userEvent.setup()
+    await oneBill(user, 'milk', 'bread')
+    expect(await screen.findByText(/items add up to/)).toHaveTextContent('Photo 2: the items add up to €4.53, but the receipt says €6.00.')
   })
 
   it('offers the services again when none can be read', async () => {

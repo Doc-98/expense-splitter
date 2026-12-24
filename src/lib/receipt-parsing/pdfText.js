@@ -47,7 +47,7 @@ async function loadFirstPage(base64) {
 }
 
 // Groups a PDF page's text runs into the same {text, x} line shape
-// lineParser.js's extractItemsFromLines() already expects from Tesseract —
+// lineParser.js's readReceiptLines() already expects from Tesseract —
 // so once a page's words are grouped this way, it's the exact same
 // item-extraction logic either way, not a second parser to maintain.
 //

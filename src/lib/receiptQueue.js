@@ -186,14 +186,14 @@ async function readNext() {
   const setScan = (change, more) => patch(next.id, (r) => ({ ...more, scan: { ...r.scan, ...change } }))
   setScan({ state: 'reading', progress: null })
   try {
-    const items = await readReceipt({
+    const { items, total } = await readReceipt({
       file: next.file,
       serviceId: next.serviceId,
       categoryNames: (group?.categories || []).map((c) => c.name),
       onProgress: (progress) => isCurrent() && setScan({ progress }),
     })
     if (!isCurrent()) return
-    setScan({ state: 'done', items, run: next.scan.run + 1 }, { found: { count: items.length, serviceId: next.serviceId } })
+    setScan({ state: 'done', items, run: next.scan.run + 1 }, { found: { count: items.length, total, serviceId: next.serviceId } })
   } catch (err) {
     if (!isCurrent()) return
     // Lost the connection: it waits its turn again instead of failing.

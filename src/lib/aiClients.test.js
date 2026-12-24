@@ -192,6 +192,45 @@ describe('callOllama', () => {
   })
 })
 
+describe('answers that cannot be used', () => {
+  const claude = (body) => (fetchMock.mockResolvedValue(jsonResponse(body)), callClaude({ apiKey: 'k', maxTokens: 1, content: 'x' }))
+  const gemini = (body) => (fetchMock.mockResolvedValue(jsonResponse(body)), callGemini({ apiKey: 'k', parts: [] }))
+  const text = '{"items":[{"name":"Mi'
+
+  it('says so when the answer was cut off, whichever service', async () => {
+    await expect(claude({ stop_reason: 'max_tokens', content: [{ type: 'text', text }] })).rejects.toThrow(/Claude's answer was cut off/)
+    await expect(gemini({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text }] } }] })).rejects.toThrow(/Gemini's answer was cut off/)
+    fetchMock.mockResolvedValue(jsonResponse({ done_reason: 'length', message: { content: text } }))
+    await expect(callOllama({ prompt: 'p' })).rejects.toThrow(/Ollama's answer was cut off/)
+  })
+
+  it('says so when it was refused or garbled', async () => {
+    await expect(claude({ stop_reason: 'refusal', content: [] })).rejects.toThrow(/Claude wouldn't read/)
+    await expect(claude({ stop_reason: 'schema_enforcement_failed', content: [{ type: 'text', text }] })).rejects.toThrow(/garbled/)
+    await expect(gemini({ promptFeedback: { blockReason: 'SAFETY' } })).rejects.toThrow(/Gemini wouldn't read/)
+    await expect(gemini({ candidates: [{ finishReason: 'SAFETY' }] })).rejects.toThrow(/Gemini wouldn't read/)
+  })
+
+  it('skips the thinking that can come before a Gemini answer', async () => {
+    const parts = [{ text: 'Hmm', thought: true }, { text: '{}' }]
+    expect(await gemini({ candidates: [{ finishReason: 'STOP', content: { parts } }] })).toBe('{}')
+  })
+})
+
+describe('a schema for the answer', () => {
+  it('goes to each service in its own field', async () => {
+    const schema = { type: 'object' }
+    const sent = () => JSON.parse(fetchMock.mock.calls.at(-1)[1].body)
+    fetchMock.mockResolvedValue(jsonResponse({}))
+    await callClaude({ apiKey: 'k', maxTokens: 1, content: 'x', schema })
+    expect(sent().output_config).toEqual({ effort: 'low', format: { type: 'json_schema', schema } })
+    await callGemini({ apiKey: 'k', parts: [], schema })
+    expect(sent().generationConfig).toEqual({ responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema } } })
+    await callOllama({ prompt: 'p', schema })
+    expect(sent().format).toEqual(schema)
+  })
+})
+
 describe('isFatalAiError', () => {
   it('is true only for provider errors that will repeat with the same settings', () => {
     for (const status of [401, 403, 404, 429]) {
@@ -272,27 +311,27 @@ describe('aiClients transport — timeouts, max_tokens, AiProviderError & billCa
     vi.restoreAllMocks()
   })
 
-  it('Claude receipt strategy sends max_tokens: 4096 and uses the 60_000ms default AbortSignal.timeout', async () => {
+  it('Claude receipt strategy sends max_tokens: 16000 and uses the long 180_000ms AbortSignal.timeout', async () => {
     fetchMock.mockResolvedValueOnce(
       makeHttpResponse(200, {
         content: [
           {
             type: 'text',
-            text: '{"items":[{"name":"Milk","quantity":1,"unit_price":2.5,"total_price":2.5}]}',
+            text: '{"items":[{"name":"Milk","quantity":1,"line_total":2.5}],"total":2.5}',
           },
         ],
       })
     )
 
-    const items = await claudeStrategy.parse('ZmFrZQ==', 'image/jpeg', undefined, ['Groceries'])
+    const { items } = await claudeStrategy.parse('ZmFrZQ==', 'image/jpeg', undefined, ['Groceries'])
     expect(items).toHaveLength(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     const [, init] = fetchMock.mock.calls[0]
     const body = JSON.parse(init.body)
-    expect(body.max_tokens).toBe(4096)
+    expect(body.max_tokens).toBe(16000)
     expect(init.signal).toBeInstanceOf(AbortSignal)
-    expect(timeoutSpy).toHaveBeenCalledWith(60_000)
+    expect(timeoutSpy).toHaveBeenCalledWith(180_000)
   })
 
   it('propagates abort/timeout errors from Claude receipt strategy instead of swallowing them', async () => {

@@ -15,8 +15,8 @@ import { describeProviderError, describeNetworkError } from './aiProviderError'
 // Shared with receiptSettings.js's DEFAULTS, so a fresh install and a
 // strategy whose setting was cleared fall back to the same model.
 export const DEFAULT_MODELS = {
-  claude: 'claude-sonnet-5',
-  gemini: 'gemini-2.5-flash',
+  claude: 'claude-sonnet-5-6',
+  gemini: 'gemini-3.5-flash-lite',
   ollama: 'qwen2.5vl',
 }
 
@@ -94,9 +94,33 @@ async function postJson(url, { provider, headers, body, timeoutMs = DEFAULT_TIME
   return response.json()
 }
 
+// An answer that arrived but can't be used. Each provider says so in its own
+// way; without this check a cut-off answer reads as "nothing found".
+function unusable(provider, why) {
+  const messages = {
+    cut: `${provider}'s answer was cut off because it got too long. Try again, or with a smaller file.`,
+    refused: `${provider} wouldn't read this one. Try another service.`,
+    garbled: `${provider}'s answer came out garbled. Try again.`,
+  }
+  return new AiProviderError(messages[why], { provider })
+}
+
+// Every call here copies or sorts what it's given, so a little thinking is
+// enough, and thinking counts towards both the cost and `maxTokens`. Only for
+// the default model: one typed in by hand may not accept the setting.
+const CLAUDE_EFFORT = 'low'
+
+const CLAUDE_STOPS = { max_tokens: 'cut', refusal: 'refused', schema_enforcement_failed: 'garbled' }
+
+// `schema`, in all three: a JSON Schema the answer has to follow.
+//
 // `content` is a Messages API content value: a plain prompt string, or an
 // array of blocks (an image/document block ahead of the prompt text).
-export async function callClaude({ apiKey, model = DEFAULT_MODELS.claude, content, maxTokens, timeoutMs, signal }) {
+export async function callClaude({ apiKey, model = DEFAULT_MODELS.claude, content, maxTokens, schema, timeoutMs, signal }) {
+  const outputConfig = {
+    ...(model === DEFAULT_MODELS.claude && { effort: CLAUDE_EFFORT }),
+    ...(schema && { format: { type: 'json_schema', schema } }),
+  }
   const data = await postJson('https://api.anthropic.com/v1/messages', {
     provider: 'Claude',
     headers: {
@@ -109,18 +133,27 @@ export async function callClaude({ apiKey, model = DEFAULT_MODELS.claude, conten
       // shared secret serving every visitor of a deployed app.
       'anthropic-dangerous-direct-browser-access': 'true',
     },
-    body: { model, max_tokens: maxTokens, messages: [{ role: 'user', content }] },
+    body: {
+      model,
+      max_tokens: maxTokens,
+      messages: [{ role: 'user', content }],
+      ...(Object.keys(outputConfig).length && { output_config: outputConfig }),
+    },
     timeoutMs,
     signal,
   })
+  const problem = CLAUDE_STOPS[data.stop_reason]
+  if (problem) throw unusable('Claude', problem)
   return data.content?.find((block) => block.type === 'text')?.text
 }
 
 // `parts` is Gemini's parts array (inline_data and/or text parts). Every
-// caller here wants JSON back, so responseMimeType is always set;
+// caller here wants JSON back, so that is always asked for;
 // `maxOutputTokens` only when a caller needs a specific ceiling.
-export async function callGemini({ apiKey, model = DEFAULT_MODELS.gemini, parts, maxOutputTokens, timeoutMs, signal }) {
-  const generationConfig = { responseMimeType: 'application/json' }
+export async function callGemini({ apiKey, model = DEFAULT_MODELS.gemini, parts, maxOutputTokens, schema, timeoutMs, signal }) {
+  const generationConfig = schema
+    ? { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema } } }
+    : { responseMimeType: 'application/json' }
   if (maxOutputTokens) generationConfig.maxOutputTokens = maxOutputTokens
   const data = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     provider: 'Gemini',
@@ -129,7 +162,13 @@ export async function callGemini({ apiKey, model = DEFAULT_MODELS.gemini, parts,
     timeoutMs,
     signal,
   })
-  return data.candidates?.[0]?.content?.parts?.[0]?.text
+  const answer = data.candidates?.[0]
+  if (answer?.finishReason === 'MAX_TOKENS') throw unusable('Gemini', 'cut')
+  const text = answer?.content?.parts?.find((part) => part.text && !part.thought)?.text
+  if (!text && (data.promptFeedback?.blockReason || (answer?.finishReason && answer.finishReason !== 'STOP'))) {
+    throw unusable('Gemini', 'refused')
+  }
+  return text
 }
 
 // A local model, often on modest hardware — LONG_TIMEOUT_MS by default
@@ -139,6 +178,7 @@ export async function callOllama({
   model = DEFAULT_MODELS.ollama,
   prompt,
   images,
+  schema,
   timeoutMs = LONG_TIMEOUT_MS,
   signal,
 }) {
@@ -146,7 +186,7 @@ export async function callOllama({
   if (images) message.images = images
   const data = await postJson(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
     provider: 'Ollama',
-    body: { model, messages: [message], stream: false, format: 'json' },
+    body: { model, messages: [message], stream: false, format: schema || 'json' },
     timeoutMs,
     signal,
     // Ollama blocks cross-origin browser requests by default — by far the
@@ -157,5 +197,6 @@ export async function callOllama({
       `OLLAMA_ORIGINS is set to allow this app's address — Ollama blocks browser ` +
       `requests from other origins by default. See Scan settings for details.`,
   })
+  if (data.done_reason === 'length') throw unusable('Ollama', 'cut')
   return data.message?.content
 }

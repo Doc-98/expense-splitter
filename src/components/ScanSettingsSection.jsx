@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
+import { DEFAULT_MODELS } from '../lib/aiClients'
 import { DeviceIcon, CloudIcon, NetworkIcon, CheckIcon, ChevronIcon } from './icons'
 
 // The actual "how should receipts be scanned" UI/logic, pulled out of what
@@ -66,7 +67,8 @@ export default function ScanSettingsSection() {
             <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">
               Google AI Studio
             </a>
-            . Free tier covers ordinary household use comfortably.
+            . Free tier covers ordinary household use comfortably, but on it Google can use what you
+            send to improve its products.
           </p>
           <label>
             Gemini API key
@@ -87,7 +89,7 @@ export default function ScanSettingsSection() {
               type="text"
               value={settings.geminiModel}
               onChange={(e) => update({ geminiModel: e.target.value })}
-              placeholder="gemini-2.5-flash"
+              placeholder={DEFAULT_MODELS.gemini}
             />
           </label>
         </ProviderRow>
@@ -101,12 +103,11 @@ export default function ScanSettingsSection() {
           onSelect={() => update({ strategyId: 'claude' })}
         >
           <p className="muted">
-            Same model this app's own scanning used to run on, now with your own key instead of a
-            shared server one. Get a key at{' '}
+            Accurate on messy or unusual receipts, with your own key. Get one at{' '}
             <a href="https://console.anthropic.com" target="_blank" rel="noreferrer">
               console.anthropic.com
             </a>
-            — this one isn't a free tier, receipt scans just cost well under a cent each.
+            . There's no free tier: a scan costs roughly 1 to 3 cents, more for a very long receipt.
           </p>
           <label>
             Claude API key
@@ -123,7 +124,7 @@ export default function ScanSettingsSection() {
               type="text"
               value={settings.claudeModel}
               onChange={(e) => update({ claudeModel: e.target.value })}
-              placeholder="claude-sonnet-5"
+              placeholder={DEFAULT_MODELS.claude}
             />
           </label>
         </ProviderRow>

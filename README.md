@@ -296,7 +296,11 @@ person-readable errors — lives once in `src/lib/aiClients.js`
 HTTP status, so a batch run like bill categorization can stop and say so on
 an error that would repeat on every batch (a rejected key, an unknown
 model, a rate limit — `isFatalAiError`) instead of quietly returning no
-suggestions.
+suggestions. An answer that was cut off, refused or garbled is an error too,
+never "nothing found". Passing a `schema` makes the service hold its answer to
+that JSON Schema (receipts do). A default model isn't saved in a person's
+settings, so changing `DEFAULT_MODELS` reaches everyone who hasn't typed in
+another.
 
 **Why plain CSS files instead of CSS-in-JS or per-component
 stylesheets.** Same reasoning as this app's charts being hand-rolled
@@ -660,15 +664,24 @@ with an actionable message on anything else, rather than mishandling it.
 | Strategy | Setup | Notes |
 |---|---|---|
 | **Free OCR** (default) | None | Runs on-device (Tesseract.js). Best on a clear, well-lit, two-column receipt (item left, price right). |
-| **Google Gemini** | Your own key ([aistudio.google.com](https://aistudio.google.com/app/apikey), free tier) | More accurate on messy or unusual receipts. |
-| **Anthropic Claude** | Your own key ([console.anthropic.com](https://console.anthropic.com)) | Not a free tier, but well under a cent per scan. |
+| **Google Gemini** | Your own key ([aistudio.google.com](https://aistudio.google.com/app/apikey), free tier) | More accurate on messy or unusual receipts. On the free tier Google can use what's sent to improve its products. |
+| **Anthropic Claude** | Your own key ([console.anthropic.com](https://console.anthropic.com)) | No free tier: roughly 1 to 3 cents per scan (an estimate from token prices, not measured). |
 | **Local Ollama** | A vision model already pulled (`ollama pull qwen2.5vl`) | Fully private — nothing leaves your network. ⚠️ Set `OLLAMA_ORIGINS` (to this app's address, or `*`) and restart Ollama, or every scan fails with a network error even though Ollama is running fine. |
 
 All three model-backed strategies also suggest each item's category (only
 from the group's own existing list — never inventing one, and `null` when
 unsure) and merge an obvious discount into the item it belongs to. Free OCR
-keeps a discount as its own line instead, since a rule-based parser can't
-safely tell which item it applies to.
+does that only for a row with nothing but a negative price, which comes off the
+item above; a discount with a name stays a line of its own, since a rule-based
+parser can't safely tell which item it applies to.
+
+**The printed total is the check.** Every strategy returns `{ items, total }`,
+`total` being the one printed on the receipt (null if it wasn't found). When
+the items don't add up to it, the bill says so under its total
+(`receiptTotal.js`, `ReceiptTotalCheck.jsx`): on the new bill page until they
+do, on an existing bill after a scan, following the items as they're corrected. It never changes or blocks anything,
+and the printed total isn't saved. An item's `total_price` is the amount
+printed for its line, so 3 for 1.00 stays 1.00 rather than 3 × 0.33.
 
 <details>
 <summary>Implementation details, and adding a new provider</summary>
@@ -677,7 +690,10 @@ Free OCR: `src/lib/receipt-parsing/imagePreprocess.js` grayscales and
 binarizes the photo using a local, per-region contrast threshold (handles an
 unevenly-lit phone photo better than one global cutoff) before Tesseract
 runs; `lineParser.js` then pairs recognized words into item/price lines by
-their position on the page.
+their position on the page. It also reads quantities and weights printed on a
+row of their own (`2 x 1,50`), and stops at the total. The words that mark
+totals, taxes and payments are in `lineWords.js`, in five languages, matched as
+whole words so that olives (`iva`) and baking paper (`carta`) stay items.
 
 All three cloud/local strategies share one prompt
 (`src/lib/receipt-parsing/extractionPrompt.js`). Adding another provider

@@ -3,7 +3,7 @@ import { buildColumnPrompt, parseColumnResponse } from '../columnPrompt'
 import { callClaude, DEFAULT_MODELS } from '../../aiClients'
 
 // A short plain-text prompt (the header and a few sample rows) and a short
-// answer (one index per column), hence the small token ceiling.
+// answer (one index per column); the ceiling leaves room for thinking.
 export const claudeColumnStrategy = {
   id: 'claude',
   label: 'Anthropic Claude (your API key)',
@@ -15,7 +15,7 @@ export const claudeColumnStrategy = {
     const raw = await callClaude({
       apiKey: claudeApiKey,
       model: claudeModel || DEFAULT_MODELS.claude,
-      maxTokens: 1000,
+      maxTokens: 4000,
       content: prompt,
     })
     return parseColumnResponse(raw, header.length)

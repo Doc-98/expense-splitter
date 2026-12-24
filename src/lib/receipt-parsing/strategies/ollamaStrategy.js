@@ -1,11 +1,17 @@
 import { getReceiptSettings } from '../../receiptSettings'
-import { buildExtractionPrompt, extractJsonItems } from '../extractionPrompt'
+import { buildExtractionPrompt, extractionSchema, readExtraction } from '../extractionPrompt'
 import { mediaKindFor } from '../mediaKind'
 import { callOllama, DEFAULT_MODELS, DEFAULT_OLLAMA_URL } from '../../aiClients'
 
 async function parseWithOllama(imageBase64, baseUrl, model, categoryNames) {
-  const content = await callOllama({ baseUrl, model, prompt: buildExtractionPrompt(categoryNames), images: [imageBase64] })
-  return extractJsonItems(content, categoryNames)
+  const content = await callOllama({
+    baseUrl,
+    model,
+    prompt: buildExtractionPrompt(categoryNames),
+    images: [imageBase64],
+    schema: extractionSchema(categoryNames),
+  })
+  return readExtraction(content, categoryNames)
 }
 
 export const ollamaStrategy = {

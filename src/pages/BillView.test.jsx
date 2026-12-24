@@ -22,6 +22,10 @@ function apply({ table, op, payload, filters }) {
   const matches = (row) =>
     filters.every(([kind, col, val]) => (kind === 'eq' ? row[col] === val : row[col] !== val))
   if (table === 'bills' && op === 'update') Object.assign(db.bill, payload)
+  if (table === 'items' && op === 'insert') {
+    db.items.push(...[payload].flat().map((row, i) => ({ id: `new-${db.items.length + i}`, item_shares: [], ...row })))
+  }
+  if (table === 'items' && op === 'delete') db.items = db.items.filter((row) => !matches(row))
   if (table !== 'item_shares') return
   for (const item of db.items) {
     const withItem = (share) => ({ ...share, item_id: item.id })
@@ -81,7 +85,13 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-a
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
 vi.mock('../lib/readReceipt', () => ({ readReceipt: () => new Promise(() => {}) }))
 vi.mock('../lib/categories', () => ({ fetchCategories: async () => [] }))
-vi.mock('../components/ScanReceiptButton', () => ({ default: () => null }))
+vi.mock('../components/ScanReceiptButton', () => ({
+  default: ({ onScanned }) => (
+    <button type="button" onClick={() => onScanned([{ name: 'Milk', unit_price: 4, quantity: 1, total_price: 4 }], db.scanTotal)}>
+      Fake scan
+    </button>
+  ),
+}))
 vi.mock('../components/PrintableRecap', () => ({ PrintableBillRecap: () => null }))
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ groupId: 'group-1', billId: 'bill-1' }),
@@ -163,6 +173,36 @@ describe('a bill saved from several receipts', () => {
     await renderBill()
     expect(screen.getByRole('button', { name: 'Back to receipt 2' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Receipt 1, Dinner, saved, €30.00' })).toBeInTheDocument()
+  })
+})
+
+describe("scanning onto a bill, against the receipt's own total", () => {
+  const scanOnto = async (receiptTotal) => {
+    db.scanTotal = receiptTotal
+    db.items.push({ ...db.items[0], id: 'item-2', name: 'Wine', total_price: '8.00', item_shares: [] })
+    const user = userEvent.setup({ delay: null })
+    render(
+      <CurrencyProvider>
+        <BillView />
+      </CurrencyProvider>
+    )
+    await user.click(await screen.findByRole('button', { name: 'Fake scan' }))
+    await screen.findByRole('button', { name: /^Milk/ })
+    return user
+  }
+
+  it("says what's missing, leaving out what was on the bill before, until it's added", async () => {
+    const user = await scanOnto(6)
+    expect(await screen.findByText(/items add up to/)).toHaveTextContent('The items add up to €4.00, but the receipt says €6.00.')
+    await user.type(screen.getByPlaceholderText('Item'), 'Eggs')
+    await user.type(screen.getByPlaceholderText('Price'), '2')
+    await user.click(screen.getByRole('button', { name: 'Add item' }))
+    await waitFor(() => expect(screen.queryByText(/items add up to/)).toBeNull())
+  })
+
+  it('says nothing when it adds up', async () => {
+    await scanOnto(4)
+    expect(screen.queryByText(/items add up to/)).toBeNull()
   })
 })
 

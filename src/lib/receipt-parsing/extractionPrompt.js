@@ -37,31 +37,61 @@ Receipts abbreviate and generalize constantly — a line might read "FR ROSSA" f
   return `${INTROS[sourceKind] || INTROS.image} Extract every purchased line item.
 
 Return ONLY a JSON object, no other text, no markdown fences, in exactly this shape:
-{"items": [{"name": "string", "unit_price": number, "quantity": number${hasCategories ? ', "category": "string from the list below, or null"' : ''}}]}
+{"items": [{"name": "string", "quantity": number, "line_total": number${hasCategories ? ', "category": "string from the list below, or null"' : ''}}], "total": number or null}
 ${categorySection}
 
 Rules:
-- "unit_price" is the price for ONE unit, not the line total. If the receipt only shows a line total, divide by quantity.
-- "quantity" defaults to 1 if not shown.
+- "line_total" is the price of the whole line as printed, for all its units together (3 for 1.00 is quantity 3, line_total 1.00). Only if the receipt prints nothing but a price per unit, multiply it by the quantity.
+- "quantity" defaults to 1 if not shown. An item sold by weight has quantity 1.
+- "total" is the receipt's own final total, copied as printed, never added up yourself. Not the subtotal, and not the cash handed over. Use null if it isn't there or can't be read.
 - Ignore subtotals, tax lines, totals, payment method, loyalty program text, and store header/footer info.
+- Service, cover, delivery and tip charges are items too, when the receipt's total includes them.
 - Use plain item names (clean up obvious abbreviations, otherwise keep as printed).
-- Some receipts show a discount as its own line with a negative price, right after the item it applies to (e.g. "-0.50" or "SCONTO -0.50"). When it's clearly tied to one specific item, subtract it from that item's unit_price directly instead of listing it separately. If you can't confidently tell which item a discount belongs to, include it as its own line with a negative unit_price and a name like "Discount" — never drop it silently.
-- If you cannot read the receipt at all, return {"items": []}.`
+- Discounts are often printed on their own row, right below the item they apply to: "SCONTO -0.50", or nothing but the negative amount ("-0.50" or "0.50-"). When one is clearly tied to one specific item, subtract it from that item's line_total instead of listing it separately. If you can't confidently tell which item a discount belongs to, include it as its own line with a negative line_total and a name like "Discount" — never drop it silently.
+- If you cannot read the receipt at all, return {"items": [], "total": null}.`
 }
 
-// Resolves each item's raw `category` text (if any) against the group's
-// actual category names — case-insensitive, and never anything the model
-// invented outside that list, same defensive contract as
-// parseClassifyResponse() in billCategorization/classifyPrompt.js. An item
-// the model didn't (or couldn't) tag ends up with category: null, same as
-// one it was never asked about at all.
-export function extractJsonItems(rawText, categoryNames = []) {
-  const items = parseJsonResponse(rawText).items || []
-  if (categoryNames.length === 0) return items
-
-  const byLowercase = new Map(categoryNames.map((name) => [name.toLowerCase(), name]))
-  return items.map((item) => {
-    const raw = typeof item.category === 'string' ? item.category.trim().toLowerCase() : null
-    return { ...item, category: raw ? byLowercase.get(raw) || null : null }
+// The same shape as a JSON Schema, for the services that can hold the model to
+// it. The category stays any text here; readExtraction checks it.
+export function extractionSchema(categoryNames = []) {
+  const item = {
+    name: { type: 'string' },
+    quantity: { type: 'number' },
+    line_total: { type: 'number' },
+    ...(categoryNames.length > 0 && { category: { type: ['string', 'null'] } }),
+  }
+  return strictObject({
+    items: { type: 'array', items: strictObject(item) },
+    total: { type: ['number', 'null'] },
   })
+}
+
+function strictObject(properties) {
+  return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }
+}
+
+// The model's answer as { items, total }, items in the shape every strategy
+// returns. A category is matched against the group's actual names,
+// case-insensitive, and never anything the model invented outside that list
+// (same as parseClassifyResponse() in billCategorization/classifyPrompt.js);
+// null when there's no match.
+export function readExtraction(rawText, categoryNames = []) {
+  const { items, total } = parseJsonResponse(rawText)
+  const byLowercase = new Map(categoryNames.map((name) => [name.toLowerCase(), name]))
+  return {
+    items: (items || []).map(({ name, quantity, line_total, category }) => {
+      const count = Number(quantity) > 0 ? Number(quantity) : 1
+      const lineTotal = Number(line_total) || 0
+      return {
+        name,
+        quantity: count,
+        unit_price: Math.round((lineTotal / count) * 100) / 100,
+        total_price: lineTotal,
+        ...(categoryNames.length > 0 && {
+          category: (typeof category === 'string' && byLowercase.get(category.trim().toLowerCase())) || null,
+        }),
+      }
+    }),
+    total: typeof total === 'number' ? total : null,
+  }
 }

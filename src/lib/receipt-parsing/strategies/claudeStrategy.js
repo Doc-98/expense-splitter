@@ -1,11 +1,11 @@
 import { getReceiptSettings } from '../../receiptSettings'
-import { buildExtractionPrompt, extractJsonItems } from '../extractionPrompt'
+import { buildExtractionPrompt, extractionSchema, readExtraction } from '../extractionPrompt'
 import { mediaKindFor, base64ToText } from '../mediaKind'
-import { callClaude, DEFAULT_MODELS } from '../../aiClients'
+import { callClaude, DEFAULT_MODELS, LONG_TIMEOUT_MS } from '../../aiClients'
 
-// Room for a long receipt's item list as JSON: 2000 truncated a busy
-// supermarket receipt partway through, which then failed to parse at all.
-const MAX_TOKENS = 4096
+// Room for a long receipt's item list as JSON plus the model's thinking,
+// which counts too. Only what's used is paid for.
+const MAX_TOKENS = 16000
 
 // Claude attaches an image or a PDF the same way — a content block ahead
 // of the prompt text, source.media_type carrying the actual file type.
@@ -27,12 +27,14 @@ async function parseWithClaude(imageBase64, mediaType, apiKey, model, categoryNa
     apiKey,
     model,
     maxTokens: MAX_TOKENS,
+    timeoutMs: LONG_TIMEOUT_MS,
+    schema: extractionSchema(categoryNames),
     content: [
       buildAttachmentBlock(imageBase64, mediaType, kind),
       { type: 'text', text: buildExtractionPrompt(categoryNames, kind) },
     ],
   })
-  return extractJsonItems(text, categoryNames)
+  return readExtraction(text, categoryNames)
 }
 
 export const claudeStrategy = {

@@ -4,10 +4,11 @@ import { readReceipt, serviceName, servicesForFiles } from './readReceipt'
 import { setReceiptSettings } from './receiptSettings'
 import { generateUuid } from './uuid'
 
-// `count`: items found in it, null until it has been read. `todo`: the next
+// `count`: items found in it, null until it has been read. `total`: the one
+// printed on it, null if it wasn't found. `todo`: the next
 // scan should read it. `error`: why the last one couldn't.
 export function makeReceipt(file) {
-  return { id: generateUuid(), file, count: null, todo: true, error: null }
+  return { id: generateUuid(), file, count: null, total: null, todo: true, error: null }
 }
 
 // The receipts on the new bill page, all for one bill: the chosen files and
@@ -69,7 +70,7 @@ export function useReceiptScan({ initial, categories, onItems }) {
       setReadingId(id)
       setProgress(null)
       try {
-        const items = await readReceipt({
+        const { items, total } = await readReceipt({
           file,
           serviceId: service.id,
           categoryNames: latestRef.current.categories.map((c) => c.name),
@@ -77,7 +78,7 @@ export function useReceiptScan({ initial, categories, onItems }) {
         })
         if (!isCurrent()) return
         latestRef.current.onItems(items, id)
-        setReceipts((all) => all.map((r) => (r.id === id ? { ...r, count: items.length, todo: false, error: null } : r)))
+        setReceipts((all) => all.map((r) => (r.id === id ? { ...r, count: items.length, total, todo: false, error: null } : r)))
         setFoundBy(service.id)
         anyRead = true
       } catch (err) {

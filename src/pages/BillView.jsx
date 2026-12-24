@@ -8,6 +8,9 @@ import { formatBillRecap } from '../lib/recapText'
 import { buildBillCsvRows, toCsv, downloadCsv } from '../lib/csv'
 import ItemRow from '../components/ItemRow'
 import ScanReceiptButton from '../components/ScanReceiptButton'
+import ReceiptTotalCheck from '../components/ReceiptTotalCheck'
+import { scannedItemFields } from '../lib/itemMath'
+import { receiptMismatches } from '../lib/receiptTotal'
 import ShareButton from '../components/ShareButton'
 import MultiPayerModal from '../components/MultiPayerModal'
 import BillDetails from '../components/BillDetails'
@@ -68,6 +71,9 @@ export default function BillView() {
   const defaultBuyersWriteRef = useRef(Promise.resolve())
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState(null)
+  // After a scan that doesn't add up: { items, total } as the bill was before
+  // it, and the total printed on the receipt.
+  const [scanCheck, setScanCheck] = useState(null)
   // No stored "mode" — a bill with exactly one item shows the simple
   // amount-card view below instead of the itemized receipt, purely
   // because items.length === 1 (see the "+ Add another item" ghost row
@@ -133,6 +139,14 @@ export default function BillView() {
   })
 
   const total = items.reduce((sum, it) => sum + Number(it.total_price), 0)
+  // Follows the items as they're corrected, once the scanned ones are there.
+  const scannedTotal = scanCheck && items !== scanCheck.before.items ? total - scanCheck.before.total : null
+  // As the bill is when the scan ends, not as it was when it started.
+  const beforeScanRef = useRef(null)
+  useEffect(() => {
+    beforeScanRef.current = { items, total }
+  })
+  const scanIsOff = scannedTotal !== null && Math.abs(scannedTotal - scanCheck.receipt) >= 0.005
   const isMultiPayer = billPayers.length > 0
   const payerSum = billPayers.reduce((sum, p) => sum + Number(p.amount), 0)
   const payerMismatch = isMultiPayer && Math.abs(payerSum - total) > 0.01
@@ -293,8 +307,10 @@ export default function BillView() {
     }
   }
 
-  async function handleScanned(parsedItems) {
+  async function handleScanned(parsedItems, receiptTotal = null) {
     setScanning(false)
+    const [mismatch] = receiptMismatches([{ id: 'scan', total: receiptTotal }], parsedItems.map((p) => scannedItemFields(p, [])))
+    setScanCheck(mismatch ? { before: beforeScanRef.current, receipt: mismatch.receipt } : null)
     await addScannedItems(parsedItems)
   }
 
@@ -473,6 +489,7 @@ export default function BillView() {
             Try sample items instead (no API key needed)
           </button>
           {scanError && <p className="status-error">{scanError}</p>}
+          {scanIsOff && !scanning && !scanError && <ReceiptTotalCheck items={scannedTotal} receipt={scanCheck.receipt} />}
         </>
       )}
     </>

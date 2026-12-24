@@ -7,6 +7,14 @@ import { DEFAULT_MODELS, DEFAULT_OLLAMA_URL } from './aiClients'
 
 const STORAGE_KEY = 'spesa-receipt-settings'
 
+const MODEL_KEYS = ['geminiModel', 'claudeModel', 'ollamaModel']
+
+// Every setting used to be saved along with any change, so a default model of
+// the past looks like one somebody chose. Settings from before `version` was
+// kept lose these once, and get the current default.
+const SETTINGS_VERSION = 2
+const PAST_DEFAULT_MODELS = { geminiModel: 'gemini-2.5-flash', claudeModel: 'claude-sonnet-5' }
+
 const DEFAULTS = {
   strategyId: 'spatial', // always-available, zero-config fallback
   // The service last picked on the new bill page. Kept apart from
@@ -45,7 +53,12 @@ const DEFAULTS = {
 export function getReceiptSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : { ...DEFAULTS }
+    if (!raw) return { ...DEFAULTS }
+    const { version, ...saved } = JSON.parse(raw)
+    if (!version) {
+      for (const [key, model] of Object.entries(PAST_DEFAULT_MODELS)) if (saved[key] === model) delete saved[key]
+    }
+    return { ...DEFAULTS, ...saved }
   } catch {
     return { ...DEFAULTS }
   }
@@ -53,8 +66,11 @@ export function getReceiptSettings() {
 
 export function setReceiptSettings(partial) {
   const next = { ...getReceiptSettings(), ...partial }
+  // A default model isn't saved, so it can change in a later release.
+  const saved = { ...next, version: SETTINGS_VERSION }
+  for (const key of MODEL_KEYS) if (saved[key] === DEFAULTS[key]) delete saved[key]
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saved))
   } catch {
     // Storage full or blocked: the change still applies to this visit.
   }

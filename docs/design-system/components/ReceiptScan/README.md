@@ -13,5 +13,6 @@ The new bill page's receipt section: add a photo or file, choose what reads it, 
 - `queue-list`: the end of the line, "All done": one row per receipt, saved ones open their bill, skipped ones offer "Add it now".
 - `svc-list`: one row per service, a real radio group. Name, one `text-xs` line, and "Used last time" on the last one. The chosen row is `accent-light` with a tick, so it never relies on colour alone. Services that can read this receipt now come first; one that isn't set up offers "Set up" instead of a radio.
 - `scan-line`: "Reading the receipt with…" with Stop and a 6px `accent` bar, then a tick with "6 items found" and Scan again. One photo of several that failed is a `scan-bad` line in `negative` with the reason and its own "Try again". A failure of all is a `status-error` above the same list, headed "Try again with".
+- Items that don't add up to the total printed on the receipt: a `status-error` under the bill's total with both amounts in `mono`. With several photos it starts with "Photo 2:". It goes once they add up, and never blocks saving.
 - `save-bar`: sticks to the bottom with the page's one `btn-primary`; a line above it says what is still missing while it is disabled.
 - Consumer provides: the photo, the services and their state, and all handlers.

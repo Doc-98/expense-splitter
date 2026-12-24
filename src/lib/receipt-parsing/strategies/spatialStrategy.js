@@ -1,4 +1,4 @@
-import { extractItemsFromLines } from '../lineParser'
+import { readReceiptLines } from '../lineParser'
 import { getReceiptSettings } from '../../receiptSettings'
 import { preprocessImageForOcr } from '../preprocessImage'
 import { mediaKindFor } from '../mediaKind'
@@ -50,13 +50,13 @@ export async function runSpatialOCR(imageBase64, mediaType, language, onProgress
     const { data } = await worker.recognize(dataUrl, {}, { blocks: true })
 
     // This just adapts Tesseract's structure into the plain {text, x} shape
-    // extractItemsFromLines expects, keeping the actual parsing heuristic
+    // readReceiptLines expects, keeping the actual parsing heuristic
     // decoupled from Tesseract's specific API and independently testable.
     const lines = collectLines(data).map((line) =>
       (line.words || []).map((w) => ({ text: w.text, x: w.bbox.x0 }))
     )
 
-    return extractItemsFromLines(lines)
+    return readReceiptLines(lines)
   } finally {
     await worker.terminate()
   }
@@ -110,7 +110,7 @@ export const spatialStrategy = {
 async function parsePdf(imageBase64, onProgress) {
   const lines = await extractPdfLines(imageBase64)
   if (hasSubstantialText(lines)) {
-    return extractItemsFromLines(lines)
+    return readReceiptLines(lines)
   }
   const { ocrLanguage } = getReceiptSettings()
   const rendered = await renderPdfPageToImage(imageBase64)
