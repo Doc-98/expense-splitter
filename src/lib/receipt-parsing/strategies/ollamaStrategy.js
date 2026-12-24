@@ -3,11 +3,11 @@ import { buildExtractionPrompt, extractionSchema, itemsAsTheyCome, readExtractio
 import { mediaKindFor } from '../mediaKind'
 import { callOllama, DEFAULT_MODELS, DEFAULT_OLLAMA_URL } from '../../aiClients'
 
-async function parseWithOllama(imageBase64, baseUrl, model, categoryNames, { onItems, signal }) {
+async function parseWithOllama(imageBase64, baseUrl, model, categoryNames, { onItems, signal, examples }) {
   const content = await callOllama({
     baseUrl,
     model,
-    prompt: buildExtractionPrompt(categoryNames),
+    prompt: buildExtractionPrompt(categoryNames, 'image', examples),
     images: [imageBase64],
     schema: extractionSchema(categoryNames),
     onText: itemsAsTheyCome(onItems, categoryNames),

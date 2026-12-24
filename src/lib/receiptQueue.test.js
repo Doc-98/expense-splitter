@@ -33,6 +33,12 @@ afterEach(() => {
 })
 
 describe('reading', () => {
+  it('says which group it is for', () => {
+    const categories = [{ id: 'c1', name: 'Food' }]
+    startQueue({ path: '/bills/new', userId: 'me', serviceId: 'spatial', carry: {}, receipts: [{ id: 'a', file: { name: 'a' } }], group: { group: { id: 'g1' }, categories } })
+    expect(mockRead.mock.calls[0][0]).toMatchObject({ groupId: 'g1', categories })
+  })
+
   it('goes one at a time, and carries on after a failure', async () => {
     begin()
     expect(states()).toEqual(['reading', 'waiting', 'waiting'])

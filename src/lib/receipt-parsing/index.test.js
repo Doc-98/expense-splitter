@@ -51,6 +51,15 @@ describe('preferredScanServiceId', () => {
 })
 
 describe('parseReceipt', () => {
+  it('shows the service how items were filed before, and files the same ones the same way', async () => {
+    const past = [{ name: 'Milk', category: 'Food', sure: true }]
+    const parse = vi.spyOn(ollamaStrategy, 'parse').mockResolvedValue({ items: [{ name: 'MILK', category: 'Home' }], total: 2 })
+    setReceiptSettings({ strategyId: 'ollama' })
+    const { items } = await parseReceipt('x', 'image/png', null, ['Food', 'Home'], null, { past })
+    expect(items).toEqual([{ name: 'MILK', category: 'Food' }])
+    expect(parse.mock.calls[0][4].examples).toEqual([{ name: 'Milk', category: 'Food' }])
+  })
+
   it('uses the service asked for, without changing the one in Scan settings', async () => {
     const spatial = vi.spyOn(spatialStrategy, 'parse').mockResolvedValue({ items: [{ name: 'Milk' }], total: 2 })
     const ollama = vi.spyOn(ollamaStrategy, 'parse').mockResolvedValue({ items: [{ name: 'Bread' }], total: null })

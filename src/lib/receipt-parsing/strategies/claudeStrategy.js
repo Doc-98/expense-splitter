@@ -21,7 +21,7 @@ function buildAttachmentBlock(imageBase64, mediaType, kind) {
   }
 }
 
-async function parseWithClaude(imageBase64, mediaType, apiKey, model, categoryNames, { onItems, signal }) {
+async function parseWithClaude(imageBase64, mediaType, apiKey, model, categoryNames, { onItems, signal, examples }) {
   const kind = mediaKindFor(mediaType)
   const text = await callClaude({
     apiKey,
@@ -33,7 +33,7 @@ async function parseWithClaude(imageBase64, mediaType, apiKey, model, categoryNa
     signal,
     content: [
       buildAttachmentBlock(imageBase64, mediaType, kind),
-      { type: 'text', text: buildExtractionPrompt(categoryNames, kind) },
+      { type: 'text', text: buildExtractionPrompt(categoryNames, kind, examples) },
     ],
   })
   return readExtraction(text, categoryNames)

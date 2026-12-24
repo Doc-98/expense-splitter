@@ -482,6 +482,7 @@ export default function BillView() {
             setScanning={setScanning}
             onScanned={handleScanned}
             onError={setScanError}
+            groupId={groupId}
             categories={categories}
             disabled={!isOnline}
           />

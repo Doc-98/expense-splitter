@@ -676,6 +676,18 @@ does that only for a row with nothing but a negative price, which comes off the
 item above; a discount with a name stays a line of its own, since a rule-based
 parser can't safely tell which item it applies to.
 
+**Categories follow what the group did before** (`src/lib/pastItemCategories.js`),
+with nothing extra stored: a scan reads the group's latest 1,000 items that have
+a category of their own. An item seen before, by name, gets the category it had
+most often in its last three times, the latest one if that's a draw. That fills
+a blank when the bill has no category either, so Free OCR gets categories too. It
+overrules an AI service's guess only if the item had it twice while its bill
+didn't. What's saved can't tell a correction from a guess nobody looked at, so one
+time isn't enough. The AI services also see up to 40 of these as examples: the
+names go to the service that reads the receipt, without prices or who bought
+them. Imported bills, and items named after their bill (one typed amount), are
+left out, since those can be a bank's text with a person's name in it.
+
 **The printed total is the check.** Every strategy returns `{ items, total }`,
 `total` being the one printed on the receipt (null if it wasn't found). When
 the items don't add up to it, the bill says so under its total

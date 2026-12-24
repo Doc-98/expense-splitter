@@ -476,6 +476,12 @@ const GROUPS = [
               group can use a different one. Scanning into a bill that already exists uses the
               method set in <SettingsLink section="scan">Settings → Scan</SettingsLink>.
             </p>
+            <p>
+              Scans learn from your group's earlier items: correct an item's category twice and
+              later scans usually follow it. For this, an AI service is also sent the names of some
+              earlier items and their categories, but no prices, no imported bank transactions, and
+              not who bought them.
+            </p>
           </>
         ),
       },

@@ -195,7 +195,8 @@ async function readNext() {
     const { items, total } = await readReceipt({
       file: next.file,
       serviceId: next.serviceId,
-      categoryNames: (group?.categories || []).map((c) => c.name),
+      groupId: group?.group?.id,
+      categories: group?.categories || [],
       onProgress: (progress) => isCurrent() && setScan({ progress }),
       onItems: (soFar) => isCurrent() && setScan({ soFar }),
       signal: run.stopper.signal,

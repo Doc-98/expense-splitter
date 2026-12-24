@@ -21,10 +21,14 @@ export function itemFieldPatch(item, field, value) {
 // this only covers a change of capitals); null when there's no match. The
 // total is the one printed for the line where there is one: 3 for 1.00 is
 // 0.33 each, which only multiplies back to 0.99.
-export function scannedItemFields(parsed, categories) {
+//
+// `billCategoryId`: the bill's own category. Only without one does the item get
+// `pastCategory` (see withPastCategories).
+export function scannedItemFields(parsed, categories, billCategoryId = null) {
   const unitPrice = Number(parsed.unit_price) || 0
   const quantity = Number(parsed.quantity) || 1
-  const wanted = typeof parsed.category === 'string' ? parsed.category.toLowerCase() : null
+  const name = parsed.category || (billCategoryId ? null : parsed.pastCategory)
+  const wanted = typeof name === 'string' ? name.toLowerCase() : null
   return {
     name: parsed.name || 'Item',
     unit_price: unitPrice,

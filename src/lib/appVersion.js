@@ -16,6 +16,8 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
+  'Scanned items get the category your group gave them before, with Free OCR too',
+  'AI scans read names, cancelled lines, returns, deposits and offers more carefully',
   'Items show up on the new bill as they are found, while the receipt is still being read',
   'Stop now really stops a scan: AI services are told to stop, and Free OCR shuts down at once',
   'Receipt photos are cropped and straightened before they are read, so Free OCR finds far more on a tilted or distant photo',

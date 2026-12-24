@@ -16,12 +16,13 @@ import { clearQueue, getQueue } from '../lib/receiptQueue'
 import FloatingBillButtons from '../components/FloatingBillButtons'
 import NewBill from './NewBill'
 
-const { mockBills, mockWrite, mockSave, mockRemove, mockParse, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
+const { mockBills, mockWrite, mockSave, mockRemove, mockParse, mockPast, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
   mockBills: vi.fn(),
   mockWrite: vi.fn(),
   mockSave: vi.fn(),
   mockRemove: vi.fn(),
   mockParse: vi.fn(),
+  mockPast: vi.fn(async () => []),
   mockEnqueue: vi.fn(),
   mockRpc: vi.fn(),
   online: { value: true },
@@ -65,6 +66,7 @@ vi.mock('../lib/groupsList', async (original) => ({
 vi.mock('../lib/newBill', async (original) => ({ ...(await original()), saveNewBill: mockSave, removeNewBill: mockRemove }))
 vi.mock('../lib/offlineOutbox', () => ({ enqueueBillDraft: mockEnqueue }))
 vi.mock('../lib/receipt-parsing', async (original) => ({ ...(await original()), parseReceipt: mockParse }))
+vi.mock('../lib/fetchPastCategories', () => ({ fetchPastCategories: mockPast }))
 vi.mock('../lib/receiptFile', async (original) => ({ ...(await original()), fileToBase64: (file) => Promise.resolve(file.name) }))
 
 function Elsewhere() {
@@ -351,6 +353,7 @@ describe('New bill: scanning', () => {
     await scan(user)
     await screen.findByText('2 items found with Free OCR')
     expect(mockParse.mock.calls[0].slice(3, 5)).toEqual([['Groceries'], 'spatial'])
+    expect(mockPast).toHaveBeenLastCalledWith('g1', CATEGORIES.g1)
     expect(screen.getByRole('button', { name: 'View full photo' })).toBeInTheDocument()
     expect(screen.getByLabelText('Bill name')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Save bill · €4.53' })).toBeDisabled()

@@ -4,6 +4,7 @@ import { ollamaStrategy } from './strategies/ollamaStrategy'
 import { spatialStrategy } from './strategies/spatialStrategy'
 import { getReceiptSettings } from '../receiptSettings'
 import { mediaKindFor } from './mediaKind'
+import { categoryExamples, withPastCategories } from '../pastItemCategories'
 import { preparePhotoForAi } from './preprocessImage'
 
 // Ordered roughly by "requires the most setup" first. spatialStrategy is
@@ -35,6 +36,9 @@ function resolveStrategy() {
 //
 // `live.onItems` gets the items found so far, all of them, each time there are
 // more; the last word is the result's. `live.signal` stops the scan.
+// `live.past`: what the group filed its items under before, or a promise of it
+// (fetchPastCategories). The AI services see some of it as examples, and an
+// item had before gets the same category again, whoever read the receipt.
 export async function parseReceipt(imageBase64, mediaType, onProgress, categoryNames = [], strategyId = null, live = {}) {
   const strategy = STRATEGIES.find((s) => s.id === strategyId && s.isConfigured()) || resolveStrategy()
   let photo = { base64: imageBase64, mediaType }
@@ -43,8 +47,13 @@ export async function parseReceipt(imageBase64, mediaType, onProgress, categoryN
     photo = await preparePhotoForAi(imageBase64, mediaType).catch(() => photo)
   }
   live.signal?.throwIfAborted()
-  const { items, total } = await strategy.parse(photo.base64, photo.mediaType, onProgress, categoryNames, live)
-  return { items, total, strategyLabel: strategy.label }
+  const { items, total } = await strategy.parse(photo.base64, photo.mediaType, onProgress, categoryNames, {
+    onItems: live.onItems,
+    signal: live.signal,
+    // Free OCR has no use for them, so it needn't wait.
+    examples: strategy === spatialStrategy ? [] : categoryExamples(await live.past),
+  })
+  return { items: withPastCategories(items, await live.past), total, strategyLabel: strategy.label }
 }
 
 // Just the bits ScanReceiptButton.jsx's compact scan-method chip needs —

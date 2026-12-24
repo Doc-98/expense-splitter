@@ -104,6 +104,13 @@ describe('items on the page', () => {
     expect(items[0].id).not.toBe(items[1].id)
   })
 
+  it("gives an item its past category only when the bill has none", () => {
+    const parsed = [{ name: 'Milk', unit_price: 1, pastCategory: 'Groceries' }]
+    const groups = [{ id: 'c1', name: 'Groceries' }]
+    expect(itemsFromScan(parsed, groups, null)[0].category_id).toBe('c1')
+    expect(itemsFromScan(parsed, groups, 'c2')[0].category_id).toBeNull()
+  })
+
   it('keeps unit price, quantity and total agreeing', () => {
     expect(editItem(milk, 'quantity', 3).total_price).toBe(3.87)
     expect(editItem(milk, 'unit_price', 1.5).total_price).toBe(3)

@@ -16,6 +16,7 @@ const { groupViewMounts, billMounts } = vi.hoisted(() => ({
   groupViewMounts: { count: 0 },
   billMounts: { count: 0 },
 }))
+vi.mock('../supabaseClient', () => ({ supabase: {} }))
 vi.mock('./GroupView', () => ({
   default: function GroupViewStub({ activeBillId = null, printable = true }) {
     const { groupId } = useParams()

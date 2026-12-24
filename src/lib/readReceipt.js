@@ -1,20 +1,23 @@
 import { listScanServices, parseReceipt } from './receipt-parsing'
 import { receiptData } from './readablePhoto'
 import { guessMediaType } from './receiptFile'
+import { fetchPastCategories } from './fetchPastCategories'
 
 // Reads one receipt with one service and returns { items, total }: what was
 // found, and the total printed on it (null if none was). Throws with a
 // message to show when it can't, or when there was nothing to find. `onItems`
-// and `signal`: see parseReceipt.
-export async function readReceipt({ file, serviceId, categoryNames, onProgress, onItems, signal }) {
+// and `signal`: see parseReceipt. `groupId` and `categories`: the group it's
+// for, if there is one yet.
+export async function readReceipt({ file, serviceId, groupId, categories, onProgress, onItems, signal }) {
+  const past = fetchPastCategories(groupId, categories)
   const { base64, mediaType } = await receiptData(file)
   const { items, total = null } = await parseReceipt(
     base64,
     mediaType,
     (p) => onProgress(Math.round(p * 100)),
-    categoryNames,
+    categories.map((c) => c.name),
     serviceId,
-    { onItems, signal }
+    { onItems, signal, past }
   )
   if (!items?.length) {
     throw new Error(`${serviceName(serviceId)} couldn't find any items. Try another service, or take a sharper photo.`)

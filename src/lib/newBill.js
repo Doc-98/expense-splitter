@@ -15,8 +15,8 @@ export function makeItem(fields, { scanned = false } = {}) {
   return { category_id: null, buyerIds: null, ...fields, id: generateUuid(), scanned }
 }
 
-export function itemsFromScan(parsed, categories) {
-  return parsed.map((p) => makeItem(scannedItemFields(p, categories), { scanned: true }))
+export function itemsFromScan(parsed, categories, billCategoryId) {
+  return parsed.map((p) => makeItem(scannedItemFields(p, categories, billCategoryId), { scanned: true }))
 }
 
 export function editItem(item, field, value) {

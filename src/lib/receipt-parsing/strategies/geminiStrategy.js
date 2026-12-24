@@ -14,7 +14,7 @@ function buildAttachmentPart(imageBase64, mediaType, kind) {
   return { inline_data: { mime_type: mediaType, data: imageBase64 } }
 }
 
-async function parseWithGemini(imageBase64, mediaType, apiKey, model, categoryNames, { onItems, signal }) {
+async function parseWithGemini(imageBase64, mediaType, apiKey, model, categoryNames, { onItems, signal, examples }) {
   const kind = mediaKindFor(mediaType)
   const raw = await callGemini({
     apiKey,
@@ -23,7 +23,7 @@ async function parseWithGemini(imageBase64, mediaType, apiKey, model, categoryNa
     schema: extractionSchema(categoryNames),
     onText: itemsAsTheyCome(onItems, categoryNames),
     signal,
-    parts: [buildAttachmentPart(imageBase64, mediaType, kind), { text: buildExtractionPrompt(categoryNames, kind) }],
+    parts: [buildAttachmentPart(imageBase64, mediaType, kind), { text: buildExtractionPrompt(categoryNames, kind, examples) }],
   })
   return readExtraction(raw, categoryNames)
 }

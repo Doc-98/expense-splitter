@@ -74,7 +74,7 @@ export function useBillItemActions({
     // batching doesn't change what gets assigned to whom, just how many
     // requests it takes to get there.
     const itemRows = parsedItems.map((p) => {
-      const fields = scannedItemFields(p, categories)
+      const fields = scannedItemFields(p, categories, billCategoryId)
       // Nothing the model was confident enough to name on its own (including
       // every item from the OCR-only strategy, which never suggests one at
       // all) falls back to whatever category was already set on the bill

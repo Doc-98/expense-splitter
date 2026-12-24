@@ -225,10 +225,10 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
     const others = receipt.receipts.filter((r) => r.id !== receiptId).map((r) => r.id)
     setItems((current) => [
       ...current.filter((it) => !it.scanned || others.includes(it.receiptId)),
-      ...itemsFromScan(parsed, categories).map((it) => ({ ...it, receiptId })),
+      ...itemsFromScan(parsed, categories, categoryId).map((it) => ({ ...it, receiptId })),
     ])
   }
-  const ownScan = useReceiptScan({ initial: start, categories, onItems: addScanned })
+  const ownScan = useReceiptScan({ initial: start, groupId, categories, onItems: addScanned })
   const queuedScan = useQueuedReceipt({
     receipt: queued,
     ready: !groupId || Boolean(group) || Boolean(groupData.error),

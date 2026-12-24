@@ -22,10 +22,10 @@ export function makeReceipt(file) {
 //          'skipped'  "Type it in instead": the files are only there to look at
 //
 // `onItems(parsedItems, receiptId)` gets what was found in each.
-// `categories` are the chosen group's, offered to the service so it can
+// `groupId` and `categories` are the chosen group's, offered to the service so it can
 // sort the items. `soFar`: what's been found in the one being read, to show
 // meanwhile; what `onItems` gets replaces it.
-export function useReceiptScan({ initial, categories, onItems }) {
+export function useReceiptScan({ initial, groupId, categories, onItems }) {
   const [receipts, setReceipts] = useState(initial?.receipts ?? [])
   const [chosenPhase, setPhase] = useState(initial?.phase || 'choose')
   const [readingId, setReadingId] = useState(null)
@@ -49,7 +49,7 @@ export function useReceiptScan({ initial, categories, onItems }) {
   // it finds goes to the page as it is then, not as it was at the tap.
   const latestRef = useRef({})
   useEffect(() => {
-    latestRef.current = { onItems, categories }
+    latestRef.current = { onItems, groupId, categories }
   })
 
   function change(next) {
@@ -79,7 +79,8 @@ export function useReceiptScan({ initial, categories, onItems }) {
         const { items, total } = await readReceipt({
           file,
           serviceId: service.id,
-          categoryNames: latestRef.current.categories.map((c) => c.name),
+          groupId: latestRef.current.groupId,
+          categories: latestRef.current.categories,
           onProgress: (p) => isCurrent() && setProgress(p),
           onItems: (found) => isCurrent() && setSoFar(found),
           signal: run.signal,
