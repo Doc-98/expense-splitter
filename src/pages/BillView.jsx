@@ -6,6 +6,7 @@ import { applyDateInputValue } from '../lib/billDate'
 import InlineEditable from '../components/InlineEditable'
 import { formatBillRecap } from '../lib/recapText'
 import { buildBillCsvRows, toCsv, downloadCsv } from '../lib/csv'
+import ItemNames from '../components/ItemNames'
 import ItemRow from '../components/ItemRow'
 import ScanReceiptButton from '../components/ScanReceiptButton'
 import ReceiptTotalCheck from '../components/ReceiptTotalCheck'
@@ -74,6 +75,8 @@ export default function BillView() {
   // After a scan that doesn't add up: { items, total } as the bill was before
   // it, and the total printed on the receipt.
   const [scanCheck, setScanCheck] = useState(null)
+  // The last scan was Free OCR, which reads names just as printed.
+  const [readAsPrinted, setReadAsPrinted] = useState(false)
   // No stored "mode" — a bill with exactly one item shows the simple
   // amount-card view below instead of the itemized receipt, purely
   // because items.length === 1 (see the "+ Add another item" ghost row
@@ -90,7 +93,8 @@ export default function BillView() {
   useEffect(() => {
     if (items.length !== 1) setItemizing(false)
   }, [items.length])
-  const isSimpleView = items.length === 1 && !itemizing
+  // A name an AI suggested is checked in the item's row.
+  const isSimpleView = items.length === 1 && !itemizing && !items[0].name_suggested
 
   // The add-item form's name field — the empty state's "Add an item"
   // moves you there.
@@ -125,8 +129,13 @@ export default function BillView() {
     deleteItem,
     updateItemField,
     setItemCategory,
+    keepNames,
+    putPrintedBack,
+    suggestNames,
   } = useBillItemActions({
+    groupId,
     billId,
+    billTitle: bill?.title,
     items,
     setItems,
     refreshItems,
@@ -307,8 +316,9 @@ export default function BillView() {
     }
   }
 
-  async function handleScanned(parsedItems, receiptTotal = null) {
+  async function handleScanned(parsedItems, receiptTotal = null, onDevice = false) {
     setScanning(false)
+    setReadAsPrinted(onDevice)
     const [mismatch] = receiptMismatches([{ id: 'scan', total: receiptTotal }], parsedItems.map((p) => scannedItemFields(p, [])))
     setScanCheck(mismatch ? { before: beforeScanRef.current, receipt: mismatch.receipt } : null)
     await addScannedItems(parsedItems)
@@ -357,6 +367,8 @@ export default function BillView() {
         onDelete={() => deleteItem(item.id)}
         onCategoryChange={(categoryId) => setItemCategory(item.id, categoryId)}
         onUpdate={(field, value) => updateItemField(item, field, value)}
+        onKeepName={() => keepNames([item])}
+        onPrintedName={() => putPrintedBack([item])}
         disabled={!isOnline}
       />
     )
@@ -410,6 +422,14 @@ export default function BillView() {
         />
       ) : (
         <>
+          <ItemNames
+            items={items}
+            offer={readAsPrinted}
+            onKeep={keepNames}
+            onPrinted={putPrintedBack}
+            onSuggest={suggestNames}
+            disabled={!isOnline}
+          />
           <div className="receipt-tape">
             {groupedByCategory
               ? groupItemsByCategory(items, categories, bill?.category_id).map((g) => (
@@ -484,6 +504,7 @@ export default function BillView() {
             onError={setScanError}
             groupId={groupId}
             categories={categories}
+            title={bill?.title}
             disabled={!isOnline}
           />
           <button type="button" className="btn-link sample-link" disabled={!isOnline} onClick={trySampleReceipt}>

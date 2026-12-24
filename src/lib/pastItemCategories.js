@@ -51,7 +51,7 @@ export function pastCategories(rows, categories) {
 export function withPastCategories(items, past = []) {
   const known = new Map(past.map((p) => [keyOf(p.name), p]))
   return items.map((item) => {
-    const before = known.get(keyOf(item.name))
+    const before = known.get(keyOf(item.name)) || known.get(keyOf(item.printed))
     if (before?.sure) return { ...item, category: before.category }
     return before && !item.category ? { ...item, pastCategory: before.category } : item
   })

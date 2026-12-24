@@ -14,6 +14,11 @@ const INTROS = {
   text: 'Below is the text of a shopping/grocery receipt — it may include HTML markup; ignore any tags and read only the visible text.',
 }
 
+// Also for the names Free OCR read (suggestNames.js).
+export const NAME_RULES = `- Keep the receipt's own language. Never translate.
+- Write names in normal capitals, not all in upper case. Complete shortened words when it's clear what they stand for ("POMOD. CILIEG." is "Pomodori ciliegini"). If you aren't sure, keep the words as printed: an odd name is better than a wrong product.
+- Never add a brand, flavour, size or detail that isn't printed, and don't leave out one that is.`
+
 // `categoryNames` is the group's own category list — when the model's
 // already looking at the receipt to extract items, asking it to also guess
 // each item's category is nearly free (same call, same attachment), and
@@ -32,7 +37,7 @@ export function buildExtractionPrompt(categoryNames = [], sourceKind = 'image', 
   return `${INTROS[sourceKind] || INTROS.image} Extract every purchased line item.
 
 Return ONLY a JSON object, no other text, no markdown fences, in exactly this shape:
-{"items": [{"name": "string", "quantity": number, "line_total": number${categoryField}}], "total": number or null}
+{"items": [{"printed": "string", "name": "string", "quantity": number, "line_total": number${categoryField}}], "total": number or null}
 
 First work out what kind of shop or restaurant this is, from its name and from the other lines. Use that to read unclear lines.${hasCategories ? categoryRules(categoryNames, examples) : ''}
 
@@ -46,15 +51,15 @@ What counts as an item:
 - If you cannot read the receipt at all, return {"items": [], "total": null}.
 
 Names:
-- Keep the receipt's own language. Never translate.
-- Write names in normal capitals, not all in upper case. Complete a shortened word only when you are sure what it stands for ("POMOD. CILIEG." is "Pomodori ciliegini"); otherwise keep it as printed.
-- Never add a brand, flavour, size or detail that isn't printed. Leave out article codes and tax letters.
+- "printed" is the item's text copied exactly as printed, shortened words and capitals included, but without article codes, tax letters, quantity and price. Use "" when the row has no text.
+- "name" is that same item as a person would recognise it.
+${NAME_RULES}
 
 Amounts:
 - "line_total" is the price of the whole line as printed, for all its units together (3 for 1.00 is quantity 3, line_total 1.00). Only if the receipt prints nothing but a price per unit, multiply it by the quantity.
 - "quantity" defaults to 1 if not shown. An item sold by weight has quantity 1.
 - "total" is the receipt's own final total, copied as printed, never added up yourself. Not the subtotal, and not the cash handed over. Use null if it isn't there or can't be read.
-- Discounts and multi-buy offers are often printed on their own row, right below the item they apply to: "SCONTO -0.50", or nothing but the negative amount ("-0.50" or "0.50-"). When one is clearly tied to one specific item, subtract it from that item's line_total instead of listing it separately. If you can't confidently tell which item a discount belongs to, include it as its own line with a negative line_total and a name like "Discount" — never drop it silently.
+- Discounts and multi-buy offers are often printed on their own row, right below the item they apply to: "SCONTO -0.50", or nothing but the negative amount ("-0.50" or "0.50-"). When one is clearly tied to one specific item, subtract it from that item's line_total instead of listing it separately. If you can't confidently tell which item a discount belongs to, include it as its own line with a negative line_total and the name printed there, or "Discount" if there is none — never drop it silently.
 - The items should add up to the total, except where tax is added on top of the prices. If they don't, look again for a line you missed, read wrongly or counted twice. Never change or invent an amount just to make them match.`
 }
 
@@ -83,6 +88,7 @@ ${past}`
 // it. The category stays any text here; readExtraction checks it.
 export function extractionSchema(categoryNames = []) {
   const item = {
+    printed: { type: 'string' },
     name: { type: 'string' },
     quantity: { type: 'number' },
     line_total: { type: 'number' },
@@ -102,12 +108,13 @@ function strictObject(properties) {
 // case-insensitive, and never anything the model invented outside that list
 // (same as parseClassifyResponse() in billCategorization/classifyPrompt.js);
 // null when there's no match.
-function toItem({ name, quantity, line_total, category }, categoryNames) {
+function toItem({ printed, name, quantity, line_total, category }, categoryNames) {
   const count = Number(quantity) > 0 ? Number(quantity) : 1
   const lineTotal = Number(line_total) || 0
   const wanted = typeof category === 'string' ? category.trim().toLowerCase() : null
   return {
     name,
+    ...(typeof printed === 'string' && { printed }),
     quantity: count,
     unit_price: Math.round((lineTotal / count) * 100) / 100,
     total_price: lineTotal,

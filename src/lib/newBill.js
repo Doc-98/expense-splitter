@@ -7,20 +7,25 @@ import { loadErrorMessage } from './loadErrorMessage'
 // whole bill.
 //
 // An item is { id, name, unit_price, quantity, total_price, category_id,
-// buyerIds, scanned }. category_id null means the bill's own category;
+// buyerIds, scanned, printed_name, name_suggested, named }. category_id null means the bill's own category;
 // buyerIds null means the bill's own "Split with", so changing that
-// changes every item nobody has touched.
+// changes every item nobody has touched. `named`: a person decided on its name,
+// so it's worth remembering for the next scan (itemRenames.js). `asRead`: its
+// name without the group's own one (withGroupNames).
 
 export function makeItem(fields, { scanned = false } = {}) {
   return { category_id: null, buyerIds: null, ...fields, id: generateUuid(), scanned }
 }
 
 export function itemsFromScan(parsed, categories, billCategoryId) {
-  return parsed.map((p) => makeItem(scannedItemFields(p, categories, billCategoryId), { scanned: true }))
+  return parsed.map((p) => {
+    const asRead = p.asRead && { name: p.asRead.name, name_suggested: p.asRead.suggested }
+    return makeItem({ ...scannedItemFields(p, categories, billCategoryId), ...(asRead && { asRead }) }, { scanned: true })
+  })
 }
 
 export function editItem(item, field, value) {
-  return { ...item, ...itemFieldPatch(item, field, value) }
+  return { ...item, ...itemFieldPatch(item, field, value), ...(field === 'name' && { named: true }) }
 }
 
 export function itemsTotal(items) {
@@ -59,6 +64,7 @@ export async function saveNewBill(supabase, bill, { retry = false } = {}) {
       created_at: bill.createdAt,
     })
     if (bill.items.length) {
+      const scanned = bill.items.some((it) => it.printed_name)
       await insert(
         supabase,
         'items',
@@ -70,6 +76,7 @@ export async function saveNewBill(supabase, bill, { retry = false } = {}) {
           quantity: it.quantity,
           total_price: it.total_price,
           category_id: it.category_id || null,
+          ...(scanned && { printed_name: it.printed_name || null, name_suggested: Boolean(it.name_suggested) }),
         }))
       )
       const shares = bill.items.flatMap((it) => it.buyerIds.map((id) => ({ item_id: it.id, member_id: id, shares: 1 })))

@@ -56,8 +56,24 @@ describe('parseReceipt', () => {
     const parse = vi.spyOn(ollamaStrategy, 'parse').mockResolvedValue({ items: [{ name: 'MILK', category: 'Home' }], total: 2 })
     setReceiptSettings({ strategyId: 'ollama' })
     const { items } = await parseReceipt('x', 'image/png', null, ['Food', 'Home'], null, { past })
-    expect(items).toEqual([{ name: 'MILK', category: 'Food' }])
+    expect(items).toMatchObject([{ name: 'Milk', category: 'Food' }])
     expect(parse.mock.calls[0][4].examples).toEqual([{ name: 'Milk', category: 'Food' }])
+  })
+
+  it("gives the group's own name first, and files the item as it was under either name", async () => {
+    vi.spyOn(spatialStrategy, 'parse').mockImplementation(async (a, b, c, d, { onItems }) => {
+      onItems([{ name: 'PANE BIO' }])
+      return { items: [{ name: 'FR R0SSA' }, { name: 'PANE BIO' }], total: 2 }
+    })
+    const onItems = vi.fn()
+    const renames = Promise.resolve(new Map([['fr rossa', 'Frutti rossi']]))
+    const past = [{ name: 'Fr r0ssa', category: 'Food', sure: true }]
+    const { items } = await parseReceipt('x', 'image/png', null, ['Food'], 'spatial', { renames, past, onItems })
+    expect(items).toMatchObject([
+      { name: 'Frutti rossi', printed: 'FR R0SSA', suggested: false, category: 'Food' },
+      { name: 'Pane bio', printed: 'PANE BIO', suggested: false },
+    ])
+    expect(onItems.mock.calls[0][0][0].name).toBe('Pane bio')
   })
 
   it('uses the service asked for, without changing the one in Scan settings', async () => {
@@ -67,7 +83,7 @@ describe('parseReceipt', () => {
     expect(await parseReceipt('x', 'image/png', null, [], 'spatial')).toMatchObject({ items: [{ name: 'Milk' }], total: 2 })
     expect(ollama).not.toHaveBeenCalled()
     expect(getReceiptSettings().strategyId).toBe('ollama')
-    expect((await parseReceipt('x', 'image/png')).items).toEqual([{ name: 'Bread' }])
+    expect((await parseReceipt('x', 'image/png')).items).toMatchObject([{ name: 'Bread' }])
     expect(spatial).toHaveBeenCalledTimes(1)
   })
 

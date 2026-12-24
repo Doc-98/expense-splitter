@@ -688,6 +688,29 @@ names go to the service that reads the receipt, without prices or who bought
 them. Imported bills, and items named after their bill (one typed amount), are
 left out, since those can be a bank's text with a person's name in it.
 
+**Readable names** (`src/lib/itemNames.js`). A scanned item keeps the receipt's
+own text in `items.printed_name`, next to the name it goes by, which is the
+first of these there is:
+
+1. what the group called the same text before (`item_renames`, read by
+   `itemRenames.js`; one from a bill with the same name goes before a later one
+   from another shop). On a bill not saved yet these follow the group and bill
+   name chosen after the scan (`useGroupRenames.js`), so one group's names never
+   end up in another;
+2. an AI's suggestion, marked with `items.name_suggested` until somebody keeps
+   it or puts the printed text back, in the item's row or for all at once
+   (`ItemNames.jsx`). One with a number that isn't on the receipt is dropped;
+3. the printed text in normal capitals.
+
+Only names a person typed, kept or put back are remembered, never a suggestion
+nobody looked at. The same text is recognised whatever its capitals, accents and
+punctuation, and through what OCR mixes up (0/O, 1/I/L, 5/S, 8/B), but no
+further: a near miss can be another product. Department lines ("REPARTO 1",
+"GASTRONOMIA") and discounts aren't remembered, as they mean something else each
+time. Free OCR can't suggest names, so after it **Make names readable** asks an
+AI service that's already set up (`receipt-parsing/suggestNames.js`), sending
+the printed names and nothing else.
+
 **The printed total is the check.** Every strategy returns `{ items, total }`,
 `total` being the one printed on the receipt (null if it wasn't found). When
 the items don't add up to it, the bill says so under its total
@@ -1797,8 +1820,9 @@ future run rather than retyped per group.
 | `group_members` | Every participant — a real account (`user_id` set) or a guest (`user_id` null, `display_name` set directly). `active=false` = left/removed, kept not deleted |
 | `bills` | One receipt/expense. `paid_by`, `default_buyer_ids`, `category_id` |
 | `bill_payers` | Rows only once a bill's switched to multiple payers — the source of truth for who fronted it when present, `paid_by` cleared |
-| `items` | One line item; `category_id` can override the bill's |
+| `items` | One line item; `category_id` can override the bill's. A scanned one keeps the receipt's text in `printed_name`, and `name_suggested` while nobody has checked an AI's name for it |
 | `item_shares` | Who owes how much of each item (`member_id`, weighted `shares`) |
+| `item_renames` | What a group calls a text printed on receipts, per shop (the bill's name), for the next scan |
 | `payments` | A recorded cash transfer between two participants |
 | `categories` | A group's own spending categories, seeded on creation |
 | `recurring_bills` | A repeating-bill template; each occurrence is a normal `bills` row, linked via `recurring_bill_id` |

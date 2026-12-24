@@ -1,4 +1,6 @@
 import { itemFieldPatch, scannedItemFields } from './itemMath'
+import { keptName, printedNameBack } from './itemNames'
+import { saveRenames } from './itemRenames'
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { loadErrorMessage } from './loadErrorMessage'
@@ -10,7 +12,9 @@ import { createKeyedQueue } from './keyedQueue'
 // items are split with (`defaultBuyerIds`), and the bill's own category,
 // which scanned items fall back to.
 export function useBillItemActions({
+  groupId,
   billId,
+  billTitle,
   items,
   setItems,
   refreshItems,
@@ -196,8 +200,34 @@ export function useBillItemActions({
     const patch = itemFieldPatch(item, field, value)
     const { error: updateError } = await supabase.from('items').update(patch).eq('id', item.id)
     if (updateError) setError(updateError.message)
+    else if (field === 'name') saveRenames(groupId, billTitle, [{ ...item, ...patch }])
     refreshItems()
   }
+
+  // Changes the names of several items at once, shown right away. `changes`:
+  // [{ item, patch }]. One renamed or removed meanwhile is left alone. Resolves
+  // to the changes that were saved.
+  async function patchNames(changes) {
+    const patches = new Map(changes.map(({ item, patch }) => [item.id, patch]))
+    setItems((current) => current.map((it) => (patches.has(it.id) ? { ...it, ...patches.get(it.id) } : it)))
+    const results = await Promise.all(
+      changes.map(({ item, patch }) => supabase.from('items').update(patch).eq('id', item.id).eq('name', item.name).select('id'))
+    )
+    const failed = results.find((r) => r.error)
+    if (failed) setError(`Couldn't save the names: ${loadErrorMessage(failed.error)}`)
+    refreshItems()
+    return changes.filter((_, i) => results[i].data?.length)
+  }
+
+  async function decideNames(chosen, patchFor) {
+    const saved = await patchNames(chosen.map((item) => ({ item, patch: patchFor(item) })))
+    if (saved.length) saveRenames(groupId, billTitle, saved.map(({ item, patch }) => ({ ...item, ...patch })))
+  }
+  const keepNames = (chosen) => decideNames(chosen, keptName)
+  const putPrintedBack = (chosen) => decideNames(chosen, printedNameBack)
+  // `suggestions`: [{ item, name }]
+  const suggestNames = (suggestions) =>
+    patchNames(suggestions.map(({ item, name }) => ({ item, patch: { name, name_suggested: true } })))
 
   async function setItemCategory(itemId, categoryId) {
     const { error: updateError } = await supabase
@@ -211,5 +241,5 @@ export function useBillItemActions({
     refreshItems()
   }
 
-  return { addItem, addScannedItems, toggleBuyer, setOnlyBuyer, deleteItem, updateItemField, setItemCategory }
+  return { addItem, addScannedItems, toggleBuyer, setOnlyBuyer, deleteItem, updateItemField, setItemCategory, keepNames, putPrintedBack, suggestNames }
 }

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { parseReceipt, currentStrategySummary } from '../lib/receipt-parsing'
 import { receiptData } from '../lib/readablePhoto'
 import { fetchPastCategories } from '../lib/fetchPastCategories'
+import { fetchRenames } from '../lib/itemRenames'
 import { RECEIPT_FILE_ACCEPT } from '../lib/receiptFile'
 import { ScanIcon, ImportIcon, DeviceIcon, CloudIcon, NetworkIcon, SettingsIcon } from './icons'
 
@@ -12,7 +13,7 @@ const BADGE_ICONS = { device: DeviceIcon, cloud: CloudIcon, network: NetworkIcon
 // "Take photo" stays image-only and always jumps straight to the camera
 // (see the two separate <input>s below for why that split is two inputs,
 // not one with a broader accept list).
-export default function ScanReceiptButton({ scanning, setScanning, onScanned, onError, groupId, categories = [], disabled = false }) {
+export default function ScanReceiptButton({ scanning, setScanning, onScanned, onError, groupId, categories = [], title, disabled = false }) {
   const cameraInputRef = useRef(null)
   const browseInputRef = useRef(null)
   const [progress, setProgress] = useState(null)
@@ -32,16 +33,18 @@ export default function ScanReceiptButton({ scanning, setScanning, onScanned, on
 
     try {
       const past = fetchPastCategories(groupId, categories)
+      const renames = fetchRenames(groupId, title)
       const { base64, mediaType } = await receiptData(file)
       const categoryNames = categories.map((c) => c.name)
       const { items, total } = await parseReceipt(base64, mediaType, (p) => setProgress(Math.round(p * 100)), categoryNames, null, {
         onItems: (found) => setFoundCount(found.length),
         past,
+        renames,
       })
       if (!items?.length) {
         throw new Error('No items found on that receipt — try a clearer photo, or add items manually.')
       }
-      onScanned(items, total)
+      onScanned(items, total, badge === 'device')
     } catch (err) {
       onError(err.message || 'Could not read that receipt.')
     } finally {

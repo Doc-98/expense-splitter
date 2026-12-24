@@ -25,7 +25,7 @@ export function makeReceipt(file) {
 // `groupId` and `categories` are the chosen group's, offered to the service so it can
 // sort the items. `soFar`: what's been found in the one being read, to show
 // meanwhile; what `onItems` gets replaces it.
-export function useReceiptScan({ initial, groupId, categories, onItems }) {
+export function useReceiptScan({ initial, groupId, categories, title, onItems }) {
   const [receipts, setReceipts] = useState(initial?.receipts ?? [])
   const [chosenPhase, setPhase] = useState(initial?.phase || 'choose')
   const [readingId, setReadingId] = useState(null)
@@ -49,7 +49,7 @@ export function useReceiptScan({ initial, groupId, categories, onItems }) {
   // it finds goes to the page as it is then, not as it was at the tap.
   const latestRef = useRef({})
   useEffect(() => {
-    latestRef.current = { onItems, groupId, categories }
+    latestRef.current = { onItems, groupId, categories, title }
   })
 
   function change(next) {
@@ -81,6 +81,7 @@ export function useReceiptScan({ initial, groupId, categories, onItems }) {
           serviceId: service.id,
           groupId: latestRef.current.groupId,
           categories: latestRef.current.categories,
+          title: latestRef.current.title,
           onProgress: (p) => isCurrent() && setProgress(p),
           onItems: (found) => isCurrent() && setSoFar(found),
           signal: run.signal,

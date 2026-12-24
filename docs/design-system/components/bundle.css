@@ -462,6 +462,40 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .item-row-head .item-price { line-height: 20px; }
 .item-row-head .item-warn-dot { margin-top: 7px; }
 .item-row-head .item-row-chevron { margin-top: 2px; }
+.item-row-body {
+  padding: 10px 12px 12px; border-top: 1px solid var(--border); margin-top: 2px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.item-body-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.item-body-label { font-size: 12px; color: var(--ink-soft); flex: none; }
+/* A name an AI suggested, until it's kept or refused: ItemRow and ItemNames. */
+.item-name.is-suggested { text-decoration: underline dashed 1.5px var(--accent); text-underline-offset: 4px; }
+.item-name-mark { display: inline-flex; flex: none; align-self: flex-start; margin-top: 3px; color: var(--accent-dark); }
+.printed-name { font-size: var(--text-sm); color: var(--ink-soft); overflow-wrap: anywhere; }
+.item-body-row .printed-name { min-width: 0; text-align: right; }
+.item-printed-back { align-self: flex-end; }
+.name-choice { display: flex; gap: 10px; }
+.name-choice button { flex: 1; min-height: 44px; padding: 8px; }
+.name-check {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 10px; padding: 6px 6px 6px 14px;
+  background: var(--accent-light); color: var(--accent-dark);
+  border-radius: 10px; font-size: var(--text-md);
+}
+.name-check svg { flex: none; }
+.name-check-text { flex: 1; font-weight: 500; }
+.name-check .btn-primary { min-height: 44px; }
+.name-ask { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.name-ask .btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
+.name-ask p, .name-ask-result { margin: 0; font-size: var(--text-sm); }
+.name-ask-result { margin-bottom: 10px; }
+.names-sheet { display: flex; flex-direction: column; max-height: 85dvh; outline: none; }
+.names-sheet ul { list-style: none; margin: 16px 0 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.names-sheet li { flex: none; display: flex; flex-direction: column; gap: 3px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+.names-sheet-name { font-weight: 600; overflow-wrap: anywhere; }
+.names-sheet .name-choice { margin-top: 7px; }
+.names-sheet-actions { display: flex; gap: 10px; margin-top: 16px; }
+.names-sheet-actions button { flex: 1; min-height: 44px; padding-inline: 8px; }
 .item-row-category { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); }
 .item-row-category .category-dot { width: 8px; height: 8px; margin: 0; }
 .item-row-category-none { font-style: italic; }

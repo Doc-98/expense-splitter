@@ -1321,3 +1321,21 @@ expect "backdated payment queues nothing" "$out" "rows=0( |$)"
 
 out=$(as_user $A "select private.dispatch_push_outbox();" "")
 expect "authenticated cannot run private.dispatch_push_outbox" "$out" "permission denied"
+
+echo "== item renames"
+RENAME="insert into item_renames (group_id, printed_key, shop, name) values ('$G', 'fr rossa', 'lidl', 'Frutti rossi')"
+out=$(as_user $B "$RENAME; insert into item_renames (group_id, printed_key, shop, name) values ('$G', 'fr rossa', 'lidl', 'Fragole')
+on conflict (group_id, printed_key, shop) do update set name = excluded.name, updated_at = now();
+select 'mine=' || string_agg(name, ',') from item_renames;" "")
+expect "member saves a rename, and saving it again replaces it" "$out" "mine=Fragole$"
+for who in "$CU removed-member" "$D stranger" "$E other-group"; do
+  set -- $who
+  out=$(as_user $1 "savepoint s; $RENAME; rollback to savepoint s;" "select 'n=' || count(*) from item_renames;")
+  expect "$2 can't save one in this group" "$out" "row-level security"
+  out=$(as_user $1 "reset role; $RENAME; set local role authenticated; select 'seen=' || count(*) from item_renames;" "")
+  expect "  ...or see its renames" "$out" "seen=0"
+done
+out=$(as_user $B "$RENAME; delete from item_renames;" "")
+expect "nobody deletes one directly" "$out" "permission denied"
+out=$(as_postgres "$RENAME; set local role anon; select count(*) from item_renames;")
+expect "signed out can't read them" "$out" "permission denied"

@@ -51,6 +51,13 @@ describe('saveNewBill', () => {
     ])
   })
 
+  it("saves a scanned item's printed name, and whether its name is only suggested", async () => {
+    const db = fakeSupabase()
+    const scanned = { ...milk, printed_name: 'MLK', name_suggested: true }
+    await saveNewBill(db, { ...bill, items: [scanned, soap] })
+    expect(db.log[1].payload.map((it) => [it.printed_name, it.name_suggested])).toEqual([['MLK', true], [null, false]])
+  })
+
   it('writes only the bill when there are no items, and no shares when no one splits', async () => {
     const empty = fakeSupabase()
     await saveNewBill(empty, { ...bill, items: [] })

@@ -20,6 +20,7 @@
 .new-bill-receipt { gap: var(--space-sm); }
 .new-bill-receipt > .btn-link { align-self: flex-start; min-height: 44px; }
 .new-bill .receipt-tape + .add-item-form { margin-top: var(--space-sm); }
+.new-bill :is(.name-check, .name-ask, .name-ask-result) { margin-bottom: 0; }
 @container (min-width: 620px) {
   .new-bill-cols {
     display: grid;

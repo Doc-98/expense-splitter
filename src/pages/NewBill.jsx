@@ -7,6 +7,8 @@ import { CurrencyOverride } from '../context/CurrencyProvider'
 import { parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
 import { applyDateInputValue, toDateInputValue } from '../lib/billDate'
 import { categoryFromLastTime } from '../lib/categoryFromLastTime'
+import { keptName, printedNameBack, renamesFor, withGroupNames } from '../lib/itemNames'
+import { saveRenames } from '../lib/itemRenames'
 import { editItem, itemsFromScan, itemsTotal, makeItem, removeNewBill, saveNewBill } from '../lib/newBill'
 import {
   clearHandoff,
@@ -39,6 +41,7 @@ import {
 } from '../lib/receiptQueue'
 import { generateUuid } from '../lib/uuid'
 import { useConfirm } from '../lib/useConfirm'
+import { useGroupRenames } from '../lib/useGroupRenames'
 import { useNewBillGroup } from '../lib/useNewBillGroup'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import { COMPUTER_QUERY, useMediaQuery } from '../lib/useMediaQuery'
@@ -52,6 +55,7 @@ import AddReceiptButton from '../components/AddReceiptButton'
 import ConfirmSheet from '../components/ConfirmSheet'
 import FoundSoFar from '../components/FoundSoFar'
 import GroupPickerSheet from '../components/GroupPickerSheet'
+import ItemNames from '../components/ItemNames'
 import ItemRow from '../components/ItemRow'
 import NewBillDetails from '../components/NewBillDetails'
 import PhotoSources from '../components/PhotoSources'
@@ -189,7 +193,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
 
   const [name, setName] = useState(start.name || '')
   const [amountText, setAmountText] = useState(start.amountText || '')
-  const [items, setItems] = useState(start.items || [])
+  const [ownItems, setItems] = useState(start.items || [])
   const [itemizing, setItemizing] = useState(start.itemizing || false)
   const [itemPending, setItemPending] = useState(false)
   // null for these means "the usual": paid by you, split with everyone.
@@ -228,7 +232,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       ...itemsFromScan(parsed, categories, categoryId).map((it) => ({ ...it, receiptId })),
     ])
   }
-  const ownScan = useReceiptScan({ initial: start, groupId, categories, onItems: addScanned })
+  const ownScan = useReceiptScan({ initial: start, groupId, categories, title: name, onItems: addScanned })
   const queuedScan = useQueuedReceipt({
     receipt: queued,
     ready: !groupId || Boolean(group) || Boolean(groupData.error),
@@ -236,6 +240,12 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   })
   // The one receipt of the queue this page is on, or all those of this bill.
   const receipt = queuedScan || ownScan
+  // By the names of the group and shop chosen now, not those at the scan.
+  const renameRows = useGroupRenames(groupId, receipt.receipts.length > 0)
+  const items = useMemo(
+    () => (renameRows ? withGroupNames(ownItems, renamesFor(renameRows, name)) : ownItems),
+    [ownItems, renameRows, name]
+  )
   const several = receipt.receipts.length > 1
   const [mode, setMode] = useState(start.mode || 'each')
   const [fileProblem, setFileProblem] = useState(start.fileProblem || null)
@@ -289,12 +299,12 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   function pickGroup(id) {
     setPickingGroup(false)
     if (id === groupId) return
-    // Payer, split and categories belong to the group they were picked in.
+    // Payer, split, categories and names belong to the group they came from.
     setGroupId(id)
     setPaidByChoice(null)
     setBuyersChoice(null)
     setCategoryChoice(undefined)
-    setItems((current) => current.map((it) => ({ ...it, category_id: null, buyerIds: null })))
+    setItems((current) => withGroupNames(current, new Map()).map((it) => ({ ...it, category_id: null, buyerIds: null })))
   }
 
   const filledIn = {
@@ -448,6 +458,17 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   function updateItem(id, update) {
     setItems((current) => current.map((it) => (it.id === id ? update(it) : it)))
   }
+  // Names a person kept or put back (see ItemNames), for some of the items.
+  function decideNames(chosen, patchFor) {
+    const ids = new Set(chosen.map((it) => it.id))
+    setItems((current) => current.map((it) => (ids.has(it.id) ? { ...it, ...patchFor(it), named: true } : it)))
+  }
+  const keepNames = (chosen) => decideNames(chosen, keptName)
+  const putPrintedBack = (chosen) => decideNames(chosen, printedNameBack)
+  function suggestNames(suggestions) {
+    const names = new Map(suggestions.map(({ item, name: better }) => [item.id, better]))
+    setItems((current) => current.map((it) => (names.has(it.id) ? { ...it, name: names.get(it.id), name_suggested: true } : it)))
+  }
   function toggle(ids, id) {
     return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
   }
@@ -560,6 +581,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       },
       { retry: tried }
     )
+    if (!result.error) saveRenames(groupId, title, rows.filter((it) => it.named))
     setTried(true)
     finish(result.error, billIdRef.current)
   }
@@ -764,6 +786,8 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       onDelete={() => setItems((current) => current.filter((it) => it.id !== item.id))}
       onCategoryChange={(id) => updateItem(item.id, (it) => ({ ...it, category_id: id || null }))}
       onUpdate={(field, value) => updateItem(item.id, (it) => editItem(it, field, value))}
+      onKeepName={() => keepNames([item])}
+      onPrintedName={() => putPrintedBack([item])}
       bindSwipe={bindSwipe}
       avatarSize={avatarSize}
     />
@@ -898,6 +922,14 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
                 </>
               ) : (
                 <>
+                  <ItemNames
+                    items={items}
+                    offer={isOnline && (queued ? queued.found?.serviceId : receipt.foundBy) === 'spatial'}
+                    onKeep={keepNames}
+                    onPrinted={putPrintedBack}
+                    onSuggest={suggestNames}
+                    disabled={saving}
+                  />
                   {hasItems && (
                     <div className="receipt-tape">
                       {itemGroups.map((g) => (

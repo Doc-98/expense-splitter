@@ -46,7 +46,7 @@ describe('buildExtractionPrompt', () => {
 describe('extractionSchema', () => {
   it('requires every field and allows no others, as Claude needs', () => {
     const { items } = extractionSchema(['Food']).properties
-    expect(items.items.required).toEqual(['name', 'quantity', 'line_total', 'category'])
+    expect(items.items.required).toEqual(['printed', 'name', 'quantity', 'line_total', 'category'])
     expect(items.items.additionalProperties).toBe(false)
     expect(extractionSchema().properties.items.items.required).not.toContain('category')
   })

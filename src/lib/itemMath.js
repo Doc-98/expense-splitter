@@ -9,6 +9,8 @@ const cents = (n) => Math.round(n * 100) / 100
 // Any other field is just set. Returns the fields to change.
 export function itemFieldPatch(item, field, value) {
   const patch = { [field]: value }
+  // Typed by a person, so no longer an AI's suggestion.
+  if (field === 'name' && item.name_suggested) patch.name_suggested = false
   const quantity = Number(item.quantity) || 1
   if (field === 'unit_price') patch.total_price = cents(value * quantity)
   else if (field === 'quantity') patch.total_price = cents((Number(item.unit_price) || 0) * value)
@@ -34,6 +36,8 @@ export function scannedItemFields(parsed, categories, billCategoryId = null) {
     unit_price: unitPrice,
     quantity,
     total_price: Number.isFinite(parsed.total_price) ? cents(parsed.total_price) : cents(unitPrice * quantity),
+    printed_name: parsed.printed || null,
+    name_suggested: Boolean(parsed.suggested),
     category_id: (wanted && categories.find((c) => c.name.toLowerCase() === wanted)?.id) || null,
   }
 }

@@ -4,6 +4,7 @@ import { ollamaStrategy } from './strategies/ollamaStrategy'
 import { spatialStrategy } from './strategies/spatialStrategy'
 import { getReceiptSettings } from '../receiptSettings'
 import { mediaKindFor } from './mediaKind'
+import { withReadableNames } from '../itemNames'
 import { categoryExamples, withPastCategories } from '../pastItemCategories'
 import { preparePhotoForAi } from './preprocessImage'
 
@@ -31,14 +32,16 @@ function resolveStrategy() {
 // each time); without it, the one chosen in Scan settings reads it.
 //
 // Resolves to { items, total }: each item is { name, quantity, unit_price,
-// total_price, category }, and `total` is the one printed on the receipt, null
-// when it wasn't found.
+// total_price, category, printed, suggested }, and `total` is the one printed on the receipt, null
+// when it wasn't found. `printed` and `suggested`: see withReadableNames.
 //
 // `live.onItems` gets the items found so far, all of them, each time there are
 // more; the last word is the result's. `live.signal` stops the scan.
 // `live.past`: what the group filed its items under before, or a promise of it
 // (fetchPastCategories). The AI services see some of it as examples, and an
 // item had before gets the same category again, whoever read the receipt.
+// `live.renames`: what the group calls printed items (fetchRenames), or a
+// promise of it.
 export async function parseReceipt(imageBase64, mediaType, onProgress, categoryNames = [], strategyId = null, live = {}) {
   const strategy = STRATEGIES.find((s) => s.id === strategyId && s.isConfigured()) || resolveStrategy()
   let photo = { base64: imageBase64, mediaType }
@@ -47,13 +50,18 @@ export async function parseReceipt(imageBase64, mediaType, onProgress, categoryN
     photo = await preparePhotoForAi(imageBase64, mediaType).catch(() => photo)
   }
   live.signal?.throwIfAborted()
+  let known // the renames, once they're in: the items so far don't wait for them
+  Promise.resolve(live.renames).then((renames) => {
+    known = renames
+  })
   const { items, total } = await strategy.parse(photo.base64, photo.mediaType, onProgress, categoryNames, {
-    onItems: live.onItems,
+    onItems: live.onItems && ((found) => live.onItems(withReadableNames(found, known))),
     signal: live.signal,
     // Free OCR has no use for them, so it needn't wait.
     examples: strategy === spatialStrategy ? [] : categoryExamples(await live.past),
   })
-  return { items: withPastCategories(items, await live.past), total, strategyLabel: strategy.label }
+  const named = withReadableNames(items, await live.renames)
+  return { items: withPastCategories(named, await live.past), total, strategyLabel: strategy.label }
 }
 
 // Just the bits ScanReceiptButton.jsx's compact scan-method chip needs —
