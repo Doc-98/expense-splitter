@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { useFileDrop, useIgnoreStrayDrops } from './fileDrop'
 
@@ -17,10 +17,10 @@ function Zone(props) {
   )
 }
 
-function setUp(disabled = false) {
+function setUp(disabled = false, room = undefined) {
   const onFiles = vi.fn()
   const onProblem = vi.fn()
-  render(<Zone onFiles={onFiles} onProblem={onProblem} disabled={disabled} />)
+  render(<Zone onFiles={onFiles} onProblem={onProblem} disabled={disabled} room={room} />)
   return { zone: screen.getByTestId('zone'), onFiles, onProblem }
 }
 
@@ -80,6 +80,18 @@ describe('useFileDrop', () => {
     }))
     fireEvent.drop(zone, drop)
     expect(onFiles).toHaveBeenCalledWith([a, b], expect.stringContaining('“2026.pdf” and “plan.docx”'))
+  })
+
+  it('takes only what there is room for, and nothing when full', () => {
+    const [a, b] = [file('a.jpg', 'image/jpeg'), file('b.jpg', 'image/jpeg')]
+    const { zone, onFiles } = setUp(false, 1)
+    fireEvent.drop(zone, holding(a, b))
+    expect(onFiles).toHaveBeenCalledWith([a], expect.stringContaining('1 was left out'))
+    cleanup()
+    const full = setUp(false, 0)
+    fireEvent.drop(full.zone, holding(a))
+    expect(full.onFiles).not.toHaveBeenCalled()
+    expect(full.onProblem).toHaveBeenLastCalledWith(expect.stringContaining('1 was left out'))
   })
 
   it('ignores dragged text', () => {

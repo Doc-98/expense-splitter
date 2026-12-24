@@ -22,7 +22,7 @@ Owner, 2026-12-23 (logged on #77). Mockups: https://claude.ai/artifact/Pow1pNb9E
    Both also work after a scan into one bill: only the new ones are then read. Not while going through a bill for
    each: more join from the corner button (15). On a phone both open a sheet with Camera, Gallery and File; on a computer, the file picker.
 2. Up to 10 at a time (with a bill for each: 10 not yet saved or skipped). Extra ones are left out, with a message saying so. On a computer, files that can't be receipts are
-   left out with a message naming them, and the good ones are still added.
+   left out with a message naming them (with three or more, the first two and how many others), and the good ones are still added.
 3. With one receipt already there, choosing or dropping a single file replaces it, as before; several are added to it.
    With several there, a dropped file is added. While going through a bill for each, a dropped file replaces the
    photo of the receipt on screen. (This replaces "Drop one receipt at a time.")

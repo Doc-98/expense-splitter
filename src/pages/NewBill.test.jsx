@@ -746,6 +746,42 @@ describe('New bill on a computer', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('adds several dropped at once, naming what it cannot read, ten at most', async () => {
+    await openGroup()
+    fireEvent.drop(screen.getByText(/Drop it here/).parentElement, holding(photo('one.pdf', 'application/pdf')))
+    fireEvent.drop(await screen.findByText('one.pdf'), holding(photo('two.jpg'), photo('three.jpg')))
+    expect(await screen.findByRole('button', { name: 'Scan 3 receipts' })).toBeInTheDocument()
+    const strip = () => screen.getByRole('button', { name: 'Remove receipt 1' })
+    fireEvent.drop(strip(), holding(photo('bad.svg', 'image/svg+xml'), photo('four.jpg')))
+    expect(await screen.findByRole('button', { name: 'Scan 4 receipts' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('“bad.svg”')
+    fireEvent.drop(strip(), holding(...Array.from({ length: 8 }, (_, i) => photo(`${i}.jpg`))))
+    expect(await screen.findByRole('button', { name: 'Scan 10 receipts' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('so 2 were left out')
+  })
+
+  it('takes several from the corner button, naming what it cannot read', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    renderAt('/groups/g1')
+    await user.upload(screen.getByLabelText('Receipt file'), [photo('a.jpg'), photo('bad.svg', 'image/svg+xml'), photo('b.jpg')])
+    expect(await screen.findByRole('button', { name: 'Scan 2 receipts' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('“bad.svg”')
+  })
+
+  it('with a bill for each, a dropped file replaces the photo on screen and adds none', async () => {
+    readByName()
+    const user = userEvent.setup()
+    await openGroup()
+    await user.upload(screen.getByLabelText('Receipt file'), [photo('milk.jpg'), photo('bread.jpg')])
+    await press(user, 'Scan 2 receipts')
+    await screen.findByRole('button', { name: /^Milk/ })
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull()
+    const soap = photo('soap.jpg')
+    fireEvent.drop(screen.getByRole('button', { name: 'View full photo' }), holding(soap))
+    await waitFor(() => expect(getQueue().receipts[0].file).toBe(soap))
+    expect(getQueue().receipts).toHaveLength(2)
+  })
+
   it('takes no replacement while the receipt is being read', async () => {
     const user = userEvent.setup()
     mockParse.mockReturnValue(new Promise(() => {}))
@@ -858,6 +894,27 @@ describe('New bill: several receipts on one bill', () => {
     await press(user, 'Scan 1 receipt')
     await screen.findByText('3 items found with Free OCR')
     expect(mockParse).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes several from Gallery and File, one from Camera', async () => {
+    await openGroup()
+    expect(screen.getByLabelText('Receipt from camera')).not.toHaveAttribute('multiple')
+    expect(screen.getByLabelText('Receipt from gallery')).toHaveAttribute('multiple')
+    expect(screen.getByLabelText('Receipt from file')).toHaveAttribute('multiple')
+  })
+
+  it('offers only services that can read every file', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.upload(screen.getByLabelText('Receipt from file'), [photo('milk.jpg'), photo('mail.txt', 'text/plain')])
+    expect(await screen.findByRole('radio', { name: /Free OCR/ })).toBeDisabled()
+  })
+
+  it('opens a photo from its heading', async () => {
+    const user = userEvent.setup()
+    await oneBill(user, 'milk', 'bread')
+    await user.click(await screen.findByRole('button', { name: 'View photo 2' }))
+    expect(within(screen.getByRole('dialog')).getByRole('img')).toBeInTheDocument()
   })
 
   it('moves on to the next picture after removing one', async () => {
@@ -1007,6 +1064,16 @@ describe('New bill: a bill for each receipt', () => {
     expect(await screen.findByText('2 items found with Free OCR')).toBeInTheDocument()
   })
 
+  it('Stop leaves that receipt to you while the others are still read', async () => {
+    mockParse.mockReturnValueOnce(new Promise(() => {}))
+    const user = userEvent.setup()
+    await start(user, ['milk', 'bread'])
+    await user.click(await screen.findByRole('button', { name: 'Stop' }))
+    expect(screen.getByText('Read it with')).toBeInTheDocument()
+    await waitFor(() => expect(getQueue().receipts[1].scan.state).toBe('done'))
+    expect(getQueue().receipts[0].scan.state).not.toBe('reading')
+  })
+
   it('asks before stopping, and keeps what is saved', async () => {
     const user = userEvent.setup()
     await start(user)
@@ -1121,6 +1188,7 @@ describe('New bill: a bill for each receipt', () => {
     await user.type(screen.getByLabelText('Amount'), '3')
     await press(user, 'Save and finish · €3.00')
     expect(await screen.findByText('Saved offline, will sync later')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Bakery/ })).toBeNull()
     expect(mockEnqueue).toHaveBeenCalledWith(expect.objectContaining({ title: 'Bakery', amount: 3 }))
   })
 

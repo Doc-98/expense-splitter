@@ -7,7 +7,7 @@ import { CurrencyProvider } from '../context/CurrencyProvider'
 import { clearAllLruCaches } from '../lib/lruCache'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 import { groupViewCache } from '../lib/groupViewCache'
-import { clearHandoff } from '../lib/newBillHandoff'
+import { clearHandoff, peekHandoff } from '../lib/newBillHandoff'
 import { clearCachedPersonalGroupId, setCachedPersonalGroupId } from '../lib/personalGroupCache'
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
 import { clearAllOfflineData, setActiveOfflineUser } from '../lib/offlineDb'
@@ -96,7 +96,12 @@ function makeChannel() {
 
 function Where() {
   const loc = useLocation()
-  return <div data-testid="where">{loc.pathname}</div>
+  return (
+    <>
+      <div data-testid="where">{loc.pathname}</div>
+      <div data-testid="handoff">{loc.state?.handoff}</div>
+    </>
+  )
 }
 
 function renderAt(path, routePath, element) {
@@ -307,6 +312,15 @@ describe('on a computer with room for two panes', () => {
     expect(screen.getByText('Drop it to start a new bill')).toBeInTheDocument()
     fireEvent.drop(pane, holding(new File(['x'], 'receipt.jpg', { type: 'image/jpeg' })))
     expect(await screen.findByText('Group new bill route')).toBeInTheDocument()
+  })
+
+  it('takes several receipts dropped there, leaving out what it cannot read', async () => {
+    renderGroupRoute('/groups/group-1')
+    await screen.findByRole('heading', { level: 1, name: 'Beach Trip' })
+    const [a, bad, b] = ['a.jpg', 'plan.docx', 'b.pdf'].map((name) => new File(['x'], name, { type: '' }))
+    fireEvent.drop(screen.getByText('No bill open'), holding(a, bad, b))
+    expect(await screen.findByText('Group new bill route')).toBeInTheDocument()
+    expect(peekHandoff(screen.getByTestId('handoff').textContent)).toEqual({ files: [a, b], fileProblem: expect.stringContaining('“plan.docx”') })
   })
 
   it('takes no drop without a connection', async () => {

@@ -74,6 +74,12 @@ describe('receiptFile helpers', () => {
       const picked = pickReceiptFiles(files, { room: 2 })
       expect(picked.files).toEqual(files.slice(0, 2))
       expect(picked.problem).toContain('1 was left out')
+      expect(pickReceiptFiles(files, { room: 0 })).toEqual({ files: [], problem: expect.stringContaining('3 were left out') })
+    })
+
+    it("doesn't count files it can't read towards the limit", () => {
+      const [bad, ...good] = named('plan.docx', 'a.jpg', 'b.jpg')
+      expect(pickReceiptFiles([bad, ...good], { room: 2 })).toEqual({ files: good, problem: expect.stringContaining('“plan.docx”') })
     })
 
     it('takes any file from a phone, which may not know its type', () => {
