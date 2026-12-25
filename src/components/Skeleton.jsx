@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { holdLaunch } from '../lib/launchGate'
 
 // Loading placeholders: a pale outline of the content about to appear,
 // instead of a bare "Loading…" line. Each is sized like the real thing
@@ -32,6 +33,8 @@ export function Skeleton({ className = '', style }) {
 // delay shows `children` (the shapes, hidden from assistive tech).
 export function LoadingState({ label, children, delay = LOADING_DELAY_MS, className = '' }) {
   const visible = useDelayedVisible(delay)
+  // While the app is opening, the launch animation waits for this.
+  useLayoutEffect(holdLaunch, [])
   return (
     <div className={`loading-state ${className}`} role="status" aria-busy="true">
       <span className="visually-hidden">{label}</span>

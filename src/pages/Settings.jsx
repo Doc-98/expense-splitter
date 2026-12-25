@@ -9,6 +9,7 @@ import { FALLBACK_TIME_ZONE, detectDeviceTimeZone, timeZoneOptions } from '../li
 import { getGroupViewPreferences, setGroupViewPreferences, AVATAR_SIZE_OPTIONS, avatarSizeSpec } from '../lib/groupViewPreferences'
 import { avatarIconCache, ACCOUNT_AVATAR_ICON_CACHE_KEY } from '../lib/avatarIconCache'
 import AvatarGlyph from '../components/AvatarGlyph'
+import { createTapRun, isSecretUnlocked, setSecretUnlocked } from '../lib/secretSettings'
 import { signOutAndClearCaches } from '../lib/signOut'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { useOutboxStatus } from '../lib/offlineOutbox'
@@ -20,6 +21,7 @@ import SettingsGroupsSection from '../components/SettingsGroupsSection'
 import SettingsLayoutSection from '../components/SettingsLayoutSection'
 import SettingsNotificationsSection from '../components/SettingsNotificationsSection'
 import SettingsUpdatesSection from '../components/SettingsUpdatesSection'
+import SecretSettingsSection from '../components/SecretSettingsSection'
 import SettingsNav from '../components/SettingsNav'
 import AvatarPicker from '../components/AvatarPicker'
 import ConfirmSheet from '../components/ConfirmSheet'
@@ -35,6 +37,7 @@ import {
   GuideIcon,
   UpdatesIcon,
   AboutIcon,
+  KeyIcon,
   ArrowRightIcon,
   ChevronIcon,
 } from '../components/icons'
@@ -53,7 +56,8 @@ const SECTIONS = [
   { id: 'about', label: 'About', Icon: AboutIcon },
 ]
 
-const SECTION_IDS = SECTIONS.map((s) => s.id)
+// Only there once someone has found it: see lib/secretSettings.js.
+const SECRET_SECTION = { id: 'secret', label: 'Secret', Icon: KeyIcon }
 
 // Your name, avatar, and currency — dark mode and the per-device stats
 // preferences (default period, Budgets position) that used to live here
@@ -330,6 +334,7 @@ const CONTENT = {
   guide: GuideSection,
   updates: SettingsUpdatesSection,
   about: AboutSection,
+  secret: SecretSettingsSection,
 }
 
 function SignOutWithDraftsSheet({
@@ -388,15 +393,41 @@ export default function Settings() {
   const { isOnline } = useOnlineStatus()
   const outbox = useOutboxStatus()
   // ?section=budgets (etc.) — see useSectionParam.js; unknown → Profile.
-  const [activeId, setActiveId] = useSectionParam(SECTION_IDS, 'profile')
+  const [secretUnlocked, setSecretUnlockedState] = useState(isSecretUnlocked)
+  const [justFoundSecret, setJustFoundSecret] = useState(false)
+  const [tapAbout] = useState(() => createTapRun())
+  const sections = secretUnlocked ? [...SECTIONS, SECRET_SECTION] : SECTIONS
+  const [activeId, setActiveId] = useSectionParam(
+    sections.map((s) => s.id),
+    'profile'
+  )
   const [expanded, setExpanded] = useState(false)
   const [confirmingSignOut, setConfirmingSignOut] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [syncingBeforeSignOut, setSyncingBeforeSignOut] = useState(false)
   const [signOutError, setSignOutError] = useState(null)
 
-  const activeSection = SECTIONS.find((s) => s.id === activeId)
+  const activeSection = sections.find((s) => s.id === activeId)
   const Content = CONTENT[activeId]
+
+  function selectSection(id) {
+    setJustFoundSecret(false)
+    if (tapAbout(id === 'about') && !secretUnlocked) {
+      setSecretUnlocked(true)
+      setSecretUnlockedState(true)
+      setJustFoundSecret(true)
+      setActiveId('secret')
+      return
+    }
+    setActiveId(id)
+  }
+
+  function hideSecret() {
+    setSecretUnlocked(false)
+    setSecretUnlockedState(false)
+    setJustFoundSecret(false)
+    setActiveId('about')
+  }
 
   async function doSignOut() {
     if (signingOut) return
@@ -454,9 +485,9 @@ export default function Settings() {
 
       <div className={`settings-shell${expanded ? ' expanded' : ''}`}>
         <SettingsNav
-          sections={SECTIONS}
+          sections={sections}
           activeId={activeId}
-          onSelect={setActiveId}
+          onSelect={selectSection}
           onSignOut={() => {
             setSignOutError(null)
             setConfirmingSignOut(true)
@@ -467,7 +498,11 @@ export default function Settings() {
               rail measures out too cramped nested inside this page's — see
               that component's own comment); every other section here just
               silently ignores the prop. */}
-          <Content compact={activeId === 'guide'} />
+          {activeId === 'secret' ? (
+            <Content justFound={justFoundSecret} onHide={hideSecret} />
+          ) : (
+            <Content compact={activeId === 'guide'} />
+          )}
         </div>
       </div>
 

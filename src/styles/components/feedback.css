@@ -19,9 +19,9 @@
 }
 
 /* A small spinning ring for a loading state that has visible text next to
-   it, unlike BootSplash's own full-screen one below — same spin
+   it, unlike the launch animation's ring (.launch-ring) — same spin
    animation, reused rather than duplicated, just smaller and inline.
-   Left spinning through prefers-reduced-motion same as BootSplash's own
+   Left spinning through prefers-reduced-motion same as that
    ring — see the reasoning by that media query below, this one is the
    same case: the motion here is what tells someone work is still
    happening, not a decorative flourish. */
