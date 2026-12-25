@@ -30,6 +30,7 @@ import {
 } from '../lib/budgets'
 import { getPeriodRange } from '../lib/timeRange'
 import { formatMonthLabel } from '../lib/billDate'
+import { lastMonthKey, monthKey, monthName } from '../lib/monthStory'
 import { comparePeriods } from '../lib/periodComparison'
 import { formatAccountStatsRecap } from '../lib/recapText'
 import TimeRangeSelector from '../components/TimeRangeSelector'
@@ -37,7 +38,7 @@ import ComparisonBadge from '../components/ComparisonBadge'
 import ShareButton from '../components/ShareButton'
 import { PrintableAccountStatsRecap } from '../components/PrintableRecap'
 import BackButton from '../components/BackButton'
-import { LineChartIcon, PieChartIcon } from '../components/icons'
+import { ArrowRightIcon, LineChartIcon, PieChartIcon } from '../components/icons'
 import { StatsSkeleton } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import BudgetBars from '../components/BudgetBars'
@@ -172,6 +173,14 @@ export default function AccountStats() {
   // only the period figures, and a re-render that changes neither (an error
   // message, a share sheet opening) recomputes nothing.
   const period = useMemo(() => getPeriodRange(granularity, offset), [granularity, offset])
+  // The month to offer as a story (MonthStory.jsx): the one on screen, or
+  // the last whole one when looking at another kind of period. Only if
+  // there was spending in it.
+  const storyMonth = useMemo(() => {
+    const month = granularity === 'month' ? monthKey(period.start) : lastMonthKey()
+    const days = [...(payload?.days || []), ...(payload?.departed || []).flatMap((d) => d.days || [])]
+    return days.some((d) => d.consumed > 0 && d.day.startsWith(month)) ? month : null
+  }, [granularity, period, payload])
   const { label, yearLabel } = period
 
   const categoryColorByKey = useMemo(
@@ -433,6 +442,12 @@ export default function AccountStats() {
             label={label}
             yearLabel={yearLabel}
           />
+          {storyMonth && (
+            <Link to={`/stats/month?m=${storyMonth}`} className="story-invite is-quiet">
+              <span>See {monthName(storyMonth)} as a story</span>
+              <ArrowRightIcon size={18} />
+            </Link>
+          )}
 
           <div className={`stats-summary${isMultiCurrency ? ' is-multi-currency' : ''}`}>
             <div className="stats-summary-item">

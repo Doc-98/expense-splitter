@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useCurrency } from '../context/CurrencyContext'
+import AvatarGlyph from './AvatarGlyph'
 import { SettleIcon, ReceiptIcon } from './icons'
 import NetBalanceLine from './NetBalanceLine'
 
@@ -7,6 +9,10 @@ import NetBalanceLine from './NetBalanceLine'
 // that involve you, then Settle up / Record payment / History. Rendered
 // only once the server-computed `settlement` has arrived, so an empty
 // group never flashes "you're all settled up" before it actually knows.
+//
+// `hold` keeps the figures as they were while the ink of a bill just saved
+// covers them. `justAdded` is true while that bill is arriving: the balance
+// then says how much it moved.
 export default function GroupBalanceSummary({
   groupId,
   settlement,
@@ -14,11 +20,16 @@ export default function GroupBalanceSummary({
   myParticipantId,
   highlightFullBalanceLine,
   netBalanceStyle = 'top',
+  hold = false,
+  justAdded = false,
 }) {
   const { format } = useCurrency()
   // Settlement's own from/to are member ids, same as everywhere else this
   // app resolves a name from one.
-  const nameOf = (id) => members.find((m) => m.id === id)?.name || 'Someone'
+  const describe = (t) => {
+    const iOwe = t.from === myParticipantId
+    return { iOwe, other: members.find((m) => m.id === (iOwe ? t.to : t.from)) }
+  }
   // The debts that actually involve you, out of the group's full
   // simplified list — everything else lives one tap away on the Settle Up
   // page (see the action row below), not here.
@@ -32,6 +43,14 @@ export default function GroupBalanceSummary({
     100
   const showNet = myBalanceLines.length >= 2 && netBalanceStyle !== 'off'
 
+  // The figure from before the bill, to say how far it moved.
+  const [settledNet, setSettledNet] = useState(net)
+  if (!justAdded && settledNet !== net) setSettledNet(net)
+  const change = justAdded && !hold ? Math.round((net - settledNet) * 100) / 100 : 0
+  const sameWay = net !== 0 && settledNet !== 0 && Math.sign(net) === Math.sign(settledNet)
+  const changeText =
+    change !== 0 && sameWay ? `${format(Math.abs(change))} ${change > 0 === net > 0 ? 'more' : 'less'}` : null
+
   return (
     <>
       {/* The balance summary — everything a "how much did you spend"
@@ -44,13 +63,22 @@ export default function GroupBalanceSummary({
         ) : (
           <>
           {/* The net only adds something with two or more debts to add
-              up; with a single one it would just repeat that line. Above
-              the list, or below it, per Settings > Layout. */}
-          {showNet && netBalanceStyle === 'top' && (
-            <NetBalanceLine net={net} layout="top" highlight={highlightFullBalanceLine} />
+              up. Above the list, or below it, per Settings > Layout. Above,
+              a single debt takes the headline itself instead of standing
+              under a total that would only repeat it. */}
+          {netBalanceStyle === 'top' && (
+            <NetBalanceLine
+              label={showNet ? null : <Debt {...describe(myBalanceLines[0])} />}
+              net={net}
+              layout="top"
+              highlight={highlightFullBalanceLine}
+              name={`group-${groupId}`}
+              hold={hold}
+              change={changeText}
+            />
           )}
-          {myBalanceLines.map((t, i) => {
-            const iOwe = t.from === myParticipantId
+          {(showNet || netBalanceStyle !== 'top') && myBalanceLines.map((t) => {
+            const { iOwe, other } = describe(t)
             // Settings > Groups' own "Color the whole balance line"
             // toggle — on (the default) colors the whole <p>, which the
             // amount span below then just inherits; off leaves the line
@@ -60,20 +88,13 @@ export default function GroupBalanceSummary({
             // (.balance-positive/.balance-negative on a bill row's own
             // "You lent"/"You borrowed") — nothing new invented here.
             const colorClass = iOwe ? 'balance-negative' : 'balance-positive'
-            const otherName = iOwe ? nameOf(t.to) : nameOf(t.from)
             return (
-              <p key={i} className={`balance-line ${highlightFullBalanceLine ? colorClass : ''}`}>
-                {iOwe ? (
-                  <>
-                    You owe <strong>{otherName}</strong>{' '}
-                    <span className={`mono ${highlightFullBalanceLine ? '' : colorClass}`}>{format(t.amount)}</span>
-                  </>
-                ) : (
-                  <>
-                    <strong>{otherName}</strong> owes you{' '}
-                    <span className={`mono ${highlightFullBalanceLine ? '' : colorClass}`}>{format(t.amount)}</span>
-                  </>
-                )}
+              <p
+                key={`${t.from}>${t.to}`}
+                className={`balance-line has-avatar ${highlightFullBalanceLine ? colorClass : ''}`}
+              >
+                <Debt iOwe={iOwe} other={other} />{' '}
+                <span className={`mono ${highlightFullBalanceLine ? '' : colorClass}`}>{format(t.amount)}</span>
               </p>
             )
           })}
@@ -101,6 +122,29 @@ export default function GroupBalanceSummary({
           History
         </Link>
       </div>
+    </>
+  )
+}
+
+// "Marta owes you" / "You owe Marta", after their avatar.
+function Debt({ iOwe, other }) {
+  const name = other?.name || 'Someone'
+  return (
+    <>
+      <span className="balance-avatar" aria-hidden="true">
+        <AvatarGlyph iconId={other?.avatarIcon} name={name} size={17} />
+      </span>
+      <span>
+        {iOwe ? (
+          <>
+            You owe <strong>{name}</strong>
+          </>
+        ) : (
+          <>
+            <strong>{name}</strong> owes you
+          </>
+        )}
+      </span>
     </>
   )
 }

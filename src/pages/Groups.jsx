@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -14,9 +14,15 @@ import { getCachedPersonalGroupId } from '../lib/personalGroupCache'
 import { getRecentGroupIds } from '../lib/recentGroups'
 import { warmUpTopGroups } from '../lib/prefetchGroup'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
+import { fetchHomeDetails, homeBalancesCache, HOME_BALANCES_KEY } from '../lib/homeBalances'
+import { pageArrived } from '../lib/pageGrowth'
+import { useResync } from '../lib/realtimeResync'
 import { PieChartIcon, ArrowRightIcon, GroupsNavIcon } from '../components/icons'
 import { LoadingState, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
+import GroupCard from '../components/GroupCard'
+import HomeBalance from '../components/HomeBalance'
+import MonthStoryInvite from '../components/MonthStoryInvite'
 
 const GROUPS_PAGE_SIZE = 10
 
@@ -33,6 +39,11 @@ export default function Groups() {
   // for a revisit, the plain "Loading your groups…" text) all over again
   // for data it already had.
   const [groups, setGroups] = useState(() => groupsListCache.get(GROUPS_LIST_CACHE_KEY) ?? null)
+  // Balances, people and months with spending (homeBalances.js). They come
+  // after the list and never hold it up: without them (a failed fetch, a
+  // first visit offline) the cards show just their names. `false`: failed,
+  // so nothing is on its way any more.
+  const [details, setDetails] = useState(() => homeBalancesCache.get(HOME_BALANCES_KEY) ?? null)
   const [groupsPage, setGroupsPage] = useState(0)
   const [newGroupName, setNewGroupName] = useState('')
   const [creating, setCreating] = useState(false)
@@ -95,6 +106,24 @@ export default function Groups() {
     if (groupsPage > maxPage) setGroupsPage(maxPage)
   }, [groups, groupsPage])
 
+  const loadDetails = useCallback(async (groupIds) => {
+    try {
+      setDetails(await fetchHomeDetails(groupIds))
+    } catch {
+      setDetails((shown) => shown || false)
+    }
+  }, [])
+  // Back from the background: someone may have added a bill meanwhile.
+  useResync(() => {
+    if (isOnline && groups?.length) loadDetails(groups.map((g) => g.id))
+  })
+
+  // Coming back from a group: its page shrinks into its card, which has to
+  // be in the list first (pageGrowth.js).
+  useLayoutEffect(() => {
+    if (groups) pageArrived()
+  }, [groups])
+
   async function loadGroups() {
     let data
     try {
@@ -119,6 +148,7 @@ export default function Groups() {
     // groupViewCache in the background for whichever group (or the
     // personal space) you open next. See prefetchGroup.js for why this is
     // scoped to a recent window rather than each group's full history.
+    loadDetails(data.map((g) => g.id))
     if (data.length > 0) {
       warmUpTopGroups(
         data.map((g) => g.id),
@@ -214,6 +244,9 @@ export default function Groups() {
       {notice && <p className="status-success">{notice}</p>}
       {error && <p className="status-error">{error}</p>}
 
+      {details && <MonthStoryInvite months={details.months} />}
+      {details && groups.length > 0 && <HomeBalance totals={details.totals} />}
+
       {groups?.length === 0 && (
         <EmptyState
           icon={GroupsNavIcon}
@@ -236,10 +269,12 @@ export default function Groups() {
           const isFocused = groupNav.active && index === groupNav.focusedIndex
           return (
             <li key={group.id} className={isFocused ? 'list-row-focused' : ''} ref={isFocused ? groupNav.rowRef : null}>
-              <Link to={`/groups/${group.id}`} className="card-list-item">
-                <span className="card-list-item-title">{group.name}</span>
-                <span className="chevron">→</span>
-              </Link>
+              <GroupCard
+                group={group}
+                balance={details?.byGroup?.[group.id]}
+                people={details?.people?.[group.id]}
+                pending={details === null && isOnline}
+              />
             </li>
           )
         })}

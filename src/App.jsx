@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from
 import { AuthProvider } from './context/AuthProvider'
 import { useAuth } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeProvider'
+import { InkProvider } from './context/InkProvider'
 import { CurrencyProvider } from './context/CurrencyProvider'
 import AppHeader from './components/AppHeader'
 import OfflineBanner from './components/OfflineBanner'
@@ -40,6 +41,7 @@ const Guide = lazy(() => import('./pages/Guide'))
 const GroupSettings = lazy(() => import('./pages/GroupSettings'))
 const GroupStats = lazy(() => import('./pages/GroupStats'))
 const AccountStats = lazy(() => import('./pages/AccountStats'))
+const MonthStory = lazy(() => import('./pages/MonthStory'))
 const ScanSettings = lazy(() => import('./pages/ScanSettings'))
 const Settings = lazy(() => import('./pages/Settings'))
 
@@ -153,6 +155,7 @@ function Shell() {
           <Route path="/guide" element={<RequireAuth><Guide /></RequireAuth>} />
           <Route path="/stats" element={<RequireAuth><AccountStats /></RequireAuth>} />
           <Route path="/stats/graphs" element={<RequireAuth><AccountGraphs /></RequireAuth>} />
+          <Route path="/stats/month" element={<RequireAuth><MonthStory /></RequireAuth>} />
           <Route path="/scan-settings" element={<RequireAuth><ScanSettings /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
           <Route path="/" element={<RequireAuth><Groups /></RequireAuth>} />
@@ -191,7 +194,9 @@ export default function App() {
       <CurrencyProvider>
         <AuthProvider>
           <BrowserRouter>
-            <Shell />
+            <InkProvider>
+              <Shell />
+            </InkProvider>
           </BrowserRouter>
         </AuthProvider>
       </CurrencyProvider>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -17,8 +17,15 @@ import { LoadingState, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import ConfirmedStatus from '../components/ConfirmedStatus'
 import { CheckIcon } from '../components/icons'
+import AvatarGlyph from '../components/AvatarGlyph'
+import PaidDebtRow from '../components/PaidDebtRow'
+import SettleSeesaw from '../components/SettleSeesaw'
+import { useInk } from '../context/InkContext'
+import { prefersReducedMotion } from '../lib/reducedMotion'
 
 const debtKey = (from, to) => `${from}>${to}`
+// How long a paid row takes to leave (.paid-debt in group.css).
+const PAID_ROW_MS = 1800
 
 // Every debt in the group, full stop — GroupView.jsx's own balance summary
 // (right under the title) only ever shows the lines that involve you; this
@@ -67,7 +74,42 @@ export default function SettleUp() {
     setPaid(new Map(paidRef.current))
   }
 
-  const nameOf = (id) => allMembers.find((m) => m.id === id)?.name || 'Someone'
+  // Rows paid a moment ago, still leaving the list: { key, id, from, to,
+  // amount, mine, place }. Only a picture: `paid` above is what decides
+  // which debts can be settled.
+  const { spill } = useInk()
+  const [leavingRows, setLeavingRows] = useState([])
+  const [justEvened, setJustEvened] = useState(false)
+  const openCountRef = useRef(null)
+  const timersRef = useRef(new Set())
+  useEffect(() => {
+    const timers = timersRef.current
+    return () => timers.forEach(clearTimeout)
+  }, [])
+  function showLeaving(row) {
+    if (prefersReducedMotion()) return
+    setLeavingRows((rows) => [...rows, row])
+    const timer = setTimeout(() => {
+      timersRef.current.delete(timer)
+      const drop = () => setLeavingRows((rows) => rows.filter((r) => r.id !== row.id))
+      // The last debt in the group: the ink says so, then leaves the page
+      // at "Everyone's even".
+      if (openCountRef.current !== 0 || timersRef.current.size > 0) return drop()
+      spill({
+        from: { x: window.innerWidth / 2, y: window.innerHeight / 3 },
+        title: "Everyone's even",
+        caption: group?.name,
+        onCovered: () => {
+          setJustEvened(true)
+          drop()
+        },
+      })
+    }, PAID_ROW_MS)
+    timersRef.current.add(timer)
+  }
+
+  const memberOf = (id) => allMembers.find((m) => m.id === id)
+  const nameOf = (id) => memberOf(id)?.name || 'Someone'
   const myParticipantId = allMembers.find((m) => m.userId === user.id)?.id
 
   const loadGroup = useCallback(async () => {
@@ -156,7 +198,7 @@ export default function SettleUp() {
   // own debts or someone else's "Other debts" row. No confirm step: same
   // as marking a debt paid always has been in this app, and undoing it is
   // one tap away in the group page's own Payment history.
-  async function markPaid(fromMemberId, toMemberId, amount) {
+  async function markPaid(fromMemberId, toMemberId, amount, place) {
     if (!isOnline) {
       setError(OFFLINE_READ_ONLY_MESSAGE)
       return
@@ -184,6 +226,14 @@ export default function SettleUp() {
       return
     }
     updatePaid((map) => map.set(key, 'saved'))
+    showLeaving({
+      id: `${key}#${Date.now()}`,
+      from: fromMemberId,
+      to: toMemberId,
+      amount,
+      place,
+      mine: fromMemberId === myParticipantId || toMemberId === myParticipantId,
+    })
     // The saved copy this page paints from first, too: leaving and coming
     // straight back mustn't offer the same debt again.
     const saved = groupViewCache.get(groupId)
@@ -209,6 +259,26 @@ export default function SettleUp() {
   const isSaving = (t) => paid.has(debtKey(t.from, t.to))
   const mine = openDebts.filter((t) => t.from === myParticipantId || t.to === myParticipantId)
   const others = openDebts.filter((t) => t.from !== myParticipantId && t.to !== myParticipantId)
+  useEffect(() => {
+    openCountRef.current = settlement === null ? null : openDebts.length
+  })
+
+  // A list with the rows on their way out still in their old places.
+  function rowsOf(debts, isMine, renderDebt) {
+    const rows = debts.map((t, i) => <Fragment key={debtKey(t.from, t.to)}>{renderDebt(t, i)}</Fragment>)
+    for (const r of leavingRows) {
+      if (r.mine !== isMine) continue
+      const text = r.from === myParticipantId ? `You paid ${nameOf(r.to)}` : `${nameOf(r.from)} paid ${isMine ? 'you' : nameOf(r.to)}`
+      rows.splice(
+        Math.min(r.place, rows.length),
+        0,
+        <PaidDebtRow key={r.id} from={memberOf(r.from)} to={memberOf(r.to)} text={text} amount={format(r.amount)} />
+      )
+    }
+    return rows
+  }
+  const leavingMine = leavingRows.some((r) => r.mine)
+  const leavingOthers = leavingRows.some((r) => !r.mine)
 
   return (
     <div className="page">
@@ -225,8 +295,9 @@ export default function SettleUp() {
         <LoadingState label="Loading balances…">
           <SkeletonRows count={3} />
         </LoadingState>
-      ) : openDebts.length === 0 ? (
+      ) : openDebts.length === 0 && leavingRows.length === 0 ? (
         <EmptyState
+          className={justEvened ? 'is-celebrated' : ''}
           icon={CheckIcon}
           title="Everyone's even"
           action={
@@ -239,13 +310,21 @@ export default function SettleUp() {
         </EmptyState>
       ) : (
         <>
-          {mine.length > 0 ? (
+          <SettleSeesaw debts={openDebts} members={allMembers} />
+          {mine.length > 0 || leavingMine ? (
             <ul className="settlement-list settle-your-debts">
-              {mine.map((t) => {
+              {rowsOf(mine, true, (t, place) => {
                 const iOwe = t.from === myParticipantId
                 const colorClass = iOwe ? 'balance-negative' : 'balance-positive'
                 return (
-                  <li key={debtKey(t.from, t.to)}>
+                  <li>
+                    <span className="balance-avatar" aria-hidden="true">
+                      <AvatarGlyph
+                        iconId={memberOf(iOwe ? t.to : t.from)?.avatarIcon}
+                        name={nameOf(iOwe ? t.to : t.from)}
+                        size={17}
+                      />
+                    </span>
                     <span className={`debtor ${colorClass}`}>{iOwe ? 'You' : nameOf(t.from)}</span>
                     <span className={`settlement-verb ${colorClass}`}>{iOwe ? 'owe' : 'owes'}</span>
                     <span className={`creditor ${colorClass}`}>{iOwe ? nameOf(t.to) : 'you'}</span>
@@ -255,7 +334,7 @@ export default function SettleUp() {
                         type="button"
                         className="btn-secondary mark-paid-btn"
                         disabled={!isOnline || isSaving(t)}
-                        onClick={() => markPaid(t.from, t.to, t.amount)}
+                        onClick={() => markPaid(t.from, t.to, t.amount, place)}
                       >
                         Mark paid
                       </button>
@@ -268,14 +347,14 @@ export default function SettleUp() {
             <p className="muted settle-your-debts">You're all settled up in this group.</p>
           )}
 
-          {others.length > 0 && (
+          {(others.length > 0 || leavingOthers) && (
             <details className="other-debts">
               <summary>
                 Other debts in this group ({others.length})
               </summary>
               <ul className="settlement-list">
-                {others.map((t) => (
-                  <li key={debtKey(t.from, t.to)}>
+                {rowsOf(others, false, (t, place) => (
+                  <li>
                     <span className="debtor">{nameOf(t.from)}</span>
                     <span className="settlement-verb">owes</span>
                     <span className="creditor">{nameOf(t.to)}</span>
@@ -285,7 +364,7 @@ export default function SettleUp() {
                         type="button"
                         className="btn-secondary mark-paid-btn"
                         disabled={!isOnline || isSaving(t)}
-                        onClick={() => markPaid(t.from, t.to, t.amount)}
+                        onClick={() => markPaid(t.from, t.to, t.amount, place)}
                       >
                         Mark paid
                       </button>

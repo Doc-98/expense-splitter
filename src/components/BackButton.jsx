@@ -7,7 +7,9 @@ import { BackArrowIcon } from './icons'
 // `onClick` instead for a page that goes back to wherever the browser
 // history actually came from (useSafeBack.js: navigate(-1), same as the
 // back button itself would do, or a fixed fallback when the page was
-// opened directly and there's no history to go back to). `label`
+// opened directly and there's no history to go back to). With both, the
+// link's own click goes through `onClick` first (GroupView's page shrinking
+// back into its card). `label`
 // defaults to the generic "Back" but a few callers (GroupView,
 // AccountStats — both go to a named destination, not "whatever's one
 // level up") pass something more specific, same idea as
@@ -15,7 +17,7 @@ import { BackArrowIcon } from './icons'
 export default function BackButton({ to, onClick, label = 'Back' }) {
   if (to) {
     return (
-      <Link to={to} className="icon-btn" aria-label={label} title={label}>
+      <Link to={to} onClick={onClick} className="icon-btn" aria-label={label} title={label}>
         <BackArrowIcon />
       </Link>
     )
