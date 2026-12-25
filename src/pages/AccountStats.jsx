@@ -16,7 +16,7 @@ import {
   overallBalanceByCurrency,
   makeSpendForRangeFromPayload,
 } from '../lib/statsPayload'
-import { formatMoney, formatSignedMoney } from '../lib/currency'
+import { balanceDirection, formatMoney } from '../lib/currency'
 import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { getStatsPreferences } from '../lib/statsPreferences'
@@ -478,19 +478,21 @@ export default function AccountStats() {
             <div className="stats-summary-item">
               {isMultiCurrency ? (
                 Object.entries(balancesByCurrency).map(([currencyCode, balance]) => (
-                  <span
-                    key={currencyCode}
-                    className={`stats-summary-value mono ${balance < 0 ? 'balance-negative' : 'balance-positive'}`}
-                  >
-                    {formatSignedMoney(balance, currencyCode)} {currencyCode}
-                  </span>
+                  <div key={currencyCode}>
+                    <span
+                      className={`stats-summary-value mono ${balance < 0 ? 'balance-negative' : 'balance-positive'}`}
+                    >
+                      {formatMoney(Math.abs(balance), currencyCode)} {currencyCode}
+                    </span>
+                    <span className="muted stats-balance-direction">{balanceDirection(balance)}</span>
+                  </div>
                 ))
               ) : (
                 <span className={`stats-summary-value mono ${overallBalance < 0 ? 'balance-negative' : 'balance-positive'}`}>
-                  {formatSignedMoney(overallBalance, activeCurrency)}
+                  {formatMoney(Math.abs(overallBalance), activeCurrency)}
                 </span>
               )}
-              <span className="muted">overall balance (now)</span>
+              <span className="muted">{isMultiCurrency ? 'overall (now)' : `${balanceDirection(overallBalance)} overall (now)`}</span>
             </div>
           </div>
           {isMultiCurrency && (
@@ -511,7 +513,7 @@ export default function AccountStats() {
           )}
           <p className="muted stats-note">
             The first two numbers are for the period selected above, and include groups you've since
-            left. Overall balance is always right-now, not scoped to a time period — including any
+            left. What you're owed or owe overall is always right-now, not scoped to a time period — including any
             not-yet-settled balance frozen from a group you've left.
           </p>
 
@@ -572,9 +574,8 @@ export default function AccountStats() {
                     {g.left && !g.balanceSettled && Math.abs(g.balance) > 0.01 && (
                       <>
                         <span className={`stale-balance mono ${g.balance < 0 ? 'balance-negative' : 'balance-positive'}`}>
-                          {g.balance >= 0 ? '+' : ''}
-                          {formatMoney(g.balance, g.currencyCode)}
-                          {isMultiCurrency ? ` ${g.currencyCode}` : ''} left unsettled
+                          {balanceDirection(g.balance)} {formatMoney(Math.abs(g.balance), g.currencyCode)}
+                          {isMultiCurrency ? ` ${g.currencyCode}` : ''}, left unsettled
                         </span>
                         <button type="button" className="btn-link" disabled={!isOnline} onClick={() => markSettled(g.snapshotId)}>
                           Mark settled

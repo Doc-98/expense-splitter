@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { smoothPath } from '../lib/smoothPath'
 
 // Fixed logical coordinate space — scaled to whatever width the caller's
 // layout gives it via `width: 100%` in CSS, same responsive-SVG trick used
@@ -11,32 +12,6 @@ const PLOT_H = VIEW_H - MARGIN.top - MARGIN.bottom
 // Caps how many x-axis labels actually render — one per point would be
 // unreadable at ~30 daily points crammed into 600 logical units wide.
 const MAX_LABELS = 7
-
-// Turns straight point-to-point segments into a smooth curve through every
-// point — a Catmull-Rom spline, converted to the cubic Beziers SVG paths
-// actually use (the standard way to draw one: each segment's two control
-// points come from its neighbors on either side, clamped to the curve's
-// own edges at the first/last point since there's no "point before the
-// start"/"point after the end" to lean on there). 1/8 is a gentle enough
-// tension that the curve won't visibly overshoot below zero at a sharp dip
-// between two tall points, while still reading as a real curve rather than
-// barely-rounded corners.
-function smoothPath(pts) {
-  if (pts.length < 2) return ''
-  const seg = [`M${pts[0][0]},${pts[0][1]}`]
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i - 1] || pts[i]
-    const p1 = pts[i]
-    const p2 = pts[i + 1]
-    const p3 = pts[i + 2] || p2
-    const c1x = p1[0] + (p2[0] - p0[0]) / 8
-    const c1y = p1[1] + (p2[1] - p0[1]) / 8
-    const c2x = p2[0] - (p3[0] - p1[0]) / 8
-    const c2y = p2[1] - (p3[1] - p1[1]) / 8
-    seg.push(`C${c1x},${c1y} ${c2x},${c2y} ${p2[0]},${p2[1]}`)
-  }
-  return seg.join(' ')
-}
 
 // A deliberately minimal line chart — no numeric y-axis (its only tick is
 // the max value, labeled directly above the highest point, since the

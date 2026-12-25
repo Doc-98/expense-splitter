@@ -7,7 +7,7 @@
 // they can't use the useCurrency() hook directly; the caller (which *is*
 // a component) passes its own formatter straight through.
 import { summarizeCategories } from './itemGroups'
-import { formatMoney as formatCurrencyAmount } from './currency'
+import { balancePhrase, formatMoney as formatCurrencyAmount } from './currency'
 
 // "By category" subtotals, or nothing (see summarizeCategories).
 function categoryTotalLines(groups, formatMoney) {
@@ -187,13 +187,13 @@ export function formatAccountStatsRecap(
     )
     lines.push(
       `Overall balance (now): ${Object.entries(balancesByCurrency)
-        .map(([code, bal]) => `${bal < 0 ? '−' : '+'}${formatCurrencyAmount(Math.abs(bal), code)} ${code}`)
+        .map(([code, bal]) => balancePhrase(bal, (n) => `${formatCurrencyAmount(n, code)} ${code}`))
         .join(', ')}`
     )
   } else {
     lines.push(`You fronted: ${formatMoney(paid)}`)
     lines.push(`Your share: ${formatMoney(consumed)}`)
-    lines.push(`Overall balance (now): ${overallBalance < 0 ? '−' : '+'}${formatMoney(Math.abs(overallBalance))}`)
+    lines.push(`Overall balance (now): ${balancePhrase(overallBalance, formatMoney)}`)
   }
 
   const currencyHeadingSuffix = isMultiCurrency && activeCurrency ? ` (${activeCurrency})` : ''
