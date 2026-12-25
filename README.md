@@ -175,12 +175,14 @@ fixes that came straight out of real use:
 - [Period-over-period comparison](#period-over-period-comparison)
 - [Time period controls](#time-period-controls)
 - [Spending graphs](#spending-graphs)
+- [Your month](#your-month)
 - [Keyboard navigation](#keyboard-navigation)
 - [Subscriptions](#subscriptions)
 - [What a bill row shows](#what-a-bill-row-shows)
 - [Searching and filtering bills](#searching-and-filtering-bills)
 - [Bill actions: deleting and sharing](#bill-actions-deleting-and-sharing)
 - [Your groups & inviting people](#your-groups--inviting-people)
+- [Motion](#motion)
 - [Personal spending](#personal-spending)
 - [The in-app guide](#the-in-app-guide)
 - [Recaps, PDFs, and CSV](#recaps-pdfs-and-csv)
@@ -608,6 +610,12 @@ would otherwise open it in place of the app.
   its items and their shares with ids made on the device. If a step fails, it
   removes the bill again and shows the error, so a retry can't leave a
   half-saved or double bill.
+- **After Save, the bill lands in the group's list.** Ink covers the page with
+  the bill's name and total (see [Motion](#motion)), the group page opens under
+  it, and the new row drops into the list while the balance rolls to its new
+  value. From 1024px the bill also opens beside the list. `src/lib/addedBill.js`
+  carries the bill from one page to the other; if its row isn't on the page
+  shown (an older date, or filters), a message links to it.
 - **Leaving without Discard keeps it.** After the phone's Back, or a bill
   tapped in the list beside it, the page reopens as it was, with **Start
   over**; a receipt added from the buttons or by dropping joins it. It's held in memory only (`newBillHandoff.js`), for the same address
@@ -627,7 +635,7 @@ would otherwise open it in place of the app.
   are saved as they are.
 - **The photo stays on the page** while a service reads it and while you check
   the items (tap it for full screen). What's found so far is listed as it reads
-  (`FoundSoFar.jsx`), only to look at: the real items replace it at the end. It goes only to the service you pick, and it
+  (`FoundSoFar.jsx`) under a sweeping light, with a running total, only to look at: the real items replace it at the end. It goes only to the service you pick, and it
   isn't kept after saving. Items get a
   category only if a group was chosen before the scan. Scans fill in items only: the bill's name is typed by you and
   the date starts as today.
@@ -1346,6 +1354,27 @@ selection between the two charts.
 Both charts are hand-rolled SVG, not a charting library, consistent with the
 rest of the app.
 
+The line is smoothed without inventing values (`src/lib/smoothPath.js`): it
+never goes below zero or past a real point on its way to the next one.
+
+## Your month
+
+`/stats/month?m=2026-11` (`MonthStory.jsx`, lazy-loaded) tells a month in up to
+five full-screen pages: the month, your share with the months before it, the
+categories, one price that changed, and a receipt to sum up. Tap on, tap the
+left third to go back, or use the arrow keys and `Esc`. It opens from Your stats
+(the month on screen, or the last whole one) and from a card on the groups page
+in the first ten days of a month, until it has been opened on that device.
+
+- The figures come from the same payload as Your stats
+  (`src/lib/monthStory.js`), so the two agree. They're always your own share.
+- A month still going on says "so far" and isn't compared with a whole one.
+- With several currencies it's told in the one used on most days. The others
+  get a line at the end, never a sum.
+- The price page (`src/lib/priceChange.js`) appears only when it's certain:
+  the same item (one you had a share in), at exactly the same price on at least two earlier bills, and
+  now 2–60% dearer or cheaper. That leaves out anything sold by weight.
+
 ## Keyboard navigation
 
 Opt-in — nothing changes until you actually press one of these, and typing
@@ -1358,6 +1387,7 @@ into any field (search, an amount, a filter) is never intercepted.
 | Same lists | `←` / `→` | Flip pages |
 | A group's bill list | `/` | Jump straight to search |
 | Stats pages | `←` / `→` | Previous / next period |
+| Your month | `←` / `→`, `Esc` | Previous / next page, close |
 | Anywhere with a popover open | `Esc` | Close it (menus, search, filters) |
 
 The bill list's Pagination bar also docks near the bottom of the viewport
@@ -1426,6 +1456,9 @@ for you personally: **"You borrowed [x]"**, **"You lent [x]"**, or **"You
 are not involved"** — independent of the group's overall running balance
 shown at the top of the page, since fronting one bill doesn't mean you're
 "owed" overall if you're behind on others.
+
+It starts with its category: the colour in a small tile, the name under the
+title, before any note.
 
 A bill you're not part of (you neither paid nor share any of it) steps back:
 a grey dash stands in for its total by default, or the total itself in the
@@ -1497,8 +1530,16 @@ cash that's already changed hands, not data owned by any particular bill.
 
 ## Your groups & inviting people
 
-The groups list (`/`) shows your groups first, paginated at 10 per page,
-with "Create a new group" below it rather than above. **Invite**, in Group
+The groups list (`/`) opens with where you stand across all your groups
+(`HomeBalance.jsx`): the overall figure, and what's owed each way when it goes
+both ways. It's the same total as on Your stats, so a group you've left with a
+balance still open counts, and a note says so. Each currency gets its own line.
+Each group's card (`GroupCard.jsx`) says where you stand there and who's in it.
+`src/lib/homeBalances.js` fetches all of it in the background and keeps the last
+copy on the device; without it the cards show just their names.
+
+Your groups come paginated at 10 per page,
+with "Create a new group" below them. **Invite**, in Group
 Settings' **Members** tab, gives a QR code (for someone standing next to
 you) plus a shareable link — both generated client-side, no third-party
 image service involved.
@@ -1515,6 +1556,32 @@ Redirect URLs allowlist (Setup step 5); without it Supabase sends the link
 to the bare site instead, which still works in the same browser. A join
 link then joins straight away; a claim link still asks for one tap to
 confirm, since it takes over a guest's whole history.
+
+## Motion
+
+Movement is part of Spesa's look; the rules are in the design system's brand
+book (**Motion**). There's no animation library.
+
+- **Ink** (`InkProvider.jsx`, above the routes; `useInk()` in
+  `src/context/InkContext.js`) covers the screen when a bill is saved, when the
+  last debt of a group is paid, and between the pages of [Your month](#your-month).
+  `spill()` runs `onCovered` once nothing underneath can be seen: that's when to
+  change page. What it announces is saved before it starts, and a tap skips it.
+- **Rolling amounts** (`RollingAmount.jsx`) turn digit by digit to a new value.
+  A named one remembers what it last showed, so a balance that changed while its
+  page was closed rolls on from there (`src/lib/rollingAmounts.js`, wiped at
+  sign-out). Screen readers get the plain amount.
+- **A card growing into its page** (`src/lib/pageGrowth.js`) uses the browser's
+  View Transitions, for taps and clicks only. A browser without them, or a link
+  opened from the keyboard, just changes page.
+- **Settle up**: a seesaw levels out as debts are paid (`SettleSeesaw.jsx`), and
+  a paid row leaves with its amount sliding across and a stamp
+  (`PaidDebtRow.jsx`). The leaving row is only a picture. Which debts can still
+  be paid is decided by `paid` in `SettleUp.jsx`, never by what's moving.
+
+All of it stops with the device's "reduce motion" setting
+(`prefersReducedMotion()`): final states at once, no ink. Windows calls it
+"Animation effects", under Accessibility → Visual effects.
 
 ## Personal spending
 
@@ -1953,9 +2020,9 @@ project, built as time and interest allow.
 - Credits in the About section
 - Receipt photo storage alongside scanned bills (later — kept off the free
   tier for now)
-- Item price tracking across visits — a real fuzzy-matching problem (item
-  names from a scan aren't perfectly consistent between visits), not a
-  simple lookup
+- Item price tracking across visits, beyond the one price in
+  [Your month](#your-month) — a real fuzzy-matching problem (item names from a
+  scan aren't perfectly consistent between visits), not a simple lookup
 - Per-bill currencies and exchange-rate conversion (beyond today's per-group
   currency with separate totals per currency)
 - More avatar icons added to the picker over time, beyond today's 16

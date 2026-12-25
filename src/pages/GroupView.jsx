@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { useParams, Link, useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -32,8 +32,15 @@ import EmptyState from '../components/EmptyState'
 import ConfirmedStatus from '../components/ConfirmedStatus'
 import ConfirmSheet from '../components/ConfirmSheet'
 import DraftBillSheet from '../components/DraftBillSheet'
+import { useInk } from '../context/InkContext'
+import { expireAddedBill, rememberListVisit, useAddedBill } from '../lib/addedBill'
+import { growsOn, isGrowingInto, pageArrived, shrinkIntoCard } from '../lib/pageGrowth'
 
 const BILLS_PAGE_SIZE = 15
+// How long a bill just added stays marked in the list.
+const ADDED_MS = 6000
+// The rows' entrance, last one included (.is-opening in lists.css).
+const OPENING_MS = 1200
 
 // The group page. What it shows from the database, and keeping that
 // current, is useGroupViewData's job; the search and filters are
@@ -76,6 +83,34 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   } = useGroupViewData(groupId)
   const filters = useBillFilters({ groupId, bills, stickyFilters, isConfirming })
   const { searchQuery, searchOpen, setSearchOpen, filtersActive, filteredBills, closeMatches, clearFilters } = filters
+
+  // A bill just saved on the new bill page drops into the list, after the
+  // ink over the page has started to leave.
+  const added = useAddedBill(groupId)
+  const { covering } = useInk()
+  useEffect(() => {
+    rememberListVisit(groupId)
+  }, [groupId])
+  // On a wide screen this list was open all along: fetch the bill now
+  // rather than wait for the live update.
+  const missingId = added && bills && !bills.some((b) => b.id === added.id) ? added.id : null
+  useEffect(() => {
+    if (missingId) refreshBills([missingId])
+  }, [missingId, refreshBills])
+  useEffect(() => {
+    if (added && !covering) expireAddedBill(ADDED_MS)
+  }, [added, covering])
+  // Opened from its card on the home page: the page grows out of it, and
+  // its rows rise as it does. Only once, not for rows that come later.
+  const [opening, setOpening] = useState(() => isGrowingInto(groupId))
+  useEffect(() => {
+    if (!opening) return
+    const timer = setTimeout(() => setOpening(false), OPENING_MS)
+    return () => clearTimeout(timer)
+  }, [opening])
+  useLayoutEffect(() => {
+    if (group) pageArrived()
+  }, [group])
 
   const [billsPage, setBillsPage] = useState(0)
   // Carried over router state from a page that just bounced back here
@@ -314,7 +349,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   const personalRecap = group?.is_personal ? buildPersonalSpaceRecap(group, bills, categories) : null
 
   return (
-    <div className="page has-fab">
+    <div className={`page has-fab ${opening ? 'is-opening' : ''}`}>
       {/* Back arrow + action icons only — no title sharing this row
           anymore (see .page-title below, its own full-width row). Back
           stays the one fixed-width item on the left; .header-spacer is
@@ -326,7 +361,16 @@ export default function GroupView({ activeBillId = null, printable = true }) {
           earlier this round: there is always exactly one child here whose
           job is to grow, and it's declared, not implied. */}
       <header className="page-header">
-        <BackButton to="/" label="Groups" />
+        <BackButton
+          to="/"
+          label="Groups"
+          onClick={(e) => {
+            // The personal space has no card to go back into.
+            if (!group || group.is_personal || !growsOn(e)) return
+            e.preventDefault()
+            shrinkIntoCard(groupId, () => navigate('/'))
+          }}
+        />
         <span className="header-spacer" aria-hidden="true" />
         {/* Search moved in from the old .group-actions row below the
             header (now gone) — same toggle, same styling as every other
@@ -398,6 +442,14 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         ) : (
           <p className="status-success">{notice.text}</p>
         ))}
+      {added && !covering && (
+        <AddedBillStatus
+          bill={added}
+          amount={format(added.total)}
+          inList={visibleBills.some((b) => b.id === added.id)}
+          loaded={Boolean(bills?.some((b) => b.id === added.id))}
+        />
+      )}
       {error && <p className="status-error">{error}</p>}
 
       {bills && bills.length > 0 && searchOpen && <BillSearchPanel filters={filters} categories={categories} />}
@@ -406,7 +458,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
           the header above), so a long group name wraps cleanly instead of
           fighting Share/Stats/Settings for space. */}
       {group ? (
-        <h1 className="page-title">{group.name}</h1>
+        <h1 className="page-title group-title">{group.name}</h1>
       ) : (
         !error && <Skeleton className="skeleton-page-title" />
       )}
@@ -428,6 +480,8 @@ export default function GroupView({ activeBillId = null, printable = true }) {
           myParticipantId={myParticipantId}
           highlightFullBalanceLine={highlightFullBalanceLine}
           netBalanceStyle={netBalanceStyle}
+          hold={covering}
+          justAdded={Boolean(added)}
         />
       )}
       {groupOutbox.total > 0 && (
@@ -601,6 +655,9 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         refreshBills={refreshBills}
         disabled={!isOnline}
         leavingIds={leavingIds}
+        categories={categories}
+        addedId={added?.id}
+        addedIsHidden={covering}
       />
       <Pagination page={billsPage} setPage={setBillsPage} totalItems={filteredBills.length} pageSize={BILLS_PAGE_SIZE} />
 
@@ -630,5 +687,25 @@ export default function GroupView({ activeBillId = null, printable = true }) {
         />
       )}
     </div>
+  )
+}
+
+// Says that a bill was added. Its row arriving in the list shows it already,
+// so then this is only read out; a bill that lands out of sight (an earlier
+// date on a later page, or filters that hide it) is said on screen, with a
+// way to open it.
+function AddedBillStatus({ bill, amount, inList, loaded }) {
+  const text = `${bill.title} added, ${amount}.`
+  if (inList || !loaded) {
+    return (
+      <p className="visually-hidden" role="status">
+        {text}
+      </p>
+    )
+  }
+  return (
+    <ConfirmedStatus>
+      {text} <Link to={`/groups/${bill.groupId}/bills/${bill.id}`}>Open it</Link>
+    </ConfirmedStatus>
   )
 }

@@ -174,7 +174,7 @@ describe('formatAccountStatsRecap — multi-currency', () => {
     )
     expect(text).toContain('You fronted: €25.00 EUR, ¥1000.00 JPY')
     expect(text).toContain('Your share: €25.00 EUR, ¥500.00 JPY')
-    expect(text).toContain('Overall balance (now): +€20.00 EUR, −¥5000.00 JPY')
+    expect(text).toContain("Overall balance (now): you're owed €20.00 EUR, you owe ¥5000.00 JPY")
     expect(text).toContain('*By category (EUR)*')
     expect(text).toContain('Tokyo — fronted ¥1000.00 JPY, share ¥500.00 JPY')
   })

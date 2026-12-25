@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import SettleUp from './SettleUp'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { groupViewCache } from '../lib/groupViewCache'
+import { InkContext } from '../context/InkContext'
 
 // Same vi.hoisted() reasoning as every other Supabase-coupled suite —
 // vi.mock() factories are hoisted above ordinary variable declarations.
@@ -357,6 +358,113 @@ describe('SettleUp — marking paid twice', () => {
     await screen.findByText('nope')
     await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
     expect(mockPaymentsInsert).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('SettleUp — a paid debt leaving the list', () => {
+  it('shows what is left to settle, going down as debts are paid', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    const row = (await findMineDebtor()).closest('li')
+    const caption = document.querySelector('.seesaw-caption')
+    expect(caption).toHaveTextContent('€15.00')
+    rpcResult = { data: [{ member_id: 'member-bob', balance: '5.00' }, { member_id: 'member-carol', balance: '-5.00' }], error: null }
+    await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+    await waitFor(() => expect(caption).toHaveTextContent('€5.00'))
+  })
+
+  it('leaves behind a picture of the row with nothing to press, then folds it away', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      renderPage()
+      const row = (await findMineDebtor()).closest('li')
+      await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+      const leaving = await waitFor(() => document.querySelector('.paid-debt') ?? Promise.reject(new Error('no row')))
+      expect(leaving).toHaveTextContent('Carol paid you')
+      expect(leaving).toHaveAttribute('aria-hidden', 'true')
+      expect(leaving.querySelector('button')).toBeNull()
+      await act(() => vi.advanceTimersByTimeAsync(2000))
+      expect(document.querySelector('.paid-debt')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does without it when less motion is asked for', async () => {
+    window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+    try {
+      const user = userEvent.setup({ delay: null })
+      renderPage()
+      const row = (await findMineDebtor()).closest('li')
+      await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+      expect(await screen.findByRole('status')).toHaveTextContent('Payment recorded')
+      expect(document.querySelector('.paid-debt')).toBeNull()
+    } finally {
+      delete window.matchMedia
+    }
+  })
+})
+
+describe('SettleUp — offline', () => {
+  it("shows the debts saved on the device, which can't be marked paid", async () => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      groupViewCache.set('group-1', {
+        group: { id: 'group-1', name: 'Beach Trip' },
+        allMembers: MEMBERS,
+        settlement: [{ from: 'member-carol', to: 'member-alice', amount: 10 }],
+      })
+      renderPage()
+      expect(await screen.findByRole('button', { name: 'Mark paid' })).toBeDisabled()
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+})
+
+describe("SettleUp — the group's last debt", () => {
+  // Carol owes Alice and nobody else; pays; `after` is what the server says next.
+  async function payTheLastDebt(after) {
+    rpcResult = { data: [{ member_id: 'member-alice', balance: '10.00' }, { member_id: 'member-carol', balance: '-10.00' }], error: null }
+    const spill = vi.fn()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      render(
+        <CurrencyProvider>
+          <InkContext.Provider value={{ covering: false, spill }}>
+            <SettleUp />
+          </InkContext.Provider>
+        </CurrencyProvider>
+      )
+      const row = (await findMineDebtor()).closest('li')
+      rpcResult = after
+      await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+      await waitFor(() => expect(document.querySelector('.paid-debt')).not.toBeNull())
+      await act(() => vi.advanceTimersByTimeAsync(2000))
+    } finally {
+      vi.useRealTimers()
+    }
+    return spill
+  }
+
+  it("ends in ink, then leaves everyone even", async () => {
+    const spill = await payTheLastDebt({ data: [], error: null })
+    expect(spill).toHaveBeenCalledOnce()
+    expect(spill.mock.calls[0][0]).toMatchObject({ title: "Everyone's even", caption: 'Beach Trip' })
+    act(() => spill.mock.calls[0][0].onCovered())
+    expect(screen.getByText('Nobody in Beach Trip owes anyone anything.')).toBeInTheDocument()
+  })
+
+  it("doesn't announce it when the balances couldn't be checked, or something is owed after all", async () => {
+    expect(await payTheLastDebt({ data: null, error: { message: 'busy' } })).not.toHaveBeenCalled()
+    // Not in the page either, until it's known to be true.
+    expect(screen.queryByText("Everyone's even")).not.toBeInTheDocument()
+    expect(screen.getByText(/The payment is saved/)).toBeInTheDocument()
+    document.body.innerHTML = ''
+    const owed = [{ member_id: 'member-alice', balance: '3.00' }, { member_id: 'member-bob', balance: '-3.00' }]
+    expect(await payTheLastDebt({ data: owed, error: null })).not.toHaveBeenCalled()
   })
 })
 

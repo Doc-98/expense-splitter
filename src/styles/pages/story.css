@@ -1,0 +1,83 @@
+/* "Your month" (MonthStory.jsx): full-screen pages you tap through.
+   Layer: pages (see src/styles.css for the order). */
+
+.story {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: calc(var(--space-md) + env(safe-area-inset-top)) var(--space-lg) calc(var(--space-lg) + env(safe-area-inset-bottom));
+  background: var(--bg);
+  color: var(--ink);
+}
+.story.is-accent { background: var(--accent); color: var(--on-accent); }
+.story.is-tint { background: var(--surface-tint); }
+.story.is-warn { background: var(--warn); color: var(--on-warn); }
+
+.story-progress { display: flex; gap: 4px; width: 100%; max-width: 480px; margin: 0 auto; }
+.story-progress span { flex: 1; height: 3px; border-radius: var(--radius-pill); background: currentColor; opacity: 0.35; }
+.story-progress .is-done { opacity: 1; }
+/* The whole screen turns the page: the left third back, the rest on. The
+   page's own buttons and the close button sit above them. */
+.story-turn { position: fixed; top: 0; bottom: 0; z-index: 1; padding: 0; border: none; background: none; cursor: pointer; touch-action: manipulation; }
+.story-turn.is-back { left: 0; width: 33.3%; }
+.story-turn.is-on { right: 0; width: 66.7%; }
+.story-turn.is-only { width: 100%; }
+.story-turn:focus-visible { outline: 3px solid currentColor; outline-offset: -8px; }
+.story-close {
+  position: relative; z-index: 2; flex: none; align-self: flex-end;
+  width: 44px; height: 44px; margin: 4px -12px 0 0; padding: 0;
+  border: none; background: none; color: inherit; font-size: var(--text-4xl); line-height: 1; cursor: pointer;
+}
+.story-close:focus-visible, .story-actions .btn-secondary:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.story-live { display: flex; flex: 1; flex-direction: column; }
+.story-page { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--space-lg); width: 100%; max-width: 480px; margin: 0 auto; padding-bottom: 44px; }
+
+.story-title { margin: 0; font-family: var(--font-display); font-size: var(--text-4xl); font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.story-title.is-big { font-size: var(--text-6xl); }
+.story-text { margin: 0; font-size: var(--text-xl); line-height: 1.45; }
+.story-text .mono { font-weight: 600; }
+.story-hint { margin: 0; font-size: var(--text-md); }
+.story-amount { align-self: flex-start; font-size: var(--text-6xl); font-weight: 600; letter-spacing: -0.02em; }
+
+.story-bars { display: flex; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
+.story-bars li { flex: 1; min-width: 0; text-align: center; }
+.story-bar { display: flex; align-items: flex-end; height: 150px; margin-bottom: 6px; }
+.story-bar i { display: block; width: 100%; border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: color-mix(in srgb, var(--accent) 66%, var(--bg)); }
+.story-bars .is-current .story-bar i { background: var(--accent); }
+.story-bar-label { color: var(--ink-soft); font-size: var(--text-xs); }
+.story-bars .is-current .story-bar-label { color: var(--ink); font-weight: 600; }
+
+.story-categories { display: flex; flex-direction: column; gap: var(--space-md); margin: 0; padding: 0; list-style: none; }
+.story-category-line { display: flex; justify-content: space-between; gap: var(--space-sm); margin-bottom: 6px; font-size: var(--text-lg); }
+.story-category-line > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.story-category-bar { display: block; height: 12px; }
+.story-category-bar i { display: block; height: 100%; min-width: 4px; border-radius: var(--radius-pill); }
+
+.story-step { width: 100%; }
+.story-step path { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+
+.story-receipt { margin: 0; color: var(--ink); }
+.story-receipt .story-title { font-size: var(--text-3xl); }
+.story-receipt dl { margin: var(--space-md) 0 0; }
+.story-receipt dl > div { display: flex; justify-content: space-between; gap: var(--space-md); padding: 6px 0; }
+.story-receipt dt { flex: none; color: var(--ink-soft); }
+.story-receipt dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.story-actions { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.story-actions .btn-secondary { flex: 1; min-height: 48px; border: 1px solid currentColor; background: none; color: inherit; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .story-title, .story-text, .story-hint { animation: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .story-text { animation-delay: 0.25s; }
+  .story-hint { animation-delay: 0.6s; }
+  .story-bar i { transform-origin: bottom; animation: story-bar 0.7s calc(0.15s + var(--rise-order) * 0.07s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .story-category-bar i { transform-origin: left; animation: bar-grow 0.8s calc(0.15s + var(--rise-order) * 0.09s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .story-step path { animation: story-draw 0.9s 0.3s ease-in-out backwards; }
+  .story-receipt { animation: story-print 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .story-receipt dl > div { animation: rise 0.35s calc(0.45s + var(--rise-order) * 0.12s) ease-out backwards; }
+}
+@keyframes story-bar { from { transform: scaleY(0); } }
+@keyframes story-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes story-print { from { clip-path: inset(0 0 100% 0); transform: translateY(-24px); } to { clip-path: inset(0 0 -20px 0); transform: none; } }

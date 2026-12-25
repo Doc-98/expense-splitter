@@ -23,8 +23,30 @@ export async function fetchAllGroupMembers(groupId) {
     .eq('group_id', groupId)
 
   if (memberError) throw memberError
+  return withProfiles(memberRows || [])
+}
 
-  const realUserIds = (memberRows || []).filter((r) => r.user_id).map((r) => r.user_id)
+// The people currently in each of several groups, { [groupId]: members },
+// for the home page's cards: two queries however many groups there are.
+export async function fetchPeopleByGroup(groupIds) {
+  if (groupIds.length === 0) return {}
+  const { data: memberRows, error: memberError } = await supabase
+    .from('group_members')
+    .select('id, group_id, user_id, display_name, active, avatar_icon')
+    .in('group_id', groupIds)
+    .eq('active', true)
+  if (memberError) throw memberError
+
+  const rows = memberRows || []
+  const people = await withProfiles(rows)
+  const byGroup = {}
+  rows.forEach((row, i) => (byGroup[row.group_id] ||= []).push(people[i]))
+  return byGroup
+}
+
+// Member rows as participants, with accounts' names and default avatars.
+async function withProfiles(memberRows) {
+  const realUserIds = [...new Set(memberRows.filter((r) => r.user_id).map((r) => r.user_id))]
 
   let nameById = new Map()
   let defaultAvatarById = new Map()
@@ -39,7 +61,7 @@ export async function fetchAllGroupMembers(groupId) {
     defaultAvatarById = new Map((profileRows || []).map((p) => [p.id, p.default_avatar_icon]))
   }
 
-  return (memberRows || []).map((r) => ({
+  return memberRows.map((r) => ({
     id: r.id,
     userId: r.user_id, // null for guests; used to check "is this me"
     isGuest: !r.user_id,
@@ -56,6 +78,7 @@ export async function fetchAllGroupMembers(groupId) {
     defaultAvatarIcon: (r.user_id ? defaultAvatarById.get(r.user_id) : null) || null,
   }))
 }
+
 
 // Just the people currently in the group — use this for anything that
 // assigns *new* work (who can be picked to pay a new bill, who a new item

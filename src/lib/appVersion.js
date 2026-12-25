@@ -16,7 +16,14 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Spesa has an opening animation: the logo fills the screen, splits in two, and your groups are there. If something is still loading, it waits for it',
-  'Opening Spesa in dark mode no longer flashes a light screen first',
-  'There may be something hidden in Settings',
+  'The groups page opens with your overall balance, and every group shows where you stand and who is in it',
+  'Tap a group and its card grows into the page',
+  'Saving a bill shows it landing in the list, while your balance rolls to its new value',
+  'Settle up has a seesaw that levels out as people pay, and a stamp on every debt paid',
+  'New: Your month, a month told in a few pages you tap through. Open it from Your Stats',
+  'The running total of a scan rolls up as items are found',
+  "Bills show their category's colour and name in the list",
+  'Spending graphs no longer dip below zero before a rise',
+  'Your Stats says "you owe" or "you\'re owed" instead of a plus or minus sign',
+  "All of it stays still if your device is set to reduce motion",
 ]

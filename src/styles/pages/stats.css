@@ -40,8 +40,8 @@
   gap: var(--space-sm);
   margin-bottom: var(--space-lg);
 }
-/* A 7.5em basis gives each tile room for "+€1,234.56" without splitting
-   the sign off the amount on a 360px phone (two tiles share row 1 and the
+/* A 7.5em basis gives each tile room for "€1,234.56" without breaking
+   the amount on a 360px phone (two tiles share row 1 and the
    third wraps full-width below), while staying 3-up on larger phones and
    desktop. Multi-currency tiles stack full-width below 520px so "{amount} ISO"
    pairs never wrap mid-line. */
@@ -63,6 +63,7 @@
   white-space: nowrap;
 }
 .stats-summary-item .comparison-badge { text-align: center; }
+.stats-balance-direction { display: block; }
 .stats-summary.is-multi-currency .stats-summary-item { flex: 1 1 11em; }
 @media (max-width: 519px) {
   .stats-summary.is-multi-currency .stats-summary-item { flex-basis: 100%; }

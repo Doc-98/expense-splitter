@@ -136,8 +136,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .balance-line strong { font-weight: 600; }
 /* The amount is the part that matters most: bold in both directions, in both modes */
 .balance-line .mono, .balance-amount { font-weight: 600; }
-/* Net balance (what you're owed minus what you owe), once there are 2+ debts. A per-device setting puts it
-   above them (a .balance-line, "Net balance:" in bold), under them as a total, or as a small footnote */
+/* Net balance (what you're owed minus what you owe). A per-device setting puts it above the debts as the
+   page's headline (.balance-headline), under them as a total, or as a small footnote */
 .balance-net-total { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); margin: 4px 0 0; padding-top: 6px; border-top: 1px solid var(--border); }
 .balance-net-label { color: var(--ink-soft); font-size: 13px; }
 .balance-net-note { margin: 2px 0 0; color: var(--ink-soft); font-size: 13px; }
@@ -328,6 +328,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .stats-summary-item { flex: 1 1 7.5em; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-md); display: flex; flex-direction: column; gap: 4px; text-align: center; }
 .stats-summary-value { font-size: 20px; font-weight: 600; white-space: nowrap; }
 .stats-summary-item .comparison-badge { text-align: center; }
+.stats-balance-direction { display: block; }
 .stats-summary.is-multi-currency .stats-summary-item { flex: 1 1 11em; }
 @media (max-width: 519px) {
   .stats-summary.is-multi-currency .stats-summary-item { flex-basis: 100%; }
@@ -1080,14 +1081,26 @@ label.svc { cursor: pointer; }
 .new-bill .found-so-far { margin-bottom: var(--space-sm); }
 .found-so-far-head { margin: 0 0 6px; font-size: var(--text-sm); color: var(--ink-soft); }
 .found-so-far ul { list-style: none; margin: 0; padding: 0; }
-.found-so-far li { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; font-size: var(--text-md); animation: found-item 0.25s ease-out; }
+.found-so-far li { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; font-size: var(--text-md); animation: found-item 0.42s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .found-so-far .item-name { min-width: 0; overflow-wrap: anywhere; }
 .found-so-far .item-dots { min-width: 12px; }
 @keyframes found-item {
-  from { opacity: 0; transform: translateY(-4px); }
+  from { opacity: 0; transform: translateY(-12px); }
+}
+/* The scanner's light, sweeping the receipt for as long as it's read. */
+.scan-beam { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.scan-beam::before {
+  content: ""; position: absolute; inset: 0; border-bottom: 2px solid var(--accent);
+  background: linear-gradient(transparent 70%, var(--accent)); opacity: 0.22;
+  animation: scan-beam 1.05s ease-in-out infinite alternate;
+}
+@keyframes scan-beam {
+  from { transform: translateY(-100%); }
+  to { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .found-so-far li { animation: none; }
+  .scan-beam { display: none; }
 }
 .save-bar {
   position: sticky;
@@ -1141,3 +1154,324 @@ label.svc { cursor: pointer; }
 /* The receipt already added: another can be dropped on it. */
 .receipt-swap { position: relative; display: flex; flex-direction: column; gap: var(--space-sm); }
 .receipt-swap > .drop-zone { inset: 0; }
+
+/* ---------- Group page: headline balance, the seesaw, a paid debt ---------- */
+.balance-line.has-avatar { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.balance-line.has-avatar > .mono { margin-left: auto; }
+/* The headline above the debts (NetBalanceLine.jsx, 'top'): which way it
+   goes, the amount large, and for a moment how far a new bill moved it. */
+.balance-headline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-sm); margin: 0 0 var(--space-xs); }
+.balance-headline-label { display: flex; align-items: center; gap: 8px; flex-basis: 100%; }
+.balance-headline-label strong { font-weight: 600; }
+.balance-headline-amount { font-size: var(--text-5xl); font-weight: 600; letter-spacing: -0.02em; }
+.balance-change { padding: 4px 10px; border-radius: var(--radius-pill); background: var(--accent-light); color: var(--ink); font-size: var(--text-sm); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .balance-change { animation: pop-in 0.42s 0.5s cubic-bezier(0.3, 1.7, 0.5, 1) backwards; }
+}
+@keyframes pop-in { from { opacity: 0; transform: scale(0.5); } }
+/* What's left to settle, as a seesaw (SettleSeesaw.jsx): the people who owe
+   weigh down the left end, and --tilt comes back to 0 as debts are paid. */
+.seesaw { margin: 0 0 var(--space-lg); padding-top: 56px; text-align: center; }
+.seesaw-beam {
+  display: flex; justify-content: space-between;
+  width: min(100%, 300px); height: 5px; margin: 0 auto;
+  border-radius: var(--radius-pill); background: var(--accent);
+  transform: rotate(var(--tilt));
+}
+.seesaw-end { display: flex; align-items: flex-end; height: 34px; margin: -34px 6px 0; transform: rotate(calc(var(--tilt) * -1)); }
+.seesaw-pivot { display: block; width: 0; height: 0; margin: 0 auto; border: 15px solid transparent; border-top: none; border-bottom: 24px solid var(--accent-dark); }
+.seesaw-caption { margin: var(--space-sm) 0 0; color: var(--ink-soft); font-size: var(--text-md); }
+.seesaw-caption .balance-amount { color: var(--ink); }
+
+/* A debt just paid, leaving the list (PaidDebtRow.jsx): the amount slides
+   across, "Paid" is stamped on it, and the row folds. 1.8s in all, the same
+   as PAID_ROW_MS in SettleUp.jsx. Never shown with less motion. */
+.settlement-list .paid-debt {
+  display: grid; grid-template-rows: 1fr; padding: 0; border: none; background: none;
+  animation: row-fold 0.3s 1.5s ease-in forwards;
+}
+.paid-debt-inner { min-height: 0; overflow: hidden; }
+.paid-debt-card {
+  position: relative; display: flex; align-items: center; gap: var(--space-sm); min-height: 78px;
+  padding: var(--space-sm) 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface);
+}
+.paid-debt-track { flex: 1; min-width: 0; }
+.paid-debt-text { display: block; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* As wide as the track, so its own 100% is the distance to cross. */
+.paid-debt-slide { display: flex; animation: paid-slide 0.55s cubic-bezier(0.4, 0, 0.2, 1) both; }
+.paid-debt-amount { padding: 2px 10px; border-radius: var(--radius-pill); background: var(--accent-light); color: var(--ink); font-weight: 600; animation: paid-slide-back 0.55s cubic-bezier(0.4, 0, 0.2, 1) both; }
+@keyframes paid-slide { to { transform: translateX(100%); } }
+@keyframes paid-slide-back { to { transform: translateX(-100%); } }
+.paid-stamp {
+  /* Under the words, on the side the amount has just left. */
+  position: absolute; bottom: 9px; left: 54px; padding: 0 10px;
+  border: 3px solid var(--accent-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--accent-dark);
+  font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600;
+  transform: rotate(-8deg);
+  animation: stamp 0.42s 0.5s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+@keyframes stamp { from { opacity: 0; transform: rotate(-8deg) scale(2.4); } }
+@media (prefers-reduced-motion: no-preference) {
+  .seesaw-beam, .seesaw-end { transition: transform 1.1s cubic-bezier(0.3, 1.7, 0.5, 1); }
+  .is-celebrated .empty-card-icon { animation: pop-in 0.5s 0.45s cubic-bezier(0.3, 1.7, 0.5, 1) backwards; }
+}
+
+/* A bill's category: its colour in a tile before the title, its name under
+   it, so the colour never has to be known by heart. */
+.bill-row-label { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+.bill-tile { display: flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.bill-tile .category-dot { width: 12px; height: 12px; margin: 0; }
+
+/* ---------- Motion (src/styles/components/motion.css) ---------- */
+/* ---------- Ink (InkOverlay.jsx) ----------
+   Two shapes drawn by the script, the darker one a little ahead of the main
+   one like a wet edge, with the words on top. The timings of ink-words are
+   the script's own (640 + 420 + 760ms). `is-…` is the colour of the month
+   story page it turns into. */
+.ink {
+  --ink-ground: var(--accent);
+  --ink-edge: var(--accent-dark);
+  --ink-text: var(--on-accent);
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-ink);
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ink-text);
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ink:focus-visible { outline: none; }
+/* On top of the ink, which would cover an outline. */
+.ink:focus-visible::after { content: ''; position: absolute; inset: 8px; border: 3px solid var(--ink-text); border-radius: var(--radius-lg); }
+.ink.is-paper { --ink-ground: var(--bg); --ink-edge: var(--accent); --ink-text: var(--ink); }
+.ink.is-tint { --ink-ground: var(--surface-tint); --ink-edge: var(--accent); --ink-text: var(--ink); }
+.ink.is-warn { --ink-ground: var(--warn); --ink-edge: var(--warn-light); --ink-text: var(--on-warn); }
+.ink-shapes { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ink-edge { fill: var(--ink-edge); }
+.ink-main { fill: var(--ink-ground); }
+.ink-words {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  text-align: center;
+  animation: ink-words 1.82s ease-in-out both;
+}
+.ink-title { font-family: var(--font-display); font-size: var(--text-6xl); font-weight: 600; line-height: 1.1; max-width: 100%; overflow-wrap: anywhere; }
+.ink-amount { font-size: var(--text-4xl); font-weight: 600; }
+.ink-caption { font-size: var(--text-lg); }
+@keyframes ink-words {
+  0%, 22% { opacity: 0; transform: translateY(22px); }
+  40%, 60% { opacity: 1; transform: none; }
+  100% { opacity: 1; transform: translateY(-100dvh); }
+}
+
+/* ---------- Rolling amounts (RollingAmount.jsx) ----------
+   Each digit is a column of 0-9 behind a window one digit high. */
+.rolling { position: relative; display: inline-block; white-space: nowrap; }
+.rolling-digits { display: inline-flex; user-select: none; -webkit-user-select: none; line-height: 1; font-variant-numeric: tabular-nums; }
+.rolling-digits > span { height: 1em; line-height: 1; white-space: pre; }
+.rolling-digit { display: inline-block; overflow: hidden; }
+.rolling-column { display: flex; flex-direction: column; }
+.rolling-column > span { height: 1em; line-height: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .rolling-column { transition: transform 0.85s cubic-bezier(0.2, 0.85, 0.2, 1); }
+}
+
+/* ---------- A card growing into its page (pageGrowth.js) ----------
+   The script clips the page being opened (or left); here the page under it
+   just stays put instead of fading. */
+::view-transition { pointer-events: none; }
+html[data-travel]::view-transition-image-pair(root) { isolation: auto; }
+html[data-travel]::view-transition-old(root),
+html[data-travel]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+html[data-travel='close']::view-transition-old(root) { z-index: 1; }
+html[data-travel] .group-title { view-transition-name: group-title; }
+/* Only as wide as its words, so the name travels without stretching. */
+.group-title { width: fit-content; max-width: 100%; }
+html[data-travel]::view-transition-group(group-title) { animation-duration: 0.46s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+html[data-travel='close']::view-transition-group(group-title) { animation-duration: 0.33s; }
+html[data-travel]::view-transition-old(group-title),
+html[data-travel]::view-transition-new(group-title) { height: 100%; width: auto; }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(16px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .is-opening :is(.balance-headline, .balance-line, .settle-actions) { animation: rise 0.42s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .is-opening .bill-list-item { animation: rise 0.42s calc(0.2s + var(--rise-order, 0) * 0.055s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+}
+
+/* ---------- A bill that was just added ----------
+   The list opens a gap and the row falls into it, marked for a while. */
+.bill-list-item.is-arriving { display: none; }
+.is-added .bill-row-outer { border-color: var(--accent); outline: 1px solid var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .bill-list-item.is-added { animation: bill-gap 0.75s ease-out; }
+  .is-added .bill-row-outer { animation: bill-drop 0.75s cubic-bezier(0.3, 1.4, 0.5, 1) backwards; }
+}
+@keyframes bill-gap {
+  from { max-height: 0; }
+  45%, to { max-height: 110px; }
+}
+@keyframes bill-drop {
+  0%, 30% { opacity: 0; transform: translateY(-46px) rotate(-1.5deg); }
+  45% { opacity: 1; }
+}
+
+/* ---------- People as overlapping circles (AvatarStack.jsx) ---------- */
+.avatar-stack { display: inline-flex; flex: none; }
+.avatar-stack-item, .balance-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+.avatar-stack-item + .avatar-stack-item { margin-left: -8px; }
+
+/* ---------- The way in to a month's story (MonthStoryInvite.jsx) ---------- */
+.story-invite {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: 44px;
+  margin: 0 0 var(--space-lg);
+  padding: 14px var(--space-md);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  text-decoration: none;
+}
+.story-invite svg { flex: none; }
+.story-invite strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; }
+.story-invite-note { display: block; margin-top: 2px; font-size: var(--text-sm); }
+/* On Your stats: always there, so quieter. */
+.story-invite.is-quiet { margin: 0 0 var(--space-md); padding: var(--space-sm) var(--space-md); background: var(--accent-light); color: var(--ink); font-size: var(--text-md); font-weight: 500; }
+
+/* ---------- Home page (src/styles/pages/home.css) ---------- */
+.home-balance { margin: 0 0 var(--space-lg); }
+.home-balance-lead { margin: 0 0 var(--space-xs); color: var(--ink-soft); font-size: var(--text-md); }
+.home-balance-amount { font-size: var(--text-6xl); font-weight: 600; letter-spacing: -0.02em; }
+.home-balance-amount.is-small { font-size: var(--text-2xl); letter-spacing: 0; }
+.home-balance-note { margin: var(--space-xs) 0 0; font-size: var(--text-sm); }
+.home-balance-currencies { list-style: none; margin: 0; padding: 0; }
+.home-balance-currencies li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); padding: 6px 0; }
+/* What's owed to you against what you owe, each its own share of the bar.
+   The figures under it say the same. */
+.home-balance-bar { display: flex; gap: 3px; height: 8px; margin: var(--space-sm) 0 8px; }
+.home-balance-bar > span { flex-basis: 0; min-width: 4px; border-radius: var(--radius-pill); }
+.home-balance-bar .is-owed { background: var(--accent-dark); }
+.home-balance-bar .is-owing { background: var(--negative); }
+.home-balance-parts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--space-md); margin: 0; color: var(--ink-soft); font-size: var(--text-sm); }
+@media (prefers-reduced-motion: no-preference) {
+  .home-balance-bar > span { animation: bar-grow 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .home-balance-bar .is-owed { transform-origin: right; }
+  .home-balance-bar .is-owing { transform-origin: left; }
+}
+@keyframes bar-grow { from { transform: scaleX(0); } }
+
+.group-card { gap: var(--space-md); min-height: 72px; transition: transform 0.12s ease-out; }
+.group-card .card-list-item-title { width: fit-content; max-width: 100%; font-size: var(--text-lg); font-weight: 600; }
+.group-card-standing { font-size: var(--text-sm); font-weight: 400; }
+@media (prefers-reduced-motion: no-preference) {
+  .group-card:active { transform: scale(0.985); }
+}
+
+/* ---------- Your month (src/styles/pages/story.css) ---------- */
+.story {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: calc(var(--space-md) + env(safe-area-inset-top)) var(--space-lg) calc(var(--space-lg) + env(safe-area-inset-bottom));
+  background: var(--bg);
+  color: var(--ink);
+}
+.story.is-accent { background: var(--accent); color: var(--on-accent); }
+.story.is-tint { background: var(--surface-tint); }
+.story.is-warn { background: var(--warn); color: var(--on-warn); }
+
+.story-progress { display: flex; gap: 4px; width: 100%; max-width: 480px; margin: 0 auto; }
+.story-progress span { flex: 1; height: 3px; border-radius: var(--radius-pill); background: currentColor; opacity: 0.35; }
+.story-progress .is-done { opacity: 1; }
+/* The whole screen turns the page: the left third back, the rest on. The
+   page's own buttons and the close button sit above them. */
+.story-turn { position: fixed; top: 0; bottom: 0; z-index: 1; padding: 0; border: none; background: none; cursor: pointer; touch-action: manipulation; }
+.story-turn.is-back { left: 0; width: 33.3%; }
+.story-turn.is-on { right: 0; width: 66.7%; }
+.story-turn.is-only { width: 100%; }
+.story-turn:focus-visible { outline: 3px solid currentColor; outline-offset: -8px; }
+.story-close {
+  position: relative; z-index: 2; flex: none; align-self: flex-end;
+  width: 44px; height: 44px; margin: 4px -12px 0 0; padding: 0;
+  border: none; background: none; color: inherit; font-size: var(--text-4xl); line-height: 1; cursor: pointer;
+}
+.story-close:focus-visible, .story-actions .btn-secondary:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.story-live { display: flex; flex: 1; flex-direction: column; }
+.story-page { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--space-lg); width: 100%; max-width: 480px; margin: 0 auto; padding-bottom: 44px; }
+
+.story-title { margin: 0; font-family: var(--font-display); font-size: var(--text-4xl); font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.story-title.is-big { font-size: var(--text-6xl); }
+.story-text { margin: 0; font-size: var(--text-xl); line-height: 1.45; }
+.story-text .mono { font-weight: 600; }
+.story-hint { margin: 0; font-size: var(--text-md); }
+.story-amount { align-self: flex-start; font-size: var(--text-6xl); font-weight: 600; letter-spacing: -0.02em; }
+
+.story-bars { display: flex; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
+.story-bars li { flex: 1; min-width: 0; text-align: center; }
+.story-bar { display: flex; align-items: flex-end; height: 150px; margin-bottom: 6px; }
+.story-bar i { display: block; width: 100%; border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: color-mix(in srgb, var(--accent) 66%, var(--bg)); }
+.story-bars .is-current .story-bar i { background: var(--accent); }
+.story-bar-label { color: var(--ink-soft); font-size: var(--text-xs); }
+.story-bars .is-current .story-bar-label { color: var(--ink); font-weight: 600; }
+
+.story-categories { display: flex; flex-direction: column; gap: var(--space-md); margin: 0; padding: 0; list-style: none; }
+.story-category-line { display: flex; justify-content: space-between; gap: var(--space-sm); margin-bottom: 6px; font-size: var(--text-lg); }
+.story-category-line > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.story-category-bar { display: block; height: 12px; }
+.story-category-bar i { display: block; height: 100%; min-width: 4px; border-radius: var(--radius-pill); }
+
+.story-step { width: 100%; }
+.story-step path { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+
+.story-receipt { margin: 0; color: var(--ink); }
+.story-receipt .story-title { font-size: var(--text-3xl); }
+.story-receipt dl { margin: var(--space-md) 0 0; }
+.story-receipt dl > div { display: flex; justify-content: space-between; gap: var(--space-md); padding: 6px 0; }
+.story-receipt dt { flex: none; color: var(--ink-soft); }
+.story-receipt dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.story-actions { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.story-actions .btn-secondary { flex: 1; min-height: 48px; border: 1px solid currentColor; background: none; color: inherit; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .story-title, .story-text, .story-hint { animation: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .story-text { animation-delay: 0.25s; }
+  .story-hint { animation-delay: 0.6s; }
+  .story-bar i { transform-origin: bottom; animation: story-bar 0.7s calc(0.15s + var(--rise-order) * 0.07s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .story-category-bar i { transform-origin: left; animation: bar-grow 0.8s calc(0.15s + var(--rise-order) * 0.09s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .story-step path { animation: story-draw 0.9s 0.3s ease-in-out backwards; }
+  .story-receipt { animation: story-print 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .story-receipt dl > div { animation: rise 0.35s calc(0.45s + var(--rise-order) * 0.12s) ease-out backwards; }
+}
+@keyframes story-bar { from { transform: scaleY(0); } }
+@keyframes story-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes story-print { from { clip-path: inset(0 0 100% 0); transform: translateY(-24px); } to { clip-path: inset(0 0 -20px 0); transform: none; } }

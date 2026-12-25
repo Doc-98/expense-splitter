@@ -42,10 +42,16 @@ export function formatMoney(amount, currencyCode = DEFAULT_CURRENCY) {
   return `${symbol}${(Number(amount) || 0).toFixed(2)}`
 }
 
-// Signed balance formatter using Unicode minus before the currency symbol
-// (e.g. "−€12.34" / "+¥5000.00"), never "€-12.34".
-export function formatSignedMoney(amount, currencyCode = DEFAULT_CURRENCY) {
-  const num = Number(amount) || 0
-  const sign = num < 0 ? '−' : '+'
-  return `${sign}${formatMoney(Math.abs(num), currencyCode)}`
+// A balance in words, never with a plus or minus sign (a brand rule): the
+// direction for a caption, or the whole phrase for a line of text.
+export function balanceDirection(amount) {
+  // Rounded the same both ways: on its own, Math.round takes -0.5 to 0.
+  const value = Number(amount) || 0
+  const cents = Math.sign(value) * Math.round(Math.abs(value) * 100)
+  return cents > 0 ? "you're owed" : cents < 0 ? 'you owe' : 'all even'
+}
+
+export function balancePhrase(amount, formatAbsolute) {
+  const direction = balanceDirection(amount)
+  return direction === 'all even' ? direction : `${direction} ${formatAbsolute(Math.abs(Number(amount)))}`
 }

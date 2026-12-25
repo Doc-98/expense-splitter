@@ -4,6 +4,9 @@ import { supabase } from '../supabaseClient'
 import { clearCachedPersonalGroupId } from './personalGroupCache'
 import { clearGroupCurrencyCache } from './groupCurrencyCache'
 import { clearAllLruCaches } from './lruCache'
+import { clearAddedBill } from './addedBill'
+import { clearRollingAmounts } from './rollingAmounts'
+import { clearStorySeen } from './storySeen'
 import { clearAllOfflineData } from './offlineDb'
 import { clearOutboxMemoryState } from './offlineOutbox'
 import { isNavigatorOnline, isNetworkAuthError } from './onlineStatus'
@@ -62,6 +65,9 @@ export async function signOutAndClearCaches({ pushTimeoutMs = PUSH_UNSUBSCRIBE_T
   clearCachedPersonalGroupId()
   clearGroupCurrencyCache()
   clearAllLruCaches()
+  clearRollingAmounts()
+  clearAddedBill()
+  clearStorySeen()
   clearOutboxMemoryState()
   clearHandoff()
   clearUnfinished()

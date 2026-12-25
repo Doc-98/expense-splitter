@@ -653,7 +653,7 @@ const GROUPS = [
       {
         id: 'stats',
         title: 'Stats',
-        keywords: 'stats statistics spending week month year category person loading history incomplete',
+        keywords: 'stats statistics spending week month year category person loading history incomplete story recap wrapped',
         body: (
           <>
             <p>
@@ -662,6 +662,11 @@ const GROUPS = [
               person, by category, by month, and the biggest bills. <strong>Your stats</strong>{' '}
               does the same across every group you're in, plus your overall balance, including a
               frozen record for any group you've since left.
+            </p>
+            <p>
+              <strong>Your month</strong> tells a month in a few full-screen pages you tap through:
+              your share, where it went, and the odd price that changed. Only you can see it. Open it
+              from Your Stats, or from the groups page in the first days of a new month.
             </p>
             <p>
               Both switch between week/month/year/all-time, and show a "▲/▼ vs last period" badge

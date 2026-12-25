@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { CURRENCIES, DEFAULT_CURRENCY, currencyLabel, currencySymbol, formatMoney, formatSignedMoney, normalizeCurrencyCode } from './currency'
+import { CURRENCIES, DEFAULT_CURRENCY, currencyLabel, currencySymbol, formatMoney, normalizeCurrencyCode, balanceDirection, balancePhrase } from './currency'
 
 describe('currency helpers', () => {
   it('exposes EUR as the default currency and lists all required 3-letter ISO codes', () => {
@@ -33,11 +33,14 @@ describe('currency helpers', () => {
     expect(formatMoney(5, 'EUR')).not.toBe(formatMoney(5, 'USD'))
   })
 
-  it('formats signed money with leading Unicode minus before the symbol', () => {
-    expect(formatSignedMoney(20, 'EUR')).toBe('+€20.00')
-    expect(formatSignedMoney(0, 'EUR')).toBe('+€0.00')
-    expect(formatSignedMoney(-5000, 'JPY')).toBe('−¥5000.00')
-    expect(formatSignedMoney(-12.34, 'EUR')).toBe('−€12.34')
+  it('says a balance in words, never with a plus or minus sign', () => {
+    const euros = (n) => formatMoney(n, 'EUR')
+    expect(balancePhrase(20, euros)).toBe("you're owed €20.00")
+    expect(balancePhrase(-12.34, euros)).toBe('you owe €12.34')
+    expect(balancePhrase(0, euros)).toBe('all even')
+    // Less than half a cent is nothing, and both ways count alike.
+    expect([0.0049, -0.0049, -0].map(balanceDirection)).toEqual(['all even', 'all even', 'all even'])
+    expect([0.005, -0.005].map(balanceDirection)).toEqual(["you're owed", 'you owe'])
   })
 
   it('returns readable labels and symbols for known and unknown ISO codes', () => {

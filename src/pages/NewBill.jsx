@@ -44,10 +44,12 @@ import { useConfirm } from '../lib/useConfirm'
 import { useGroupRenames } from '../lib/useGroupRenames'
 import { useNewBillGroup } from '../lib/useNewBillGroup'
 import { useOnlineStatus } from '../lib/onlineStatus'
-import { COMPUTER_QUERY, useMediaQuery } from '../lib/useMediaQuery'
+import { COMPUTER_QUERY, SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { useQueuedReceipt } from '../lib/useQueuedReceipt'
 import { makeReceipt, useReceiptScan } from '../lib/useReceiptScan'
 import { useSafeBack } from '../lib/useSafeBack'
+import { announceAddedBill, cameFromList } from '../lib/addedBill'
+import { centreOf, useInk } from '../context/InkContext'
 import { receiptMismatches } from '../lib/receiptTotal'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import AddItemForm from '../components/AddItemForm'
@@ -187,6 +189,9 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   const location = useLocation()
   const { groupId: routeGroupId } = useParams()
   const leave = useSafeBack(routeGroupId ? `/groups/${routeGroupId}` : '/')
+  const { spill } = useInk()
+  const beside = useMediaQuery(SPLIT_MEDIA_QUERY)
+  const saveRef = useRef(null)
   const { confirm, sheetProps: confirmSheet } = useConfirm()
   const { bind: bindSwipe } = useSwipeToDelete()
   const { avatarSize } = getGroupViewPreferences()
@@ -612,14 +617,31 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
     }
     // Gone back already while it was saving: stay where they are now.
     if (!openRef.current) return
-    // Replaces this page, so Back from the bill doesn't return to the form.
-    if (savedId) navigate(`/groups/${groupId}/bills/${savedId}`, { replace: true })
-    else {
+    if (savedId) {
+      const title = name.trim()
+      spill({
+        from: centreOf(saveRef.current),
+        title,
+        amount: format(total),
+        // Gone back while the ink was spreading: stay where they are.
+        onCovered: () => openRef.current && showSaved({ id: savedId, groupId, title, total }),
+      })
+    } else {
       navigate(`/groups/${groupId}`, {
         replace: true,
         state: { notice: 'Saved offline — will sync when you reconnect.', confirmed: true },
       })
     }
+  }
+
+  // The saved bill arrives in the group's list. On a wide screen the list is
+  // right there, so the bill also opens beside it. Either way this page is
+  // gone from the history, so Back never returns to the form.
+  function showSaved(bill) {
+    announceAddedBill(bill)
+    if (beside) navigate(`/groups/${groupId}/bills/${bill.id}`, { replace: true })
+    else if (cameFromList(groupId)) navigate(-1)
+    else navigate(`/groups/${groupId}`, { replace: true })
   }
 
   const knownName = groupsListCache.get(GROUPS_LIST_CACHE_KEY)?.find((g) => g.id === groupId)?.name
@@ -1017,6 +1039,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
               </button>
             ) : (
               <button
+                ref={saveRef}
                 type="button"
                 className="btn-primary"
                 disabled={Boolean(blocked) || saving}

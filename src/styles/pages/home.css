@@ -1,0 +1,30 @@
+/* The home page: your overall balance and the group cards.
+   Layer: pages (see src/styles.css for the order). */
+
+.home-balance { margin: 0 0 var(--space-lg); }
+.home-balance-lead { margin: 0 0 var(--space-xs); color: var(--ink-soft); font-size: var(--text-md); }
+.home-balance-amount { font-size: var(--text-6xl); font-weight: 600; letter-spacing: -0.02em; }
+.home-balance-amount.is-small { font-size: var(--text-2xl); letter-spacing: 0; }
+.home-balance-note { margin: var(--space-xs) 0 0; font-size: var(--text-sm); }
+.home-balance-currencies { list-style: none; margin: 0; padding: 0; }
+.home-balance-currencies li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); padding: 6px 0; }
+/* What's owed to you against what you owe, each its own share of the bar.
+   The figures under it say the same. */
+.home-balance-bar { display: flex; gap: 3px; height: 8px; margin: var(--space-sm) 0 8px; }
+.home-balance-bar > span { flex-basis: 0; min-width: 4px; border-radius: var(--radius-pill); }
+.home-balance-bar .is-owed { background: var(--accent-dark); }
+.home-balance-bar .is-owing { background: var(--negative); }
+.home-balance-parts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--space-md); margin: 0; color: var(--ink-soft); font-size: var(--text-sm); }
+@media (prefers-reduced-motion: no-preference) {
+  .home-balance-bar > span { animation: bar-grow 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .home-balance-bar .is-owed { transform-origin: right; }
+  .home-balance-bar .is-owing { transform-origin: left; }
+}
+@keyframes bar-grow { from { transform: scaleX(0); } }
+
+.group-card { gap: var(--space-md); min-height: 72px; transition: transform 0.12s ease-out; }
+.group-card .card-list-item-title { width: fit-content; max-width: 100%; font-size: var(--text-lg); font-weight: 600; }
+.group-card-standing { font-size: var(--text-sm); font-weight: 400; }
+@media (prefers-reduced-motion: no-preference) {
+  .group-card:active { transform: scale(0.985); }
+}

@@ -146,7 +146,7 @@ describe('Your Stats', () => {
     expect(within(rowOf('Me')).getAllByText('€2.50')).toHaveLength(2)
     expect(within(rowOf('Old trip (left)')).getByText('€12.50')).toBeInTheDocument()
     expect(within(rowOf('Old trip (left)')).getByText('€6.25')).toBeInTheDocument()
-    expect(within(groups).getByText(/12\.30 left unsettled/)).toBeInTheDocument()
+    expect(within(groups).getByText('you owe €12.30, left unsettled')).toBeInTheDocument()
 
     const categories = within(document.querySelector('.stats-grid')).getByRole('heading', { name: 'By category' }).closest('section')
     expect(within(categories).getByText('Groceries').closest('.stats-bar-row')).toHaveTextContent('€11.58')
@@ -159,7 +159,10 @@ describe('Your Stats', () => {
     renderPage()
     // -377.83 - 12.30
     expect(await summaryValue(/390\.13/)).toBeInTheDocument()
-    expect(screen.getByText(/390\.13/, { selector: '.stats-summary-value' })).toHaveClass('balance-negative')
+    const tile = screen.getByText('€390.13', { selector: '.stats-summary-value' })
+    expect(tile).toHaveClass('balance-negative')
+    // In words, not with a sign.
+    expect(tile.parentElement).toHaveTextContent('you owe overall (now)')
   })
 
   it('loads everything through one get_account_stats call, never the bill lists or per-group balances', async () => {
@@ -271,8 +274,10 @@ describe('Your Stats', () => {
     expect(screen.getAllByText('€25.00 EUR', { selector: '.stats-summary-value' })).toHaveLength(2)
     expect(screen.getByText('¥1000.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
     expect(screen.getByText('¥500.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
-    expect(screen.getByText('+€20.00 EUR', { selector: '.stats-summary-value' })).toBeInTheDocument()
-    expect(screen.getByText('−¥5000.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    const owed = screen.getByText('€20.00 EUR', { selector: '.stats-summary-value' })
+    expect(owed.parentElement).toHaveTextContent("you're owed")
+    const owing = screen.getByText('¥5000.00 JPY', { selector: '.stats-summary-value' })
+    expect(owing.parentElement).toHaveTextContent('you owe')
     // Comparison badges remain visible per currency in multi-currency mode (+25% for EUR, new for JPY)
     expect(screen.getAllByText(/25% vs last period/).length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('new vs last period').length).toBeGreaterThanOrEqual(2)
@@ -308,7 +313,7 @@ describe('Your Stats', () => {
     expect(await summaryValue('¥1000.00')).toBeInTheDocument()
     const printRoot = document.getElementById('print-root')
     expect(printRoot.textContent).toContain('¥1000.00')
-    expect(printRoot.textContent).toContain('¥-500.00')
+    expect(printRoot.textContent).toContain('you owe ¥500.00')
     expect(printRoot.textContent).not.toContain('€')
   })
 })

@@ -1,0 +1,149 @@
+/* Movement shared by several pages: the ink that covers the screen, amounts
+   that roll, a group's page growing out of its card, a new bill dropping in.
+   Layer: components (see src/styles.css for the order).
+
+   Everything here still lands on its final state with prefers-reduced-motion:
+   either the movement only exists under "no-preference", or the script never
+   starts it (InkProvider.jsx, pageGrowth.js). */
+
+/* ---------- Ink (InkOverlay.jsx) ----------
+   Two shapes drawn by the script, the darker one a little ahead of the main
+   one like a wet edge, with the words on top. The timings of ink-words are
+   the script's own (640 + 420 + 760ms). `is-…` is the colour of the month
+   story page it turns into. */
+.ink {
+  --ink-ground: var(--accent);
+  --ink-edge: var(--accent-dark);
+  --ink-text: var(--on-accent);
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-ink);
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ink-text);
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ink:focus-visible { outline: none; }
+/* On top of the ink, which would cover an outline. */
+.ink:focus-visible::after { content: ''; position: absolute; inset: 8px; border: 3px solid var(--ink-text); border-radius: var(--radius-lg); }
+.ink.is-paper { --ink-ground: var(--bg); --ink-edge: var(--accent); --ink-text: var(--ink); }
+.ink.is-tint { --ink-ground: var(--surface-tint); --ink-edge: var(--accent); --ink-text: var(--ink); }
+.ink.is-warn { --ink-ground: var(--warn); --ink-edge: var(--warn-light); --ink-text: var(--on-warn); }
+.ink-shapes { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ink-edge { fill: var(--ink-edge); }
+.ink-main { fill: var(--ink-ground); }
+.ink-words {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  text-align: center;
+  animation: ink-words 1.82s ease-in-out both;
+}
+.ink-title { font-family: var(--font-display); font-size: var(--text-6xl); font-weight: 600; line-height: 1.1; max-width: 100%; overflow-wrap: anywhere; }
+.ink-amount { font-size: var(--text-4xl); font-weight: 600; }
+.ink-caption { font-size: var(--text-lg); }
+@keyframes ink-words {
+  0%, 22% { opacity: 0; transform: translateY(22px); }
+  40%, 60% { opacity: 1; transform: none; }
+  100% { opacity: 1; transform: translateY(-100dvh); }
+}
+
+/* ---------- Rolling amounts (RollingAmount.jsx) ----------
+   Each digit is a column of 0-9 behind a window one digit high. */
+.rolling { position: relative; display: inline-block; white-space: nowrap; }
+.rolling-digits { display: inline-flex; user-select: none; -webkit-user-select: none; line-height: 1; font-variant-numeric: tabular-nums; }
+.rolling-digits > span { height: 1em; line-height: 1; white-space: pre; }
+.rolling-digit { display: inline-block; overflow: hidden; }
+.rolling-column { display: flex; flex-direction: column; }
+.rolling-column > span { height: 1em; line-height: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .rolling-column { transition: transform 0.85s cubic-bezier(0.2, 0.85, 0.2, 1); }
+}
+
+/* ---------- A card growing into its page (pageGrowth.js) ----------
+   The script clips the page being opened (or left); here the page under it
+   just stays put instead of fading. */
+::view-transition { pointer-events: none; }
+html[data-travel]::view-transition-image-pair(root) { isolation: auto; }
+html[data-travel]::view-transition-old(root),
+html[data-travel]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+html[data-travel='close']::view-transition-old(root) { z-index: 1; }
+html[data-travel] .group-title { view-transition-name: group-title; }
+/* Only as wide as its words, so the name travels without stretching. */
+.group-title { width: fit-content; max-width: 100%; }
+html[data-travel]::view-transition-group(group-title) { animation-duration: 0.46s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+html[data-travel='close']::view-transition-group(group-title) { animation-duration: 0.33s; }
+html[data-travel]::view-transition-old(group-title),
+html[data-travel]::view-transition-new(group-title) { height: 100%; width: auto; }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(16px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .is-opening :is(.balance-headline, .balance-line, .settle-actions) { animation: rise 0.42s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .is-opening .bill-list-item { animation: rise 0.42s calc(0.2s + var(--rise-order, 0) * 0.055s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+}
+
+/* ---------- A bill that was just added ----------
+   The list opens a gap and the row falls into it, marked for a while. */
+.bill-list-item.is-arriving { display: none; }
+.is-added .bill-row-outer { border-color: var(--accent); outline: 1px solid var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .bill-list-item.is-added { animation: bill-gap 0.75s ease-out; }
+  .is-added .bill-row-outer { animation: bill-drop 0.75s cubic-bezier(0.3, 1.4, 0.5, 1) backwards; }
+}
+@keyframes bill-gap {
+  from { max-height: 0; }
+  45%, to { max-height: 110px; }
+}
+@keyframes bill-drop {
+  0%, 30% { opacity: 0; transform: translateY(-46px) rotate(-1.5deg); }
+  45% { opacity: 1; }
+}
+
+/* ---------- People as overlapping circles (AvatarStack.jsx) ---------- */
+.avatar-stack { display: inline-flex; flex: none; }
+.avatar-stack-item, .balance-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+.avatar-stack-item + .avatar-stack-item { margin-left: -8px; }
+
+/* ---------- The way in to a month's story (MonthStoryInvite.jsx) ---------- */
+.story-invite {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: 44px;
+  margin: 0 0 var(--space-lg);
+  padding: 14px var(--space-md);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  text-decoration: none;
+}
+.story-invite svg { flex: none; }
+.story-invite strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; }
+.story-invite-note { display: block; margin-top: 2px; font-size: var(--text-sm); }
+/* On Your stats: always there, so quieter. */
+.story-invite.is-quiet { margin: 0 0 var(--space-md); padding: var(--space-sm) var(--space-md); background: var(--accent-light); color: var(--ink); font-size: var(--text-md); font-weight: 500; }

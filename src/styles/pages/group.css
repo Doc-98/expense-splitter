@@ -13,6 +13,19 @@
 .balance-summary { display: flex; flex-direction: column; gap: 4px; margin: 0 0 var(--space-md); font-size: var(--text-base); }
 .balance-line { margin: 0; }
 .balance-line strong { font-weight: 600; }
+.balance-line.has-avatar { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.balance-line.has-avatar > .mono { margin-left: auto; }
+/* The headline above the debts (NetBalanceLine.jsx, 'top'): which way it
+   goes, the amount large, and for a moment how far a new bill moved it. */
+.balance-headline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-sm); margin: 0 0 var(--space-xs); }
+.balance-headline-label { display: flex; align-items: center; gap: 8px; flex-basis: 100%; }
+.balance-headline-label strong { font-weight: 600; }
+.balance-headline-amount { font-size: var(--text-5xl); font-weight: 600; letter-spacing: -0.02em; }
+.balance-change { padding: 4px 10px; border-radius: var(--radius-pill); background: var(--accent-light); color: var(--ink); font-size: var(--text-sm); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .balance-change { animation: pop-in 0.42s 0.5s cubic-bezier(0.3, 1.7, 0.5, 1) backwards; }
+}
+@keyframes pop-in { from { opacity: 0; transform: scale(0.5); } }
 /* Your net balance under the debts (NetBalanceLine.jsx; Settings > Layout
    picks the layout). 'total': a thin rule, "Net" on the left in grey, the
    total on the right, like the bottom of a receipt. 'note': one smaller
@@ -150,6 +163,52 @@
    fresh — both are "here's more, if you want it" sections under a
    primary list. */
 .settle-your-debts { margin-bottom: var(--space-lg); }
+/* What's left to settle, as a seesaw (SettleSeesaw.jsx): the people who owe
+   weigh down the left end, and --tilt comes back to 0 as debts are paid. */
+.seesaw { margin: 0 0 var(--space-lg); padding-top: 56px; text-align: center; }
+.seesaw-beam {
+  display: flex; justify-content: space-between;
+  width: min(100%, 300px); height: 5px; margin: 0 auto;
+  border-radius: var(--radius-pill); background: var(--accent);
+  transform: rotate(var(--tilt));
+}
+.seesaw-end { display: flex; align-items: flex-end; height: 34px; margin: -34px 6px 0; transform: rotate(calc(var(--tilt) * -1)); }
+.seesaw-pivot { display: block; width: 0; height: 0; margin: 0 auto; border: 15px solid transparent; border-top: none; border-bottom: 24px solid var(--accent-dark); }
+.seesaw-caption { margin: var(--space-sm) 0 0; color: var(--ink-soft); font-size: var(--text-md); }
+.seesaw-caption .balance-amount { color: var(--ink); }
+
+/* A debt just paid, leaving the list (PaidDebtRow.jsx): the amount slides
+   across, "Paid" is stamped on it, and the row folds. 1.8s in all, the same
+   as PAID_ROW_MS in SettleUp.jsx. Never shown with less motion. */
+.settlement-list .paid-debt {
+  display: grid; grid-template-rows: 1fr; padding: 0; border: none; background: none;
+  animation: row-fold 0.3s 1.5s ease-in forwards;
+}
+.paid-debt-inner { min-height: 0; overflow: hidden; }
+.paid-debt-card {
+  position: relative; display: flex; align-items: center; gap: var(--space-sm); min-height: 78px;
+  padding: var(--space-sm) 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface);
+}
+.paid-debt-track { flex: 1; min-width: 0; }
+.paid-debt-text { display: block; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* As wide as the track, so its own 100% is the distance to cross. */
+.paid-debt-slide { display: flex; animation: paid-slide 0.55s cubic-bezier(0.4, 0, 0.2, 1) both; }
+.paid-debt-amount { padding: 2px 10px; border-radius: var(--radius-pill); background: var(--accent-light); color: var(--ink); font-weight: 600; animation: paid-slide-back 0.55s cubic-bezier(0.4, 0, 0.2, 1) both; }
+@keyframes paid-slide { to { transform: translateX(100%); } }
+@keyframes paid-slide-back { to { transform: translateX(-100%); } }
+.paid-stamp {
+  /* Under the words, on the side the amount has just left. */
+  position: absolute; bottom: 9px; left: 54px; padding: 0 10px;
+  border: 3px solid var(--accent-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--accent-dark);
+  font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600;
+  transform: rotate(-8deg);
+  animation: stamp 0.42s 0.5s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+@keyframes stamp { from { opacity: 0; transform: rotate(-8deg) scale(2.4); } }
+@media (prefers-reduced-motion: no-preference) {
+  .seesaw-beam, .seesaw-end { transition: transform 1.1s cubic-bezier(0.3, 1.7, 0.5, 1); }
+  .is-celebrated .empty-card-icon { animation: pop-in 0.5s 0.45s cubic-bezier(0.3, 1.7, 0.5, 1) backwards; }
+}
 .other-debts summary { cursor: pointer; color: var(--ink-soft); font-size: var(--text-md); }
 .other-debts .settlement-list { margin-top: var(--space-sm); }
 

@@ -16,7 +16,7 @@ import {
   overallBalanceByCurrency,
   makeSpendForRangeFromPayload,
 } from '../lib/statsPayload'
-import { formatMoney, formatSignedMoney } from '../lib/currency'
+import { balanceDirection, formatMoney } from '../lib/currency'
 import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { getStatsPreferences } from '../lib/statsPreferences'
@@ -30,6 +30,7 @@ import {
 } from '../lib/budgets'
 import { getPeriodRange } from '../lib/timeRange'
 import { formatMonthLabel } from '../lib/billDate'
+import { lastMonthKey, monthKey, monthName } from '../lib/monthStory'
 import { comparePeriods } from '../lib/periodComparison'
 import { formatAccountStatsRecap } from '../lib/recapText'
 import TimeRangeSelector from '../components/TimeRangeSelector'
@@ -37,7 +38,7 @@ import ComparisonBadge from '../components/ComparisonBadge'
 import ShareButton from '../components/ShareButton'
 import { PrintableAccountStatsRecap } from '../components/PrintableRecap'
 import BackButton from '../components/BackButton'
-import { LineChartIcon, PieChartIcon } from '../components/icons'
+import { ArrowRightIcon, LineChartIcon, PieChartIcon } from '../components/icons'
 import { StatsSkeleton } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import BudgetBars from '../components/BudgetBars'
@@ -172,6 +173,14 @@ export default function AccountStats() {
   // only the period figures, and a re-render that changes neither (an error
   // message, a share sheet opening) recomputes nothing.
   const period = useMemo(() => getPeriodRange(granularity, offset), [granularity, offset])
+  // The month to offer as a story (MonthStory.jsx): the one on screen, or
+  // the last whole one when looking at another kind of period. Only if
+  // there was spending in it.
+  const storyMonth = useMemo(() => {
+    const month = granularity === 'month' ? monthKey(period.start) : lastMonthKey()
+    const days = [...(payload?.days || []), ...(payload?.departed || []).flatMap((d) => d.days || [])]
+    return days.some((d) => d.consumed > 0 && d.day.startsWith(month)) ? month : null
+  }, [granularity, period, payload])
   const { label, yearLabel } = period
 
   const categoryColorByKey = useMemo(
@@ -433,6 +442,12 @@ export default function AccountStats() {
             label={label}
             yearLabel={yearLabel}
           />
+          {storyMonth && (
+            <Link to={`/stats/month?m=${storyMonth}`} className="story-invite is-quiet">
+              <span>See {monthName(storyMonth)} as a story</span>
+              <ArrowRightIcon size={18} />
+            </Link>
+          )}
 
           <div className={`stats-summary${isMultiCurrency ? ' is-multi-currency' : ''}`}>
             <div className="stats-summary-item">
@@ -478,19 +493,21 @@ export default function AccountStats() {
             <div className="stats-summary-item">
               {isMultiCurrency ? (
                 Object.entries(balancesByCurrency).map(([currencyCode, balance]) => (
-                  <span
-                    key={currencyCode}
-                    className={`stats-summary-value mono ${balance < 0 ? 'balance-negative' : 'balance-positive'}`}
-                  >
-                    {formatSignedMoney(balance, currencyCode)} {currencyCode}
-                  </span>
+                  <div key={currencyCode}>
+                    <span
+                      className={`stats-summary-value mono ${balance < 0 ? 'balance-negative' : 'balance-positive'}`}
+                    >
+                      {formatMoney(Math.abs(balance), currencyCode)} {currencyCode}
+                    </span>
+                    <span className="muted stats-balance-direction">{balanceDirection(balance)}</span>
+                  </div>
                 ))
               ) : (
                 <span className={`stats-summary-value mono ${overallBalance < 0 ? 'balance-negative' : 'balance-positive'}`}>
-                  {formatSignedMoney(overallBalance, activeCurrency)}
+                  {formatMoney(Math.abs(overallBalance), activeCurrency)}
                 </span>
               )}
-              <span className="muted">overall balance (now)</span>
+              <span className="muted">{isMultiCurrency ? 'overall (now)' : `${balanceDirection(overallBalance)} overall (now)`}</span>
             </div>
           </div>
           {isMultiCurrency && (
@@ -511,7 +528,7 @@ export default function AccountStats() {
           )}
           <p className="muted stats-note">
             The first two numbers are for the period selected above, and include groups you've since
-            left. Overall balance is always right-now, not scoped to a time period — including any
+            left. What you're owed or owe overall is always right-now, not scoped to a time period — including any
             not-yet-settled balance frozen from a group you've left.
           </p>
 
@@ -572,9 +589,8 @@ export default function AccountStats() {
                     {g.left && !g.balanceSettled && Math.abs(g.balance) > 0.01 && (
                       <>
                         <span className={`stale-balance mono ${g.balance < 0 ? 'balance-negative' : 'balance-positive'}`}>
-                          {g.balance >= 0 ? '+' : ''}
-                          {formatMoney(g.balance, g.currencyCode)}
-                          {isMultiCurrency ? ` ${g.currencyCode}` : ''} left unsettled
+                          {balanceDirection(g.balance)} {formatMoney(Math.abs(g.balance), g.currencyCode)}
+                          {isMultiCurrency ? ` ${g.currencyCode}` : ''}, left unsettled
                         </span>
                         <button type="button" className="btn-link" disabled={!isOnline} onClick={() => markSettled(g.snapshotId)}>
                           Mark settled

@@ -5,6 +5,7 @@ import { billTotal } from '../lib/billFilters'
 import { useLongPress } from '../lib/useLongPress'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import { useCurrency } from '../context/CurrencyContext'
+import { categoryColor } from '../lib/categoryPalette'
 import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
 import BillActionsMenu from './BillActionsMenu'
 
@@ -35,6 +36,11 @@ export default function GroupBillList({
   refreshBills,
   disabled = false,
   leavingIds,
+  categories = [],
+  // The bill just saved on the new bill page: its row drops into the list,
+  // once nothing covers it any more (`addedIsHidden`).
+  addedId = null,
+  addedIsHidden = false,
 }) {
   const { format } = useCurrency()
   // Which bill (if any) is mid-rename via the ⋮ menu's own "Rename" —
@@ -132,11 +138,25 @@ export default function GroupBillList({
     return map
   }, [visibleBills])
 
+  const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
+
   function renderBill(bill) {
+    const category = categoryById.get(bill.category_id)
     const billLabel = (
-      <span className="card-list-item-main">
-        <span className="card-list-item-title">{bill.title}</span>
-        {bill.note && <span className="card-list-item-note">{bill.note}</span>}
+      <span className="bill-row-label">
+        {categories.length > 0 && (
+          <span className="bill-tile" aria-hidden="true">
+            <span className="category-dot" style={{ background: categoryColor(category?.color) }} />
+          </span>
+        )}
+        <span className="card-list-item-main">
+          <span className="card-list-item-title">{bill.title}</span>
+          {(categories.length > 0 || bill.note) && (
+            <span className="card-list-item-note">
+              {[categories.length > 0 && (category?.name || 'Uncategorized'), bill.note].filter(Boolean).join(' · ')}
+            </span>
+          )}
+        </span>
       </span>
     )
     // Undefined (not just zero) means "never touched this bill in either
@@ -269,7 +289,11 @@ export default function GroupBillList({
     return (
       <li
         key={bill.id}
-        className={`bill-list-item${isFocused ? ' list-row-focused' : ''}${isLeaving ? ' is-leaving' : ''}`}
+        className={`bill-list-item${isFocused ? ' list-row-focused' : ''}${isLeaving ? ' is-leaving' : ''}${
+          bill.id === addedId ? (addedIsHidden ? ' is-arriving' : ' is-added') : ''
+        }`}
+        // Its place in the wave of rows rising as the page opens.
+        style={{ '--rise-order': Math.min(Math.max(flatIndex, 0), 9) }}
         inert={isLeaving}
         ref={isFocused ? billNav.rowRef : null}
       >

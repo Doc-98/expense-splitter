@@ -6,7 +6,7 @@
 // every phone and desktop, at the cost of going through that dialog
 // instead of a single-tap file download.
 import { useCurrency } from '../context/CurrencyContext'
-import { formatMoney } from '../lib/currency'
+import { balancePhrase, formatMoney } from '../lib/currency'
 import PrintPortal from './PrintPortal'
 import { summarizeCategories } from '../lib/itemGroups'
 
@@ -273,7 +273,7 @@ export function PrintableAccountStatsRecap({ recap, format: formatProp }) {
               Overall balance (now):{' '}
               <span className="mono">
                 {Object.entries(balancesByCurrency)
-                  .map(([code, bal]) => `${bal < 0 ? '−' : '+'}${formatMoney(Math.abs(bal), code)} ${code}`)
+                  .map(([code, bal]) => balancePhrase(bal, (n) => `${formatMoney(n, code)} ${code}`))
                   .join(', ')}
               </span>
             </p>
@@ -286,10 +286,7 @@ export function PrintableAccountStatsRecap({ recap, format: formatProp }) {
             </p>
             <p>
               Overall balance (now):{' '}
-              <span className="mono">
-                {overallBalance >= 0 ? '+' : ''}
-                {format(overallBalance)}
-              </span>
+              <span className="mono">{balancePhrase(overallBalance, format)}</span>
             </p>
           </>
         )}
