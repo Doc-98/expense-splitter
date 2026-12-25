@@ -91,6 +91,12 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   useEffect(() => {
     rememberListVisit(groupId)
   }, [groupId])
+  // On a wide screen this list was open all along: fetch the bill now
+  // rather than wait for the live update.
+  const missingId = added && bills && !bills.some((b) => b.id === added.id) ? added.id : null
+  useEffect(() => {
+    if (missingId) refreshBills([missingId])
+  }, [missingId, refreshBills])
   useEffect(() => {
     if (!added || covering) return
     const timer = setTimeout(clearAddedBill, ADDED_MS)

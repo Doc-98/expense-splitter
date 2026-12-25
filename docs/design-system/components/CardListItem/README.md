@@ -3,6 +3,9 @@
 The row of every list in Spesa — groups, bills, payment history: a `surface-tint` card with a 1px `border`, `radius` corners and 14×16px padding, rows `space-sm` apart.
 
 - Left: title (500 weight, wraps anywhere so a long merchant name never widens the page) and an optional one-line 12px `ink-soft` note that ellipsizes.
+- A bill row starts with its category's dot in a 36px `surface` tile (`.bill-tile`), and the note under the title starts with the category's name.
+- A group on the home page (`.group-card`, 72px): name in 16px/600, under it where you stand ("You're owed €62.35", "You owe €27.50", "All even"), and the people in it as overlapping 28px circles on the right (`.avatar-stack`, "+N" past four). Tapping it grows the card into the group's page.
+- Just added (`.is-added` on the `li`): the row drops into a gap in the list (0.75s) and keeps a 2px `accent` edge for a few seconds.
 - Right (`.bill-row-right`): a two-line amount block — the total (600) over a 12px italic status in `balance-negative` (`negative`, "You borrowed"), `balance-positive` (`accent-dark`, "You lent"), with the amount in `.balance-amount` (600), or neutral `ink-soft` — then a `ink-soft` chevron.
 - A bill you're not part of (`.bill-amount-total.is-uninvolved`): the total becomes a `–`, or per device (Settings > Layout) stays as the amount; both in `ink-soft` 400, with "You are not involved" beneath. The dash is `aria-hidden`; if the status line is off, visually hidden text says it instead.
 - Hover (pointer devices only): `accent` border. Pressed or keyboard-focused (`.list-row-focused`): `accent` border and `accent-light` fill.

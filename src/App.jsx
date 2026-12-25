@@ -64,7 +64,8 @@ const ImportBankStatement = lazy(() => import('./pages/ImportBankStatement'))
 const AccountGraphs = lazy(() => import('./pages/AccountGraphs'))
 const GroupGraphs = lazy(() => import('./pages/GroupGraphs'))
 
-function RequireAuth({ children }) {
+// `bare`: a page that takes the whole screen, without the app's header.
+function RequireAuth({ children, bare = false }) {
   const { session } = useAuth()
   const location = useLocation()
 
@@ -80,8 +81,8 @@ function RequireAuth({ children }) {
   // header rather than blanking the whole screen.
   return (
     <>
-      <AppHeader />
-      <OfflineBanner />
+      {!bare && <AppHeader />}
+      {!bare && <OfflineBanner />}
       <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
     </>
   )
@@ -155,7 +156,7 @@ function Shell() {
           <Route path="/guide" element={<RequireAuth><Guide /></RequireAuth>} />
           <Route path="/stats" element={<RequireAuth><AccountStats /></RequireAuth>} />
           <Route path="/stats/graphs" element={<RequireAuth><AccountGraphs /></RequireAuth>} />
-          <Route path="/stats/month" element={<RequireAuth><MonthStory /></RequireAuth>} />
+          <Route path="/stats/month" element={<RequireAuth bare><MonthStory /></RequireAuth>} />
           <Route path="/scan-settings" element={<RequireAuth><ScanSettings /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
           <Route path="/" element={<RequireAuth><Groups /></RequireAuth>} />

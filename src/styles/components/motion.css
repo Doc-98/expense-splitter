@@ -29,7 +29,7 @@
 }
 .ink:focus-visible { outline: none; }
 .ink.is-paper { --ink-ground: var(--bg); --ink-edge: var(--accent); --ink-text: var(--ink); }
-.ink.is-tint { --ink-ground: var(--accent-light); --ink-edge: var(--accent); --ink-text: var(--ink); }
+.ink.is-tint { --ink-ground: var(--surface-tint); --ink-edge: var(--accent); --ink-text: var(--ink); }
 .ink.is-warn { --ink-ground: var(--warn); --ink-edge: var(--warn-light); --ink-text: var(--on-warn); }
 .ink-shapes { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ink-edge { fill: var(--ink-edge); }
@@ -58,7 +58,7 @@
 /* ---------- Rolling amounts (RollingAmount.jsx) ----------
    Each digit is a column of 0-9 behind a window one digit high. */
 .rolling { position: relative; display: inline-block; white-space: nowrap; }
-.rolling-digits { display: inline-flex; line-height: 1; font-variant-numeric: tabular-nums; }
+.rolling-digits { display: inline-flex; user-select: none; -webkit-user-select: none; line-height: 1; font-variant-numeric: tabular-nums; }
 .rolling-digits > span { height: 1em; line-height: 1; white-space: pre; }
 .rolling-digit { display: inline-block; overflow: hidden; }
 .rolling-column { display: flex; flex-direction: column; }

@@ -360,6 +360,51 @@ describe('SettleUp — marking paid twice', () => {
   })
 })
 
+describe('SettleUp — a paid debt leaving the list', () => {
+  it('shows what is left to settle, going down as debts are paid', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    const row = (await findMineDebtor()).closest('li')
+    const caption = document.querySelector('.seesaw-caption')
+    expect(caption).toHaveTextContent('€15.00')
+    rpcResult = { data: [{ member_id: 'member-bob', balance: '5.00' }, { member_id: 'member-carol', balance: '-5.00' }], error: null }
+    await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+    await waitFor(() => expect(caption).toHaveTextContent('€5.00'))
+  })
+
+  it('leaves behind a picture of the row with nothing to press, then folds it away', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      renderPage()
+      const row = (await findMineDebtor()).closest('li')
+      await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+      const leaving = await waitFor(() => document.querySelector('.paid-debt') ?? Promise.reject(new Error('no row')))
+      expect(leaving).toHaveTextContent('Carol paid you')
+      expect(leaving).toHaveAttribute('aria-hidden', 'true')
+      expect(leaving.querySelector('button')).toBeNull()
+      await act(() => vi.advanceTimersByTimeAsync(2000))
+      expect(document.querySelector('.paid-debt')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does without it when less motion is asked for', async () => {
+    window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+    try {
+      const user = userEvent.setup({ delay: null })
+      renderPage()
+      const row = (await findMineDebtor()).closest('li')
+      await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+      expect(await screen.findByRole('status')).toHaveTextContent('Payment recorded')
+      expect(document.querySelector('.paid-debt')).toBeNull()
+    } finally {
+      delete window.matchMedia
+    }
+  })
+})
+
 describe('SettleUp — realtime subscription', () => {
   it('subscribes to bills/items/item_shares/payments/group_members for this group, and unsubscribes on unmount', async () => {
     const { unmount } = renderPage()

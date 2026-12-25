@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupView from './GroupView'
 import { CurrencyProvider } from '../context/CurrencyProvider'
+import { announceAddedBill, clearAddedBill } from '../lib/addedBill'
 import { groupViewCache } from '../lib/groupViewCache'
 
 // The page's realtime/patching glue, end to end: the real GroupView, the real
@@ -499,6 +500,34 @@ describe('GroupView — verification after patching', () => {
 
     await settle(15 * 1000)
     expect(fullLoads()).toHaveLength(1)
+  })
+})
+
+describe('GroupView — a bill just saved', () => {
+  afterEach(() => act(() => clearAddedBill()))
+  const announce = (id, title) => act(() => announceAddedBill({ id, groupId: 'group-1', title, total: 12 }))
+
+  it('fetches it at once and marks its row for a while', async () => {
+    await renderLoaded()
+    server.set('bill-d', makeBill('bill-d', 'Museum', '2026-09-21T12:00:00+00:00'))
+    announce('bill-d', 'Museum')
+    await settle()
+
+    expect(billTitles()).toEqual(['Museum', 'Dinner', 'Groceries', 'Taxi'])
+    expect(patchLoads()).toEqual([expect.objectContaining({ bill_ids: ['bill-d'] })])
+    const added = document.querySelector('.bill-list-item.is-added')
+    expect(added).toHaveTextContent('Museum')
+    expect(screen.getByText(/^Museum added, €12\.00\.$/)).toHaveAttribute('role', 'status')
+    await act(() => vi.advanceTimersByTimeAsync(7000))
+    expect(document.querySelector('.is-added')).toBeNull()
+  })
+
+  it('is no business of another group', async () => {
+    await renderLoaded()
+    act(() => announceAddedBill({ id: 'bill-x', groupId: 'group-2', title: 'Elsewhere', total: 1 }))
+    await settle()
+    expect(screen.queryByText(/Elsewhere/)).not.toBeInTheDocument()
+    expect(patchLoads()).toHaveLength(0)
   })
 })
 

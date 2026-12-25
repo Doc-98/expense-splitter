@@ -73,8 +73,12 @@ function travel(direction, groupId, changePage) {
       // The card isn't in the list any more (another page of it): the page
       // just changes.
       if (!small) return
-      const frames = [{ clipPath: small }, { clipPath: 'inset(0px 0px 0px 0px round 0px)' }]
-      root.animate(opening ? frames : frames.reverse(), {
+      const full = 'inset(0px 0px 0px 0px round 0px)'
+      const frames = opening
+        ? [{ clipPath: small }, { clipPath: full }]
+        : // Fading as well, so the name lands on its card and not on the page's text.
+          [{ clipPath: full, opacity: 1 }, { opacity: 0.4, offset: 0.35 }, { clipPath: small, opacity: 0 }]
+      root.animate(frames, {
         duration: opening ? OPEN_MS : CLOSE_MS,
         easing: 'cubic-bezier(.2,.8,.2,1)',
         fill: 'both',

@@ -151,9 +151,9 @@ export default function GroupBillList({
         )}
         <span className="card-list-item-main">
           <span className="card-list-item-title">{bill.title}</span>
-          {(category || bill.note) && (
+          {(categories.length > 0 || bill.note) && (
             <span className="card-list-item-note">
-              {[category?.name, bill.note].filter(Boolean).join(' · ')}
+              {[categories.length > 0 && (category?.name || 'Uncategorized'), bill.note].filter(Boolean).join(' · ')}
             </span>
           )}
         </span>

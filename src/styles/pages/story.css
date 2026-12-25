@@ -13,7 +13,7 @@
   color: var(--ink);
 }
 .story.is-accent { background: var(--accent); color: var(--on-accent); }
-.story.is-tint { background: var(--accent-light); }
+.story.is-tint { background: var(--surface-tint); }
 .story.is-warn { background: var(--warn); color: var(--on-warn); }
 
 .story-progress { display: flex; gap: 4px; width: 100%; max-width: 480px; margin: 0 auto; }
@@ -44,7 +44,7 @@
 .story-bars { display: flex; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
 .story-bars li { flex: 1; min-width: 0; text-align: center; }
 .story-bar { display: flex; align-items: flex-end; height: 150px; margin-bottom: 6px; }
-.story-bar i { display: block; width: 100%; border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: var(--border-strong); }
+.story-bar i { display: block; width: 100%; border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: color-mix(in srgb, var(--accent) 66%, var(--bg)); }
 .story-bars .is-current .story-bar i { background: var(--accent); }
 .story-bar-label { color: var(--ink-soft); font-size: var(--text-xs); }
 .story-bars .is-current .story-bar-label { color: var(--ink); font-weight: 600; }
@@ -62,10 +62,10 @@
 .story-receipt .story-title { font-size: var(--text-3xl); }
 .story-receipt dl { margin: var(--space-md) 0 0; }
 .story-receipt dl > div { display: flex; justify-content: space-between; gap: var(--space-md); padding: 6px 0; }
-.story-receipt dt { color: var(--ink-soft); }
+.story-receipt dt { flex: none; color: var(--ink-soft); }
 .story-receipt dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 .story-actions { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: var(--space-sm); }
-.story-actions .btn-secondary { flex: 1; min-height: 48px; border-color: currentColor; background: none; color: inherit; }
+.story-actions .btn-secondary { flex: 1; min-height: 48px; border: 1px solid currentColor; background: none; color: inherit; }
 
 @media (prefers-reduced-motion: no-preference) {
   .story-title, .story-text, .story-hint { animation: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
