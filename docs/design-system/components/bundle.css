@@ -1244,7 +1244,9 @@ label.svc { cursor: pointer; }
   cursor: pointer;
   touch-action: manipulation;
 }
-.ink:focus-visible { outline: 3px solid var(--ink-text); outline-offset: -8px; }
+.ink:focus-visible { outline: none; }
+/* On top of the ink, which would cover an outline. */
+.ink:focus-visible::after { content: ''; position: absolute; inset: 8px; border: 3px solid var(--ink-text); border-radius: var(--radius-lg); }
 .ink.is-paper { --ink-ground: var(--bg); --ink-edge: var(--accent); --ink-text: var(--ink); }
 .ink.is-tint { --ink-ground: var(--surface-tint); --ink-edge: var(--accent); --ink-text: var(--ink); }
 .ink.is-warn { --ink-ground: var(--warn); --ink-edge: var(--warn-light); --ink-text: var(--on-warn); }
