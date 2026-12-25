@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 
+const { mockRows } = vi.hoisted(() => ({ mockRows: vi.fn() }))
 vi.mock('../supabaseClient', () => ({ supabase: {} }))
+vi.mock('./fetchAllRows', () => ({ fetchAllRows: mockRows }))
 
-import { findPriceChange } from './priceChange'
+import { fetchPriceRows, findPriceChange } from './priceChange'
 
 const bought = (name, unitPrice, on, billId = on) => ({ name, unitPrice, billId, at: new Date(`${on}T12:00:00`) })
 
@@ -34,5 +36,13 @@ describe('findPriceChange', () => {
     const rows = ['Milk', 'Eggs'].flatMap((n) => [bought(n, 2, '2026-09-01'), bought(n, 2, '2026-10-01')])
     rows.push(bought('Milk', 2.1, '2026-11-10'), bought('Eggs', 1.5, '2026-11-10'))
     expect(findPriceChange(rows, '2026-11')).toMatchObject({ name: 'Eggs', percent: -25 })
+  })
+})
+
+describe('fetchPriceRows', () => {
+  it('leaves out an amount saved without items, whose one item is named like the bill', async () => {
+    const row = (name, title) => ({ name, unit_price: 30, bill_id: title, bills: { title, created_at: '2026-11-05T12:00:00Z' } })
+    mockRows.mockResolvedValue([row('Dinner', 'dinner '), row('Olive oil', 'Groceries')])
+    expect((await fetchPriceRows(['m1'], '2026-11')).map((r) => r.name)).toEqual(['Olive oil'])
   })
 })

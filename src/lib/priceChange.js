@@ -43,18 +43,21 @@ export function findPriceChange(rows, month) {
   return best
 }
 
-// Every item bought in these groups up to the end of the month, going back
-// far enough to know what things used to cost.
-export async function fetchPriceRows(groupIds, month) {
-  if (groupIds.length === 0) return []
+// Every item you had a share in up to the end of the month, going back far
+// enough to know what things used to cost. `memberIds`: you, in each group.
+export async function fetchPriceRows(memberIds, month) {
+  if (memberIds.length === 0) return []
   const rows = await fetchAllRows(() =>
     supabase
       .from('items')
-      .select('id, name, unit_price, bill_id, bills!inner(group_id, created_at)', { count: 'exact' })
-      .in('bills.group_id', groupIds)
+      .select('id, name, unit_price, bill_id, bills!inner(title, created_at), item_shares!inner(member_id)', { count: 'exact' })
+      .in('item_shares.member_id', memberIds)
       .gte('bills.created_at', monthRange(month, -MONTHS_BACK).start.toISOString())
       .lt('bills.created_at', monthRange(month).end.toISOString())
       .order('id')
   )
-  return rows.map((r) => ({ name: r.name, unitPrice: r.unit_price, billId: r.bill_id, at: new Date(r.bills.created_at) }))
+  // An item named like its bill is usually the whole bill, saved with just an
+  // amount: dinners out, not a price.
+  const bought = rows.filter((r) => sameName(r.name ?? '') !== sameName(r.bills.title ?? ''))
+  return bought.map((r) => ({ name: r.name, unitPrice: r.unit_price, billId: r.bill_id, at: new Date(r.bills.created_at) }))
 }

@@ -1333,7 +1333,7 @@ in the first ten days of a month, until it has been opened on that device.
 - With several currencies it's told in the one used on most days. The others
   get a line at the end, never a sum.
 - The price page (`src/lib/priceChange.js`) appears only when it's certain:
-  the same item, at exactly the same price on at least two earlier bills, and
+  the same item (one you had a share in), at exactly the same price on at least two earlier bills, and
   now 2–60% dearer or cheaper. That leaves out anything sold by weight.
 
 ## Keyboard navigation

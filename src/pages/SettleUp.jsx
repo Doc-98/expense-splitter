@@ -93,8 +93,10 @@ export default function SettleUp() {
       timersRef.current.delete(timer)
       const drop = () => setLeavingRows((rows) => rows.filter((r) => r.id !== row.id))
       // The last debt in the group: the ink says so, then leaves the page
-      // at "Everyone's even".
-      if (openCountRef.current !== 0 || timersRef.current.size > 0) return drop()
+      // at "Everyone's even". Only once balances that include the payment
+      // are in, since someone may have added a bill meanwhile.
+      const confirmed = paidRef.current.size === 0
+      if (!confirmed || openCountRef.current !== 0 || timersRef.current.size > 0) return drop()
       spill({
         from: { x: window.innerWidth / 2, y: window.innerHeight / 3 },
         title: "Everyone's even",

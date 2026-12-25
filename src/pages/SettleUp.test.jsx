@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import SettleUp from './SettleUp'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { groupViewCache } from '../lib/groupViewCache'
+import { InkContext } from '../context/InkContext'
 
 // Same vi.hoisted() reasoning as every other Supabase-coupled suite —
 // vi.mock() factories are hoisted above ordinary variable declarations.
@@ -402,6 +403,48 @@ describe('SettleUp — a paid debt leaving the list', () => {
     } finally {
       delete window.matchMedia
     }
+  })
+})
+
+describe("SettleUp — the group's last debt", () => {
+  // Carol owes Alice and nobody else; pays; `after` is what the server says next.
+  async function payTheLastDebt(after) {
+    rpcResult = { data: [{ member_id: 'member-alice', balance: '10.00' }, { member_id: 'member-carol', balance: '-10.00' }], error: null }
+    const spill = vi.fn()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      render(
+        <CurrencyProvider>
+          <InkContext.Provider value={{ covering: false, spill }}>
+            <SettleUp />
+          </InkContext.Provider>
+        </CurrencyProvider>
+      )
+      const row = (await findMineDebtor()).closest('li')
+      rpcResult = after
+      await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+      await waitFor(() => expect(document.querySelector('.paid-debt')).not.toBeNull())
+      await act(() => vi.advanceTimersByTimeAsync(2000))
+    } finally {
+      vi.useRealTimers()
+    }
+    return spill
+  }
+
+  it("ends in ink, then leaves everyone even", async () => {
+    const spill = await payTheLastDebt({ data: [], error: null })
+    expect(spill).toHaveBeenCalledOnce()
+    expect(spill.mock.calls[0][0]).toMatchObject({ title: "Everyone's even", caption: 'Beach Trip' })
+    act(() => spill.mock.calls[0][0].onCovered())
+    expect(screen.getByText('Nobody in Beach Trip owes anyone anything.')).toBeInTheDocument()
+  })
+
+  it("doesn't announce it when the balances couldn't be checked, or something is owed after all", async () => {
+    expect(await payTheLastDebt({ data: null, error: { message: 'busy' } })).not.toHaveBeenCalled()
+    document.body.innerHTML = ''
+    const owed = [{ member_id: 'member-alice', balance: '3.00' }, { member_id: 'member-bob', balance: '-3.00' }]
+    expect(await payTheLastDebt({ data: owed, error: null })).not.toHaveBeenCalled()
   })
 })
 

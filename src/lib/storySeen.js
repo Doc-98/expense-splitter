@@ -10,6 +10,14 @@ export function lastStorySeen() {
   }
 }
 
+export function clearStorySeen() {
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Storage blocked: nothing was kept.
+  }
+}
+
 export function rememberStorySeen(month) {
   try {
     if ((lastStorySeen() || '') < month) localStorage.setItem(STORAGE_KEY, month)

@@ -33,7 +33,7 @@ import ConfirmedStatus from '../components/ConfirmedStatus'
 import ConfirmSheet from '../components/ConfirmSheet'
 import DraftBillSheet from '../components/DraftBillSheet'
 import { useInk } from '../context/InkContext'
-import { clearAddedBill, rememberListVisit, useAddedBill } from '../lib/addedBill'
+import { expireAddedBill, rememberListVisit, useAddedBill } from '../lib/addedBill'
 import { growsOn, isGrowingInto, pageArrived, shrinkIntoCard } from '../lib/pageGrowth'
 
 const BILLS_PAGE_SIZE = 15
@@ -98,9 +98,7 @@ export default function GroupView({ activeBillId = null, printable = true }) {
     if (missingId) refreshBills([missingId])
   }, [missingId, refreshBills])
   useEffect(() => {
-    if (!added || covering) return
-    const timer = setTimeout(clearAddedBill, ADDED_MS)
-    return () => clearTimeout(timer)
+    if (added && !covering) expireAddedBill(ADDED_MS)
   }, [added, covering])
   // Opened from its card on the home page: the page grows out of it, and
   // its rows rise as it does. Only once, not for rows that come later.

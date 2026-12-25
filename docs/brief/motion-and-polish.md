@@ -34,4 +34,4 @@ Owner, 2026-12-25 (logged on issue #77). Mock-ups, all four approved: https://cl
 ## Edge cases
 - Any tap on the ink skips to its end; the bill or payment is already saved.
 - A bill added with an earlier date, or hidden by filters: a message with a link instead of a moving row.
-- A price page needs the exact same price on two earlier bills, and a change of 2–60%.
+- A price page is about items you had a share in, needs the exact same price on two earlier bills, and a change of 2–60%.

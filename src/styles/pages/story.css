@@ -24,7 +24,7 @@
 .story-turn { position: fixed; top: 0; bottom: 0; z-index: 1; padding: 0; border: none; background: none; cursor: pointer; touch-action: manipulation; }
 .story-turn.is-back { left: 0; width: 33.3%; }
 .story-turn.is-on { right: 0; width: 66.7%; }
-.story-turn:only-of-type { width: 100%; }
+.story-turn.is-only { width: 100%; }
 .story-turn:focus-visible { outline: 3px solid currentColor; outline-offset: -8px; }
 .story-close {
   position: relative; z-index: 2; flex: none; align-self: flex-end;
@@ -32,6 +32,7 @@
   border: none; background: none; color: inherit; font-size: var(--text-4xl); line-height: 1; cursor: pointer;
 }
 .story-close:focus-visible, .story-actions .btn-secondary:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.story-live { display: flex; flex: 1; flex-direction: column; }
 .story-page { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--space-lg); width: 100%; max-width: 480px; margin: 0 auto; padding-bottom: 44px; }
 
 .story-title { margin: 0; font-family: var(--font-display); font-size: var(--text-4xl); font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }

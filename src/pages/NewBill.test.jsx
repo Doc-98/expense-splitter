@@ -15,6 +15,8 @@ import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
 import { clearQueue, getQueue } from '../lib/receiptQueue'
 import FloatingBillButtons from '../components/FloatingBillButtons'
 import NewBill from './NewBill'
+import { InkContext } from '../context/InkContext'
+import { rememberListVisit } from '../lib/addedBill'
 
 const { mockBills, mockWrite, mockSave, mockRemove, mockParse, mockPast, mockSaveRenames, mockRenameRows, mockSuggest, mockEnqueue, mockRpc, online } = vi.hoisted(() => ({
   mockBills: vi.fn(),
@@ -718,6 +720,49 @@ describe('New bill: leaving', () => {
     expect(screen.getByText('At /groups/g1')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'New bill' }))
     expect(screen.getByLabelText('Bill name')).toHaveValue('')
+  })
+
+  it("stays where you went when you go back while the ink is spreading", async () => {
+    const spill = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <CurrencyProvider>
+        <InkContext.Provider value={{ covering: false, spill }}>
+          <MemoryRouter initialEntries={['/', '/groups/g2', '/groups/g1/bills/new']}>
+            <BackButton />
+            <Routes>
+              <Route path="/groups/:groupId/bills/new" element={<NewBill />} />
+              <Route path="*" element={<Elsewhere />} />
+            </Routes>
+          </MemoryRouter>
+        </InkContext.Provider>
+      </CurrencyProvider>
+    )
+    await screen.findByLabelText('Category')
+    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await user.click(saveButton())
+    expect(spill).toHaveBeenCalledOnce()
+    await user.click(screen.getByRole('button', { name: 'Phone back' }))
+    act(() => spill.mock.calls[0][0].onCovered())
+    expect(screen.getByText('At /groups/g2')).toBeInTheDocument()
+  })
+
+  it('steps back to the list it was opened from, leaving no second copy of it', async () => {
+    window.history.replaceState({ idx: 4 }, '')
+    rememberListVisit('g1')
+    window.history.replaceState({ idx: 5 }, '')
+    try {
+      const user = userEvent.setup()
+      renderAt(['/', '/groups/g1', '/groups/g1/bills/new'])
+      await screen.findByLabelText('Category')
+      await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+      await user.click(saveButton())
+      expect(await screen.findByText('At /groups/g1')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Go back' }))
+      expect(screen.getByText('At /')).toBeInTheDocument()
+    } finally {
+      window.history.replaceState(null, '')
+    }
   })
 
   it('after a failed save, Discard also takes back whatever got saved', async () => {

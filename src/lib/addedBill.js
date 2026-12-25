@@ -5,15 +5,23 @@ import { useSyncExternalStore } from 'react'
 // going back to the group (the usual way there) can't carry any.
 // { id, groupId, title, total } or null; totals are in the group's currency.
 let added = null
+let expiry = null
 const listeners = new Set()
 
 function publish(next) {
+  clearTimeout(expiry)
+  expiry = null
   added = next
   for (const listener of listeners) listener()
 }
 
 export const announceAddedBill = (bill) => publish(bill)
 export const clearAddedBill = () => added && publish(null)
+// Once it's on screen it's news for a moment only, also if the page is left
+// in the meantime.
+export function expireAddedBill(ms) {
+  if (added && !expiry) expiry = setTimeout(clearAddedBill, ms)
+}
 
 const subscribe = (listener) => {
   listeners.add(listener)

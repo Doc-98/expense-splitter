@@ -45,7 +45,7 @@ export default function GroupBalanceSummary({
 
   // The figure from before the bill, to say how far it moved.
   const [settledNet, setSettledNet] = useState(net)
-  if (!justAdded && settledNet !== net) setSettledNet(net)
+  if (!justAdded && !hold && settledNet !== net) setSettledNet(net)
   const change = justAdded && !hold ? Math.round((net - settledNet) * 100) / 100 : 0
   const sameWay = net !== 0 && settledNet !== 0 && Math.sign(net) === Math.sign(settledNet)
   const changeText =

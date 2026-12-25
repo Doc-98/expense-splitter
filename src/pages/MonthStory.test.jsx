@@ -82,6 +82,23 @@ describe('Your month', () => {
     expect(screen.getByText('Your stats')).toBeInTheDocument()
   })
 
+  it("doesn't count a month still going on as seen", async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-20T12:00:00') })
+    try {
+      open()
+      expect(await screen.findByText(/So far, in a few pages/)).toBeInTheDocument()
+      expect(lastStorySeen()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('looks up prices for you, not for the whole group', async () => {
+    open()
+    await screen.findByRole('heading', { name: 'Your November' })
+    expect(mockPrices).toHaveBeenCalledWith(['m1'], '2026-11')
+  })
+
   it('says so when there is nothing to tell', async () => {
     open('2026-03')
     expect(await screen.findByText('Nothing spent in March')).toBeInTheDocument()

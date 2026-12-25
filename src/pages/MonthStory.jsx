@@ -48,23 +48,24 @@ export default function MonthStory() {
 
   // An extra page if it's there in time; the story never waits for it.
   const [price, setPrice] = useState(null)
-  const groupIds = story
-    ? payload.groups.filter((g) => (g.currency_code || 'EUR') === story.currency).map((g) => g.id).join(' ')
+  const memberIds = story
+    ? payload.groups.filter((g) => g.member_id && (g.currency_code || 'EUR') === story.currency).map((g) => g.member_id).join(' ')
     : ''
   useEffect(() => {
-    if (!groupIds || !isOnline) return
+    if (!memberIds || !isOnline) return
     let gone = false
-    fetchPriceRows(groupIds.split(' '), month).then(
+    fetchPriceRows(memberIds.split(' '), month).then(
       (rows) => !gone && setPrice(findPriceChange(rows, month)),
       () => {}
     )
     return () => {
       gone = true
     }
-  }, [groupIds, month, isOnline])
+  }, [memberIds, month, isOnline])
 
   useEffect(() => {
-    if (story) rememberStorySeen(month)
+    // Not a month still going on, or its own story would never be offered.
+    if (story && !story.ongoing) rememberStorySeen(month)
   }, [story, month])
 
   if (story) return <Story story={story} price={price} onClose={close} />
@@ -147,9 +148,11 @@ function Story({ story, price, onClose }) {
         <button type="button" className="story-turn is-back" aria-label="Previous page" onClick={(e) => turn(index - 1, tapped(e))} />
       )}
       {!last && (
-        <button type="button" className="story-turn is-on" aria-label="Next page" onClick={(e) => turn(index + 1, tapped(e))} />
+        <button type="button" className={`story-turn is-on ${index === 0 ? 'is-only' : ''}`} aria-label="Next page" onClick={(e) => turn(index + 1, tapped(e))} />
       )}
-      <section key={page} className="story-page" aria-live="polite" aria-label={`Page ${index + 1} of ${pages.length}`}>
+      {/* The live region itself stays put: a new one wouldn't be read out. */}
+      <div className="story-live" aria-live="polite">
+      <section key={page} className="story-page" aria-label={`Page ${index + 1} of ${pages.length}`}>
         {page === 'opening' && <Opening story={story} />}
         {page === 'share' && <Share story={story} money={money} />}
         {page === 'categories' && <Categories story={story} money={money} />}
@@ -158,6 +161,7 @@ function Story({ story, price, onClose }) {
           <Summary story={story} money={money} onAgain={(e) => turn(0, centreOf(e.currentTarget))} onClose={onClose} />
         )}
       </section>
+      </div>
     </div>
   )
 }
@@ -235,7 +239,7 @@ function Price({ price, money }) {
         <path pathLength="1" d={up ? 'M10 95H150V25H290' : 'M10 25H150V95H290'} />
       </svg>
       <p className="story-text">
-        It used to be <span className="mono">{money(price.from)}</span>. Last time you paid{' '}
+        It used to be <span className="mono">{money(price.from)}</span>. The last one was{' '}
         <span className="mono">{money(price.to)}</span>.
       </p>
     </>
