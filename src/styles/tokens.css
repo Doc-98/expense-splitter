@@ -90,7 +90,7 @@
   --z-popover: 10;    /* dropdown menus and pickers */
   --z-floating: 50;   /* the install banner */
   --z-overlay: 100;   /* modal and bottom-sheet backdrops, the month story */
-  --z-ink: 200;       /* the ink that covers everything for a moment */
+  --z-ink: 150;       /* the ink that covers everything for a moment */
 
   /* Shadows for the few things that float (see "Borders over shadows"):
      the active tab, popover menus, the install banner. Dark mode needs
