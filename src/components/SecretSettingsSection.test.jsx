@@ -41,7 +41,6 @@ function installAnimateStub() {
     finished.catch(() => {})
     const cancel = vi.fn(() => {
       if (!settled) {
-        settled = true
         reject(new DOMException('aborted', 'AbortError'))
       }
     })

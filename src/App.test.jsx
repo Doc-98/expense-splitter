@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
+import { holdLaunch, MAX_PAGE_WAIT_MS } from './lib/launchGate'
 
 // The sign-in round trip for an invite link opened while signed out: the
 // real App routing, AuthContext, RequireAuth and Login — with the pages at
@@ -12,7 +13,7 @@ const { auth } = vi.hoisted(() => ({
 vi.mock('./supabaseClient', () => ({
   supabase: {
     auth: {
-      getSession: async () => ({ data: { session: auth.session }, error: null }),
+      getSession: async () => ({ data: { session: await auth.session }, error: null }),
       signUp: (...args) => auth.signUp(...args),
       onAuthStateChange: (cb) => {
         auth.listener = cb
@@ -159,6 +160,36 @@ describe('PUSH_NAVIGATE service worker messages', () => {
     } finally {
       if (originalSw) Object.defineProperty(window.navigator, 'serviceWorker', originalSw)
       else delete window.navigator.serviceWorker
+    }
+  })
+})
+
+describe('the opening animation', () => {
+  const cover = () => document.querySelector('.launch')
+  const advance = (ms) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+  it("waits for as long as it takes to know who's signed in, then at most 2.5s for the page", async () => {
+    vi.useFakeTimers()
+    const release = holdLaunch() // A page that never finishes loading.
+    try {
+      let known
+      auth.session = new Promise((resolve) => (known = resolve))
+      window.history.pushState({}, '', '/')
+      render(<App />)
+      await advance(10_000)
+      expect(cover()).not.toBeNull()
+
+      known(SESSION)
+      // Signing in also reads what's saved offline, which takes a moment.
+      for (let i = 0; i < 50 && !screen.queryByText('Groups page'); i++) await advance(10)
+      expect(screen.getByText('Groups page')).toBeInTheDocument()
+      await advance(MAX_PAGE_WAIT_MS - 200)
+      expect(cover()).not.toBeNull()
+      await advance(400)
+      expect(cover()).toBeNull()
+    } finally {
+      release()
+      vi.useRealTimers()
     }
   })
 })

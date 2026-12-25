@@ -36,12 +36,15 @@ export default function LaunchAnimation({ look, isReady = () => true, onDone }) 
       root: rootRef.current,
       isReady: () => latest.current.isReady(),
       signal: controller.signal,
-    }).then((finished) => finished && latest.current.onDone?.())
+    }).then((finished) => {
+      if (finished && !controller.signal.aborted) latest.current.onDone?.()
+    })
     return () => controller.abort()
   }, [played])
 
+  // Keyed, so another look never starts on elements the last one has moved.
   return createPortal(
-    <div className="launch" ref={rootRef} data-look={played} aria-hidden="true">
+    <div key={played} className="launch" ref={rootRef} data-look={played} aria-hidden="true">
       <div className="launch-ground" />
       <div className="launch-panel">
         <div className="launch-tile">

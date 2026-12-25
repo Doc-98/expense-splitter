@@ -38,8 +38,15 @@ function createPlayer(signal) {
     wait(ms) {
       return new Promise((resolve, reject) => {
         signal.throwIfAborted()
-        const timer = setTimeout(resolve, ms)
-        signal.addEventListener('abort', () => (clearTimeout(timer), reject(signal.reason)), { once: true })
+        const stop = () => {
+          clearTimeout(timer)
+          reject(signal.reason)
+        }
+        const timer = setTimeout(() => {
+          signal.removeEventListener('abort', stop)
+          resolve()
+        }, ms)
+        signal.addEventListener('abort', stop, { once: true })
       })
     },
   }
@@ -146,7 +153,8 @@ async function playSplit({ root, isReady, player }) {
 async function playName({ root, isReady, player }) {
   const { ground, tile, word, line } = parts(root)
   // The name is live text: wait briefly for its font, with the mark on screen.
-  await Promise.race([document.fonts?.load("600 46px 'Fraunces'", 'Spesa'), player.wait(400)])
+  // If the font can't load, the fallback font plays.
+  await Promise.race([document.fonts?.load("600 46px 'Fraunces'", 'Spesa').catch(() => {}), player.wait(400)])
 
   const letters = [...word.children]
   const [s, ...rest] = letters
@@ -209,10 +217,14 @@ async function playName({ root, isReady, player }) {
   brand.style.visibility = 'hidden'
   let revealed
   try {
-    revealed = revealPage(player, { delay: 340, withHeader: false })
-    for (const el of document.querySelectorAll('.app-header-version, .app-header > .account-chip')) {
-      player.animate(el, [{ opacity: 0 }, { opacity: 1 }], 300, { delay: 260, fill: 'backwards' })
-    }
+    revealed = Promise.all([
+      revealPage(player, { delay: 340, withHeader: false }),
+      ...[...document.querySelectorAll('.app-header-version, .app-header > .account-chip')].map((el) =>
+        player.animate(el, [{ opacity: 0 }, { opacity: 1 }], 300, { delay: 260, fill: 'backwards' })
+      ),
+    ])
+    // Awaited below; cancelling before then must not count as unhandled.
+    revealed.catch(() => {})
     await player.animate(
       word,
       [{ transform: 'none' }, { transform: `translate(${to.left - left}px, ${to.top - top}px) scale(${scale})` }],
@@ -254,6 +266,8 @@ function baselineOf(el, size) {
   if (!context) return box * 0.75
   context.font = `600 ${size}px Fraunces, Georgia, serif`
   const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = context.measureText('S')
+  // Older browsers don't measure the font's own box.
+  if (up === undefined || down === undefined) return box * 0.75
   return (box - (up + down)) / 2 + up
 }
 

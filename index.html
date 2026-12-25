@@ -16,8 +16,11 @@
     <!-- The theme, before the first paint, so opening in dark never flashes a
          light page. Same rule as src/context/ThemeProvider.jsx. -->
     <script>
+      var stored = null
       try {
-        var stored = localStorage.getItem('spesa-theme')
+        stored = localStorage.getItem('spesa-theme')
+      } catch (e) {} // Blocked storage: follow the device.
+      try {
         var dark = stored === 'dark' || (stored !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
       } catch (e) {}
