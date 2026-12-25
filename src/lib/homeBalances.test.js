@@ -1,9 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 
+const { mockStats } = vi.hoisted(() => ({ mockStats: vi.fn() }))
 vi.mock('../supabaseClient', () => ({ supabase: {} }))
+vi.mock('./statsApi', () => ({ deviceTimeZone: () => 'Europe/Rome', fetchAccountStats: mockStats }))
+vi.mock('./members', () => ({ fetchPeopleByGroup: async () => ({}) }))
 
-import { homeBalances } from './homeBalances'
+import { fetchHomeDetails, homeBalances } from './homeBalances'
 
 const group = (id, balance, extra) => ({ id, name: id, is_personal: false, currency_code: 'EUR', balance, ...extra })
 
@@ -40,5 +43,16 @@ describe('homeBalances', () => {
 
   it('has nothing to say without data', () => {
     expect(homeBalances(null)).toEqual({ byGroup: {}, totals: [] })
+  })
+})
+
+describe('fetchHomeDetails', () => {
+  it("lists the months you spent in, also in a group you've left", async () => {
+    mockStats.mockResolvedValue({
+      groups: [],
+      days: [{ day: '2026-10-03', consumed: 500 }, { day: '2026-09-03', consumed: 0 }],
+      departed: [{ group_id: 'x', balance: 0, balance_settled: true, days: [{ day: '2026-11-03', consumed: 700 }] }],
+    })
+    expect((await fetchHomeDetails([])).months).toEqual(['2026-10', '2026-11'])
   })
 })

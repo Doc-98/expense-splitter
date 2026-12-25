@@ -82,6 +82,7 @@ export default function SettleUp() {
   const [justEvened, setJustEvened] = useState(false)
   const openCountRef = useRef(null)
   const timersRef = useRef(new Set())
+  const leavingCount = useRef(0)
   useEffect(() => {
     const timers = timersRef.current
     return () => timers.forEach(clearTimeout)
@@ -229,7 +230,7 @@ export default function SettleUp() {
     }
     updatePaid((map) => map.set(key, 'saved'))
     showLeaving({
-      id: `${key}#${Date.now()}`,
+      id: `${key}#${++leavingCount.current}`,
       from: fromMemberId,
       to: toMemberId,
       amount,
@@ -297,6 +298,12 @@ export default function SettleUp() {
         <LoadingState label="Loading balances…">
           <SkeletonRows count={3} />
         </LoadingState>
+      ) : openDebts.length === 0 && leavingRows.length === 0 && paid.size > 0 ? (
+        // Nothing left as far as this page knows, but the balances fetched
+        // since the payment haven't said so yet.
+        <p className="muted" role="status">
+          {error ? "The payment is saved. What's left to settle shows here once the balances load." : "Checking what's left to settle…"}
+        </p>
       ) : openDebts.length === 0 && leavingRows.length === 0 ? (
         <EmptyState
           className={justEvened ? 'is-celebrated' : ''}

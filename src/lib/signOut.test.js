@@ -14,6 +14,11 @@ import { groupFilterStateCache } from './groupFilterState'
 import { getCachedPersonalGroupId, setCachedPersonalGroupId } from './personalGroupCache'
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
 import { readAllOfflineSnapshots, readOfflineSession, saveOfflineSession, writeOfflineSnapshot } from './offlineDb'
+import { renderHook } from '@testing-library/react'
+import { announceAddedBill, useAddedBill } from './addedBill'
+import { homeBalancesCache, HOME_BALANCES_KEY } from './homeBalances'
+import { lastShownAmount, rememberAmount } from './rollingAmounts'
+import { lastStorySeen, rememberStorySeen } from './storySeen'
 
 const { mockSignOut } = vi.hoisted(() => ({
   mockSignOut: vi.fn(),
@@ -121,6 +126,18 @@ describe('signOutAndClearCaches', () => {
     } finally {
       globalThis.indexedDB = originalIdb
     }
+  })
+
+  it('forgets the added bill, the amounts last shown, the home balances and which story was opened', async () => {
+    rememberStorySeen('2026-11')
+    rememberAmount('home-EUR', '€5.00')
+    announceAddedBill({ id: 'b1', groupId: 'g1', title: 'Pizza', total: 20 })
+    homeBalancesCache.set(HOME_BALANCES_KEY, { totals: [] })
+    await signOutAndClearCaches()
+    expect(lastStorySeen()).toBeNull()
+    expect(lastShownAmount('home-EUR')).toBeUndefined()
+    expect(renderHook(() => useAddedBill('g1')).result.current).toBeNull()
+    expect(homeBalancesCache.get(HOME_BALANCES_KEY)).toBeUndefined()
   })
 
   it("removes a persisted cache whose module hasn't loaded yet, and leaves other keys alone", async () => {

@@ -15,7 +15,7 @@ function renderFound(items) {
   )
 }
 
-describe('FoundSoFar (motion-and-polish brief)', () => {
+describe('FoundSoFar', () => {
   it('shows the running total as scanned items arrive', () => {
     const { container, rerender } = renderFound([
       { name: 'Milk', quantity: 1, total_price: 2.5 },

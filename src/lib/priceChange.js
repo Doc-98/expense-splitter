@@ -44,14 +44,17 @@ export function findPriceChange(rows, month) {
 }
 
 // Every item you had a share in up to the end of the month, going back far
-// enough to know what things used to cost. `memberIds`: you, in each group.
-export async function fetchPriceRows(memberIds, month) {
-  if (memberIds.length === 0) return []
+// enough to know what things used to cost. `groups`: { id, member_id }, where
+// member_id is you.
+export async function fetchPriceRows(groups, month) {
+  if (groups.length === 0) return []
   const rows = await fetchAllRows(() =>
     supabase
       .from('items')
       .select('id, name, unit_price, bill_id, bills!inner(title, created_at), item_shares!inner(member_id)', { count: 'exact' })
-      .in('item_shares.member_id', memberIds)
+      .in('item_shares.member_id', groups.map((g) => g.member_id))
+      // Adds nothing to the answer, but lets the database find the bills by group and date.
+      .in('bills.group_id', groups.map((g) => g.id))
       .gte('bills.created_at', monthRange(month, -MONTHS_BACK).start.toISOString())
       .lt('bills.created_at', monthRange(month).end.toISOString())
       .order('id')

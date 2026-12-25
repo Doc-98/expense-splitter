@@ -53,6 +53,23 @@ describe('buildMonthStory', () => {
     expect(story.hasCategories).toBe(true)
   })
 
+  it('keeps to six months and five categories', () => {
+    const days = ['05', '06', '07', '08', '09', '10'].map((m) => day(`2026-${m}-10`, 1000))
+    const categories = { a: 600, b: 500, c: 400, d: 300, e: 200, f: 100 }
+    const story = buildMonthStory(payload([...days, day('2026-11-10', 2100, { categories })]), '2026-11', NOW)
+    expect(story.months.map((m) => m.key)).toEqual(['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'])
+    expect(story.categories.map((c) => c.key)).toEqual(['a', 'b', 'c', 'd', 'e'])
+  })
+
+  it('has no categories page when nothing has one', () => {
+    const story = buildMonthStory(payload([day('2026-11-05', 500, { categories: { uncategorized: 500 } })]), '2026-11', NOW)
+    expect(story.hasCategories).toBe(false)
+  })
+
+  it('is null for a month where you only fronted money', () => {
+    expect(buildMonthStory(payload([day('2026-11-05', 0, { paid: 10000, categories: {} })]), '2026-11', NOW)).toBeNull()
+  })
+
   it('is null for a month with no spending', () => {
     expect(buildMonthStory(payload([day('2026-10-01', 900)]), '2026-11', NOW)).toBeNull()
   })
@@ -62,7 +79,8 @@ describe('months', () => {
   it('reads and names them', () => {
     expect(isMonthKey('2026-11')).toBe(true)
     expect(isMonthKey('2026-13')).toBe(false)
-    expect(isMonthKey(null)).toBe(false)
+    for (const wrong of [null, undefined, '', '2026-00', '2026-1', '26-11', '2026-11-01']) expect(isMonthKey(wrong)).toBe(false)
+    expect(lastMonthKey(new Date(2026, 2, 31))).toBe('2026-02')
     expect(lastMonthKey(new Date(2027, 0, 3))).toBe('2026-12')
     expect(monthName('2026-12', new Date(2027, 0, 3))).toBe('December')
     expect(monthName('2025-03', NOW)).toMatch(/2025/)

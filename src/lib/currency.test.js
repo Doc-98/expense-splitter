@@ -38,8 +38,9 @@ describe('currency helpers', () => {
     expect(balancePhrase(20, euros)).toBe("you're owed €20.00")
     expect(balancePhrase(-12.34, euros)).toBe('you owe €12.34')
     expect(balancePhrase(0, euros)).toBe('all even')
-    // Less than a cent either way is nothing.
-    expect(balanceDirection(-0.001)).toBe('all even')
+    // Less than half a cent is nothing, and both ways count alike.
+    expect([0.0049, -0.0049, -0].map(balanceDirection)).toEqual(['all even', 'all even', 'all even'])
+    expect([0.005, -0.005].map(balanceDirection)).toEqual(["you're owed", 'you owe'])
   })
 
   it('returns readable labels and symbols for known and unknown ISO codes', () => {

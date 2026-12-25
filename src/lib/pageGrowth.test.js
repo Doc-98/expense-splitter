@@ -1,0 +1,91 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { growIntoGroup, growsOn, isGrowingInto, pageArrived } from './pageGrowth'
+
+// What the browser does: runs the page change, then plays; `finished`
+// resolves when the test says so.
+let trips
+beforeEach(() => {
+  trips = []
+  document.startViewTransition = (update) => {
+    const trip = { updated: update() }
+    trip.finished = new Promise((resolve) => (trip.finish = resolve))
+    trips.push(trip)
+    return { ready: Promise.reject(new Error('skipped')), finished: trip.finished }
+  }
+  document.body.innerHTML = ['a', 'b']
+    .map((id) => `<a data-group-card="${id}"><span class="card-list-item-title">${id}</span></a>`)
+    .join('')
+})
+afterEach(async () => {
+  trips.forEach((t) => t.finish())
+  await new Promise((resolve) => setTimeout(resolve))
+  delete document.startViewTransition
+  document.body.innerHTML = ''
+})
+const named = () =>
+  [...document.querySelectorAll('.card-list-item-title')].filter((t) => t.style.getPropertyValue('view-transition-name')).map((t) => t.textContent)
+
+describe('growsOn', () => {
+  const tap = { detail: 1, button: 0 }
+  it('is for a plain tap or click', () => {
+    expect(growsOn(tap)).toBe(true)
+    expect(growsOn({ ...tap, detail: 0 })).toBe(false) // the keyboard
+    for (const key of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey']) expect(growsOn({ ...tap, [key]: true })).toBe(false)
+  })
+  it("isn't without the browser's help, or with less motion asked for", () => {
+    window.matchMedia = () => ({ matches: true })
+    expect(growsOn(tap)).toBe(false)
+    delete window.matchMedia
+    delete document.startViewTransition
+    expect(growsOn(tap)).toBe(false)
+  })
+})
+
+describe('growing into a group', () => {
+  // jsdom doesn't know this property, so the elements get one that does.
+  beforeEach(() => {
+    for (const title of document.querySelectorAll('.card-list-item-title')) {
+      const set = new Map()
+      vi.spyOn(title.style, 'setProperty').mockImplementation((k, v) => set.set(k, v))
+      vi.spyOn(title.style, 'removeProperty').mockImplementation((k) => set.delete(k))
+      vi.spyOn(title.style, 'getPropertyValue').mockImplementation((k) => set.get(k) ?? '')
+    }
+  })
+
+  it('changes the page once and leaves nothing behind', async () => {
+    const changePage = vi.fn()
+    growIntoGroup('a', changePage)
+    expect(changePage).toHaveBeenCalledOnce()
+    expect(isGrowingInto('a')).toBe(true)
+    expect(named()).toEqual(['a'])
+    pageArrived()
+    await trips[0].updated
+    trips[0].finish()
+    await vi.waitFor(() => expect(isGrowingInto('a')).toBe(false))
+    expect(named()).toEqual([])
+    expect(document.documentElement.dataset.travel).toBeUndefined()
+  })
+
+  it('lets a second card take over from the first', async () => {
+    growIntoGroup('a', vi.fn())
+    growIntoGroup('b', vi.fn())
+    // Never two names at once, which would cancel the animation.
+    expect(named()).toEqual(['b'])
+    await trips[0].updated
+    trips[0].finish()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(isGrowingInto('b')).toBe(true)
+    expect(document.documentElement.dataset.travel).toBe('open')
+  })
+  it("still changes the page when the browser won't animate it", () => {
+    document.startViewTransition = () => {
+      throw new Error('no')
+    }
+    const changePage = vi.fn()
+    growIntoGroup('a', changePage)
+    expect(changePage).toHaveBeenCalledOnce()
+    expect(named()).toEqual([])
+    expect(isGrowingInto('a')).toBe(false)
+    expect(document.documentElement.dataset.travel).toBeUndefined()
+  })
+})

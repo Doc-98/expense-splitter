@@ -46,6 +46,14 @@ describe('GroupCard', () => {
     const { unmount } = card({ balance: { cents: -2750, code: 'EUR' }, people: [{ id: 'a', name: 'Anna' }] })
     expect(screen.getByRole('link', { name: /^Flat 3B You owe €27.50$/ })).toHaveAttribute('href', '/groups/g1')
     unmount()
+    const owed = card({ balance: { cents: 1550, code: 'EUR' } })
+    expect(screen.getByRole('link', { name: /You're owed €15.50$/ })).toBeInTheDocument()
+    owed.unmount()
+    card({ balance: { cents: 0, code: 'EUR' } })
+    expect(screen.getByRole('link', { name: 'Flat 3B All even' })).toBeInTheDocument()
+  })
+
+  it('needs only the name', () => {
     card()
     expect(screen.getByRole('link', { name: 'Flat 3B' })).toBeInTheDocument()
   })
@@ -62,6 +70,14 @@ describe('MonthStoryInvite', () => {
     invite(new Date(2026, 11, 3))
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
     localStorage.clear()
+  })
+
+  it('stays for the first ten days, over the new year too', () => {
+    const { unmount } = invite(new Date(2027, 0, 10), ['2026-12'])
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/stats/month?m=2026-12')
+    unmount()
+    invite(new Date(2027, 0, 11), ['2026-12'])
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('stays away later in the month, and when nothing was spent', () => {

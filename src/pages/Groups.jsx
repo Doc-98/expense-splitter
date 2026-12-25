@@ -245,7 +245,7 @@ export default function Groups() {
       {error && <p className="status-error">{error}</p>}
 
       {details && <MonthStoryInvite months={details.months} />}
-      {details && groups.length > 0 && <HomeBalance totals={details.totals} />}
+      {details && groups?.length > 0 && <HomeBalance totals={details.totals} />}
 
       {groups?.length === 0 && (
         <EmptyState

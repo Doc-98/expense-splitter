@@ -16,7 +16,9 @@ function publish(next) {
 }
 
 export const announceAddedBill = (bill) => publish(bill)
-export const clearAddedBill = () => added && publish(null)
+export function clearAddedBill() {
+  if (added) publish(null)
+}
 // Once it's on screen it's news for a moment only, also if the page is left
 // in the meantime.
 export function expireAddedBill(ms) {

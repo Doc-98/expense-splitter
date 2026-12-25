@@ -48,27 +48,32 @@ export default function MonthStory() {
 
   // An extra page if it's there in time; the story never waits for it.
   const [price, setPrice] = useState(null)
-  const memberIds = story
-    ? payload.groups.filter((g) => g.member_id && (g.currency_code || 'EUR') === story.currency).map((g) => g.member_id).join(' ')
-    : ''
+  // As text, so the same groups arriving again don't ask again.
+  const mine = story
+    ? JSON.stringify(
+        payload.groups
+          .filter((g) => g.member_id && (g.currency_code || 'EUR') === story.currency)
+          .map((g) => ({ id: g.id, member_id: g.member_id }))
+      )
+    : null
   useEffect(() => {
-    if (!memberIds || !isOnline) return
+    if (!mine || !isOnline) return
     let gone = false
-    fetchPriceRows(memberIds.split(' '), month).then(
-      (rows) => !gone && setPrice(findPriceChange(rows, month)),
+    fetchPriceRows(JSON.parse(mine), month).then(
+      (rows) => !gone && setPrice({ month, found: findPriceChange(rows, month) }),
       () => {}
     )
     return () => {
       gone = true
     }
-  }, [memberIds, month, isOnline])
+  }, [mine, month, isOnline])
 
   useEffect(() => {
     // Not a month still going on, or its own story would never be offered.
     if (story && !story.ongoing) rememberStorySeen(month)
   }, [story, month])
 
-  if (story) return <Story story={story} price={price} onClose={close} />
+  if (story) return <Story key={month} story={story} price={price?.month === month ? price.found : null} onClose={close} />
   return (
     <div className="story is-paper">
       <CloseButton onClose={close} />

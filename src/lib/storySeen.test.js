@@ -7,7 +7,7 @@ beforeEach(() => {
   localStorage.clear()
 })
 
-describe('storySeen (motion-and-polish brief)', () => {
+describe('storySeen', () => {
   it('stores seen month under spesa-month-story-seen and never moves backwards', () => {
     expect(lastStorySeen()).toBeNull()
 

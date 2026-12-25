@@ -1,3 +1,5 @@
+import { isMonthKey } from './monthStory'
+
 // The last month whose story was opened on this device ("2026-11"), so the
 // home page offers a new one once and then steps back.
 const STORAGE_KEY = 'spesa-month-story-seen'
@@ -19,6 +21,7 @@ export function clearStorySeen() {
 }
 
 export function rememberStorySeen(month) {
+  if (!isMonthKey(month)) return
   try {
     if ((lastStorySeen() || '') < month) localStorage.setItem(STORAGE_KEY, month)
   } catch {

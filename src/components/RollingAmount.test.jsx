@@ -26,7 +26,7 @@ afterEach(() => {
   window.matchMedia = originalMatchMedia
 })
 
-describe('RollingAmount (motion-and-polish brief)', () => {
+describe('RollingAmount', () => {
   it('exposes the plain amount in a .visually-hidden element and updates when text changes', () => {
     const { container, rerender } = render(<RollingAmount text="€12.50" name="balance-total" />)
     expect(container.querySelector('.visually-hidden')).toHaveTextContent('€12.50')

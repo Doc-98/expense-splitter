@@ -48,6 +48,7 @@ export default function InkOverlay({ ink, onLeaving, onGone }) {
     }
     const end = () => {
       cancelAnimationFrame(frame)
+      clearTimeout(late)
       covered()
       leave()
       callbacksRef.current.onGone()

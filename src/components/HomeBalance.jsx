@@ -45,7 +45,7 @@ export default function HomeBalance({ totals }) {
     <section className="home-balance" aria-label="Your overall balance">
       <p className="home-balance-lead">
         {net !== 0
-          ? `Across your groups, ${balanceDirection(net)}`
+          ? `Across your groups, ${balanceDirection(net / 100)}`
           : bothWays
             ? "Across your groups, it evens out"
             : "You're all even"}

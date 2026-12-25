@@ -26,7 +26,8 @@ Owner, 2026-12-25 (logged on issue #77). Mock-ups, all four approved: https://cl
 5. **Scanning.** Items appear under a sweeping light with a running total.
 6. **Settle up.** A seesaw shows what's left to settle in the group and levels out as debts are paid. A paid debt can't be
    paid twice; its row leaves with "Paid" stamped on it, and comes back if the payment couldn't be saved. The group's
-   last debt ends in ink saying "Everyone's even", only once the balances fetched after the payment confirm it.
+   last debt ends in ink saying "Everyone's even". Neither the ink nor the page says so until the balances fetched after
+   the payment confirm it.
 7. **Your month** (`/stats/month?m=YYYY-MM`). Up to five pages: the month, your share, categories, one certain price
    change, a summary. Every amount is your own share, except the summary's "You fronted". "So far" and no comparison for the month going on. Offered on the groups
    page in the first ten days of a month until opened, and always from Your stats when the month has spending.
@@ -48,7 +49,7 @@ Owner, 2026-12-25 (logged on issue #77). Mock-ups, all four approved: https://cl
 ## Public surface (what tests may call)
 Months are `'2026-11'`. "Cents" are integers, positive when you're owed.
 - `src/lib/currency.js`: `balanceDirection(amount) → "you're owed" | 'you owe' | 'all even'`;
-  `balancePhrase(amount, formatAbsolute) →` "you owe €5.00", or just "all even". Under half a cent counts as even.
+  `balancePhrase(amount, formatAbsolute) →` "you owe €5.00", or just "all even". Less than half a cent either way counts as even.
 - `src/lib/smoothPath.js`: `smoothPath([[x, y], …]) →` an SVG path, `Mx,y Cx1,y1 x2,y2 x,y …`, one curve per pair of
   points. The curve between two points stays within their two `y` values. Fewer than two points: `''`.
 - `src/lib/homeBalances.js`: `homeBalances(payload) → { byGroup: { [groupId]: { cents, code } }, totals: [{ code, owed,
@@ -63,7 +64,8 @@ Months are `'2026-11'`. "Cents" are integers, positive when you're owed.
   `member_id`. Also `lastMonthKey(now)`, `isMonthKey(text)`.
 - `src/lib/priceChange.js`: `findPriceChange(rows, month) → { name, from, to, percent } | null`, `rows`: `{ name,
   unitPrice, billId, at: Date }`. Names match whatever their capitals and spaces.
-- `src/lib/storySeen.js`: `lastStorySeen()`, `rememberStorySeen(month)` (never goes back to an earlier month),
+- `src/lib/storySeen.js`: `lastStorySeen()`, `rememberStorySeen(month)` (never goes back to an earlier month, and
+  ignores anything that isn't one),
   `clearStorySeen()`; localStorage key `spesa-month-story-seen`.
 - `src/lib/addedBill.js`: `announceAddedBill({ id, groupId, title, total })`, `clearAddedBill()`, `expireAddedBill(ms)`,
   hook `useAddedBill(groupId) →` that bill or null.

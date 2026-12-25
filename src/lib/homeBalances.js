@@ -47,7 +47,9 @@ export async function fetchHomeDetails(groupIds) {
     fetchPeopleByGroup(groupIds),
   ])
   const months = new Set()
-  for (const day of payload?.days || []) if (day.consumed > 0) months.add(day.day.slice(0, 7))
+  // Groups you've left count too, as they do in the story itself.
+  const days = [...(payload?.days || []), ...(payload?.departed || []).flatMap((d) => d.days || [])]
+  for (const day of days) if (day.consumed > 0) months.add(day.day.slice(0, 7))
   const details = { ...homeBalances(payload), people, months: [...months] }
   homeBalancesCache.set(HOME_BALANCES_KEY, details)
   return details

@@ -45,7 +45,9 @@ export function formatMoney(amount, currencyCode = DEFAULT_CURRENCY) {
 // A balance in words, never with a plus or minus sign (a brand rule): the
 // direction for a caption, or the whole phrase for a line of text.
 export function balanceDirection(amount) {
-  const cents = Math.round((Number(amount) || 0) * 100)
+  // Rounded the same both ways: on its own, Math.round takes -0.5 to 0.
+  const value = Number(amount) || 0
+  const cents = Math.sign(value) * Math.round(Math.abs(value) * 100)
   return cents > 0 ? "you're owed" : cents < 0 ? 'you owe' : 'all even'
 }
 

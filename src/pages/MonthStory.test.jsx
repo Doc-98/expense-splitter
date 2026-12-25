@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
@@ -96,7 +96,7 @@ describe('Your month', () => {
   it('looks up prices for you, not for the whole group', async () => {
     open()
     await screen.findByRole('heading', { name: 'Your November' })
-    expect(mockPrices).toHaveBeenCalledWith(['m1'], '2026-11')
+    await waitFor(() => expect(mockPrices).toHaveBeenCalledWith([{ id: 'g1', member_id: 'm1' }], '2026-11'))
   })
 
   it('says so when there is nothing to tell', async () => {

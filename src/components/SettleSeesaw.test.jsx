@@ -20,7 +20,7 @@ function renderSeesaw(debts) {
   )
 }
 
-describe('SettleSeesaw (motion-and-polish brief)', () => {
+describe('SettleSeesaw', () => {
   it('shows what is left to settle when debts exist', () => {
     const { container } = renderSeesaw([{ from: 'm2', to: 'm1', amount: 15 }])
     expect(container.textContent).toContain('€15.00')

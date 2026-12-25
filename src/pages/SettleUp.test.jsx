@@ -406,6 +406,23 @@ describe('SettleUp — a paid debt leaving the list', () => {
   })
 })
 
+describe('SettleUp — offline', () => {
+  it("shows the debts saved on the device, which can't be marked paid", async () => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      groupViewCache.set('group-1', {
+        group: { id: 'group-1', name: 'Beach Trip' },
+        allMembers: MEMBERS,
+        settlement: [{ from: 'member-carol', to: 'member-alice', amount: 10 }],
+      })
+      renderPage()
+      expect(await screen.findByRole('button', { name: 'Mark paid' })).toBeDisabled()
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+})
+
 describe("SettleUp — the group's last debt", () => {
   // Carol owes Alice and nobody else; pays; `after` is what the server says next.
   async function payTheLastDebt(after) {
@@ -442,6 +459,9 @@ describe("SettleUp — the group's last debt", () => {
 
   it("doesn't announce it when the balances couldn't be checked, or something is owed after all", async () => {
     expect(await payTheLastDebt({ data: null, error: { message: 'busy' } })).not.toHaveBeenCalled()
+    // Not in the page either, until it's known to be true.
+    expect(screen.queryByText("Everyone's even")).not.toBeInTheDocument()
+    expect(screen.getByText(/The payment is saved/)).toBeInTheDocument()
     document.body.innerHTML = ''
     const owed = [{ member_id: 'member-alice', balance: '3.00' }, { member_id: 'member-bob', balance: '-3.00' }]
     expect(await payTheLastDebt({ data: owed, error: null })).not.toHaveBeenCalled()

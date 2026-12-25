@@ -21,6 +21,11 @@ describe('a bill just added', () => {
     expect(shown()).toBeNull()
   })
 
+  it('belongs to its own group only', () => {
+    announceAddedBill(bill('a'))
+    expect(renderHook(() => useAddedBill('g2')).result.current).toBeNull()
+  })
+
   it('gives the next bill its own full time', () => {
     announceAddedBill(bill('a'))
     expireAddedBill(6000)

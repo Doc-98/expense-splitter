@@ -40,6 +40,9 @@ export function growsOn(event) {
 
 function travel(direction, groupId, changePage) {
   const root = document.documentElement
+  // Another card tapped before the last trip was over: end that one, since
+  // two names on the page at once would cancel the new one's animation.
+  current?.end()
   let from = null
   let title = null
   if (direction === 'open') {
@@ -48,24 +51,42 @@ function travel(direction, groupId, changePage) {
     title?.style.setProperty('view-transition-name', 'group-title')
   }
   root.dataset.travel = direction
-  const trip = { direction, groupId, arrived: null }
+  const trip = {
+    direction,
+    groupId,
+    arrived: null,
+    end() {
+      trip.arrived?.()
+      title?.style.removeProperty('view-transition-name')
+      if (current === trip) current = null
+    },
+  }
   current = trip
 
-  const transition = document.startViewTransition(
-    () =>
-      new Promise((resolve) => {
-        const timer = setTimeout(resolve, WAIT_MS)
-        trip.arrived = () => {
-          clearTimeout(timer)
-          resolve()
-        }
-        changePage()
-      }).then(() => {
-        if (direction !== 'close') return
-        title = cardTitle(groupId)
-        title?.style.setProperty('view-transition-name', 'group-title')
-      })
-  )
+  let transition
+  try {
+    transition = document.startViewTransition(
+      () =>
+        new Promise((resolve) => {
+          const timer = setTimeout(resolve, WAIT_MS)
+          trip.arrived = () => {
+            clearTimeout(timer)
+            resolve()
+          }
+          changePage()
+        }).then(() => {
+          if (direction !== 'close' || current !== trip) return
+          title = cardTitle(groupId)
+          title?.style.setProperty('view-transition-name', 'group-title')
+        })
+    )
+  } catch {
+    // The browser won't: the page just changes.
+    trip.end()
+    delete root.dataset.travel
+    changePage()
+    return
+  }
   transition.ready
     .then(() => {
       const opening = direction === 'open'
@@ -89,10 +110,8 @@ function travel(direction, groupId, changePage) {
   transition.finished
     .catch(() => {})
     .then(() => {
-      title?.style.removeProperty('view-transition-name')
-      if (current !== trip) return
-      current = null
-      delete root.dataset.travel
+      trip.end()
+      if (!current) delete root.dataset.travel
     })
 }
 
