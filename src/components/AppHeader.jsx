@@ -16,7 +16,8 @@ export default function AppHeader() {
   return (
     <div className="app-header">
       <Link to="/" className="app-header-brand">
-        Spesa
+        {/* Its own element: the launch animation lands the name exactly here. */}
+        <span className="app-header-wordmark">Spesa</span>
         <span className="muted app-header-version">{APP_VERSION}</span>
       </Link>
       {/* Settings' own Groups and Budgets sections are the two that hit the

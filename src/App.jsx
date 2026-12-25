@@ -1,4 +1,4 @@
-import { useEffect, lazy, Suspense } from 'react'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { AuthProvider } from './context/AuthProvider'
 import { useAuth } from './context/AuthContext'
@@ -6,13 +6,15 @@ import { ThemeProvider } from './context/ThemeProvider'
 import { CurrencyProvider } from './context/CurrencyProvider'
 import AppHeader from './components/AppHeader'
 import OfflineBanner from './components/OfflineBanner'
-import BootSplash from './components/BootSplash'
+import LaunchAnimation from './components/LaunchAnimation'
 import InstallPrompt from './components/InstallPrompt'
 import PwaUpdater from './components/PwaUpdater'
 import ErrorBoundary from './components/ErrorBoundary'
 import GroupCurrencyRoute from './components/GroupCurrencyRoute'
 import { PageSkeleton } from './components/Skeleton'
 import { useIgnoreStrayDrops } from './lib/fileDrop'
+import { getLaunchLook } from './lib/launchPreference'
+import { isPageLoading, MAX_PAGE_WAIT_MS } from './lib/launchGate'
 import { savePendingRedirect, takePendingRedirect } from './lib/pendingRedirect'
 import { sanitizeNotificationUrl } from './swPush'
 // The core of the app — signing in, the groups list, a group and its bills
@@ -66,7 +68,15 @@ function RequireAuth({ children }) {
   const { session } = useAuth()
   const location = useLocation()
 
-  if (session === undefined) return <BootSplash />
+  // The launch animation (Launch, below) covers the screen for this; this is
+  // what a screen reader hears.
+  if (session === undefined) {
+    return (
+      <p className="visually-hidden" role="status">
+        Loading Spesa…
+      </p>
+    )
+  }
 
   if (session === null) {
     savePendingRedirect(location.pathname)
@@ -82,6 +92,34 @@ function RequireAuth({ children }) {
       <OfflineBanner />
       <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
     </>
+  )
+}
+
+// A refresh, unlike opening the app, shows only the still logo.
+function isPageRefresh() {
+  return window.performance?.getEntriesByType?.('navigation')[0]?.type === 'reload'
+}
+
+// Covers the app once, while it opens: until we know who's signed in and the
+// page they land on has its data (or has kept us waiting long enough).
+function Launch() {
+  const { session } = useAuth()
+  const [look, setLook] = useState(() => (isPageRefresh() ? 'still' : getLaunchLook()))
+  const knownSinceRef = useRef(null)
+  useEffect(() => {
+    if (session !== undefined) knownSinceRef.current ??= Date.now()
+  }, [session])
+
+  if (!look) return null
+  return (
+    <LaunchAnimation
+      look={look}
+      isReady={() =>
+        knownSinceRef.current !== null &&
+        (!isPageLoading() || Date.now() - knownSinceRef.current > MAX_PAGE_WAIT_MS)
+      }
+      onDone={() => setLook(null)}
+    />
   )
 }
 
@@ -135,6 +173,7 @@ function Shell() {
           and surviving navigation as persistent components rather than
           remounting (and, for InstallPrompt, re-running its own "have I
           already shown this" check) on every route change. */}
+      <Launch />
       <InstallPrompt />
       <PwaUpdater />
       <ErrorBoundary resetKey={location.pathname}>

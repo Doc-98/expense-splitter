@@ -3,7 +3,7 @@
 
 /* Visible only to screen readers — same pattern most component libraries
    ship, kept here as a shared utility rather than one-off inline styles
-   since BootSplash isn't the last place this'll be useful. */
+   used wherever a label is only for screen readers. */
 .visually-hidden {
   position: absolute;
   width: 1px;

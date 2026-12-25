@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import Settings from './Settings'
+import { isSecretUnlocked } from '../lib/secretSettings'
 
 vi.mock('../supabaseClient', () => {
   const chain = new Proxy(
@@ -121,5 +122,182 @@ describe('Settings back arrow', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(where()).toBe('/other')
     expect(screen.getByText('Other page')).toBeInTheDocument()
+  })
+})
+
+describe('the secret section', () => {
+  const JUST_FOUND_TEXT = 'You found the secret settings. They stay in the menu on this device.'
+  const SECRET_KEY = 'spesa-secret-settings'
+  const LOOK_KEY = 'spesa-launch-look'
+
+  function tapAbout(times, gapMs = 100) {
+    const aboutBtn = screen.getByRole('button', { name: 'About' })
+    for (let i = 0; i < times; i++) {
+      fireEvent.click(aboutBtn)
+      if (i < times - 1 && gapMs > 0) vi.advanceTimersByTime(gapMs)
+    }
+  }
+
+  function blockStorage() {
+    const refuse = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError')
+    }
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse)
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(refuse)
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('chooses the opening animation and plays it', async () => {
+    vi.useRealTimers()
+    localStorage.setItem(SECRET_KEY, 'on')
+    const user = userEvent.setup({ delay: null })
+    renderAt('/settings?section=secret')
+    expect(screen.getByRole('button', { name: 'The split' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'The name' }))
+    expect(screen.getByRole('button', { name: 'The name' })).toHaveAttribute('aria-pressed', 'true')
+    expect(localStorage.getItem(LOOK_KEY)).toBe('name')
+    await waitFor(() => expect(document.querySelector('.launch')).toBeNull())
+  })
+
+  it('hides "Secret" from the menu and falls back /settings?section=secret to Profile before unlock', () => {
+    renderAt('/settings?section=secret')
+    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
+    expect(heading()).toHaveTextContent('Profile')
+  })
+
+  it('does not unlock after 6 taps on About', () => {
+    renderAt('/settings')
+    tapAbout(6, 200)
+    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
+    expect(heading()).toHaveTextContent('About')
+    expect(isSecretUnlocked()).toBe(false)
+  })
+
+  it('unlocks on the 7th tap on About, inserts "Secret" after "About", opens it, and shows the message', () => {
+    renderAt('/settings')
+    tapAbout(7, 200)
+
+    const aboutBtn = screen.getByRole('button', { name: 'About' })
+    const secretBtn = screen.getByRole('button', { name: 'Secret' })
+    expect(secretBtn).toBeInTheDocument()
+    expect(aboutBtn.compareDocumentPosition(secretBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(heading()).toHaveTextContent('Secret')
+    expect(where()).toBe('/settings?section=secret')
+    expect(screen.getByText(JUST_FOUND_TEXT)).toBeInTheDocument()
+    expect(localStorage.getItem(SECRET_KEY)).toBe('on')
+  })
+
+  it('counts taps exactly 1 second apart as in a row', () => {
+    renderAt('/settings')
+    tapAbout(7, 1000)
+    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
+    expect(heading()).toHaveTextContent('Secret')
+  })
+
+  it('starts over after a pause longer than 1 second between taps', () => {
+    renderAt('/settings')
+    tapAbout(6, 200)
+    vi.advanceTimersByTime(1001)
+    fireEvent.click(screen.getByRole('button', { name: 'About' }))
+
+    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
+    expect(heading()).toHaveTextContent('About')
+
+    // 6 more taps after that reset tap complete the new run of 7
+    vi.advanceTimersByTime(200)
+    tapAbout(6, 200)
+    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
+    expect(heading()).toHaveTextContent('Secret')
+  })
+
+  it('starts over when another section is chosen between taps', () => {
+    renderAt('/settings')
+    tapAbout(4, 100)
+    vi.advanceTimersByTime(100)
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' }))
+    vi.advanceTimersByTime(100)
+    tapAbout(6, 100)
+
+    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
+    expect(heading()).toHaveTextContent('About')
+
+    vi.advanceTimersByTime(100)
+    fireEvent.click(screen.getByRole('button', { name: 'About' }))
+    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
+    expect(heading()).toHaveTextContent('Secret')
+  })
+
+  it('clears the just-found message once another section is chosen', () => {
+    renderAt('/settings')
+    tapAbout(7, 100)
+    expect(screen.getByText(JUST_FOUND_TEXT)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Secret' }))
+    expect(heading()).toHaveTextContent('Secret')
+    expect(screen.queryByText(JUST_FOUND_TEXT)).not.toBeInTheDocument()
+  })
+
+  it('stays in the menu across reloads and allows /settings?section=secret once unlocked', () => {
+    localStorage.setItem(SECRET_KEY, 'on')
+    renderAt('/settings?section=secret')
+
+    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
+    expect(heading()).toHaveTextContent('Secret')
+    expect(screen.queryByText(JUST_FOUND_TEXT)).not.toBeInTheDocument()
+  })
+
+  it('does nothing special when tapping About 7 more times after already unlocked', () => {
+    localStorage.setItem(SECRET_KEY, 'on')
+    renderAt('/settings')
+
+    tapAbout(7, 100)
+    expect(screen.getAllByRole('button', { name: 'Secret' })).toHaveLength(1)
+    expect(heading()).toHaveTextContent('About')
+    expect(screen.queryByText(JUST_FOUND_TEXT)).not.toBeInTheDocument()
+  })
+
+  it('hiding removes the entry, opens About, keeps the chosen animation, and lets 7 taps bring it back', () => {
+    renderAt('/settings')
+    tapAbout(7, 100)
+    fireEvent.click(screen.getByRole('button', { name: 'The name' }))
+    expect(localStorage.getItem(LOOK_KEY)).toBe('name')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide secret settings' }))
+    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
+    expect(heading()).toHaveTextContent('About')
+    expect(where()).toBe('/settings?section=about')
+    expect(localStorage.getItem(SECRET_KEY)).toBeNull()
+    expect(localStorage.getItem(LOOK_KEY)).toBe('name')
+
+    // Bring it back with 7 taps — chosen look is preserved
+    vi.advanceTimersByTime(1500)
+    tapAbout(7, 100)
+    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
+    expect(heading()).toHaveTextContent('Secret')
+    expect(screen.getByText(JUST_FOUND_TEXT)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'The name' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('lasts until the page is left when storage is blocked', () => {
+    blockStorage()
+    const { unmount } = renderAt('/settings')
+    tapAbout(7, 100)
+    expect(heading()).toHaveTextContent('Secret')
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' }))
+    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
+    unmount()
+
+    renderAt('/settings')
+    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
   })
 })
