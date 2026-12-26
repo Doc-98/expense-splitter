@@ -1,6 +1,6 @@
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupBillList from './GroupBillList'
 import { CurrencyProvider } from '../context/CurrencyProvider'
@@ -47,6 +47,8 @@ function makeBill(index, dayOffset = 0, overrides = {}) {
   }
 }
 
+const Where = () => <output data-testid="where">{useLocation().pathname}</output>
+
 function BillListHarness({
   bills,
   activeBillId = null,
@@ -72,6 +74,7 @@ function BillListHarness({
 
   return (
     <MemoryRouter>
+      <Where />
       <CurrencyProvider>
         <GroupBillList
           groupId="group-1"
@@ -372,5 +375,41 @@ describe("GroupBillList — bills you're not in", () => {
     expect(block).toHaveTextContent('€10.00')
     expect(block).not.toHaveTextContent('You are not involved')
     expect(block.querySelector('.bill-amount-total')).not.toHaveClass('is-uninvolved')
+  })
+})
+
+describe('GroupBillList — opening a bill', () => {
+  afterEach(() => {
+    delete document.startViewTransition
+    delete window.matchMedia
+  })
+  const at = () => screen.getByTestId('where').textContent
+  function openWith({ wide = false, ...click } = {}) {
+    document.startViewTransition = vi.fn((update) => {
+      update()
+      return { ready: Promise.resolve(), finished: Promise.resolve() }
+    })
+    window.matchMedia = (query) => ({ matches: wide && query.includes('1024px') })
+    document.documentElement.animate = () => ({ cancel() {} })
+    render(<BillListHarness bills={[makeBill(0, 0, { title: 'Espresso' })]} />)
+    fireEvent.click(screen.getByRole('link', { name: /Espresso/ }), { detail: 1, ...click })
+  }
+
+  it('grows the row into the page on a tap', () => {
+    openWith()
+    expect(document.startViewTransition).toHaveBeenCalledOnce()
+    expect(at()).toBe('/groups/group-1/bills/bill-0')
+  })
+
+  it('just opens it from the keyboard', () => {
+    openWith({ detail: 0 })
+    expect(document.startViewTransition).not.toHaveBeenCalled()
+    expect(at()).toBe('/groups/group-1/bills/bill-0')
+  })
+
+  it('just opens it beside the list on a wide screen', () => {
+    openWith({ wide: true })
+    expect(document.startViewTransition).not.toHaveBeenCalled()
+    expect(at()).toBe('/groups/group-1/bills/bill-0')
   })
 })

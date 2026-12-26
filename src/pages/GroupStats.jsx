@@ -8,27 +8,37 @@ import { fetchGroupBudgets } from '../lib/groupBudgets'
 import { categoryColor } from '../lib/categoryPalette'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { fetchGroupStats, deviceTimeZone } from '../lib/statsApi'
-import { groupStatsForRange } from '../lib/statsPayload'
+import { firstStatsDay, groupStatsForRange } from '../lib/statsPayload'
 import { groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { useOnlineStatus } from '../lib/onlineStatus'
-import { getPeriodRange } from '../lib/timeRange'
+import { getPeriodRange, previousPeriodName } from '../lib/timeRange'
+import { useOpening } from '../lib/useOpening'
+import { useGroupBudgets } from '../lib/useGroupBudgets'
 import { formatMonthLabel } from '../lib/billDate'
-import { comparePeriods } from '../lib/periodComparison'
+import { comparePeriods, comparisonTone, describeComparison } from '../lib/periodComparison'
 import { getStatsPreferences } from '../lib/statsPreferences'
 import { formatGroupStatsRecap } from '../lib/recapText'
 import { useCurrency } from '../context/CurrencyContext'
-import TimeRangeSelector from '../components/TimeRangeSelector'
+import PeriodPicker from '../components/PeriodPicker'
+import SpendingRing from '../components/SpendingRing'
+import StatsTabs from '../components/StatsTabs'
+import StatsNotes from '../components/StatsNotes'
+import { CategoryList, MonthBars, StatsList } from '../components/StatsList'
 import GroupBudgetsSection from '../components/GroupBudgetsSection'
 import SharedGroupBudgetsSection from '../components/SharedGroupBudgetsSection'
-import ComparisonBadge from '../components/ComparisonBadge'
 import ShareButton from '../components/ShareButton'
 import { PrintableGroupStatsRecap } from '../components/PrintableRecap'
 import BackButton from '../components/BackButton'
-import { LineChartIcon, PieChartIcon, ReceiptIcon } from '../components/icons'
+import { LineChartIcon, ReceiptIcon } from '../components/icons'
 import { isNotFoundError } from '../lib/notFound'
 import { StatsSkeleton } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 
+// The page's entrance, last row included (.is-opening in pages/stats.css).
+const OPENING_MS = 1400
+
+// A group's stats, built like Your stats: the period on top, what the group
+// spent in a ring of categories, and the rest in tabs.
 export default function GroupStats() {
   const { groupId } = useParams()
   const navigate = useNavigate()
@@ -62,17 +72,24 @@ export default function GroupStats() {
   // matter which stats page you land on.
   const [granularity, setGranularity] = useState(() => getStatsPreferences().defaultGranularity)
   const [offset, setOffset] = useState(0)
-  // Your own budgets for this group's categories, at the same end of the
-  // page as on Your Stats (Settings → Layout), or nowhere.
+  // Your own budgets for this group's categories, in the Budgets tab unless
+  // Settings → Layout hides them.
   const [{ thresholdsPosition, budgetPeriod }] = useState(() => getStatsPreferences())
-  const budgetsSection = thresholdsPosition !== 'hidden' && (
-    <GroupBudgetsSection groupId={groupId} budgetPeriod={budgetPeriod} />
-  )
+  const yourBudgets = useGroupBudgets({ groupId, budgetPeriod, enabled: thresholdsPosition !== 'hidden' })
   const [error, setError] = useState(null)
   // False until there's something real to show (the cache, the first
   // fetch, or an error): before that every figure below would read as a
   // confident zero. Shows a placeholder instead.
   const [loaded, setLoaded] = useState(false)
+  const [tab, setTab] = useState('categories')
+  // The category in the middle of the ring, by key.
+  const [chosen, setChosen] = useState(null)
+  const [opening, endOpening] = useOpening(true, OPENING_MS, loaded)
+  const changePeriod = useCallback((nextGranularity, nextOffset) => {
+    setGranularity(nextGranularity)
+    setOffset(nextOffset)
+    setChosen(null)
+  }, [])
 
   const nameOf = (id) => members.find((m) => m.id === id)?.name || 'Someone'
 
@@ -186,6 +203,7 @@ export default function GroupStats() {
   // opening) doesn't re-sum every day of the group.
   const period = useMemo(() => getPeriodRange(granularity, offset), [granularity, offset])
   const { label, yearLabel } = period
+  const firstDay = useMemo(() => firstStatsDay(payload), [payload])
   const stats = useMemo(() => groupStatsForRange(payload, period), [payload, period])
   const { total: groupTotal, billCount, avgBill, biggestBills } = stats
   const monthlyRows = stats.monthly
@@ -207,7 +225,7 @@ export default function GroupStats() {
     const categoryById = new Map(categories.map((c) => [c.id, c]))
     const rows = Object.entries(stats.categories)
       .map(([categoryId, amount]) => ({
-        id: categoryId,
+        key: categoryId,
         name: categoryId === 'uncategorized' ? 'Uncategorized' : categoryById.get(categoryId)?.name || 'Uncategorized',
         color: categoryColor(categoryById.get(categoryId)?.color),
         amount,
@@ -216,13 +234,19 @@ export default function GroupStats() {
       .sort((a, b) => b.amount - a.amount)
     return { overallComparison: comparison, categoryRows: rows }
   }, [stats, canCompare, granularity, offset, payload, groupTotal, categories])
-  const maxCategoryAmount = Math.max(1, ...categoryRows.map((c) => c.amount))
+  // The ring keeps every category in one order, spent on or not, so its
+  // arcs move in place from one period to the next.
+  const slices = useMemo(() => {
+    const amounts = new Map(categoryRows.map((c) => [c.key, c]))
+    const known = categories.map((c) => ({ key: c.id, name: c.name, color: categoryColor(c.color), amount: 0 }))
+    const extra = categoryRows.filter((c) => !known.some((k) => k.key === c.key))
+    return [...known.map((k) => amounts.get(k.key) ?? k), ...extra]
+  }, [categories, categoryRows])
 
   // A month-by-month breakdown only makes sense when the view already spans
   // multiple months — showing it while already looking at a single week or
   // month would just be one lonely bar.
   const showMonthly = granularity === 'all' || granularity === 'year'
-  const maxMonthly = Math.max(1, ...monthlyRows.map(([, v]) => v))
 
   const totals = stats.members
   const peopleWithData = useMemo(() => members.filter((m) => totals[m.id]), [members, totals])
@@ -253,6 +277,98 @@ export default function GroupStats() {
       total: b.total,
     })),
   }
+
+  const before = canCompare ? previousPeriodName(granularity, offset) : ''
+  const groupBudgetsShown = !isPersonal && groupBudgetsEnabled && groupBudgets.length > 0
+  const budgetUnit = budgetPeriod === 'week' ? 'week' : 'month'
+  const nothing = <li className="stats-row muted">No spending in this period.</li>
+
+  // "Fronted" and "their share" only differ with more than one person, so a
+  // personal space has no People tab, and its bills don't say who paid.
+  const tabs = [
+    {
+      key: 'categories',
+      name: 'Categories',
+      content: (
+        <CategoryList rows={categoryRows} before={before} selected={chosen} onSelect={setChosen} format={format}>
+          {categoryRows.length === 0 && nothing}
+        </CategoryList>
+      ),
+    },
+    !isPersonal && {
+      key: 'people',
+      name: 'People',
+      content: (
+        <StatsList
+          caption="their share"
+          rows={peopleWithData.map((m) => ({
+            key: m.id,
+            name: (
+              <>
+                {m.name}
+                {m.isGuest && <span className="muted"> (guest)</span>}
+                {!m.active && <span className="muted"> (left)</span>}
+              </>
+            ),
+            note: (
+              <>
+                fronted <span className="mono">{format(totals[m.id]?.paid || 0)}</span>
+              </>
+            ),
+            amount: format(totals[m.id]?.consumed || 0),
+          }))}
+        >
+          {peopleWithData.length === 0 && nothing}
+        </StatsList>
+      ),
+    },
+    showMonthly &&
+      monthlyRows.length > 0 && {
+        key: 'months',
+        name: 'Months',
+        content: (
+          <MonthBars
+            caption="total spent"
+            rows={monthlyRows.map(([key, amount]) => ({ key, label: formatMonthLabel(key), amount }))}
+            format={format}
+          />
+        ),
+      },
+    biggestBills.length > 0 && {
+      key: 'bills',
+      name: 'Bills',
+      content: (
+        <StatsList
+          caption="the biggest ones"
+          rows={biggestBills.map((b) => ({
+            key: b.id,
+            name: <Link to={`/groups/${groupId}/bills/${b.id}`}>{b.title}</Link>,
+            note: isPersonal ? null : `paid by ${paidByLabel(b)}`,
+            amount: format(b.total),
+          }))}
+        />
+      ),
+    },
+    (yourBudgets.budgets || yourBudgets.error || groupBudgetsShown) && {
+      key: 'budgets',
+      name: 'Budgets',
+      content: (
+        <>
+          <GroupBudgetsSection {...yourBudgets} budgetPeriod={budgetPeriod} />
+          {groupBudgetsShown && (
+            <SharedGroupBudgetsSection
+              groupId={groupId}
+              payload={payload}
+              categories={categories}
+              budgets={groupBudgets}
+              budgetPeriod={budgetPeriod}
+              isAdmin={Boolean(user?.id && members.some((m) => m.userId === user.id && m.id === adminId))}
+            />
+          )}
+        </>
+      ),
+    },
+  ].filter(Boolean)
 
   return (
     <div className="page page-wide">
@@ -300,163 +416,64 @@ export default function GroupStats() {
           Add a bill to start tracking spending here.
         </EmptyState>
       ) : (
-        <>
-        {thresholdsPosition === 'top' && budgetsSection}
-        {!isPersonal && groupBudgetsEnabled && groupBudgets.length > 0 && (
-          <SharedGroupBudgetsSection
-            groupId={groupId}
-            payload={payload}
-            categories={categories}
-            budgets={groupBudgets}
-            budgetPeriod={budgetPeriod}
-            isAdmin={Boolean(user?.id && members.some((m) => m.userId === user.id && m.id === adminId))}
-          />
-        )}
+        <div className={`stats-page ${opening ? 'is-opening' : ''}`}>
+          <PeriodPicker granularity={granularity} offset={offset} onChange={changePeriod} firstDay={firstDay} />
 
-        <TimeRangeSelector
-          granularity={granularity}
-          setGranularity={setGranularity}
-          offset={offset}
-          setOffset={setOffset}
-          label={label}
-          yearLabel={yearLabel}
-        />
+          <div className="stats-overview">
+            <SpendingRing
+              label="Total spent"
+              whole="the total"
+              total={groupTotal}
+              slices={slices}
+              selected={chosen}
+              onSelect={setChosen}
+              note={overallComparison ? describeComparison(overallComparison, before) : ''}
+              noteTone={overallComparison ? comparisonTone(overallComparison) : ''}
+              format={format}
+            />
+            <dl className="stats-pair">
+              <div>
+                <dt>{billCount === 1 ? 'bill' : 'bills'}</dt>
+                <dd className="mono">{billCount}</dd>
+              </div>
+              <div>
+                <dt>average bill</dt>
+                <dd className="mono">{format(avgBill)}</dd>
+              </div>
+            </dl>
+          </div>
 
-        <div className="stats-summary">
-          <div className="stats-summary-item">
-            <span className="stats-summary-value mono">{format(groupTotal)}</span>
-            <span className="muted">total spent</span>
-            {overallComparison && <ComparisonBadge comparison={overallComparison} />}
-          </div>
-          <div className="stats-summary-item">
-            <span className="stats-summary-value mono">{billCount}</span>
-            <span className="muted">bills</span>
-          </div>
-          <div className="stats-summary-item">
-            <span className="stats-summary-value mono">{format(avgBill)}</span>
-            <span className="muted">avg. bill</span>
+          <div className="stats-detail">
+            <StatsTabs
+              tabs={tabs}
+              open={tab}
+              onOpen={(key) => {
+                endOpening()
+                setTab(key)
+              }}
+            />
+            <StatsNotes>
+              <p>
+                {isPersonal
+                  ? 'Everything here is for the period at the top.'
+                  : 'Everything here is the whole group’s spending, for the period at the top.'}
+              </p>
+              {!isPersonal && (
+                <p>
+                  &ldquo;Fronted&rdquo; is what someone paid at checkout, &ldquo;their share&rdquo; what was theirs to
+                  pay. The two rarely match: that gap is what settling up on the group page is for.
+                </p>
+              )}
+              <p>
+                Budgets go by the {budgetUnit}, not by the page&rsquo;s own period.
+                {budgetPeriod === 'week' ? ' Weeks run Monday to Sunday.' : ''} Yours cover the categories this group
+                has, and their history is on <Link to="/stats">Your stats</Link>. Change them in{' '}
+                <Link to="/settings?section=budgets">Settings → Budgets</Link>, or hide them here in{' '}
+                <Link to="/settings?section=layout">Settings → Layout</Link>.
+              </p>
+            </StatsNotes>
           </div>
         </div>
-
-        {/* "Fronted" vs. "their share" only ever tells you something once
-            there's more than one person for them to differ between — with
-            just you in a personal space the two columns are always
-            identical, and the gap this table exists to surface (what the
-            settle-up on the group page is for) doesn't exist here. */}
-        {/* One <section> per heading, so a tablet or laptop can set them
-            out two to a row (.stats-grid, see pages/stats.css). */}
-        <div className="stats-grid">
-        {!isPersonal && (
-          <section className="stats-section">
-            <h2 className="settings-section-title">By person</h2>
-            {peopleWithData.length === 0 && (
-              <EmptyState icon={PieChartIcon} title="No spending in this period">
-                Pick another period above to see who spent what.
-              </EmptyState>
-            )}
-            {peopleWithData.length > 0 && (
-              <table className="stats-table">
-                <thead>
-                  <tr>
-                    <th>Person</th>
-                    <th>Fronted</th>
-                    <th>Their share</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {peopleWithData.map((m) => (
-                    <tr key={m.id}>
-                      <td>
-                        {m.name}
-                        {m.isGuest && <span className="muted"> (guest)</span>}
-                        {!m.active && <span className="muted"> (left)</span>}
-                      </td>
-                      <td className="mono">{format(totals[m.id]?.paid || 0)}</td>
-                      <td className="mono">{format(totals[m.id]?.consumed || 0)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <p className="muted stats-note">
-              "Fronted" is what they've paid at checkout. "Their share" is what they've actually
-              consumed — these rarely match, that gap is exactly what the settle-up on the group
-              page is for.
-            </p>
-          </section>
-      )}
-
-      {categoryRows.length > 0 && (
-        <section className="stats-section">
-          <h2 className="settings-section-title">By category</h2>
-          <div className="stats-bars">
-            {categoryRows.map((c) => (
-              <div key={c.id} className="stats-bar-group">
-                <div className="stats-bar-row">
-                  <span className="stats-bar-label">
-                    <span className="category-dot" style={{ background: c.color }} />
-                    {c.name}
-                  </span>
-                  <div className="stats-bar-track">
-                    <div
-                      className="stats-bar-fill"
-                      style={{ width: `${Math.max(0, (c.amount / maxCategoryAmount) * 100)}%`, background: c.color }}
-                    />
-                  </div>
-                  <span className="mono stats-bar-value">{format(c.amount)}</span>
-                </div>
-                {c.comparison && <ComparisonBadge comparison={c.comparison} />}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {showMonthly && monthlyRows.length > 0 && (
-        <section className="stats-section">
-          <h2 className="settings-section-title">By month</h2>
-          <div className="stats-bars">
-            {monthlyRows.map(([key, value]) => (
-              <div key={key} className="stats-bar-row">
-                <span className="stats-bar-label">{formatMonthLabel(key)}</span>
-                <div className="stats-bar-track">
-                  <div className="stats-bar-fill" style={{ width: `${Math.max(0, (value / maxMonthly) * 100)}%` }} />
-                </div>
-                <span className="mono stats-bar-value">{format(value)}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {biggestBills.length > 0 && (
-        <section className="stats-section">
-          <h2 className="settings-section-title">Biggest bills</h2>
-          <ul className="settlement-list">
-            {biggestBills.map((b) => (
-              <li key={b.id}>
-                <Link to={`/groups/${groupId}/bills/${b.id}`} className="debtor">
-                  {b.title}
-                </Link>
-                {/* Same reasoning as the By person table above — "paid by
-                    you" on every single row of your own space says
-                    nothing a real group's "paid by" doesn't already say
-                    for free. */}
-                {!isPersonal && (
-                  <span className="settlement-verb">
-                    paid by {paidByLabel(b)}
-                  </span>
-                )}
-                <span className="mono amount">{format(b.total)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-        </div>
-
-        {thresholdsPosition === 'bottom' && budgetsSection}
-        </>
       )}
 
       <PrintableGroupStatsRecap recap={recap} />

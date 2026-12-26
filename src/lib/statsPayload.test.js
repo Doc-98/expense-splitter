@@ -12,6 +12,7 @@ import {
   overallBalance,
   overallBalanceByCurrency,
   restrictAccountPayloadToGroup,
+  firstStatsDay,
 } from './statsPayload'
 
 // The brief's worked example (B5), hand-built as the RPCs return it for
@@ -630,5 +631,19 @@ describe('multi-currency account stats helpers', () => {
     expect(jpyOnly.groups.map((g) => g.id)).toEqual(['tokyo'])
     expect(jpyOnly.departed.map((d) => d.group_id)).toEqual(['kyoto'])
     expect(makeSpendForRangeFromPayload(jpyOnly)(FEB)).toEqual({ food: { name: 'Food', amount: 700 } })
+  })
+})
+
+describe('firstStatsDay', () => {
+  it('is the earliest day there is, groups left included, as a local date', () => {
+    const payload = {
+      days: [{ day: '2026-03-02' }, { day: '2026-02-28' }],
+      departed: [{ days: [{ day: '2025-11-05' }] }, {}],
+    }
+    expect(firstStatsDay(payload)).toEqual(new Date(2025, 10, 5))
+  })
+  it('is null with nothing to show', () => {
+    expect(firstStatsDay({ days: [] })).toBeNull()
+    expect(firstStatsDay(null)).toBeNull()
   })
 })

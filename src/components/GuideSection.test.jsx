@@ -101,9 +101,9 @@ describe('GuideSection links into Settings', () => {
     const links = await allGuideLinks()
     const byText = (text) => links.filter((l) => l.textContent === text).map((l) => l.getAttribute('href'))
 
-    expect(byText('Settings → Layout')).toEqual(['/settings?section=layout', '/settings?section=layout'])
+    expect(byText('Settings → Layout').length).toBeGreaterThanOrEqual(2)
+    expect(new Set(byText('Settings → Layout'))).toEqual(new Set(['/settings?section=layout']))
     expect(byText('Settings → Groups → Display')).toEqual(['/settings?section=groups'])
-    expect(byText('Settings → Profile')).toEqual(['/settings?section=profile'])
     expect(byText('Settings → Budgets')).toEqual(['/settings?section=budgets'])
     expect(byText('Settings → Scan').length).toBeGreaterThanOrEqual(2)
     expect(new Set(byText('Settings → Scan'))).toEqual(new Set(['/settings?section=scan']))

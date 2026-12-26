@@ -171,9 +171,10 @@ describe('SharedGroupBudgetsSection', () => {
     )
 
     expect(screen.getByText('Group budgets')).toBeInTheDocument()
-    // Uses the shared centered .time-range-nav stepper and preserves the exact label casing in the footnote
-    expect(document.querySelector('.time-range-nav .btn-icon')).toBeInTheDocument()
-    const periodLabel = document.querySelector('.time-range-label').textContent
+    // The note under them names the month the way the stepper does.
+    expect(screen.getByRole('button', { name: 'Previous month' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Next month' })).toBeDisabled()
+    const periodLabel = document.querySelector('.period-step-name').textContent
     expect(screen.getByText(`Total group spending (all members combined) for ${periodLabel}.`)).toBeInTheDocument()
     // Total group spend is €320.00 against €300.00 (over budget), NOT €160.00 personal share
     expect(screen.getByText('€320.00')).toBeInTheDocument()

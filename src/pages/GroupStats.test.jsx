@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupStats from './GroupStats'
 import GroupGraphs from './GroupGraphs'
@@ -14,7 +14,8 @@ import { setStatsPreferences } from '../lib/statsPreferences'
 // they revalidate; neither ever asks for the bill lists. Bill titles are
 // found as Stats' "Biggest bills" links (the printable recap repeats them as
 // plain text).
-const { mockFrom, mockRpc, mockNavigate, mockFetchAllGroupMembers, mockFetchCategories, paramsState } = vi.hoisted(() => ({
+const { mockFrom, mockRpc, mockNavigate, mockFetchAllGroupMembers, mockFetchCategories, paramsState, yourBudgets } = vi.hoisted(() => ({
+  yourBudgets: { current: null },
   mockFetchCategories: vi.fn(),
   mockFrom: vi.fn(),
   mockRpc: vi.fn(),
@@ -27,9 +28,9 @@ vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom, rpc: mockRpc }
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
 vi.mock('../lib/categories', () => ({ fetchCategories: mockFetchCategories }))
 // Loads its own data and has its own suite (GroupBudgetsSection.test.jsx);
-// here it only matters where the page puts it.
-vi.mock('../components/GroupBudgetsSection', () => ({
-  default: ({ budgetPeriod }) => <section>Your budgets ({budgetPeriod})</section>,
+// here it only matters where the page puts what it finds.
+vi.mock('../lib/useGroupBudgets', () => ({
+  useGroupBudgets: ({ enabled }) => ({ budgets: enabled ? yourBudgets.current : null, error: null }),
 }))
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ groupId: paramsState.groupId }),
@@ -46,6 +47,13 @@ const MEMBERS = [
   { id: 'member-bob', userId: 'user-bob', name: 'Bob', avatarIcon: null, isGuest: false, active: true },
 ]
 const GROUP = { id: 'group-1', name: 'Beach Trip', is_personal: false, admin_id: 'member-alice' }
+
+const YOUR_BUDGETS = {
+  groupCurrency: 'EUR',
+  isMultiCurrency: false,
+  rows: [{ key: 'fun', name: 'Fun', color: '#c77510', spent: 20, amount: 80, over: false }],
+  hereByKey: { fun: 20 },
+}
 
 let serverStats
 let serverGroup
@@ -104,6 +112,7 @@ beforeEach(() => {
   serverGroup = GROUP
   serverGroupBudgets = []
   serverGroupBudgetsError = null
+  yourBudgets.current = null
   mockRpc.mockReset().mockImplementation(async (fn) => {
     if (fn === 'get_group_stats') return { data: serverStats, error: null }
     throw new Error(`unexpected rpc: ${fn}`)
@@ -148,11 +157,25 @@ function renderPage(Page, auth = null) {
   return render(auth ? <AuthContext.Provider value={auth}>{page}</AuthContext.Provider> : page)
 }
 
+const total = () => document.querySelector('.spending-ring-amount .visually-hidden')?.textContent
+const pair = (words) => within(document.querySelector('.stats-pair')).getByText(words).parentElement
+// The tabs are there as soon as the figures are.
+const openTab = async (name) => fireEvent.click(await screen.findByRole('button', { name }))
+const tabNames = () => [...document.querySelectorAll('.stats-detail .stats-tabs .tab')].map((t) => t.textContent)
+async function showPeriod(user, kind, choice) {
+  await user.click(screen.getByRole('button', { name: /Change period/ }))
+  const sheet = within(screen.getByRole('dialog', { name: 'Show me' }))
+  await user.click(sheet.getByRole('button', { name: kind }))
+  if (choice) await user.click(sheet.getByRole('button', { name: choice }))
+}
+
 describe('Group Stats', () => {
   it('shows the stats on its very first render when this page was open before', () => {
     fillStatsCache()
     renderPage(GroupStats)
     // No findBy/await: painted from the cache before any request resolves.
+    expect(total()).toBe('€945.00')
+    fireEvent.click(screen.getByRole('button', { name: 'Bills' }))
     expect(screen.getByRole('link', { name: 'Rent' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Dinner' })).toBeInTheDocument()
   })
@@ -163,6 +186,7 @@ describe('Group Stats', () => {
     await waitFor(() => expect(statsRequests()).toHaveLength(1))
     expect(statsRequests()[0]).toEqual({ target_group_id: 'group-1', time_zone: deviceTimeZone() })
     await waitFor(() => expect(mockFetchAllGroupMembers).toHaveBeenCalled())
+    await openTab('Bills')
     expect(screen.getByRole('link', { name: 'Rent' })).toBeInTheDocument()
     expect(mockRpc.mock.calls.map(([fn]) => fn)).toEqual(['get_group_stats'])
   })
@@ -173,12 +197,14 @@ describe('Group Stats', () => {
       { id: 'pizza', title: 'Pizza night', created_at: '2026-02-01T20:00:00+00:00', total: 2500, payer_ids: ['member-bob'] },
     ])
     renderPage(GroupStats)
+    await openTab('Bills')
     expect(await screen.findByRole('link', { name: 'Pizza night' })).toBeInTheDocument()
   })
 
   it('with nothing cached, shows the skeleton for one round trip, then the figures and no history notice', async () => {
     renderPage(GroupStats)
     expect(screen.getByText('Loading stats…')).toBeInTheDocument()
+    await openTab('Bills')
     expect(await screen.findByRole('link', { name: 'Rent' })).toBeInTheDocument()
     expect(screen.queryByText(/Still loading this group's full history/)).not.toBeInTheDocument()
     expect(statsRequests()).toHaveLength(1)
@@ -194,38 +220,41 @@ describe('Group Stats', () => {
 
     it('sums the days inside the month: total, bills, average, and who fronted what', async () => {
       renderPage(GroupStats)
+      await openTab('Bills')
       expect(await screen.findByRole('link', { name: 'Dinner' })).toBeInTheDocument()
-      const summary = document.querySelector('.stats-summary')
-      expect(within(summary).getByText('€45.00')).toBeInTheDocument()
-      expect(within(summary).getByText('2', { selector: '.stats-summary-value' })).toBeInTheDocument()
-      expect(within(summary).getByText('€22.50')).toBeInTheDocument()
-      const row = within(document.querySelector('.stats-table')).getByRole('cell', { name: 'Alice' }).closest('tr')
+      expect(total()).toBe('€45.00')
+      expect(pair('bills')).toHaveTextContent('2')
+      expect(pair('average bill')).toHaveTextContent('€22.50')
+      await openTab('People')
+      const row = screen.getByText('Alice', { selector: '.stats-row-name' }).closest('.stats-row')
       expect(within(row).getByText('€35.00')).toBeInTheDocument()
       expect(within(row).getByText('€22.50')).toBeInTheDocument()
       // March's bill is outside February.
+      await openTab('Bills')
       expect(screen.queryByRole('link', { name: 'Rent' })).not.toBeInTheDocument()
     })
 
     it('switches between month, year and all time client-side, with no further get_group_stats call and no history notice', async () => {
       const user = userEvent.setup({ delay: null, advanceTimers: () => {} })
       renderPage(GroupStats)
+      await openTab('Bills')
       expect(await screen.findByRole('link', { name: 'Dinner' })).toBeInTheDocument()
       expect(screen.queryByText(/Still loading/)).not.toBeInTheDocument()
 
-      await user.click(screen.getByRole('button', { name: 'Year' }))
+      await showPeriod(user, 'Year', '2026')
       expect(await screen.findByRole('link', { name: 'Rent' })).toBeInTheDocument()
-      expect(within(document.querySelector('.stats-summary')).getByText('€945.00')).toBeInTheDocument()
+      expect(total()).toBe('€945.00')
       expect(screen.queryByText(/Still loading/)).not.toBeInTheDocument()
 
-      await user.click(screen.getByRole('button', { name: 'All time' }))
-      expect(within(document.querySelector('.stats-summary')).getByText('€945.00')).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'Month' }))
-      expect(within(document.querySelector('.stats-summary')).getByText('€45.00')).toBeInTheDocument()
+      await showPeriod(user, 'All time')
+      expect(total()).toBe('€945.00')
+      await showPeriod(user, 'Month', 'Feb')
+      expect(total()).toBe('€45.00')
 
       expect(statsRequests()).toHaveLength(1)
     })
 
-    it('marks guests and members who left in the by-person table', async () => {
+    it('marks guests and members who left in the list of people', async () => {
       mockFetchAllGroupMembers.mockResolvedValue([
         ...MEMBERS,
         { id: 'member-gi', userId: null, name: 'Gianna', avatarIcon: null, isGuest: true, active: true },
@@ -235,25 +264,22 @@ describe('Group Stats', () => {
       serverStats.days[0].members['member-gi'] = { paid: 0, consumed: 533 }
       serverStats.days[0].members['member-c'] = { paid: 0, consumed: 1000 }
       renderPage(GroupStats)
-      const table = await waitFor(() => {
-        const t = document.querySelector('.stats-table')
-        expect(t).toBeInTheDocument()
-        return t
-      })
-      await waitFor(() => expect(within(table).getByText(/Gianna/).closest('tr')).toHaveTextContent(/guest/i))
-      expect(within(table).getByText(/Carla/).closest('tr')).toHaveTextContent(/left/i)
+      await openTab('People')
+      const list = within(document.querySelector('.stats-panel'))
+      await waitFor(() => expect(list.getByText(/Gianna/).closest('.stats-row')).toHaveTextContent(/guest/i))
+      expect(list.getByText(/Carla/).closest('.stats-row')).toHaveTextContent(/left/i)
     })
 
-    it('hides the by-person table for a personal group but keeps the biggest bills', async () => {
+    it('has no People tab in a personal group but keeps the biggest bills', async () => {
       mockFrom.mockImplementation(() => ({
         select: () => ({
           eq: () => ({ single: () => Promise.resolve({ data: { ...GROUP, is_personal: true }, error: null }) }),
         }),
       }))
-      const { container } = renderPage(GroupStats)
+      renderPage(GroupStats)
+      await openTab('Bills')
       expect(await screen.findByRole('link', { name: 'Dinner' })).toBeInTheDocument()
-      // The printable recap (in #print-root) is outside the rendered container.
-      await waitFor(() => expect(within(container).queryByRole('heading', { name: 'By person' })).not.toBeInTheDocument())
+      await waitFor(() => expect(tabNames()).toEqual(['Categories', 'Bills']))
     })
   })
 
@@ -271,21 +297,28 @@ describe('Group Stats', () => {
     expect(await screen.findByText(/Couldn't load stats/)).toBeInTheDocument()
   })
 
-  it('puts your budgets where Settings → Layout says, or leaves them out', () => {
+  it('has a Budgets tab for your own budgets, unless there are none or Settings → Layout hides them', async () => {
     fillStatsCache()
-    setStatsPreferences({ thresholdsPosition: 'bottom', budgetPeriod: 'week' })
+    yourBudgets.current = YOUR_BUDGETS
+    setStatsPreferences({ budgetPeriod: 'week' })
     const { unmount } = renderPage(GroupStats)
-    const budgets = screen.getByText('Your budgets (week)')
-    const biggestBill = screen.getByRole('link', { name: 'Rent' })
-    expect(biggestBill.compareDocumentPosition(budgets) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await openTab('Budgets')
+    expect(screen.getByRole('heading', { name: 'Your budgets' })).toBeInTheDocument()
+    expect(screen.getByText(/Your own share this week, across all your groups/)).toBeInTheDocument()
     unmount()
 
     setStatsPreferences({ thresholdsPosition: 'hidden' })
+    const hidden = renderPage(GroupStats)
+    expect(tabNames()).toEqual(['Categories', 'People', 'Months', 'Bills'])
+    hidden.unmount()
+
+    setStatsPreferences({ thresholdsPosition: 'top' })
+    yourBudgets.current = null
     renderPage(GroupStats)
-    expect(screen.queryByText(/Your budgets/)).not.toBeInTheDocument()
+    expect(tabNames()).not.toContain('Budgets')
   })
 
-  it('clamps negative category and monthly bar widths to 0% instead of negative CSS widths', () => {
+  it('draws a refund as nothing at all: no arc in the ring, and a month bar of 0% width', () => {
     groupStatsPayloadCache.set(statsCacheKey('group-1', deviceTimeZone()), {
       groupName: 'Beach Trip',
       isPersonal: false,
@@ -308,8 +341,10 @@ describe('Group Stats', () => {
     })
     setStatsPreferences({ defaultGranularity: 'all', thresholdsPosition: 'hidden' })
     const { container } = renderPage(GroupStats)
+    for (const arc of container.querySelectorAll('.spending-ring-arc')) expect(arc.style.strokeDasharray).toMatch(/^0[ ,]/)
+    fireEvent.click(screen.getByRole('button', { name: 'Months' }))
     const fills = Array.from(container.querySelectorAll('.stats-bar-fill'))
-    expect(fills.length).toBeGreaterThanOrEqual(2)
+    expect(fills.length).toBeGreaterThanOrEqual(1)
     for (const fill of fills) {
       expect(fill.style.width).toBe('0%')
     }
@@ -340,7 +375,14 @@ describe('Group Stats', () => {
       ],
     }
 
-    const heading = () => screen.queryByRole('heading', { name: 'Group budgets' }) ?? screen.queryByText('Group budgets')
+    // On screen once the Budgets tab, if there is one, is open.
+    async function openBudgets() {
+      // The categories are in the same response as the budgets' own data.
+      await screen.findByRole('button', { name: /^Food/ })
+      const tab = screen.queryByRole('button', { name: 'Budgets' })
+      if (tab) fireEvent.click(tab)
+    }
+    const heading = () => screen.queryByRole('heading', { name: 'Group budgets' })
 
     function setupSharedBudgets({
       admin,
@@ -373,6 +415,7 @@ describe('Group Stats', () => {
     ])('shows "Group budgets" to the %s when enabled with at least one budget', async (_label, admin) => {
       setupSharedBudgets({ admin, enabled: true })
       renderPage(GroupStats, AUTH)
+      await openTab('Budgets')
       expect(await screen.findByText('Group budgets')).toBeInTheDocument()
     })
 
@@ -381,22 +424,25 @@ describe('Group Stats', () => {
       ['non-admin', false],
     ])('shows nothing to the %s when group budgets are off', async (_label, admin) => {
       setupSharedBudgets({ admin, enabled: false })
+      yourBudgets.current = YOUR_BUDGETS
       renderPage(GroupStats, AUTH)
-      await screen.findByText(/Your budgets/)
-      await screen.findByRole('link', { name: 'Big shop' })
+      await openBudgets()
+      expect(screen.getByRole('heading', { name: 'Your budgets' })).toBeInTheDocument()
       expect(heading()).not.toBeInTheDocument()
     })
 
     it('shows nothing when enabled but no budget exists yet', async () => {
       setupSharedBudgets({ admin: true, enabled: true, budgets: [] })
       renderPage(GroupStats, AUTH)
-      await screen.findByRole('link', { name: 'Big shop' })
+      await openBudgets()
       expect(heading()).not.toBeInTheDocument()
     })
 
     it('keeps personal "Your budgets" separate from "Group budgets"', async () => {
       setupSharedBudgets({ admin: false, enabled: true })
+      yourBudgets.current = YOUR_BUDGETS
       renderPage(GroupStats, AUTH)
+      await openTab('Budgets')
       await screen.findByText('Group budgets')
       expect(screen.getByText(/Your budgets/)).toBeInTheDocument()
     })
@@ -404,6 +450,7 @@ describe('Group Stats', () => {
     it("measures progress against the group's total (450), not the viewer's share (100)", async () => {
       setupSharedBudgets({ admin: false, enabled: true })
       renderPage(GroupStats, AUTH)
+      await openTab('Budgets')
       const title = await screen.findByText('Group budgets')
       const section = title.closest('section') ?? title.parentElement
       await waitFor(() => expect(section.textContent).toMatch(/450([.,]00)?/))
@@ -419,17 +466,18 @@ describe('Group Stats', () => {
         budgets: [{ id: 'gb1', group_id: 'group-1', category_id: 'cat-food', amount: 300 }],
       })
       renderPage(GroupStats, AUTH)
+      await openTab('Budgets')
       const title = await screen.findByText('Group budgets')
       const section = title.closest('section') ?? title.parentElement
-      await waitFor(() => expect(section.textContent).toMatch(/450[.,]00\s*\/\s*\D*300[.,]00/))
-      expect(section.textContent).not.toMatch(/100[.,]00\s*\/\s*\D*300/)
+      await waitFor(() => expect(section.textContent).toMatch(/450[.,]00\s*of\s*\D*300[.,]00/))
+      expect(section.textContent).not.toMatch(/100[.,]00\s*of\s*\D*300/)
     })
 
     it('logs a warning and hides Group budgets when fetching group budgets fails', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       setupSharedBudgets({ admin: true, enabled: true, budgetsError: { message: 'rls boom' } })
       renderPage(GroupStats, AUTH)
-      await screen.findByRole('link', { name: 'Big shop' })
+      await openBudgets()
       expect(heading()).not.toBeInTheDocument()
       expect(warn).toHaveBeenCalledWith('Could not load group budgets:', expect.any(Error))
       warn.mockRestore()
@@ -470,6 +518,7 @@ describe('Group Stats', () => {
       </CurrencyProvider>
     )
 
+    await openTab('Bills')
     expect(await screen.findByRole('link', { name: 'Group Two Bill' })).toBeInTheDocument()
 
     // Now resolve the stale group-1 response — must NOT overwrite group-2 on screen.

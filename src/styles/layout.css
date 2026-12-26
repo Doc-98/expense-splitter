@@ -185,7 +185,7 @@
    use the room on a tablet or laptop:
 
    .page-wide (the stats and graphs pages) widens to 1000px from 768px up,
-   and lays its sections out in two columns (see .stats-grid in
+   and sets its parts out side by side (see .stats-page in
    pages/stats.css). */
 @media (min-width: 768px) {
   #root:has(.page-wide) { --frame-width: 1000px; }

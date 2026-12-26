@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { useBillData } from './useBillData'
 import { billViewCache } from './billViewCache'
+import { groupViewCache } from './groupViewCache'
 
 const {
   mockFrom,
@@ -113,6 +114,7 @@ function wrapper({ children }) {
 
 beforeEach(() => {
   billViewCache.clear()
+  groupViewCache.clear()
   groupHandlers = {
     'group-1': () => Promise.resolve({ data: GROUP_1, error: null }),
     'group-2': () => Promise.resolve({ data: GROUP_2, error: null }),
@@ -383,3 +385,27 @@ describe('useBillData — stale ID & unmount async guards', () => {
   })
 })
 
+describe('useBillData — a bill first opened from its group\'s list', () => {
+  const LISTED = { ...BILL_1, items: [{ id: 'item-1', total_price: 30 }, { id: 'item-9', total_price: 12.5 }] }
+  const open = () => renderHook(() => useBillData({ groupId: 'group-1', billId: 'bill-1' }), { wrapper })
+
+  it('starts from what the list knew: the bill itself, and how many items for how much', async () => {
+    groupViewCache.set('group-1', { group: GROUP_1, bills: [LISTED], allMembers: MEMBERS_1, categories: CATS_1 })
+    const { result } = open()
+    // Before any request resolves.
+    expect(result.current.bill.title).toBe('First dinner')
+    expect(result.current.group).toEqual(GROUP_1)
+    expect(result.current.expected).toEqual({ count: 2, total: 42.5 })
+    expect(result.current.itemsStatus).toBe('loading')
+    await waitFor(() => expect(result.current.itemsStatus).toBe('ready'))
+    expect(result.current.items.map((i) => i.name)).toEqual(['Pasta'])
+  })
+
+  it('knows nothing of a bill the list does not have', async () => {
+    groupViewCache.set('group-1', { group: GROUP_1, bills: [], allMembers: MEMBERS_1, categories: CATS_1 })
+    const { result } = open()
+    expect(result.current.bill).toBeNull()
+    expect(result.current.expected).toBeNull()
+    await waitFor(() => expect(result.current.bill?.title).toBe('First dinner'))
+  })
+})

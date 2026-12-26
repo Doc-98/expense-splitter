@@ -349,6 +349,7 @@ describe('Read-only offline mode across pages', () => {
     })
 
     const { container: accountStatsContainer } = renderAt('/stats', '/stats', <AccountStats />)
+    fireEvent.click(screen.getByRole('button', { name: 'Groups' }))
     expect(accountStatsContainer.textContent).toContain('Rome Trip')
     expect(screen.getByRole('button', { name: 'Mark settled' })).toBeDisabled()
     expect(screen.queryByText(/failed to fetch/i)).toBeNull()

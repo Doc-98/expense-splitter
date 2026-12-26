@@ -5,6 +5,8 @@ import {
   getMultiMonthRange,
   getStatsWindowStart,
   filterByDateRange,
+  periodOffset,
+  previousPeriodName,
 } from './timeRange'
 
 const d = (y, m, day = 1, h = 0) => new Date(y, m - 1, day, h)
@@ -143,3 +145,29 @@ describe('filterByDateRange', () => {
   })
 })
 
+
+describe('periodOffset', () => {
+  // Wednesday 18 March 2026.
+  it.each([
+    ['week', d(2026, 3, 16), 0],
+    ['week', d(2026, 3, 22, 23), 0],
+    ['week', d(2026, 3, 15), -1],
+    ['week', d(2025, 12, 29), -11],
+    ['week', d(2026, 3, 30), 2], // past the clock change
+    ['month', d(2026, 3, 1), 0],
+    ['month', d(2025, 12, 31), -3],
+    ['year', d(2024, 6, 1), -2],
+  ])('%s of %s', (granularity, date, offset) => {
+    expect(periodOffset(granularity, date)).toBe(offset)
+    const { start, end } = getPeriodRange(granularity, offset)
+    expect(start <= date && date < end).toBe(true)
+  })
+})
+
+describe('previousPeriodName', () => {
+  it('is the month or year by name, and a week in words', () => {
+    expect(previousPeriodName('month', 0)).toBe(d(2026, 2).toLocaleDateString(undefined, { month: 'long' }))
+    expect(previousPeriodName('year', -1)).toBe('2024')
+    expect(previousPeriodName('week', 0)).toBe('the week before')
+  })
+})

@@ -139,13 +139,9 @@
 }
 .skeleton-row-main { flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .skeleton-lines { display: flex; flex-direction: column; gap: var(--space-sm); margin: var(--space-sm) 0; }
-.skeleton-tile { align-items: center; }
-.skeleton-tile-value { height: 20px; width: 70%; margin-bottom: 4px; }
-.skeleton-bars { display: flex; flex-direction: column; gap: 12px; }
-.skeleton-bar-row { display: flex; align-items: center; gap: var(--space-sm); }
-.skeleton-bar-label { width: 80px; flex: none; }
-.skeleton-bar { height: 10px; flex: 1; border-radius: var(--radius-pill); }
-.skeleton-bar-value { width: 56px; flex: none; margin-left: auto; }
+.skeleton-period { height: 44px; width: 170px; border-radius: var(--radius-pill); }
+.skeleton-ring-amount { height: 28px; width: 110px; }
+.skeleton-tabs { height: 44px; border-radius: var(--radius-md); margin-bottom: 12px; }
 .skeleton-chart { height: 200px; border-radius: var(--radius); margin-bottom: var(--space-md); }
 
 /* The app-wide crash screen (ErrorBoundary.jsx). */

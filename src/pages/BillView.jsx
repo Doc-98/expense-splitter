@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { parseAmount } from '../lib/parseNumber'
@@ -25,6 +25,8 @@ import { ReceiptIcon } from '../components/icons'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
+import { useOpening } from '../lib/useOpening'
+import { billGrowsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
 import { useQueuedBill } from '../lib/receiptQueue'
 import { useBillData } from '../lib/useBillData'
@@ -34,6 +36,9 @@ import EmptyState from '../components/EmptyState'
 import { groupItemsByCategory } from '../lib/itemGroups'
 import { categoryColor } from '../lib/categoryPalette'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+
+// The entrance, last row included (.is-opening in motion.css).
+const OPENING_MS = 1200
 
 // The bill page. What it shows from the database, and keeping that
 // current, is useBillData's job; changes to items are useBillItemActions';
@@ -61,12 +66,25 @@ export default function BillView() {
     items,
     setItems,
     itemsStatus,
+    expected,
     error,
     setError,
     refreshItems,
     deletingIdsRef,
     buyerWritesPendingRef,
   } = useBillData({ groupId, billId })
+  // Opened from its row in the list: the page grows out of it, and its
+  // items rise as it does.
+  const [opening] = useOpening(() => isGrowingInto(billId), OPENING_MS)
+  useLayoutEffect(() => {
+    if (bill) pageArrived()
+  }, [bill])
+  // ...and shrinks back into it on the way out.
+  function closeBill(event) {
+    if (!billGrowsOn(event)) return
+    event.preventDefault()
+    shrinkIntoRow(billId, () => navigate(`/groups/${groupId}`))
+  }
   const [payerModalOpen, setPayerModalOpen] = useState(false)
   // Default "split with" saves, one after another — see saveDefaultBuyers.
   const defaultBuyersWriteRef = useRef(Promise.resolve())
@@ -165,7 +183,7 @@ export default function BillView() {
   const scanIsOff = scannedTotal !== null && Math.abs(scannedTotal - scanCheck.receipt) >= 0.005
   const isMultiPayer = billPayers.length > 0
   const payerSum = billPayers.reduce((sum, p) => sum + Number(p.amount), 0)
-  const payerMismatch = isMultiPayer && Math.abs(payerSum - total) > 0.01
+  const payerMismatch = itemsStatus === 'ready' && isMultiPayer && Math.abs(payerSum - total) > 0.01
 
   // The simple view's own amount field — same total_price back-solve as
   // updateItemField's 'total_price' branch (useBillItemActions.js; quantity stays fixed at
@@ -427,6 +445,16 @@ export default function BillView() {
           onAddAnother={startItemizing}
           disabled={!isOnline}
         />
+      ) : itemsStatus === 'loading' && expected?.count === 1 ? (
+        <div className="amount-card">
+          <span className="amount-card-label">Amount</span>
+          <span className="amount-card-value mono">
+            <span className="bill-total-figure">{format(expected.total)}</span>
+          </span>
+          <LoadingState label="Loading items…">
+            <SkeletonLines count={1} />
+          </LoadingState>
+        </div>
       ) : (
         <>
           <ItemNames
@@ -459,7 +487,7 @@ export default function BillView() {
               : items.map(renderItemRow)}
             {items.length === 0 && itemsStatus === 'loading' && (
               <LoadingState label="Loading items…">
-                <SkeletonLines count={3} />
+                <SkeletonLines count={Math.min(expected?.count || 3, 8)} />
               </LoadingState>
             )}
             {items.length === 0 && itemsStatus === 'error' && isOnline && (
@@ -487,7 +515,9 @@ export default function BillView() {
             )}
             <div className="receipt-total-row">
               <span>Total</span>
-              <span className="mono">{itemsStatus === 'ready' ? format(total) : '—'}</span>
+              <span className="mono bill-total-figure">
+                {itemsStatus === 'ready' ? format(total) : itemsStatus === 'loading' && expected ? format(expected.total) : '—'}
+              </span>
             </div>
           </div>
 
@@ -526,15 +556,15 @@ export default function BillView() {
   )
 
   return (
-    <div className={`page receipt-page ${queued ? 'has-queue' : ''}`}>
+    <div className={`page receipt-page ${queued ? 'has-queue' : ''} ${opening ? 'is-opening' : ''}`}>
       <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} />
+        <BackButton to={`/groups/${groupId}`} onClick={closeBill} />
         <h1>
           <InlineEditable
             className="item-editable bill-title-editable"
             inputClassName="item-editable-input bill-title-editable-input"
             value={bill?.title ?? ''}
-            display={bill?.title}
+            display={bill && <span className="bill-title-text">{bill.title}</span>}
             onSave={updateBillTitle}
             ariaLabel={bill?.title ? `Rename ${bill.title}` : 'Bill title'}
             disabled={!isOnline}
@@ -565,7 +595,14 @@ export default function BillView() {
       <PrintableBillRecap bill={{ ...bill, payers: billPayers }} items={items} members={allMembers} categories={categories} />
 
       {!queued && (
-        <button type="button" className="btn-secondary confirm-btn" onClick={() => navigate(`/groups/${groupId}`)}>
+        <button
+          type="button"
+          className="btn-secondary confirm-btn"
+          onClick={(e) => {
+            closeBill(e)
+            if (!e.defaultPrevented) navigate(`/groups/${groupId}`)
+          }}
+        >
           Done
         </button>
       )}

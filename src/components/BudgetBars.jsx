@@ -1,43 +1,51 @@
 import { useCurrency } from '../context/CurrencyContext'
 
-// Budget bars, shared by Your Stats' Budgets section and a group's own
-// "Your budgets" section: each row is a category, how much of its cap
-// you've spent, and the two amounts. Over budget turns the bar and the
-// amounts the "money out" red. `rows` come from budgetRows() (lib/budgets.js)
-// with a `color` added; `hereByKey`, on a group's page, adds how much of
-// each was spent in that group, when that's not all of it.
-export default function BudgetBars({ rows, hereByKey, format: formatProp }) {
+// Budgets on the stats pages: each row is a category, what's been spent of
+// its budget, a bar, and what's left. Over budget turns the bar and the
+// amounts the "money out" red, and says so. `rows` come from budgetRows()
+// (lib/budgets.js) with a `color` added. `records`, by the same key, is how
+// the months or weeks before went ({ over, text }). `hereByKey`, on a
+// group's page, is how much of each was spent in that group, said when
+// that's not all of it.
+export default function BudgetBars({ rows, records, hereByKey, format: formatProp }) {
   const { format: contextFormat } = useCurrency()
   const format = formatProp || contextFormat
   return (
-    <div className="stats-bars">
-      {rows.map((t) => {
+    <ul className="stats-card">
+      {rows.map((t, i) => {
         const here = hereByKey?.[t.key] ?? 0
+        const record = records?.[t.key]
         return (
-          <div key={t.key} className="stats-bar-row">
-            <span className="stats-bar-label">
+          <li key={t.key} className="stats-row budget-row" style={{ '--rise-order': Math.min(i, 9) }}>
+            <span className="budget-row-line">
               <span className="category-dot" style={{ background: t.color }} />
-              {t.name}
+              <span className="stats-row-name">{t.name}</span>
+              <span className={`mono budget-row-amounts ${t.over ? 'balance-negative' : ''}`}>
+                <span className="stats-bar-amount">{format(t.spent)}</span> of{' '}
+                <span className="stats-bar-amount">{format(t.amount)}</span>
+              </span>
             </span>
-            <div className="stats-bar-track">
-              <div
+            <span className="stats-bar-track">
+              <span
                 className={`stats-bar-fill ${t.over ? 'over-budget' : ''}`}
                 style={{
                   width: `${Math.max(0, Math.min(100, (t.spent / t.amount) * 100))}%`,
                   background: t.over ? undefined : t.color,
                 }}
               />
-            </div>
-            <span className={`mono threshold-bar-value ${t.over ? 'balance-negative' : ''}`}>
-              <span className="stats-bar-amount">{format(t.spent)}</span> /{' '}
-              <span className="stats-bar-amount">{format(t.amount)}</span>
-              {hereByKey && here !== t.spent && (
-                <span className="comparison-badge muted">{format(here)} in this group</span>
-              )}
             </span>
-          </div>
+            <span className="budget-row-line stats-row-note">
+              <span className="budget-row-record">
+                {record && <span className={record.over ? 'balance-negative' : ''}>{record.text}</span>}
+                {hereByKey && here !== t.spent && <span>{format(here)} in this group</span>}
+              </span>
+              <span className={t.over ? 'balance-negative' : ''}>
+                <span className="mono">{format(Math.abs(t.amount - t.spent))}</span> {t.over ? 'over' : 'left'}
+              </span>
+            </span>
+          </li>
         )
       })}
-    </div>
+    </ul>
   )
 }

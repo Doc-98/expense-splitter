@@ -9,6 +9,8 @@ import { useCoalescedRunner } from './coalescedRunner'
 import { createRealtimeRelevance } from './realtimeRelevance'
 import { useResync, resyncOnRejoin } from './realtimeResync'
 import { billViewCache } from './billViewCache'
+import { groupViewCache } from './groupViewCache'
+import { billTotal } from './billFilters'
 import { useOnlineStatus } from './onlineStatus'
 
 // Everything the bill page (BillView.jsx) shows that comes from the
@@ -34,6 +36,9 @@ export function useBillData({ groupId, billId }) {
   // 'loading' until the first successful load — an empty `items` alone can't
   // tell "still loading" apart from "this bill really has no items".
   const [itemsStatus, setItemsStatus] = useState('loading')
+  // What the group's list already said about a bill not opened before on
+  // this device: { count, total } of its items, until they're here.
+  const [expected, setExpected] = useState(null)
   const [error, setError] = useState(null)
   // Ids removed optimistically; a deleted UUID never legitimately comes back.
   const deletingIdsRef = useRef(new Set())
@@ -180,6 +185,20 @@ export function useBillData({ groupId, billId }) {
     }
     loadedKeyRef.current = key
 
+    // Not opened before on this device, but the list it was tapped in has
+    // everything except its items' names: start from that.
+    const list = !cached && isOnline ? groupViewCache.get(groupId) : null
+    const listed = list?.bills?.find((b) => b.id === billId)
+    if (listed) {
+      setGroup(list.group)
+      setBill(listed)
+      setBillPayers(listed.bill_payers || [])
+      setAllMembers(list.allMembers || [])
+      setCategories(list.categories || [])
+      setError(null)
+    }
+    setExpected(listed ? { count: listed.items?.length ?? 0, total: billTotal(listed) } : null)
+
     if (!isOnline) {
       if (!cached) {
         setError("You're offline and this bill isn't saved on this device yet. Reconnect to load it.")
@@ -285,6 +304,7 @@ export function useBillData({ groupId, billId }) {
     items,
     setItems,
     itemsStatus,
+    expected,
     error,
     setError,
     refreshItems,

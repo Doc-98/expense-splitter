@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupView from './GroupView'
 import { CurrencyProvider } from '../context/CurrencyProvider'
@@ -543,5 +543,47 @@ describe('GroupView — empty group', () => {
     expect(await screen.findByText('No bills yet')).toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Add a bill' }))
     expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1/bills/new')
+  })
+})
+
+describe('GroupView — back from a bill', () => {
+  beforeEach(() => {
+    // Two pages of them: Bill 0 is the newest.
+    server = new Map(
+      Array.from({ length: 20 }, (_, i) => {
+        const day = String(28 - i).padStart(2, '0')
+        return [`b${i}`, makeBill(`b${i}`, `Bill ${i}`, `2026-08-${day}T10:00:00+00:00`, [makeItem(`i${i}`, 5)])]
+      })
+    )
+    window.scrollTo = vi.fn()
+  })
+  const page = (place) => (
+    <CurrencyProvider>
+      <GroupView place={place} />
+    </CurrencyProvider>
+  )
+  const nextPage = () => fireEvent.click(screen.getByRole('button', { name: /next page/i }))
+
+  it('opens on the page and at the scroll you left', async () => {
+    const place = { current: null }
+    const first = render(page(place))
+    await screen.findByText('Bill 0')
+    nextPage()
+    await screen.findByText('Bill 15')
+    window.scrollY = 320
+    first.unmount()
+    window.scrollY = 0
+    expect(place.current).toMatchObject({ page: 1, scrollY: 320 })
+
+    render(page(place))
+    await screen.findByText('Bill 15')
+    expect(screen.queryByText('Bill 0')).not.toBeInTheDocument()
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 320)
+  })
+
+  it("opens another group's list at its start", async () => {
+    render(page({ current: { groupId: 'another', page: 1, scrollY: 320 } }))
+    expect(await screen.findByText('Bill 0')).toBeInTheDocument()
+    expect(window.scrollTo).not.toHaveBeenCalledWith(0, 320)
   })
 })

@@ -37,6 +37,15 @@ function compareBiggest(a, b) {
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
 }
 
+// The first day there's anything to show, as a local Date, or null.
+// Groups you've left count too (get_account_stats only).
+export function firstStatsDay(payload) {
+  const days = [...(payload?.days || []), ...(payload?.departed || []).flatMap((d) => d.days || [])].map((d) => d.day)
+  if (days.length === 0) return null
+  const [year, month, day] = days.reduce((a, b) => (a < b ? a : b)).split('-').map(Number)
+  return new Date(year, month - 1, day)
+}
+
 export function groupStatsForRange(payload, range) {
   let total = 0
   let billCount = 0

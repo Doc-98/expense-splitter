@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 import { isTypingTarget } from '../lib/isTypingTarget'
 
-// A separate, simpler control from TimeRangeSelector.jsx — that one covers
+// A separate, simpler control from PeriodPicker.jsx — that one covers
 // week/month/year/all as single *periods* to inspect one at a time; the
 // spending-graphs page needs a *span of points to plot*, and "a week" isn't
 // a useful span (7 points is either 7 near-identical daily dots or, rolled
 // up to weeks, a single one) — hence three tabs instead of four, and no
-// jump tiers (nothing here is ever more than 12 steps from where you are).
+// sheet to jump with (nothing here is ever more than 12 steps away).
 const GRAPH_TABS = [
   { id: 'month', label: 'This month' },
   { id: 'quad', label: 'Last 4 months' },
@@ -19,7 +19,7 @@ export default function GraphsPeriodSelector({ tab, setTab, offset, setOffset, l
     setOffset(0)
   }
 
-  // Same ←/→ convention as TimeRangeSelector — steps to the previous/next
+  // Same ←/→ convention as PeriodPicker — steps to the previous/next
   // span, disabled once you're back at the current one (offset 0), same
   // isTypingTarget guard so it never hijacks a keystroke meant for a form
   // field elsewhere on the page.

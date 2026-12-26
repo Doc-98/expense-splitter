@@ -60,7 +60,7 @@ const SECTIONS = [
 const SECRET_SECTION = { id: 'secret', label: 'Secret', Icon: KeyIcon }
 
 // Your name, avatar, and currency — dark mode and the per-device stats
-// preferences (default period, Budgets position) that used to live here
+// preferences (default period, budgets shown or not) that used to live here
 // moved to Settings > Layout alongside every other "how things are laid
 // out" preference (see SettingsLayoutSection.jsx).
 function ProfileSection() {

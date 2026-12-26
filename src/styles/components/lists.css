@@ -256,7 +256,7 @@
 .bill-filters-group { display: flex; flex-direction: column; gap: 8px; }
 .bill-filters-group-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); flex-wrap: wrap; }
 /* Compact and inline rather than the full-width stretch .tab-row/.tab
-   normally have (built for TimeRangeSelector's 4-way granularity picker)
+   normally have (built for the 4-way period picker)
    — this is a plain two-way switch sitting in a header row, not its own
    section. */
 .bill-filters-tag-mode { display: inline-flex; width: auto; margin-bottom: 0; }

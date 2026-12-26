@@ -44,6 +44,24 @@ export function getPeriodRange(granularity, offset) {
   return { start: null, end: null, label: 'All time' }
 }
 
+// The other way round: the offset of the week, month or year a date is in.
+export function periodOffset(granularity, date) {
+  const now = getPeriodRange(granularity, 0).start
+  if (granularity === 'year') return date.getFullYear() - now.getFullYear()
+  if (granularity === 'month') return (date.getFullYear() - now.getFullYear()) * 12 + date.getMonth() - now.getMonth()
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  // Rounded to whole days first: a day with a clock change isn't 24 hours.
+  return Math.floor(Math.round((day - now) / 86400000) / 7)
+}
+
+// What to call the period before this one in a comparison ("3% more than
+// November").
+export function previousPeriodName(granularity, offset) {
+  const { start, label } = getPeriodRange(granularity, offset - 1)
+  if (granularity === 'week') return 'the week before'
+  return granularity === 'month' ? start.toLocaleDateString(undefined, { month: 'long' }) : label
+}
+
 // Same calendar-anchored, offset-paged idea as getPeriodRange, but for a
 // fixed *span* of consecutive months rather than one calendar unit — used
 // by the spending-graphs page's "Last N months" tab, where a single month

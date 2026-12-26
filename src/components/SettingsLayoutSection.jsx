@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTheme } from '../context/ThemeContext'
 import { useCurrency } from '../context/CurrencyContext'
-import { getStatsPreferences, setStatsPreferences, THRESHOLDS_POSITION_OPTIONS } from '../lib/statsPreferences'
+import { getStatsPreferences, setStatsPreferences } from '../lib/statsPreferences'
 import {
   getGroupViewPreferences,
   setGroupViewPreferences,
@@ -14,13 +14,13 @@ import { GRANULARITIES, granularityLabel } from '../lib/granularity'
 import { DEFAULT_CATEGORIES } from '../lib/categories'
 import { categoryColor } from '../lib/categoryPalette'
 import { getColorBlindPalette, setColorBlindPalette } from '../lib/colorBlindPalette'
+import BudgetBars from './BudgetBars'
 import { ChevronIcon } from './icons'
 import NetBalanceLine from './NetBalanceLine'
 
 const THEME_MODES = ['light', 'dark', 'system']
 const THEME_MODE_LABELS = { light: 'Light', dark: 'Dark', system: 'System' }
 const PAYMENT_FORM_LAYOUT_LABELS = { dropdowns: 'Dropdowns', avatars: 'Avatars' }
-const THRESHOLDS_POSITION_LABELS = { top: 'Top', bottom: 'Bottom', hidden: 'Hidden' }
 const NET_BALANCE_STYLE_LABELS = { top: 'Above', total: 'Total', note: 'Footnote', off: 'Off' }
 const UNINVOLVED_BILL_DISPLAY_LABELS = { dash: 'Dash', amount: 'Grey amount' }
 const ITEM_CATEGORY_DISPLAY_LABELS = { label: 'Under each item', grouped: 'Grouped' }
@@ -44,8 +44,7 @@ const PREVIEW_HOUSEHOLD = DEFAULT_CATEGORIES.find((c) => c.name === 'Household')
 // preference fresh via useState(getter), writes straight back through
 // each one's own setter.
 //
-// Five of the rows below (the switches, Record a payment layout, and
-// Budgets position) can reveal a live preview of what the setting
+// Some of the rows below (the switches, Record a payment layout) can reveal a live preview of what the setting
 // actually changes — this component's own idea of what a settings page
 // should do, not something these particular controls needed on their
 // own. `openPreview` is deliberately a single key, not a set: only one
@@ -65,6 +64,7 @@ export default function SettingsLayoutSection() {
   const [groupPrefs, setGroupPrefsState] = useState(getGroupViewPreferences)
   const [colorBlind, setColorBlindState] = useState(getColorBlindPalette)
   const [openPreview, setOpenPreview] = useState(null)
+  const showStatsBudgets = statsPrefs.thresholdsPosition !== 'hidden'
 
   function updateStatsPref(partial) {
     setStatsPrefsState(setStatsPreferences(partial))
@@ -159,34 +159,30 @@ export default function SettingsLayoutSection() {
         ))}
       </div>
 
-      <div className={openPreview === 'budgetsPosition' ? 'is-open' : ''}>
+      <div className={openPreview === 'statsBudgets' ? 'is-open' : ''}>
         <div className="settings-row">
-          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('budgetsPosition')}>
-            Budgets position on stats pages
+          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('statsBudgets')}>
+            Show your budgets on the stats pages
             <ChevronIcon size={14} className="settings-row-chevron" />
           </button>
-        </div>
-        <div className="tab-row">
-          {THRESHOLDS_POSITION_OPTIONS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              className={`tab ${statsPrefs.thresholdsPosition === p ? 'active' : ''}`}
-              onClick={() => {
-                updateStatsPref({ thresholdsPosition: p })
-                setOpenPreview('budgetsPosition')
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={showStatsBudgets}
+              onChange={(e) => {
+                updateStatsPref({ thresholdsPosition: e.target.checked ? 'top' : 'hidden' })
+                setOpenPreview('statsBudgets')
               }}
-              aria-pressed={statsPrefs.thresholdsPosition === p}
-            >
-              {THRESHOLDS_POSITION_LABELS[p]}
-            </button>
-          ))}
+              aria-label="Show your budgets on the stats pages"
+            />
+            <span className="switch-slider" />
+          </label>
         </div>
         <div className="xwrap">
           <div className="xinner">
             <div className="settings-preview-box">
               <p className="settings-preview-eyebrow">Preview</p>
-              <BudgetsPositionPreview position={statsPrefs.thresholdsPosition} format={format} />
+              <StatsBudgetsPreview shown={showStatsBudgets} format={format} />
             </div>
           </div>
         </div>
@@ -661,76 +657,30 @@ function PaymentLayoutPreview({ layout }) {
   )
 }
 
-// A compact stand-in for Your Stats, not the real page reduced in size —
-// TimeRangeSelector's own tabs/‹›-navigation don't shrink to fit inside a
-// settings row, and none of that is what this setting actually changes
-// anyway. Two .stats-summary.is-slim tiles stand in for "the rest of the
-// page" (real class, so it never looks like an invented component), and
-// the Budgets block itself is the one piece of real content that
-// actually moves — one category under budget, one over, so both
-// .stats-bar-fill states (the plain accent fill and the over-budget
-// warn one) show up the same way the real Budgets section on Your Stats
-// would use them, just at a width that reliably fits inside a settings
-// row on a phone rather than reusing .stats-bar-row's own fixed label/
-// value column widths (tuned for the full-width Stats page, not a
-// nested preview).
-function BudgetsPositionPreview({ position, format }) {
-  const rest = (
-    <div className="stats-summary is-slim">
-      <div className="stats-summary-item">
-        <span className="stats-summary-value mono">{format(248.3)}</span>
-        <span className="muted">your share</span>
-      </div>
-      <div className="stats-summary-item">
-        <span className="stats-summary-value mono balance-positive">+{format(42)}</span>
-        <span className="muted">balance</span>
-      </div>
-    </div>
-  )
-  const budgets = (
-    <div className="settings-preview-budgets-block">
-      <p className="settings-preview-budgets-title">Budgets</p>
-      <div className="settings-preview-budget-row">
-        <span className="settings-preview-budget-label">
-          <span className="category-dot" style={{ background: categoryColor(PREVIEW_GROCERIES.color) }} />
-          {PREVIEW_GROCERIES.name}
-        </span>
-        <div className="settings-preview-budget-track">
-          <div className="settings-preview-budget-fill" style={{ width: '72%', background: categoryColor(PREVIEW_GROCERIES.color) }} />
-        </div>
-        <span className="mono settings-preview-budget-value">
-          {format(180)} / {format(250)}
-        </span>
-      </div>
-      <div className="settings-preview-budget-row">
-        <span className="settings-preview-budget-label">
-          <span className="category-dot" style={{ background: categoryColor(PREVIEW_TRANSPORT.color) }} />
-          {PREVIEW_TRANSPORT.name}
-        </span>
-        <div className="settings-preview-budget-track">
-          <div className="settings-preview-budget-fill over-budget" style={{ width: '100%' }} />
-        </div>
-        <span className="mono settings-preview-budget-value balance-negative">
-          {format(96)} / {format(80)}
-        </span>
-      </div>
-    </div>
-  )
-
-  if (position === 'hidden') {
-    return (
-      <div className="settings-preview-stats-mock">
-        {rest}
-        <p className="settings-preview-empty-note">Not shown on the stats pages at all.</p>
-      </div>
-    )
-  }
-
+// The Budgets tab of the stats pages as it would look, one category within
+// its budget and one over; or the tabs without it.
+function StatsBudgetsPreview({ shown, format }) {
+  const tabs = ['Categories', 'Groups', ...(shown ? ['Budgets'] : [])]
   return (
-    <div className="settings-preview-stats-mock">
-      {position === 'top' ? budgets : null}
-      {rest}
-      {position === 'bottom' ? budgets : null}
-    </div>
+    <>
+      <div className="tab-row stats-tabs" aria-hidden="true">
+        {tabs.map((name) => (
+          <span key={name} className={`tab ${name === (shown ? 'Budgets' : 'Categories') ? 'active' : ''}`}>
+            {name}
+          </span>
+        ))}
+      </div>
+      {shown ? (
+        <BudgetBars
+          rows={[
+            { ...PREVIEW_GROCERIES, key: 'groceries', color: categoryColor(PREVIEW_GROCERIES.color), spent: 180, amount: 250, over: false },
+            { ...PREVIEW_TRANSPORT, key: 'transport', color: categoryColor(PREVIEW_TRANSPORT.color), spent: 96, amount: 80, over: true },
+          ]}
+          format={format}
+        />
+      ) : (
+        <p className="settings-preview-empty-note">No Budgets tab, unless a group has budgets of its own.</p>
+      )}
+    </>
   )
 }

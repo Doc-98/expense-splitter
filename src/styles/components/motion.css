@@ -69,28 +69,43 @@
   .rolling-column { transition: transform 0.85s cubic-bezier(0.2, 0.85, 0.2, 1); }
 }
 
-/* ---------- A card growing into its page (pageGrowth.js) ----------
-   The script clips the page being opened (or left); here the page under it
-   just stays put instead of fading. */
+/* ---------- A row growing into its page (pageGrowth.js) ----------
+   A group's card, or a bill's row. The script clips the page being opened
+   (or left); here the page under it just stays put instead of fading, and
+   the parts that fly (a name, a bill's total) get their names on the page. */
 ::view-transition { pointer-events: none; }
 html[data-travel]::view-transition-image-pair(root) { isolation: auto; }
 html[data-travel]::view-transition-old(root),
 html[data-travel]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 html[data-travel='close']::view-transition-old(root) { z-index: 1; }
-html[data-travel] .group-title { view-transition-name: group-title; }
+html[data-travel-of='group'] .group-title { view-transition-name: group-title; }
+html[data-travel-of='bill'] .bill-title-text { view-transition-name: bill-title; }
+html[data-travel-of='bill'] .bill-total-figure { view-transition-name: bill-total; }
 /* Only as wide as its words, so the name travels without stretching. */
 .group-title { width: fit-content; max-width: 100%; }
-html[data-travel]::view-transition-group(group-title) { animation-duration: 0.46s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
-html[data-travel='close']::view-transition-group(group-title) { animation-duration: 0.33s; }
-html[data-travel]::view-transition-old(group-title),
-html[data-travel]::view-transition-new(group-title) { height: 100%; width: auto; }
+.bill-title-text, .bill-total-figure { display: inline-block; max-width: 100%; }
+html[data-travel]::view-transition-group(*) { animation-duration: 0.46s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+html[data-travel='close']::view-transition-group(*) { animation-duration: 0.33s; }
+html[data-travel]::view-transition-old(group-title), html[data-travel]::view-transition-new(group-title),
+html[data-travel]::view-transition-old(bill-title), html[data-travel]::view-transition-new(bill-title),
+html[data-travel]::view-transition-old(bill-total), html[data-travel]::view-transition-new(bill-total) { height: 100%; width: auto; }
 
 @keyframes rise {
   from { opacity: 0; transform: translateY(16px); }
 }
+.is-opening .item-row { --rise-order: 9; }
+.is-opening .item-row:nth-child(1) { --rise-order: 0; }
+.is-opening .item-row:nth-child(2) { --rise-order: 1; }
+.is-opening .item-row:nth-child(3) { --rise-order: 2; }
+.is-opening .item-row:nth-child(4) { --rise-order: 3; }
+.is-opening .item-row:nth-child(5) { --rise-order: 4; }
+.is-opening .item-row:nth-child(6) { --rise-order: 5; }
+.is-opening .item-row:nth-child(7) { --rise-order: 6; }
+.is-opening .item-row:nth-child(8) { --rise-order: 7; }
+.is-opening .item-row:nth-child(9) { --rise-order: 8; }
 @media (prefers-reduced-motion: no-preference) {
-  .is-opening :is(.balance-headline, .balance-line, .settle-actions) { animation: rise 0.42s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
-  .is-opening .bill-list-item { animation: rise 0.42s calc(0.2s + var(--rise-order, 0) * 0.055s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .is-opening :is(.balance-headline, .balance-line, .settle-actions, .bill-summary, .amount-card-split, .bill-parts) { animation: rise 0.42s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .is-opening :is(.bill-list-item, .item-row) { animation: rise 0.42s calc(0.2s + var(--rise-order, 0) * 0.055s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
 }
 
 /* ---------- A bill that was just added ----------
@@ -145,5 +160,3 @@ html[data-travel]::view-transition-new(group-title) { height: 100%; width: auto;
 .story-invite svg { flex: none; }
 .story-invite strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; }
 .story-invite-note { display: block; margin-top: 2px; font-size: var(--text-sm); }
-/* On Your stats: always there, so quieter. */
-.story-invite.is-quiet { margin: 0 0 var(--space-md); padding: var(--space-sm) var(--space-md); background: var(--accent-light); color: var(--ink); font-size: var(--text-md); font-weight: 500; }

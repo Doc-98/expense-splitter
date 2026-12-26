@@ -5,19 +5,15 @@
 const STORAGE_KEY = 'spesa-stats-preferences'
 
 const DEFAULTS = {
-  // Which TimeRangeSelector tab a stats page opens on — Your Stats and
+  // Which kind of period a stats page opens on — Your Stats and
   // every group's Stats page share this one preference, so it behaves the
   // same everywhere rather than needing to be set separately per page.
   // Always applied with offset 0 (the current week/month/year) —
   // "default" means a granularity, never a specific frozen point in time.
   defaultGranularity: 'month',
-  // Where the "Spending thresholds" section sits on Your Stats — 'top'
-  // (above the period selector, since a budget's own comparison window is
-  // fixed — see budgetPeriod below — and everything else on the page moves
-  // with the selector), 'bottom' (after everything else), or 'hidden' (not
-  // shown on Your Stats at all; AccountStats.jsx only ever renders it for
-  // 'top'/'bottom', so 'hidden' needs no extra branch there — it's just the
-  // value neither one matches).
+  // Whether your budgets get a tab on the stats pages: not when 'hidden'.
+  // Anything else shows it ('top' and 'bottom' were two places on the page,
+  // before the stats had tabs, and are still what's saved on some devices).
   thresholdsPosition: 'top',
   // Whether Budgets (Settings → Budgets, and the section on Your Stats) are
   // compared against the current calendar week or the current calendar
@@ -33,8 +29,6 @@ const DEFAULTS = {
   // different units, not disagreeing about what it means.
   budgetPeriod: 'month',
 }
-
-export const THRESHOLDS_POSITION_OPTIONS = ['top', 'bottom', 'hidden']
 
 export function getStatsPreferences() {
   try {

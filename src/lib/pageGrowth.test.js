@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { growIntoGroup, growsOn, isGrowingInto, pageArrived } from './pageGrowth'
+import { billGrowsOn, growIntoBill, growIntoGroup, growsOn, isGrowingInto, pageArrived, shrinkIntoRow } from './pageGrowth'
 
 // What the browser does: runs the page change, then plays; `finished`
 // resolves when the test says so.
 let trips
+let ready // rejected, as jsdom draws nothing, unless a test sets it
 beforeEach(() => {
   trips = []
+  ready = null
   document.startViewTransition = (update) => {
     const trip = { updated: update() }
     trip.finished = new Promise((resolve) => (trip.finish = resolve))
     trips.push(trip)
-    return { ready: Promise.reject(new Error('skipped')), finished: trip.finished }
+    return { ready: ready ?? Promise.reject(new Error('skipped')), finished: trip.finished }
   }
   document.body.innerHTML = ['a', 'b']
     .map((id) => `<a data-group-card="${id}"><span class="card-list-item-title">${id}</span></a>`)
@@ -77,6 +79,18 @@ describe('growing into a group', () => {
     expect(isGrowingInto('b')).toBe(true)
     expect(document.documentElement.dataset.travel).toBe('open')
   })
+  it('lets go of its animation at the end, so that it never lands on the next trip', async () => {
+    const motion = { cancel: vi.fn() }
+    document.documentElement.animate = vi.fn(() => motion)
+    ready = Promise.resolve()
+    growIntoGroup('a', vi.fn())
+    await vi.waitFor(() => expect(document.documentElement.animate).toHaveBeenCalledOnce())
+    expect(motion.cancel).not.toHaveBeenCalled()
+    trips[0].finish()
+    await vi.waitFor(() => expect(motion.cancel).toHaveBeenCalledOnce())
+    delete document.documentElement.animate
+  })
+
   it("still changes the page when the browser won't animate it", () => {
     document.startViewTransition = () => {
       throw new Error('no')
@@ -87,5 +101,55 @@ describe('growing into a group', () => {
     expect(named()).toEqual([])
     expect(isGrowingInto('a')).toBe(false)
     expect(document.documentElement.dataset.travel).toBeUndefined()
+  })
+})
+
+describe('growing into a bill', () => {
+  const row = (total = '') =>
+    `<div data-bill-row="b1"><span class="card-list-item-title">Rent</span><span class="bill-amount-total ${total}">€5.00</span></div>`
+  const setUp = (html) => {
+    document.body.innerHTML = html
+    const names = new Map()
+    for (const part of document.querySelectorAll('.card-list-item-title, .bill-amount-total')) {
+      vi.spyOn(part.style, 'setProperty').mockImplementation((k, v) => names.set(part, v))
+      vi.spyOn(part.style, 'removeProperty').mockImplementation(() => names.delete(part))
+    }
+    return () => [...names.values()]
+  }
+
+  it('sends the name and the total along, and marks the trip as a bill', () => {
+    const names = setUp(row())
+    growIntoBill('b1', vi.fn())
+    expect(names()).toEqual(['bill-title', 'bill-total'])
+    expect(document.documentElement.dataset.travelOf).toBe('bill')
+    expect(isGrowingInto('b1')).toBe(true)
+  })
+
+  it("leaves the dash of a bill you're not in where it is", () => {
+    const names = setUp(row('is-uninvolved'))
+    growIntoBill('b1', vi.fn())
+    expect(names()).toEqual(['bill-title'])
+  })
+
+  it('names the row only once the list is back when shrinking', async () => {
+    const names = setUp('')
+    let namesNow = names
+    shrinkIntoRow('b1', () => {
+      namesNow = setUp(row())
+      pageArrived()
+    })
+    await trips[0].updated
+    expect(namesNow()).toEqual(['bill-title', 'bill-total'])
+    trips[0].finish()
+    await vi.waitFor(() => expect(document.documentElement.dataset.travelOf).toBeUndefined())
+    expect(namesNow()).toEqual([])
+  })
+
+  it('stays put where the bill opens beside the list', () => {
+    const tap = { detail: 1, button: 0 }
+    expect(billGrowsOn(tap)).toBe(true)
+    window.matchMedia = (query) => ({ matches: query.includes('min-width') })
+    expect(billGrowsOn(tap)).toBe(false)
+    delete window.matchMedia
   })
 })

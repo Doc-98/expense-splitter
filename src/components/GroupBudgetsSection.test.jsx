@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import GroupBudgetsSection from './GroupBudgetsSection'
+import { useGroupBudgets } from '../lib/useGroupBudgets'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { deviceTimeZone } from '../lib/statsApi'
@@ -66,11 +67,16 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
+// As Group stats does: the hook loads, the section shows.
+function YourBudgets({ groupId, budgetPeriod }) {
+  return <GroupBudgetsSection {...useGroupBudgets({ groupId, budgetPeriod })} budgetPeriod={budgetPeriod} />
+}
+
 function renderSection(props = {}) {
   return render(
     <MemoryRouter>
       <CurrencyProvider>
-        <GroupBudgetsSection groupId="beach" budgetPeriod="month" {...props} />
+        <YourBudgets groupId="beach" budgetPeriod="month" {...props} />
       </CurrencyProvider>
     </MemoryRouter>
   )
@@ -144,7 +150,7 @@ describe('GroupBudgetsSection', () => {
     rerender(
       <MemoryRouter>
         <CurrencyProvider>
-          <GroupBudgetsSection groupId="flat" budgetPeriod="month" />
+          <YourBudgets groupId="flat" budgetPeriod="month" />
         </CurrencyProvider>
       </MemoryRouter>
     )
@@ -158,7 +164,7 @@ describe('GroupBudgetsSection', () => {
     rerender(
       <MemoryRouter>
         <CurrencyProvider>
-          <GroupBudgetsSection groupId="beach" budgetPeriod="week" />
+          <YourBudgets groupId="beach" budgetPeriod="week" />
         </CurrencyProvider>
       </MemoryRouter>
     )

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams, Link, useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -10,6 +10,7 @@ import { shareOrCopyText } from '../lib/shareText'
 import { useEscapeKey } from '../lib/useEscapeKey'
 import { useListKeyboardNav } from '../lib/useListKeyboardNav'
 import { useConfirm } from '../lib/useConfirm'
+import { useOpening } from '../lib/useOpening'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { subscribeOutboxSynced, useOutboxStatus } from '../lib/offlineOutbox'
@@ -39,7 +40,7 @@ import { growsOn, isGrowingInto, pageArrived, shrinkIntoCard } from '../lib/page
 const BILLS_PAGE_SIZE = 15
 // How long a bill just added stays marked in the list.
 const ADDED_MS = 6000
-// The rows' entrance, last one included (.is-opening in lists.css).
+// The rows' entrance, last one included (.is-opening in motion.css).
 const OPENING_MS = 1200
 
 // The group page. What it shows from the database, and keeping that
@@ -52,8 +53,9 @@ const OPENING_MS = 1200
 // `activeBillId` and `printable` only come from GroupSplit.jsx's wide
 // layout, where this page shares the screen with an open bill: the open
 // bill's row is marked in the list, and the print recap is left to the
-// bill while one is open.
-export default function GroupView({ activeBillId = null, printable = true }) {
+// bill while one is open. `place` is where it keeps your place in the list
+// while a bill covers it on a phone.
+export default function GroupView({ activeBillId = null, printable = true, place = null }) {
   const { groupId } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -102,17 +104,35 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   }, [added, covering])
   // Opened from its card on the home page: the page grows out of it, and
   // its rows rise as it does. Only once, not for rows that come later.
-  const [opening, setOpening] = useState(() => isGrowingInto(groupId))
+  const [opening] = useOpening(() => isGrowingInto(groupId), OPENING_MS)
+
+  // Back from a bill: the list as you left it, unless there's something new
+  // to see at the top (the bill just added, a notice).
+  const [returnTo] = useState(() =>
+    place?.current?.groupId === groupId && !added && !location.state?.notice ? place.current : null
+  )
+  const [billsPage, setBillsPage] = useState(returnTo?.page ?? 0)
+  const hasBills = Boolean(bills)
+  useLayoutEffect(() => {
+    if (hasBills && returnTo?.scrollY) window.scrollTo(0, returnTo.scrollY)
+  }, [hasBills, returnTo])
+  // Filters go with the page unless they're kept, and a place in a filtered
+  // list means nothing in the whole one.
+  const placeKept = useRef(null)
   useEffect(() => {
-    if (!opening) return
-    const timer = setTimeout(() => setOpening(false), OPENING_MS)
-    return () => clearTimeout(timer)
-  }, [opening])
+    placeKept.current = stickyFilters || !(searchQuery || filtersActive) ? { groupId, page: billsPage } : null
+  })
+  useLayoutEffect(
+    () => () => {
+      if (place) place.current = placeKept.current && { ...placeKept.current, scrollY: window.scrollY }
+    },
+    [place]
+  )
+  // After the scroll above: a row being shrunk into has to be in place.
   useLayoutEffect(() => {
     if (group) pageArrived()
   }, [group])
 
-  const [billsPage, setBillsPage] = useState(0)
   // Carried over router state from a page that just bounced back here
   // because whatever it was showing (a bill, in practice) had already been
   // deleted — see BillView's own not-found handling. Read once, lazily, so
@@ -197,8 +217,12 @@ export default function GroupView({ activeBillId = null, printable = true }) {
   // on for a completely different set of bills — the clamp above only
   // catches it when the new count happens to be too small for the current
   // page, not "the results changed" in general.
+  // Not on the way in, where the page may be the one you left.
+  const filteredBy = useRef(null)
   useEffect(() => {
-    setBillsPage(0)
+    const now = [searchQuery, filters.selectedTagIds, filters.tagMatchMode, filters.priceRange]
+    if (filteredBy.current?.some((value, i) => value !== now[i])) setBillsPage(0)
+    filteredBy.current = now
   }, [searchQuery, filters.selectedTagIds, filters.tagMatchMode, filters.priceRange])
 
   // ←/→ flip pages, ↑/↓ move the selected bill, Enter opens it — see

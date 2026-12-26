@@ -32,7 +32,7 @@ export default function SimpleBillAmount({
           inputMode="decimal"
           pattern={AMOUNT_INPUT_PATTERN}
           value={String(item.total_price)}
-          display={format(item.total_price)}
+          display={<span className="bill-total-figure">{format(item.total_price)}</span>}
           onSave={onSaveAmount}
           ariaLabel="Bill amount"
           disabled={disabled}

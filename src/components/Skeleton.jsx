@@ -90,26 +90,43 @@ export function PageSkeleton({ label = 'Loading…' }) {
   )
 }
 
-// Stats pages: the summary tiles and a few bars.
-export function StatsSkeleton({ label = 'Loading stats…', tiles = 3 }) {
+// Stats pages: the period, the ring, the two figures and a few rows.
+export function StatsSkeleton({ label = 'Loading stats…' }) {
   return (
     <LoadingState label={label}>
-      <div className="stats-summary">
-        {Array.from({ length: tiles }, (_, i) => (
-          <div key={i} className="stats-summary-item skeleton-tile">
-            <Skeleton className="skeleton-tile-value" />
-            <Skeleton className="skeleton-line" style={{ width: '50%' }} />
+      <div className="stats-page">
+        <div className="period-picker">
+          <Skeleton className="skeleton-period" />
+        </div>
+        <div className="stats-overview">
+          <div className="spending-ring">
+            <svg viewBox="0 0 244 244">
+              <circle className="spending-ring-track" cx="122" cy="122" r="106" />
+            </svg>
+            <div className="spending-ring-middle">
+              <Skeleton className="skeleton-ring-amount" />
+            </div>
           </div>
-        ))}
-      </div>
-      <div className="skeleton-bars">
-        {['85%', '60%', '38%', '20%'].map((w, i) => (
-          <div key={i} className="skeleton-bar-row">
-            <Skeleton className="skeleton-line skeleton-bar-label" />
-            <Skeleton className="skeleton-bar" style={{ maxWidth: w }} />
-            <Skeleton className="skeleton-line skeleton-bar-value" />
+          <div className="stats-pair">
+            {[0, 1].map((i) => (
+              <div key={i}>
+                <Skeleton className="skeleton-title" style={{ width: '55%', margin: '0 auto 8px' }} />
+                <Skeleton className="skeleton-line" style={{ width: '40%', margin: '0 auto' }} />
+              </div>
+            ))}
           </div>
-        ))}
+        </div>
+        <div className="stats-detail">
+          <Skeleton className="skeleton-tabs" />
+          <div className="stats-card">
+            {['45%', '60%', '35%', '50%'].map((width, i) => (
+              <div key={i} className="stats-row">
+                <Skeleton className="skeleton-line" style={{ width }} />
+                <Skeleton className="skeleton-amount" style={{ marginLeft: 'auto' }} />
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </LoadingState>
   )
