@@ -408,4 +408,24 @@ describe('useBillData — a bill first opened from its group\'s list', () => {
     expect(result.current.expected).toBeNull()
     await waitFor(() => expect(result.current.bill?.title).toBe('First dinner'))
   })
+  it('is not to be edited, or kept as loaded, until the bill itself is here', async () => {
+    const gate = deferred()
+    billHandlers['bill-1'] = () => gate.promise
+    groupViewCache.set('group-1', {
+      group: GROUP_1,
+      bills: [{ ...BILL_1, title: 'Old name', items: [] }],
+      allMembers: MEMBERS_1,
+      categories: CATS_1,
+    })
+    const { result } = open()
+    await waitFor(() => expect(result.current.itemsStatus).toBe('ready'))
+    expect(result.current.bill.title).toBe('Old name')
+    expect(result.current.confirmed).toBe(false)
+    expect(billViewCache.get('group-1:bill-1')).toBeFalsy()
+
+    await act(async () => gate.resolve({ data: structuredClone(BILL_1), error: null }))
+    await waitFor(() => expect(result.current.confirmed).toBe(true))
+    expect(result.current.bill.title).toBe('First dinner')
+    expect(billViewCache.get('group-1:bill-1').bill.title).toBe('First dinner')
+  })
 })

@@ -59,6 +59,7 @@ export default function BillView() {
     group,
     bill,
     setBill,
+    confirmed,
     billPayers,
     setBillPayers,
     allMembers,
@@ -183,7 +184,7 @@ export default function BillView() {
   const scanIsOff = scannedTotal !== null && Math.abs(scannedTotal - scanCheck.receipt) >= 0.005
   const isMultiPayer = billPayers.length > 0
   const payerSum = billPayers.reduce((sum, p) => sum + Number(p.amount), 0)
-  const payerMismatch = itemsStatus === 'ready' && isMultiPayer && Math.abs(payerSum - total) > 0.01
+  const payerMismatch = confirmed && itemsStatus === 'ready' && isMultiPayer && Math.abs(payerSum - total) > 0.01
 
   // The simple view's own amount field — same total_price back-solve as
   // updateItemField's 'total_price' branch (useBillItemActions.js; quantity stays fixed at
@@ -399,28 +400,33 @@ export default function BillView() {
     )
   }
 
+  // Until the bill itself is here, what the list knew of it is only to look
+  // at. `inert` rather than disabled, so nothing fades as the page opens.
   const content = (
     <>
-      <BillDetails
-        billId={billId}
-        bill={bill}
-        group={group}
-        billPayers={billPayers}
-        members={allMembers}
-        activeMembers={activeMembers}
-        categories={categories}
-        defaultBuyerIds={defaultBuyerIds}
-        showNextItemSplit={!isSimpleView}
-        avatarSize={avatarSize}
-        onPaidBySelect={handlePaidBySelect}
-        onOpenPayers={() => setPayerModalOpen(true)}
-        onCategoryChange={setBillCategory}
-        onToggleDefaultBuyer={toggleDefaultBuyer}
-        onOnlyDefaultBuyer={setOnlyDefaultBuyer}
-        onDateSave={updateBillDate}
-        setError={setError}
-        disabled={!isOnline}
-      />
+      <div className="bill-held" inert={!confirmed}>
+        <BillDetails
+          billId={billId}
+          bill={bill}
+          group={group}
+          billPayers={billPayers}
+          members={allMembers}
+          activeMembers={activeMembers}
+          categories={categories}
+          defaultBuyerIds={defaultBuyerIds}
+          showNextItemSplit={!isSimpleView}
+          avatarSize={avatarSize}
+          onPaidBySelect={handlePaidBySelect}
+          onOpenPayers={() => setPayerModalOpen(true)}
+          onCategoryChange={setBillCategory}
+          onToggleDefaultBuyer={toggleDefaultBuyer}
+          onOnlyDefaultBuyer={setOnlyDefaultBuyer}
+          onDateSave={updateBillDate}
+          onNoteSaved={(id, note) => setBill((b) => (b?.id === id ? { ...b, note } : b))}
+          setError={setError}
+          disabled={!isOnline}
+        />
+      </div>
 
       {payerMismatch && (
         <p className="status-error">
@@ -434,17 +440,19 @@ export default function BillView() {
       {error && <p className="status-error">{error}</p>}
 
       {isSimpleView ? (
-        <SimpleBillAmount
-          item={items[0]}
-          members={allMembers}
-          showSplit={Boolean(group && !group.is_personal)}
-          avatarSize={avatarSize}
-          onSaveAmount={saveSimpleAmount}
-          onToggleBuyer={(memberId) => toggleBuyer(items[0], memberId)}
-          onOnlyBuyer={(memberId) => setOnlyBuyer(items[0], memberId)}
-          onAddAnother={startItemizing}
-          disabled={!isOnline}
-        />
+        <div className="bill-held" inert={!confirmed}>
+          <SimpleBillAmount
+            item={items[0]}
+            members={allMembers}
+            showSplit={Boolean(group && !group.is_personal)}
+            avatarSize={avatarSize}
+            onSaveAmount={saveSimpleAmount}
+            onToggleBuyer={(memberId) => toggleBuyer(items[0], memberId)}
+            onOnlyBuyer={(memberId) => setOnlyBuyer(items[0], memberId)}
+            onAddAnother={startItemizing}
+            disabled={!isOnline}
+          />
+        </div>
       ) : itemsStatus === 'loading' && expected?.count === 1 ? (
         <div className="amount-card">
           <span className="amount-card-label">Amount</span>
@@ -533,21 +541,23 @@ export default function BillView() {
             />
           )}
 
-          <AddItemForm nameRef={nameRef} onAdd={addItem} disabled={!isOnline} />
+          <div className="bill-held" inert={!confirmed}>
+            <AddItemForm nameRef={nameRef} onAdd={addItem} disabled={!isOnline} />
 
-          <ScanReceiptButton
-            scanning={scanning}
-            setScanning={setScanning}
-            onScanned={handleScanned}
-            onError={setScanError}
-            groupId={groupId}
-            categories={categories}
-            title={bill?.title}
-            disabled={!isOnline}
-          />
-          <button type="button" className="btn-link sample-link" disabled={!isOnline} onClick={trySampleReceipt}>
-            Try sample items instead (no API key needed)
-          </button>
+            <ScanReceiptButton
+              scanning={scanning}
+              setScanning={setScanning}
+              onScanned={handleScanned}
+              onError={setScanError}
+              groupId={groupId}
+              categories={categories}
+              title={bill?.title}
+              disabled={!isOnline}
+            />
+            <button type="button" className="btn-link sample-link" disabled={!isOnline} onClick={trySampleReceipt}>
+              Try sample items instead (no API key needed)
+            </button>
+          </div>
           {scanError && <p className="status-error">{scanError}</p>}
           {scanIsOff && !scanning && !scanError && <ReceiptTotalCheck items={scannedTotal} receipt={scanCheck.receipt} />}
         </>
@@ -567,7 +577,7 @@ export default function BillView() {
             display={bill && <span className="bill-title-text">{bill.title}</span>}
             onSave={updateBillTitle}
             ariaLabel={bill?.title ? `Rename ${bill.title}` : 'Bill title'}
-            disabled={!isOnline}
+            disabled={!isOnline || !confirmed}
           />
         </h1>
         {/* Icon mode, same position/pattern as Group View/Group Stats/Your

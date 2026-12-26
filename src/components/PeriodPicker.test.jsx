@@ -108,4 +108,33 @@ describe('PeriodPicker', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(onChange).not.toHaveBeenCalled()
   })
+  it('reaches the week the first bill is in, though it starts the month before', () => {
+    // 1 October 2025 was a Wednesday: its week starts on 29 September.
+    render(<Harness granularity="week" firstDay={new Date(2025, 9, 1)} />)
+    const sheet = openSheet()
+    for (let i = 0; i < 12; i++) fireEvent.click(sheet.getByRole('button', { name: 'Previous month' }))
+    expect(document.querySelector('.period-step-name')).toHaveTextContent('September 2025')
+    expect(sheet.getByRole('button', { name: 'Previous month' })).toBeDisabled()
+    const weeks = [...document.querySelectorAll('.period-choice')]
+    expect(weeks.filter((w) => !w.disabled)).toEqual([weeks.at(-1)])
+  })
+
+  it('lists weeks from the first month that has any', () => {
+    render(<Harness granularity="year" firstDay={new Date(2026, 2, 3)} />)
+    const sheet = openSheet()
+    fireEvent.click(sheet.getByRole('button', { name: 'Week' }))
+    expect(document.querySelector('.period-step-name')).toHaveTextContent('March 2026')
+  })
+
+  it('puts the focus back on the name, to and from all time', () => {
+    render(<Harness />)
+    fireEvent.click(openSheet().getByRole('button', { name: 'All time' }))
+    expect(pill()).toHaveTextContent('All time')
+    expect(pill()).toHaveFocus()
+    const sheet = openSheet()
+    fireEvent.click(sheet.getByRole('button', { name: 'Year' }))
+    fireEvent.click(sheet.getByRole('button', { name: '2026' }))
+    expect(pill()).toHaveTextContent('2026')
+    expect(pill()).toHaveFocus()
+  })
 })

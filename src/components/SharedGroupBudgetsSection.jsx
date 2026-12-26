@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { groupStatsForRange } from '../lib/statsPayload'
 import { groupBudgetRows, groupBudgetTrackRecord } from '../lib/groupBudgets'
@@ -19,8 +19,11 @@ export default function SharedGroupBudgetsSection({
   budgets,
   budgetPeriod,
   isAdmin,
+  // Which week or month: 0 is the current one. The page keeps it, so that
+  // it's still there after a look at another tab.
+  offset: budgetOffset,
+  onOffset,
 }) {
-  const [budgetOffset, setBudgetOffset] = useState(0)
   const budgetRange = useMemo(() => budgetComparisonRange(budgetPeriod, budgetOffset), [budgetPeriod, budgetOffset])
 
   const spendForRange = useCallback(
@@ -56,7 +59,7 @@ export default function SharedGroupBudgetsSection({
         unit={budgetUnit}
         canGoBack={budgetOffset > -maxBack}
         canGoOn={budgetOffset < 0}
-        onStep={(step) => setBudgetOffset((o) => o + step)}
+        onStep={(step) => onOffset(budgetOffset + step)}
       >
         <span className="period-step-name" aria-live="polite">
           {budgetRange.label}

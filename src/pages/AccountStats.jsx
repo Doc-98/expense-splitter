@@ -240,6 +240,10 @@ export default function AccountStats() {
   const allGroupsStats = useMemo(() => accountStatsForRange(payload, period), [payload, period])
   const stats = useMemo(() => accountStatsForRange(scopedPayload, period), [scopedPayload, period])
   const totalsByCurrency = useMemo(() => accountStatsByCurrency(payload, period), [payload, period])
+  const previousByCurrency = useMemo(
+    () => (granularity === 'all' ? [] : accountStatsByCurrency(payload, getPeriodRange(granularity, offset - 1))),
+    [payload, granularity, offset]
+  )
   const myTotals = { paid: stats.paid, consumed: stats.consumed }
 
   // "Previous period" only means something for week/month/year — there's no
@@ -530,11 +534,24 @@ export default function AccountStats() {
                     .filter((cur) => cur !== activeCurrency)
                     .map((cur) => {
                       const totals = totalsByCurrency.find((row) => row.currencyCode === cur)
+                      const previous = previousByCurrency.find((row) => row.currencyCode === cur)
+                      const change = (figure) =>
+                        canCompare && (
+                          <>
+                            {' '}
+                            <ComparisonBadge
+                              comparison={comparePeriods(totals?.[figure] ?? 0, previous?.[figure] ?? 0)}
+                              before={before}
+                            />
+                          </>
+                        )
                       const balance = balancesByCurrency[cur] ?? 0
                       return (
                         <li key={cur}>
-                          Your share <span className="mono">{withCode(totals?.consumed ?? 0, cur)}</span>, you fronted{' '}
-                          <span className="mono">{withCode(totals?.paid ?? 0, cur)}</span>, {balanceDirection(balance)}
+                          Your share <span className="mono">{withCode(totals?.consumed ?? 0, cur)}</span>
+                          {change('consumed')}, you fronted{' '}
+                          <span className="mono">{withCode(totals?.paid ?? 0, cur)}</span>
+                          {change('paid')}, {balanceDirection(balance)}
                           {balance !== 0 && (
                             <>
                               {' '}

@@ -166,6 +166,8 @@ describe('SharedGroupBudgetsSection', () => {
         budgets={budgets}
         budgetPeriod="month"
         isAdmin={false}
+        offset={0}
+        onOffset={() => {}}
       />,
       '/groups/g1/stats'
     )

@@ -1580,7 +1580,8 @@ book (**Motion**). There's no animation library.
   browser's View Transitions, for taps and clicks only. A browser without them,
   or a link opened from the keyboard, just changes page. The bill page starts
   from what the list already knew (`expected` in `useBillData.js`), so it opens
-  at its real size on a first visit, and the list comes back on the page and at
+  at its real size on a first visit; that's only to look at until the bill
+  itself has loaded (`confirmed`), and the list comes back on the page and at
   the scroll you left (`place` in `GroupSplit.jsx`).
 - **The stats ring** draws itself from the top as the page opens, while its amount
   counts up and the rest rises under it, about 1.2s in all (`.is-opening` in

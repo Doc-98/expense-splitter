@@ -46,6 +46,7 @@ function details(props = {}) {
       onToggleDefaultBuyer={vi.fn()}
       onOnlyDefaultBuyer={vi.fn()}
       onDateSave={vi.fn()}
+      onNoteSaved={vi.fn()}
       setError={vi.fn()}
       {...props}
     />
@@ -78,6 +79,18 @@ describe('BillDetails', () => {
     expect(note).toHaveValue('Half was for the party')
     rerender(details({ billId: 'bill-2', bill: bill({ id: 'bill-2', note: null }) }))
     expect(screen.getByPlaceholderText(/Add a note/)).toHaveValue('')
+  })
+
+  it('takes a newer note while you have not changed it, and saves nothing', async () => {
+    mockUpdate.mockReset().mockResolvedValue({ error: null })
+    const user = userEvent.setup()
+    const { rerender } = render(details())
+    const note = screen.getByPlaceholderText(/Add a note/)
+    await user.click(note)
+    rerender(details({ bill: bill({ note: 'Someone else’s newer note' }) }))
+    expect(note).toHaveValue('Someone else’s newer note')
+    await user.tab()
+    expect(mockUpdate).not.toHaveBeenCalled()
   })
 
   it('saves the note when you leave it', async () => {

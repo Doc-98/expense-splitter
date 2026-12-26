@@ -75,6 +75,7 @@ export default function GroupStats() {
   // Your own budgets for this group's categories, in the Budgets tab unless
   // Settings → Layout hides them.
   const [{ thresholdsPosition, budgetPeriod }] = useState(() => getStatsPreferences())
+  const [budgetOffset, setBudgetOffset] = useState(0)
   const yourBudgets = useGroupBudgets({ groupId, budgetPeriod, enabled: thresholdsPosition !== 'hidden' })
   const [error, setError] = useState(null)
   // False until there's something real to show (the cache, the first
@@ -362,6 +363,8 @@ export default function GroupStats() {
               categories={categories}
               budgets={groupBudgets}
               budgetPeriod={budgetPeriod}
+              offset={budgetOffset}
+              onOffset={setBudgetOffset}
               isAdmin={Boolean(user?.id && members.some((m) => m.userId === user.id && m.id === adminId))}
             />
           )}

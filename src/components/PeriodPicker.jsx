@@ -32,10 +32,14 @@ export default function PeriodPicker({ granularity, offset, onChange, firstDay }
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [open, granularity, offset, canGoBack, canGoOn, onChange])
 
-  function close() {
-    setOpen(false)
-    nameRef.current?.focus()
-  }
+  // Back on the name once the sheet has gone: picking "All time" (or leaving
+  // it) draws the name anew, so it can't be focused any sooner.
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current && !open) nameRef.current?.focus()
+    wasOpen.current = open
+  }, [open])
+  const close = () => setOpen(false)
 
   const pill = (
     <button
@@ -101,22 +105,24 @@ function yearsFrom(firstDay) {
 
 function PeriodSheet({ granularity, offset, firstDay, onPick, onClose }) {
   const [kind, setKind] = useState(granularity)
-  // The month or year whose weeks or months are listed.
-  const [at, setAt] = useState(() => monthStart(getPeriodRange(granularity, offset).start ?? new Date()))
+  // The month or year whose weeks or months are listed, kept to those that
+  // have any: a week belongs to the month it starts in.
+  const [chosen, setChosen] = useState(() => monthStart(getPeriodRange(granularity, offset).start ?? new Date()))
+  const today = new Date()
+  const monthOf = (date) =>
+    monthStart(kind === 'week' ? getPeriodRange('week', periodOffset('week', date)).start : date)
+  const firstMonth = monthOf(firstDay)
+  const lastMonth = monthOf(today)
+  const at = chosen > lastMonth ? lastMonth : chosen < firstMonth ? firstMonth : chosen
   const panelRef = useRef(null)
   useEscapeKey(onClose, true)
   useEffect(() => panelRef.current?.focus(), [])
 
-  const today = new Date()
   const byYear = kind === 'month'
   const choices = kind === 'week' ? weeksOf(at) : kind === 'month' ? monthsOf(at.getFullYear()) : kind === 'year' ? yearsFrom(firstDay) : []
   const earliest = kind === 'all' ? 0 : periodOffset(kind, firstDay)
 
-  function step(by) {
-    const next = byYear ? new Date(at.getFullYear() + by, at.getMonth(), 1) : monthStart(at, by)
-    // Stepping a year can land outside the months there are.
-    setAt(next > today ? monthStart(today) : next < monthStart(firstDay) ? monthStart(firstDay) : next)
-  }
+  const step = (by) => setChosen(monthStart(at, byYear ? by * 12 : by))
 
   return (
     <div className="sheet-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -147,8 +153,8 @@ function PeriodSheet({ granularity, offset, firstDay, onPick, onClose }) {
         {(kind === 'week' || kind === 'month') && (
           <PeriodStepper
             unit={byYear ? 'year' : 'month'}
-            canGoBack={byYear ? at.getFullYear() > firstDay.getFullYear() : at > monthStart(firstDay)}
-            canGoOn={byYear ? at.getFullYear() < today.getFullYear() : at < monthStart(today)}
+            canGoBack={byYear ? at.getFullYear() > firstMonth.getFullYear() : at > firstMonth}
+            canGoOn={byYear ? at.getFullYear() < lastMonth.getFullYear() : at < lastMonth}
             onStep={step}
           >
             <span className="period-step-name" aria-live="polite">

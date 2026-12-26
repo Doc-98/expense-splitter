@@ -286,7 +286,9 @@ describe('Your Stats', () => {
     expect(pair('you fronted')).toHaveTextContent('€25.00 EUR')
     expect(pair("you're owed overall, as of now")).toHaveTextContent('€20.00 EUR')
     const others = document.querySelector('.stats-others')
-    expect(others).toHaveTextContent('Your share ¥500.00 JPY, you fronted ¥1000.00 JPY, you owe ¥5000.00 JPY overall')
+    expect(others).toHaveTextContent(
+      'Your share ¥500.00 JPY new, nothing in January, you fronted ¥1000.00 JPY new, nothing in January, you owe ¥5000.00 JPY overall'
+    )
     // Compared within the currency on show: January's €20 to February's €25.
     expect(document.querySelector('.spending-ring-note')).toHaveTextContent('25% more than January')
     // Personal budgets show on the home/personal currency tab (EUR)

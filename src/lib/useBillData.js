@@ -39,6 +39,10 @@ export function useBillData({ groupId, billId }) {
   // What the group's list already said about a bill not opened before on
   // this device: { count, total } of its items, until they're here.
   const [expected, setExpected] = useState(null)
+  // Whether `bill` is the bill itself yet. What the list knew can be out of
+  // date, so it's shown but not to be edited, or kept as if it were loaded.
+  const [confirmedKey, setConfirmedKey] = useState(null)
+  const confirmed = confirmedKey === `${groupId}:${billId}`
   const [error, setError] = useState(null)
   // Ids removed optimistically; a deleted UUID never legitimately comes back.
   const deletingIdsRef = useRef(new Set())
@@ -92,9 +96,8 @@ export function useBillData({ groupId, billId }) {
   }, [groupId, billId, isCurrent])
 
   const loadBill = useCallback(async () => {
-    // Used for realtime updates only — the note being typed lives in
-    // BillDetails and only takes the bill's note when a bill first loads,
-    // so a bill_payers change from elsewhere never clobbers it.
+    // Used for realtime updates only. A note being typed lives in
+    // BillDetails, which never lets a reload of the bill clobber it.
     const key = `${groupId}:${billId}`
     const { data: billData, error: loadError } = await supabase
       .from('bills')
@@ -119,6 +122,7 @@ export function useBillData({ groupId, billId }) {
     }
     setBill(billData)
     setBillPayers(billData?.bill_payers || [])
+    setConfirmedKey(key)
   }, [billId, groupId, navigate, isCurrent])
 
   // See coalescedRunner.js — realtime handlers schedule(), this page's own
@@ -143,7 +147,7 @@ export function useBillData({ groupId, billId }) {
   const [stateKey, setStateKey] = useState(null)
   useEffect(() => {
     const key = `${groupId}:${billId}`
-    if (!isOnline || !bill || !group || itemsStatus !== 'ready') return
+    if (!isOnline || !confirmed || !bill || !group || itemsStatus !== 'ready') return
     if (stateKey !== key || bill.id !== billId) return
     billViewCache.set(key, {
       group,
@@ -153,13 +157,14 @@ export function useBillData({ groupId, billId }) {
       categories,
       items,
     })
-  }, [isOnline, groupId, billId, stateKey, group, bill, billPayers, allMembers, categories, items, itemsStatus])
+  }, [isOnline, confirmed, groupId, billId, stateKey, group, bill, billPayers, allMembers, categories, items, itemsStatus])
 
   useEffect(() => {
     const key = `${groupId}:${billId}`
     activeKeyRef.current = key
     setStateKey(key)
     const cached = billViewCache.get(key)
+    setConfirmedKey(cached ? key : null)
     if (cached) {
       setGroup(cached.group)
       setBill(cached.bill)
@@ -255,6 +260,7 @@ export function useBillData({ groupId, billId }) {
         setAllMembers(allMembersData)
         setCategories(categoriesData)
         setGroup(groupResult.data)
+        setConfirmedKey(key)
       } catch (err) {
         if (isCurrent(key)) setError(loadErrorMessage(err))
       }
@@ -297,6 +303,7 @@ export function useBillData({ groupId, billId }) {
     group,
     bill,
     setBill,
+    confirmed,
     billPayers,
     setBillPayers,
     allMembers,

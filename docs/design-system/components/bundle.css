@@ -1284,6 +1284,9 @@ html[data-travel]::view-transition-old(group-title), html[data-travel]::view-tra
 html[data-travel]::view-transition-old(bill-title), html[data-travel]::view-transition-new(bill-title),
 html[data-travel]::view-transition-old(bill-total), html[data-travel]::view-transition-new(bill-total) { height: 100%; width: auto; }
 
+/* Around what can't be used until the bill itself has loaded (BillView). */
+.bill-held { display: contents; }
+
 @keyframes rise {
   from { opacity: 0; transform: translateY(16px); }
 }
