@@ -1,11 +1,11 @@
-import { comparisonTone, shownPercent } from '../lib/periodComparison'
+import { comparisonTone, hasComparison, shownPercent } from '../lib/periodComparison'
 
 // How much a figure changed since the period before, kept short: "▲ 17%".
 // `before` names that period ("November") for a screen reader; on screen
 // it's said once, above or beside the badges. Shared by both stats pages.
 // `comparison` comes from comparePeriods(), and is null for all time.
 export default function ComparisonBadge({ comparison, before }) {
-  if (!comparison || (comparison.previous === 0 && comparison.current === 0)) return null
+  if (!comparison || !hasComparison(comparison)) return null
   const { changePercent } = comparison
   return (
     <span className={`comparison-badge ${comparisonTone(comparison)}`}>

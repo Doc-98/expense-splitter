@@ -8,6 +8,11 @@ describe('ComparisonBadge', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it('renders nothing after a period with more refunded than spent, which was not "nothing"', () => {
+    const { container } = render(<ComparisonBadge comparison={{ changePercent: null, current: 20, previous: -50 }} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
   // On screen it's short; a screen reader also hears what it's compared with.
   const badgeOf = (comparison) => render(<ComparisonBadge comparison={comparison} before="November" />).container.firstChild
   const onScreen = (badge) => {

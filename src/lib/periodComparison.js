@@ -20,9 +20,14 @@ export const shownPercent = (changePercent) => {
   return `${size < 1 ? size : Math.round(size)}%`
 }
 
+// There's nothing to say when both were zero, nor after a period that came
+// out below zero (more refunded than spent): it wasn't "nothing" either.
+export const hasComparison = ({ current, previous }) => previous >= 0 && (previous !== 0 || current !== 0)
+
 // The same change as a short sentence: "3% more than November".
-export function describeComparison({ changePercent, current, previous }, before) {
-  if (previous === 0 && current === 0) return ''
+export function describeComparison(comparison, before) {
+  if (!hasComparison(comparison)) return ''
+  const { changePercent } = comparison
   if (changePercent === null) return `Nothing in ${before}`
   if (changePercent === 0) return `Same as ${before}`
   return `${shownPercent(changePercent)} ${changePercent > 0 ? 'more' : 'less'} than ${before}`

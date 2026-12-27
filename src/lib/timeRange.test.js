@@ -140,6 +140,9 @@ describe('periodOffset', () => {
     const { start, end } = getPeriodRange(granularity, offset)
     expect(start <= date && date < end).toBe(true)
   })
+  it('is always 0 for all time', () => {
+    expect(periodOffset('all', d(2020, 6, 1))).toBe(0)
+  })
 })
 
 describe('previousPeriodName', () => {

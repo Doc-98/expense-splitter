@@ -16,7 +16,7 @@ export default function PeriodPicker({ granularity, offset, onChange, firstDay }
   const { label, yearLabel } = getPeriodRange(granularity, offset)
   // A week's label has no year in it: said when it isn't this one.
   const name = yearLabel && yearLabel !== String(new Date().getFullYear()) ? `${label}, ${yearLabel}` : label
-  const canGoBack = granularity !== 'all' && offset > periodOffset(granularity, firstDay ?? new Date())
+  const canGoBack = offset > periodOffset(granularity, firstDay ?? new Date())
   const canGoOn = granularity !== 'all' && offset < 0
 
   // ←/→ are the arrows' own keys.
@@ -120,7 +120,7 @@ function PeriodSheet({ granularity, offset, firstDay, onPick, onClose }) {
 
   const byYear = kind === 'month'
   const choices = kind === 'week' ? weeksOf(at) : kind === 'month' ? monthsOf(at.getFullYear()) : kind === 'year' ? yearsFrom(firstDay) : []
-  const earliest = kind === 'all' ? 0 : periodOffset(kind, firstDay)
+  const earliest = periodOffset(kind, firstDay)
 
   const step = (by) => setChosen(monthStart(at, byYear ? by * 12 : by))
 

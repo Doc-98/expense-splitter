@@ -273,7 +273,7 @@ export default function GroupBillList({
               // press was held (into select mode) and not a tap.
               onClick={(e) => {
                 billBind.row.onClick?.(e)
-                if (e.defaultPrevented || !billGrowsOn(e)) return
+                if (!billGrowsOn(e)) return
                 e.preventDefault()
                 growIntoBill(bill.id, () => navigate(path))
               }}

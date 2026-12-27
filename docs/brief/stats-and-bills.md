@@ -33,7 +33,7 @@ time, the average month's line, keeping picked categories when the period change
    hole in the middle or the space around lets go of all of them.
 4. **Columns:** one per day for a week or month, one per month for a year or all time, categories stacked. Days still to
    come are empty. For months, a dashed line marks the average month: whole months only, from the first with a bill in
-   it, not the one going on, and only when there are at least two.
+   it, not the one going on or any after it, and only when there are at least two.
 5. **Running total:** everything spent so far, day by day, up to today (or to a later bill in the period), with the
    period before beside it. It's compared with the same day of the week, month or date of the period before, or its last
    day when that one was shorter. All time has nothing to compare with.
@@ -90,14 +90,16 @@ time, the average month's line, keeping picked categories when the period change
 - A second finger on the figure while the first is down changes nothing.
 - A touch that catches a turn half way only stops it; it doesn't pick anything.
 - Reduced motion: another picture is simply there, and the page opens finished.
-- No spending in the period: "No spending in this period.", and nothing breaks in any of the three.
+- No spending in the period: "No spending in this period." (with no bills at all, the page's own empty state), and nothing breaks in any of the three.
 
 ## Public surface (what tests may call)
 Amounts are units (20.5) unless "cents" is said. Offsets: 0 is the current period, -1 the one before. `daily` is
 `{ '2026-02-03': { total, categories: { [key]: amount } } }`. Dates come from the device's clock, so fake `Date`.
 - `src/lib/spendingViews.js`:
+  - `pickedKeys` is an array of category keys, empty for none.
   - `buildSpendingViews(daily, { granularity: 'week' | 'month' | 'year' | 'all', offset }) → views`: `columns: [{ date,
-    total, categories, ahead }]`, `lastColumn` (index of the last not `ahead`), `line: [{ date, total, categories }]`
+    total, categories, ahead }]`, `ahead` (nothing to draw yet: after today and after the last bill
+    dated ahead), `lastColumn` (index of the last not `ahead`), `line: [{ date, total, categories }]`
     where item 0 is nothing yet and item n is everything up to day n, `before` (the same for the period before, or null
     when it had nothing), `days`, `span`.
   - `amountOf(point, pickedKeys) →` its total, or the sum of those picked. `twinOf(views, index) →` the item of `before`
@@ -107,14 +109,17 @@ Amounts are units (20.5) unless "cents" is said. Offsets: 0 is the current perio
 - `src/lib/useStageTurn.js`: `viewOf(turns) → 0 | 1 | 2`; `turnsFor({ distance, speed, moving }) → -1 | 0 | 1`, `distance`
   in px and `speed` in px/ms, both negative to the left, 1 being the next picture. `moving`: it was caught in the middle of a turn, where any quick
   flick counts.
-- `src/lib/periodComparison.js`: `comparePeriods(current, previous)`, `describeComparison(comparison, before)`.
+- `src/lib/periodComparison.js`: `comparePeriods(current, previous)`, `describeComparison(comparison, before)`: "Same
+  as November", "Nothing in November", and empty when both were zero or November came out below zero.
 - `src/lib/timeRange.js`: `getPeriodRange(granularity, offset) → { start, end, label }`, `end` not included;
-  `periodOffset(granularity, date)`. Weeks start on Monday.
-- `src/lib/pageGrowth.js`: `growsOn(event)`, `billGrowsOn(event) → boolean`; `growIntoBill(id, changePage)`,
+  `periodOffset(granularity, date)`, 0 for all time. Weeks start on Monday.
+- `src/lib/pageGrowth.js`: `growsOn(event) → boolean` (any width), `billGrowsOn(event)` (the same, under 1024px), both false for
+  an event already dealt with (`defaultPrevented`); `growIntoBill(id, changePage)`,
   `shrinkIntoRow(id, changePage)` always call `changePage` once; `isGrowingInto(id)`.
 - `src/lib/statsPreferences.js`: `setStatsPreferences({ defaultGranularity: 'month' })`, `{ thresholdsPosition: 'hidden' }`.
 - `src/components/PeriodPicker.jsx` (default): `granularity`, `offset`, `onChange(granularity, offset)`, `firstDay: Date`.
-  Buttons "Previous period", "Next period" and "<name>. Change period"; the sheet is a dialog named "Show me".
+  Buttons "Previous period", "Next period" and "<name>. Change period"; the sheet is a dialog named "Show me",
+  with short month names ("Feb").
 - `src/components/StatsTabs.jsx` (default): `tabs: [{ key, name, content }]`, `open`, `onOpen(key)`.
 - **Pages** `src/pages/AccountStats.jsx` and `GroupStats.jsx` (default exports, inside `CurrencyProvider` and a router).
   `src/pages/AccountStats.test.jsx` and `GroupStats.test.jsx` hold the mocks and payloads they need: reuse their set-up
@@ -128,7 +133,7 @@ Amounts are units (20.5) unless "cents" is said. Offsets: 0 is the current perio
   - Swipes and touches: `pointerDown`, `pointerMove`, `pointerUp` on `.spending-stage` with the same `pointerId`,
     `isPrimary: true`, `button: 0`. jsdom has no layout, so give `.spending-stage` (350 × 250) and each `.spending-plot` a
     `getBoundingClientRect`. The ring is 244px, centred across, at the top. Stub `matchMedia` to match "reduce", or a touch
-    right after a turn lands while it's still moving.
+    right after a turn lands while it's still moving. For a slow drag, space the events' `timeStamp`s.
 
 ## Out of scope
 - Colours, exact sizes and timings of the movement; how the pictures are drawn inside their svg.

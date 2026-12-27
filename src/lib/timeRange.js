@@ -45,7 +45,9 @@ export function getPeriodRange(granularity, offset) {
 }
 
 // The other way round: the offset of the week, month or year a date is in.
+// There's only one "all time".
 export function periodOffset(granularity, date) {
+  if (granularity === 'all') return 0
   const now = getPeriodRange(granularity, 0).start
   if (granularity === 'year') return date.getFullYear() - now.getFullYear()
   if (granularity === 'month') return (date.getFullYear() - now.getFullYear()) * 12 + date.getMonth() - now.getMonth()

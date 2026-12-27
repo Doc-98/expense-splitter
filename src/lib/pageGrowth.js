@@ -54,9 +54,11 @@ function insetOf(element) {
 }
 
 // Only a plain tap or click grows; a click made with the keyboard (detail
-// 0), or one that opens a new tab, is left to the link itself.
+// 0), one that opens a new tab, or one that was already dealt with (a
+// swipe, a press that was held) is left alone.
 export function growsOn(event) {
   return (
+    !event.defaultPrevented &&
     event.detail > 0 &&
     event.button === 0 &&
     !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&

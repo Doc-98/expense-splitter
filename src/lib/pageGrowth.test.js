@@ -32,6 +32,8 @@ describe('growsOn', () => {
   it('is for a plain tap or click', () => {
     expect(growsOn(tap)).toBe(true)
     expect(growsOn({ ...tap, detail: 0 })).toBe(false) // the keyboard
+    expect(growsOn({ ...tap, button: 1 })).toBe(false)
+    expect(growsOn({ ...tap, defaultPrevented: true })).toBe(false) // a swipe, or a press held
     for (const key of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey']) expect(growsOn({ ...tap, [key]: true })).toBe(false)
   })
   it("isn't without the browser's help, or with less motion asked for", () => {
@@ -89,6 +91,14 @@ describe('growing into a group', () => {
     trips[0].finish()
     await vi.waitFor(() => expect(motion.cancel).toHaveBeenCalledOnce())
     delete document.documentElement.animate
+  })
+
+  it('just changes the page in a browser that has no such animation', () => {
+    delete document.startViewTransition
+    const changePage = vi.fn()
+    growIntoGroup('a', changePage)
+    expect(changePage).toHaveBeenCalledOnce()
+    expect(isGrowingInto('a')).toBe(false)
   })
 
   it("still changes the page when the browser won't animate it", () => {

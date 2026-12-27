@@ -17,6 +17,9 @@ describe('describeComparison', () => {
     expect(say(10, 0)).toBe('Nothing in November')
     expect(say(0, 0)).toBe('')
   })
+  it("doesn't call a period with more refunded than spent nothing", () => {
+    expect(say(20, -50)).toBe('')
+  })
 })
 
 describe('comparisonTone', () => {

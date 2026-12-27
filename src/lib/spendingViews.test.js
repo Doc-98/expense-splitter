@@ -83,6 +83,8 @@ describe('running total', () => {
     const index = year.line.findIndex((p, i) => i > 0 && +p.date === +new Date(2028, 3, 9))
     expect(twinOf(year, index).date).toEqual(new Date(2027, 3, 9))
     expect(twinOf(year, year.line.length - 1).date).toEqual(new Date(2027, 11, 31))
+    // 29 February with the 28th, the last there was; 1 March with 1 March.
+    expect([60, 61].map((n) => twinOf(year, n).date)).toEqual([new Date(2027, 1, 28), new Date(2027, 2, 1)])
     // The grey line is drawn from the same points the dot is read from.
     expect(year.before).toHaveLength(year.days + 1)
     vi.setSystemTime(new Date(2029, 5, 1, 12))
@@ -97,6 +99,14 @@ describe('the average month', () => {
     expect(averageOf(views('all', 0, daily), [])).toBe(110)
     expect(averageOf(views('year', -1, daily), [])).toBe(150)
     expect(averageOf(views('year', -1, daily), ['food'])).toBe(40)
+  })
+  it('leaves out the months a bill dated ahead reaches into', () => {
+    const daily = { '2025-12-01': day(100), '2026-01-01': day(200), '2026-05-01': day(10) }
+    expect(views('all', 0, daily).columns).toHaveLength(6)
+    expect(averageOf(views('all', 0, daily), [])).toBe(150)
+    vi.setSystemTime(new Date(2026, 2, 18, 12))
+    const year = { '2026-01-01': day(100), '2026-02-01': day(200), '2026-05-01': day(10) }
+    expect(averageOf(views('year', 0, year), [])).toBe(150)
   })
   it('needs two whole months, and has none for days', () => {
     expect(averageOf(views('year'), [])).toBeNull()

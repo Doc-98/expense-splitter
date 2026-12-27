@@ -83,6 +83,7 @@ export function buildSpendingViews(daily, { granularity, offset }) {
       ...sum.read(),
       ahead: d > until,
       going: d <= today && today < next, // the day or month we're in
+      over: next <= today,
       early: next <= first, // before there was anything at all
     })
     d = next
@@ -131,7 +132,7 @@ export function twinOf(views, index) {
 // first one with anything in it. Null for days, and with too few to average.
 export function averageOf(views, picked) {
   if (views.byDay) return null
-  const whole = views.columns.filter((c) => !c.ahead && !c.going && !c.early)
+  const whole = views.columns.filter((c) => c.over && !c.early)
   if (whole.length < 2) return null
   return whole.reduce((sum, c) => sum + amountOf(c, picked), 0) / whole.length
 }

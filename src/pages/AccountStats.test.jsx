@@ -291,6 +291,8 @@ describe('Your Stats', () => {
     )
     // Compared within the currency on show: January's €20 to February's €25.
     expect(document.querySelector('.spending-ring-note')).toHaveTextContent('25% more than January')
+    fireEvent.click(screen.getByRole('button', { name: /^Food/ }))
+    expect(document.querySelector('.spending-ring-label')).toHaveTextContent('Food')
     // Personal budgets show on the home/personal currency tab (EUR)
     expect(tabNames()).toEqual(['Categories', 'Groups', 'Budgets'])
 
@@ -303,6 +305,8 @@ describe('Your Stats', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'JPY' }))
     expect(screen.getByRole('tab', { name: 'JPY' })).toHaveAttribute('aria-selected', 'true')
     expect(share()).toBe('¥500.00')
+    // What was picked in euros isn't picked in yen.
+    expect(document.querySelector('.spending-ring-label')).toHaveTextContent('Your share')
     expect(rowOf('Food')).toHaveTextContent('¥500.00')
     expect(document.querySelector('.spending-ring-note')).toHaveTextContent('Nothing in January')
     expect(tabNames()).toEqual(['Categories', 'Groups'])
@@ -463,6 +467,43 @@ describe('Your Stats', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Show every category' }))
       expect([label(), share()]).toEqual(['Your share', '€4.00'])
     })
+
+    it('steps back with Escape one thing at a time: the day, then the categories', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: /^Groceries/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      fireEvent.keyDown(stage(), { key: 'ArrowLeft' })
+      expect(label()).toMatch(/^Groceries, /)
+      fireEvent.keyDown(stage(), { key: 'Escape' })
+      expect(label()).toBe('Groceries')
+      fireEvent.keyDown(stage(), { key: 'Escape' })
+      expect(label()).toBe('Your share')
+    })
+
+    it('comes to the same in all three with a bill dated ahead', async () => {
+      const ahead = { day: '2026-02-25', group_id: 'flat', paid: 1000, consumed: 1000, categories: { groceries: 1000 } }
+      serverPayload = { ...PAYLOAD, days: [...PAYLOAD.days, ahead] }
+      renderPage()
+      await shareIs('€31.58')
+      for (const view of ['Columns', 'Running total']) {
+        fireEvent.click(screen.getByRole('button', { name: view }))
+        expect(share()).toBe('€31.58')
+      }
+    })
+
+    it('has all three in a period with nothing in it, with nothing drawn read out', async () => {
+      serverPayload = { ...PAYLOAD, days: [PAYLOAD.days.at(-1)], departed: [{ ...PAYLOAD.departed[0], days: [PAYLOAD.departed[0].days[0]] }] }
+      renderPage()
+      expect(await screen.findByText('No spending in this period.')).toBeInTheDocument()
+      for (const [view, name] of [['Columns', 'by day'], ['Running total', 'running total'], ['Ring', 'by category']]) {
+        fireEvent.click(screen.getByRole('button', { name: view }))
+        expect(stage()).toHaveAccessibleName(`Your share, ${name}`)
+        expect(share()).toBe('€0.00')
+      }
+      const drawn = stage().querySelectorAll('.spending-plot, .spending-column')
+      expect(drawn.length).toBeGreaterThan(2)
+      for (const part of drawn) expect(part.closest('[aria-hidden="true"]')).not.toBeNull()
+    })
   })
 
   it('has no Budgets tab once they are hidden in Settings', async () => {
@@ -480,6 +521,10 @@ describe('Your Stats', () => {
     showPeriod('Year', '2026')
     openTab('Months')
     expect(within(document.querySelector('.stats-panel')).getByText('February 2026').closest('.stats-bar-row')).toHaveTextContent('€50.00')
+    // Back in a month there's no such tab, and the first takes over.
+    showPeriod('Month', 'Feb')
+    expect(tabNames()).not.toContain('Months')
+    expect(screen.getByRole('button', { name: 'Categories' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('formats printable recap in JPY when every group is JPY even if device currency is EUR', async () => {
