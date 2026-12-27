@@ -307,8 +307,7 @@ another.
 
 **Why plain CSS files instead of CSS-in-JS or per-component
 stylesheets.** Same reasoning as this app's charts being hand-rolled
-SVG instead of a charting library (see `PieChart.jsx`/`LineChart.jsx`'s
-own comments) — no build-time CSS tooling beyond what Vite already
+SVG instead of a charting library (see [Spending graphs](#spending-graphs)) — no build-time CSS tooling beyond what Vite already
 does out of the box, and one set of design tokens (`:root` custom
 properties for color/spacing/type/shadows, in `src/styles/tokens.css`)
 that every component shares rather than re-declaring. The CSS is split by
@@ -330,7 +329,7 @@ are deliberate 1–3px optical nudges.
 **Phones first, wider screens where it helps.** Every page is a 560px
 reading column on a phone, and most stay one everywhere: forms and lists
 read worse stretched. Two exceptions use a tablet's or laptop's room. The
-stats and graphs pages (`.page-wide`) widen to 1000px from 768px up, and
+stats pages (`.page-wide`) widen to 1000px from 768px up, and
 the stats' ring and tabs (`.stats-overview`, `.stats-detail`) sit side by
 side. The group page and an open bill share one layout route
 (`GroupSplit.jsx`): from 1024px (`SPLIT_MEDIA_QUERY`) the bill list stays
@@ -1193,8 +1192,7 @@ group or Personal space). Inside any group route (`/groups/:groupId/**`),
 every bill, balance, and group stats screen uses the group's symbol. The group
 admin can change a group's currency in Group Settings → **General** via the
 `set_group_currency()` RPC (changing the symbol only, with no FX conversion).
-Whenever cross-group views meet (`Your Stats`, `Account Graphs`, and personal
-`Budgets`), accounts with groups in more than one currency show separate
+Whenever cross-group views meet (`Your Stats` and personal `Budgets`), accounts with groups in more than one currency show separate
 totals per currency and currency tabs — never summing across currencies.
 Departed groups snapshot their `currency_code` on `departure_snapshots`.
 
@@ -1224,7 +1222,7 @@ Categories.
 
 The presets (`src/lib/categoryPalette.js`) were picked with a validator rather
 than by eye: each clears 3:1 against the page in both themes, and any two
-stay clearly apart for full color vision — *any* two, because pie slices sort
+stay clearly apart for full color vision — *any* two, because ring slices sort
 by amount, so any pair can end up side by side. What's saved on a category is
 the preset's hex; what's painted goes through `categoryColor()`, which turns a
 preset into `var(--category-N)`. `src/styles/tokens.css` defines those variables per
@@ -1236,12 +1234,11 @@ opt-in. Custom colors skip all of this and show exactly as picked.
 
 No palette can make seven or more categories reliably distinguishable by
 color alone for color-blind readers, so the category name belongs next to
-its color, everywhere one is drawn: the pie legend, stats bars, budget rows,
+its color, everywhere one is drawn: the rows under the stats ring, stats bars, budget rows,
 filter chips, subscriptions, and a bill's items. Items show it one of two
 ways (Settings → Layout, per device): on a small line under each item (the
 default, receipt order kept), or grouped under one heading per category with
-that category's subtotal (`src/lib/itemGroups.js`). Labels on the pie slices
-themselves are the one remaining gap, tracked on the project board. The pre-September-2026 presets were
+that category's subtotal (`src/lib/itemGroups.js`). The pre-September-2026 presets were
 migrated to the new ones (`20260928171620_category_palette.sql`); the old
 yellow/pink/navy extras were dropped as presets and stay as custom colors
 where used.
@@ -1299,8 +1296,8 @@ departure snapshots.
 
 ## Time period controls
 
-Both stats pages are laid out alike: the period, a ring of what it went on
-(`SpendingRing.jsx`) with two figures under it, then tabs (`StatsTabs.jsx`) of
+Both stats pages are laid out alike: the period, what was spent and on what
+(`SpendingStage.jsx`) with two figures under it, then tabs (`StatsTabs.jsx`) of
 rows (`StatsList.jsx`), and "How these numbers are counted" folded at the end.
 A tab is there only when it has something: **Months** for a year or all time,
 **People** in a shared group, **Budgets** once there are any.
@@ -1309,12 +1306,9 @@ A tab is there only when it has something: **Months** for a year or all time,
   name opens a sheet with every week, month and year there is; nothing before
   the first bill or after today can be picked. The arrows also answer to ← / →,
   see [Keyboard navigation](#keyboard-navigation).
-- **The ring** keeps every category in one order, spent on or not, so its arcs
-  grow and shrink in place from one period to the next. Tapping an arc, or the
-  category's row, puts it in the middle. The arcs are a shortcut for touch and
-  mouse only: the rows are the buttons a keyboard or a screen reader uses. A
-  group you left before category history was kept shows as an empty part.
-- **With several currencies** the ring is in one, picked above it. The others
+- **The figure at the top** turns between a ring, columns and a running total:
+  see [Spending graphs](#spending-graphs).
+- **With several currencies** the figure is in one, picked above it. The others
   are said in words under it, never added up.
 
 <details>
@@ -1332,9 +1326,8 @@ A tab is there only when it has something: **Months** for a year or all time,
   totals per calendar day in your device's time zone, so every period on the
   picker, and the Budgets tab's own week/month history, is just a sum
   of days on the phone, with no second request and no "still loading your
-  history" step. The Graphs pages and a group's "Your budgets" section read
-  the same per-day data (shared in memory, so going from Stats to Graphs
-  doesn't fetch again).
+  history" step. A group's "Your budgets" section reads the same per-day data
+  (shared in memory, so it isn't fetched twice).
 
 All of the above persist in `localStorage`, same mechanism as currency and
 dark mode — they won't follow you to a different device.
@@ -1342,23 +1335,52 @@ dark mode — they won't follow you to a different device.
 
 ## Spending graphs
 
-A line chart of spending over time, plus a donut chart by category — a
-separate, lazy-loaded page (`AccountGraphs.jsx` / `GroupGraphs.jsx`) reached
-via the line-chart icon in either stats page's own header, so nobody who
-never opens it pays anything for it.
+The figure at the top of both stats pages is a stage with three pictures of the
+same spending (`SpendingStage.jsx`). They sit on a wheel, so swiping either way
+goes round and round; the dots under it do the same, and say which one is up.
 
-Three tabs — **This month** (one point per day), **Last 4 months** and
-**This year** (one point per month; a finer per-week/per-bill tier was tried
-for the wider views and reverted for reading too spiky even with curve
-smoothing). A category dropdown switches the line's y-axis to that
-category's own spending; clicking a donut slice does the same — one shared
-selection between the two charts.
+- **The ring** (`SpendingRing.jsx`): by category, clockwise from the top in the
+  list's own order, largest first. A group you left before category history was
+  kept shows as an empty part.
+- **The columns** (`SpendingColumns.jsx`): a day each for a week or month, a
+  month each for a year or all time, with the categories stacked in the same
+  order. A dashed line marks the average month, counting whole months only, from
+  the first with a bill in it.
+- **The running total** (`SpendingLine.jsx`): the period up to today, with the
+  period before beside it in grey. The figure is compared with the same day of
+  that period, which is fairer than a whole month against part of one.
 
-Both charts are hand-rolled SVG, not a charting library, consistent with the
-rest of the app.
+**Touching focuses.** On the ring, or in the list, a touch adds a category: the
+middle shows the sum of those picked, the columns and the line only those. They
+stay picked in the other pictures and in other periods. On the columns or the
+line a touch reads a day (or month), and the list follows with that day's
+amounts. "Show every category" or "Show all of December", above the list, goes
+back a step, and so does touching the same thing again.
 
-The line is smoothed without inventing values (`src/lib/smoothPath.js`): it
-never goes below zero or past a real point on its way to the next one.
+<details>
+<summary>How it works</summary>
+
+- **One hook for both pages** (`src/lib/useSpendingStage.js`) holds the view,
+  the picked categories and the point being read, and writes every caption. The
+  pages only hand it their days and categories.
+- **The numbers** (`src/lib/spendingViews.js`) come from the per-day totals the
+  page already has, added up in cents. The line and the columns end today, or
+  later if a bill is dated ahead: the total counts it, so they do too.
+- **The movement** (`src/lib/useStageTurn.js`) is one number, set by the finger
+  and then carried on by a spring at the finger's own speed. Each frame is
+  written straight onto the few elements that move and React only renders once
+  a turn is decided; that's what keeps it smooth on a slow phone. A swipe counts
+  when it's quick, however short, or has come 55px; a mostly vertical one
+  scrolls the page. With reduced motion it jumps to the next picture.
+- **Keyboard and screen readers:** the pictures are hidden from screen readers.
+  The figure, the dots (buttons) and the category rows say the same in words. The
+  stage takes focus: ← / → move through the days there, `Esc` goes back a step.
+- Everything is hand-rolled SVG and CSS, not a charting library, consistent
+  with the rest of the app.
+
+The graphs had pages of their own before; `/stats/graphs` still leads to the
+stats.
+</details>
 
 ## Your month
 
@@ -1390,6 +1412,7 @@ into any field (search, an amount, a filter) is never intercepted.
 | Same lists | `←` / `→` | Flip pages |
 | A group's bill list | `/` | Jump straight to search |
 | Stats pages | `←` / `→` | Previous / next period |
+| Stats pages, with the columns or the line focused | `←` / `→`, `Esc` | Previous / next day or month, back a step |
 | Your month | `←` / `→`, `Esc` | Previous / next page, close |
 | Anywhere with a popover open | `Esc` | Close it (menus, search, filters) |
 

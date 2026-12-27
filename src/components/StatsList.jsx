@@ -26,19 +26,29 @@ export function StatsList({ caption, rows, children }) {
   )
 }
 
-// The categories, biggest first. Choosing one puts it in the ring.
-export function CategoryList({ rows, before, selected, onSelect, format, children }) {
+// The categories, biggest first. Choosing some puts them in the figure above
+// (`list` comes from useSpendingStage), which is also what the amounts here
+// follow; the link on the left goes back a step.
+export function CategoryList({ list, format, children }) {
+  const { rows, caption, before, picked, onPick, clear } = list
   return (
     <>
-      {before && rows.length > 0 && <p className="stats-caption">compared with {before}</p>}
+      <div className="stats-caption">
+        {clear && (
+          <button type="button" className="stats-back" onClick={clear.onClear}>
+            {clear.label}
+          </button>
+        )}
+        <span>{caption}</span>
+      </div>
       <ul className="stats-card">
         {rows.map((row, i) => (
           <li key={row.key} style={place(i)}>
             <button
               type="button"
-              className={`stats-row ${row.key === selected ? 'is-selected' : ''}`}
-              aria-pressed={row.key === selected}
-              onClick={() => onSelect(row.key === selected ? null : row.key)}
+              className={`stats-row ${picked.includes(row.key) ? 'is-selected' : ''}`}
+              aria-pressed={picked.includes(row.key)}
+              onClick={() => onPick(row.key)}
             >
               <span className="category-dot" style={{ background: row.color }} />
               <span className="stats-row-main">

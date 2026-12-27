@@ -2,16 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupStats from './GroupStats'
-import GroupGraphs from './GroupGraphs'
 import { AuthContext } from '../context/AuthContext'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { deviceTimeZone } from '../lib/statsApi'
 import { setStatsPreferences } from '../lib/statsPreferences'
 
-// Group Stats and Group Graphs each load one get_group_stats payload
-// (per-day aggregates in cents) and paint from groupStatsPayloadCache while
-// they revalidate; neither ever asks for the bill lists. Bill titles are
+// Group Stats loads one get_group_stats payload (per-day aggregates in
+// cents) and paints from groupStatsPayloadCache while it revalidates; it
+// never asks for the bill lists. Bill titles are
 // found as Stats' "Biggest bills" links (the printable recap repeats them as
 // plain text).
 const { mockFrom, mockRpc, mockNavigate, mockFetchAllGroupMembers, mockFetchCategories, paramsState, yourBudgets } = vi.hoisted(() => ({
@@ -484,6 +483,36 @@ describe('Group Stats', () => {
     })
   })
 
+  it('turns the group total into columns and a running total', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 2, 15, 12) })
+    try {
+      serverStats = makeStatsPayload()
+      serverStats.days[0].categories = { food: 3000, uncategorized: 1500 }
+      mockFetchCategories.mockResolvedValue([{ id: 'food', name: 'Food', color: '#534195' }])
+      renderPage(GroupStats)
+      const stage = await screen.findByRole('group', { name: 'Total spent, by category' })
+      await waitFor(() => expect(total()).toBe('€945.00'))
+      const row = (name) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      expect(stage).toHaveAccessibleName('Total spent, by month')
+      expect(stage.querySelectorAll('.spending-column')).toHaveLength(2)
+      fireEvent.keyDown(stage, { key: 'ArrowLeft' })
+      expect(total()).toBe('€900.00')
+      fireEvent.keyDown(stage, { key: 'ArrowLeft' })
+      expect(total()).toBe('€45.00')
+      expect(row('Food')).toHaveTextContent('€30.00')
+      expect(row('Uncategorized')).toHaveTextContent('€15.00')
+      fireEvent.click(screen.getByRole('button', { name: 'Show all time' }))
+      fireEvent.click(row('Food'))
+      expect(total()).toBe('€30.00')
+      fireEvent.click(screen.getByRole('button', { name: 'Running total' }))
+      expect(document.querySelector('.spending-ring-label')).toHaveTextContent(/^Food by .*2026$/)
+      expect(total()).toBe('€30.00')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('ignores a slow response from a previous group after switching groups', async () => {
     let resolveSlowStats
     const slowPromise = new Promise((resolve) => {
@@ -525,102 +554,5 @@ describe('Group Stats', () => {
     resolveSlowStats({ data: makeStatsPayload(), error: null })
     await waitFor(() => expect(screen.getByRole('link', { name: 'Group Two Bill' })).toBeInTheDocument())
     expect(screen.queryByRole('link', { name: 'Dinner' })).not.toBeInTheDocument()
-  })
-})
-
-describe('Group Graphs', () => {
-  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 1, 15, 12) }))
-  afterEach(() => vi.useRealTimers())
-
-  it('skips its loading state when Group Stats has already filled the cache', () => {
-    fillStatsCache()
-    renderPage(GroupGraphs)
-    expect(screen.queryByText('Loading graphs…')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Graphs — Beach Trip' })).toBeInTheDocument()
-    expect(document.querySelector('.graphs-period-total')).toHaveTextContent('€945.00')
-  })
-
-  it('refreshes with one get_group_stats call and never asks for the bill lists', async () => {
-    fillStatsCache()
-    renderPage(GroupGraphs)
-    await waitFor(() => expect(statsRequests()).toHaveLength(1))
-    expect(statsRequests()[0]).toEqual({ target_group_id: 'group-1', time_zone: deviceTimeZone() })
-    expect(mockRpc.mock.calls.map(([fn]) => fn)).toEqual(['get_group_stats'])
-  })
-
-  it('picks up changes made since the cache was filled and keeps the shared cache entry whole', async () => {
-    fillStatsCache()
-    serverStats = makeStatsPayload()
-    serverStats.days[1].total = 100000
-    renderPage(GroupGraphs)
-    await waitFor(() => expect(document.querySelector('.graphs-period-total')).toHaveTextContent('€1045.00'))
-    const entry = groupStatsPayloadCache.get(statsCacheKey('group-1', deviceTimeZone()))
-    expect(entry.payload.days[1].total).toBe(100000)
-    expect(entry.members).toEqual(MEMBERS)
-  })
-
-  it('with nothing cached, shows its loading state and then the charts, with no history notice', async () => {
-    renderPage(GroupGraphs)
-    expect(screen.getByText('Loading graphs…')).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: 'Graphs — Beach Trip' })).toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByText('Loading graphs…')).not.toBeInTheDocument())
-    expect(screen.queryByText(/full history/)).not.toBeInTheDocument()
-    expect(statsRequests()).toHaveLength(1)
-  })
-
-  describe('by category', () => {
-    beforeEach(() => {
-  paramsState.groupId = 'group-1'
-      mockFetchCategories.mockResolvedValue([{ id: 'cat-food', name: 'Food', color: '#534195' }])
-      serverStats = makeStatsPayload()
-      serverStats.days[0].categories = { 'cat-food': 3000, uncategorized: 1500 }
-    })
-    const total = () => document.querySelector('.graphs-period-total')
-
-    it('names the pie slices from the categories, and Uncategorized for the rest', async () => {
-      renderPage(GroupGraphs)
-      await waitFor(() => expect(total()).toHaveTextContent('€945.00 total'))
-      expect(screen.getAllByRole('button', { name: /^Food: €30\.00/ }).length).toBeGreaterThan(0)
-      expect(screen.getAllByRole('button', { name: /^Uncategorized: €915\.00/ }).length).toBeGreaterThan(0)
-    })
-
-    it('filters the line by category and by Uncategorized', async () => {
-      const user = userEvent.setup({ delay: null, advanceTimers: () => {} })
-      renderPage(GroupGraphs)
-      await waitFor(() => expect(total()).toHaveTextContent('€945.00'))
-      await user.selectOptions(screen.getByLabelText('Category'), 'cat-food')
-      expect(total()).toHaveTextContent('€30.00 Food spent this period')
-      await user.selectOptions(screen.getByLabelText('Category'), 'uncategorized')
-      expect(total()).toHaveTextContent('€915.00 Uncategorized spent this period')
-    })
-  })
-
-  it('sums cents per day before converting, so two €3.33 days make €6.66', async () => {
-    serverStats = { ...makeStatsPayload(), days: [
-      { day: '2026-02-01', bill_count: 1, total: 333, categories: {}, members: {}, top_bills: [] },
-      { day: '2026-02-02', bill_count: 1, total: 333, categories: {}, members: {}, top_bills: [] },
-    ] }
-    renderPage(GroupGraphs)
-    await waitFor(() => expect(document.querySelector('.graphs-period-total')).toHaveTextContent('€6.66 total'))
-  })
-
-  it('does not use a payload cached for another time zone', () => {
-    groupStatsPayloadCache.set(statsCacheKey('group-1', 'Not/AZone'), { payload: serverStats, members: MEMBERS, categories: [], groupName: 'x' })
-    renderPage(GroupGraphs)
-    expect(screen.getByText('Loading graphs…')).toBeInTheDocument()
-  })
-
-  it('goes home with a notice when the group is gone (null payload)', async () => {
-    serverStats = null
-    renderPage(GroupGraphs)
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith('/', { state: { notice: 'This group is no longer available.' } })
-    )
-  })
-
-  it('shows a load error', async () => {
-    mockRpc.mockImplementation(async () => ({ data: null, error: { message: 'boom' } }))
-    renderPage(GroupGraphs)
-    expect(await screen.findByText(/boom/)).toBeInTheDocument()
   })
 })

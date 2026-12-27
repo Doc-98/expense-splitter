@@ -653,7 +653,7 @@ const GROUPS = [
       {
         id: 'stats',
         title: 'Stats',
-        keywords: 'stats statistics spending week month year category person ring tabs period compare story recap wrapped',
+        keywords: 'stats statistics spending week month year category person ring graph chart columns running total swipe tabs period compare story recap wrapped',
         body: (
           <>
             <p>
@@ -665,9 +665,13 @@ const GROUPS = [
               since left.
             </p>
             <p>
-              The ring shows where the money went. Tap a colour, or a category in the list, to put
-              its amount in the middle; tap it again to go back. The tabs under the ring have
-              everything else.
+              The ring shows where the money went. Swipe it, or tap the dots under it, for the same
+              spending day by day, then as a running total beside the period before.
+            </p>
+            <p>
+              Tap a colour in the ring, or a category in the list, to see its amount; tap more to add
+              them up. On the other two, tap a day to see what it was made of. Tap the same thing
+              again, or the link above the list, to go back. The tabs have everything else.
             </p>
             <p>
               <strong>Your month</strong> tells a month in a few full-screen pages you tap through:

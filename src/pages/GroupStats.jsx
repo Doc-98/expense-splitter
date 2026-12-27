@@ -8,19 +8,20 @@ import { fetchGroupBudgets } from '../lib/groupBudgets'
 import { categoryColor } from '../lib/categoryPalette'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { fetchGroupStats, deviceTimeZone } from '../lib/statsApi'
-import { firstStatsDay, groupStatsForRange } from '../lib/statsPayload'
+import { dailyMapFromGroupPayload, firstStatsDay, groupStatsForRange } from '../lib/statsPayload'
 import { groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import { getPeriodRange, previousPeriodName } from '../lib/timeRange'
 import { useOpening } from '../lib/useOpening'
+import { useSpendingStage } from '../lib/useSpendingStage'
 import { useGroupBudgets } from '../lib/useGroupBudgets'
 import { formatMonthLabel } from '../lib/billDate'
-import { comparePeriods, comparisonTone, describeComparison } from '../lib/periodComparison'
+import { comparePeriods } from '../lib/periodComparison'
 import { getStatsPreferences } from '../lib/statsPreferences'
 import { formatGroupStatsRecap } from '../lib/recapText'
 import { useCurrency } from '../context/CurrencyContext'
 import PeriodPicker from '../components/PeriodPicker'
-import SpendingRing from '../components/SpendingRing'
+import SpendingStage from '../components/SpendingStage'
 import StatsTabs from '../components/StatsTabs'
 import StatsNotes from '../components/StatsNotes'
 import { CategoryList, MonthBars, StatsList } from '../components/StatsList'
@@ -29,7 +30,7 @@ import SharedGroupBudgetsSection from '../components/SharedGroupBudgetsSection'
 import ShareButton from '../components/ShareButton'
 import { PrintableGroupStatsRecap } from '../components/PrintableRecap'
 import BackButton from '../components/BackButton'
-import { LineChartIcon, ReceiptIcon } from '../components/icons'
+import { ReceiptIcon } from '../components/icons'
 import { isNotFoundError } from '../lib/notFound'
 import { StatsSkeleton } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
@@ -38,7 +39,7 @@ import EmptyState from '../components/EmptyState'
 const OPENING_MS = 1400
 
 // A group's stats, built like Your stats: the period on top, what the group
-// spent in a ring of categories, and the rest in tabs.
+// spent in a picture you can turn (SpendingStage), and the rest in tabs.
 export default function GroupStats() {
   const { groupId } = useParams()
   const navigate = useNavigate()
@@ -83,13 +84,10 @@ export default function GroupStats() {
   // confident zero. Shows a placeholder instead.
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState('categories')
-  // The category in the middle of the ring, by key.
-  const [chosen, setChosen] = useState(null)
   const [opening, endOpening] = useOpening(true, OPENING_MS, loaded)
   const changePeriod = useCallback((nextGranularity, nextOffset) => {
     setGranularity(nextGranularity)
     setOffset(nextOffset)
-    setChosen(null)
   }, [])
 
   const nameOf = (id) => members.find((m) => m.id === id)?.name || 'Someone'
@@ -235,14 +233,9 @@ export default function GroupStats() {
       .sort((a, b) => b.amount - a.amount)
     return { overallComparison: comparison, categoryRows: rows }
   }, [stats, canCompare, granularity, offset, payload, groupTotal, categories])
-  // The ring keeps every category in one order, spent on or not, so its
-  // arcs move in place from one period to the next.
-  const slices = useMemo(() => {
-    const amounts = new Map(categoryRows.map((c) => [c.key, c]))
-    const known = categories.map((c) => ({ key: c.id, name: c.name, color: categoryColor(c.color), amount: 0 }))
-    const extra = categoryRows.filter((c) => !known.some((k) => k.key === c.key))
-    return [...known.map((k) => amounts.get(k.key) ?? k), ...extra]
-  }, [categories, categoryRows])
+  // Every category there is, for one that's picked in a period without it.
+  const known = useMemo(() => categories.map((c) => ({ key: c.id, name: c.name, color: categoryColor(c.color) })), [categories])
+  const daily = useMemo(() => dailyMapFromGroupPayload(payload), [payload])
 
   // A month-by-month breakdown only makes sense when the view already spans
   // multiple months — showing it while already looking at a single week or
@@ -280,6 +273,19 @@ export default function GroupStats() {
   }
 
   const before = canCompare ? previousPeriodName(granularity, offset) : ''
+  const { stage, list } = useSpendingStage({
+    daily,
+    granularity,
+    offset,
+    rows: categoryRows,
+    known,
+    total: groupTotal,
+    label: 'Total spent',
+    whole: 'the total',
+    comparison: overallComparison,
+    before,
+    format,
+  })
   const groupBudgetsShown = !isPersonal && groupBudgetsEnabled && groupBudgets.length > 0
   const budgetUnit = budgetPeriod === 'week' ? 'week' : 'month'
   const nothing = <li className="stats-row muted">No spending in this period.</li>
@@ -291,7 +297,7 @@ export default function GroupStats() {
       key: 'categories',
       name: 'Categories',
       content: (
-        <CategoryList rows={categoryRows} before={before} selected={chosen} onSelect={setChosen} format={format}>
+        <CategoryList list={list} format={format}>
           {categoryRows.length === 0 && nothing}
         </CategoryList>
       ),
@@ -381,9 +387,6 @@ export default function GroupStats() {
           <h1>Group stats</h1>
           {groupName && <p className="page-header-subtitle">{groupName}</p>}
         </div>
-        {/* Share (icon mode, same as GroupView.jsx's header) sits left of
-            Graphs — see the identical comment on AccountStats.jsx's own
-            header for why menuAlign="right". */}
         <ShareButton
           icon
           menuAlign="right"
@@ -391,15 +394,6 @@ export default function GroupStats() {
           title={`Stats — ${groupName || 'group'}`}
           getText={() => formatGroupStatsRecap(recap, format)}
         />
-        {/* Sized up a little from the default 20px (LineChartIcon's thin
-            diagonal line covers less of its own viewBox than ShareIcon's
-            three circles do of theirs, so the same nominal size reads as
-            less "there") — .page-header centers every icon button in the
-            row regardless of size, so this doesn't need its own alignment
-            class the way it once did. */}
-        <Link to={`/groups/${groupId}/stats/graphs`} className="icon-btn" aria-label="See graphs" title="See graphs">
-          <LineChartIcon size={26} />
-        </Link>
       </header>
 
       {error && <p className="status-error" role="alert">Couldn't load stats: {error}</p>}
@@ -423,17 +417,7 @@ export default function GroupStats() {
           <PeriodPicker granularity={granularity} offset={offset} onChange={changePeriod} firstDay={firstDay} />
 
           <div className="stats-overview">
-            <SpendingRing
-              label="Total spent"
-              whole="the total"
-              total={groupTotal}
-              slices={slices}
-              selected={chosen}
-              onSelect={setChosen}
-              note={overallComparison ? describeComparison(overallComparison, before) : ''}
-              noteTone={overallComparison ? comparisonTone(overallComparison) : ''}
-              format={format}
-            />
+            <SpendingStage stage={stage} format={format} onStart={endOpening} />
             <dl className="stats-pair">
               <div>
                 <dt>{billCount === 1 ? 'bill' : 'bills'}</dt>

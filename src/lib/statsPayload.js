@@ -186,9 +186,9 @@ export function makeSpendForRangeFromPayload(payload) {
 const centsMapToEuros = (cents) => Object.fromEntries(Object.entries(cents).map(([key, c]) => [key, toEuros(c)]))
 
 // Day-keyed euro maps in the { 'YYYY-MM-DD': { total, categories } } shape
-// timeSeries.js's buildSeries() reads (the Graphs pages). Sums stay in
-// integer cents per day and are divided by 100 once at the end; buildSeries
-// rounds whatever it adds up across days.
+// buildSpendingViews() reads (spendingViews.js: the columns and the running
+// total). Sums stay in integer cents per day and are divided by 100 once at
+// the end; whoever adds days up does it in cents again.
 function dailyMapFromDays(days) {
   const cents = {}
   for (const { day, total, categories } of days) {

@@ -446,7 +446,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .skeleton-period { height: 44px; width: 170px; border-radius: var(--radius-pill); }
 .skeleton-ring-amount { height: 28px; width: 110px; }
 .skeleton-tabs { height: 44px; border-radius: var(--radius-md); margin-bottom: 12px; }
-.skeleton-chart { height: 200px; border-radius: var(--radius); margin-bottom: var(--space-md); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 /* Receipt & item rows (BillView / ItemRow): the category's dot and name on a small line under each item,
@@ -640,50 +639,6 @@ button.bill-part-row { cursor: pointer; border-radius: 4px; }
 .ds-pad { padding: 16px; }
 .ds-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .ds-stack { display: flex; flex-direction: column; gap: 12px; }
-
-/* ---------- Pie chart (PieChart.jsx) ---------- */
-.pie-chart-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-lg);
-  margin-bottom: var(--space-lg);
-}
-.pie-chart { width: 192px; height: 192px; flex-shrink: 0; overflow: visible; }
-.pie-chart-slice { cursor: pointer; transform-origin: 120px 120px; transition: transform 0.1s ease; }
-.pie-chart-slice.active { transform: scale(1.05); stroke: var(--ink); stroke-width: 1.5; }
-@media (prefers-reduced-motion: reduce) { .pie-chart-slice { transition: none; } }
-.pie-chart-total-amount { font-size: 15px; fill: var(--ink); font-weight: 600; }
-.pie-chart-total-label { font-size: 11px; fill: var(--ink-soft); }
-.pie-chart-center-name { font-size: 13px; fill: var(--ink); font-weight: 600; }
-.pie-chart-percent { font-size: 14px; fill: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.pie-chart-percent.active { fill: var(--ink); font-weight: 600; }
-.pie-chart-empty { flex-direction: column; align-items: flex-start; gap: var(--space-sm); }
-.pie-chart-empty-label { font-size: 14px; }
-
-.pie-chart-legend { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 200px; }
-.pie-chart-legend-item { border-radius: var(--radius); outline: 1px solid transparent; }
-.pie-chart-legend-item.active { background: var(--surface-tint); outline-color: var(--border); }
-.pie-chart-legend-item.active .pie-chart-legend-name { font-weight: 600; }
-.pie-chart-legend-btn {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  width: 100%;
-  gap: 8px;
-  padding: 4px var(--space-xs);
-  background: none;
-  border: none;
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--ink);
-  cursor: pointer;
-  text-align: left;
-}
-.pie-chart-legend-btn:disabled { cursor: default; }
-.pie-chart-legend-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pie-chart-legend-amount { flex-shrink: 0; }
-.pie-chart-legend-percent { flex-shrink: 0; width: 36px; text-align: right; }
 
 /* Settings > Notifications */
 .push-actions-row { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin: var(--space-sm) 0 var(--space-md); }
@@ -1482,11 +1437,6 @@ html[data-travel]::view-transition-old(bill-total), html[data-travel]::view-tran
     align-items: start;
   }
   .stats-page > .period-picker { grid-column: 1 / -1; }
-  /* The line chart scales with its width; past this height its labels
-     would grow oversized, so the drawing stays centred at this size. */
-  .page-wide .line-chart { max-height: 320px; }
-  /* Past this, a legend row's amount drifts too far from its name. */
-  .page-wide .pie-chart-legend { max-width: 440px; }
 }
 
 /* Which period: ‹ December 2026 › and the sheet behind the name. */
@@ -1541,28 +1491,112 @@ html[data-travel]::view-transition-old(bill-total), html[data-travel]::view-tran
 .period-choice.is-current { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .period-choice:disabled { opacity: 0.4; cursor: default; }
 
-/* The ring: the figure in the middle, what it went on around it. */
-.spending-ring { position: relative; width: 244px; height: 244px; margin: 0 auto var(--space-md); }
-.spending-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+/* The stage: a figure, and three pictures of it that turn past under the
+   finger. Where each one is, how visible and how far drawn is written on the
+   elements by lib/useStageTurn.js, frame by frame; the rest is here. */
+.spending-stage {
+  position: relative;
+  height: 250px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.spending-stage * { pointer-events: none; }
+/* What turns away leaves at the edges of the screen, not of the column. */
+.spending-window { position: absolute; inset: -4px calc(-1 * var(--space-md)); overflow: hidden; }
+.spending-window > div { position: absolute; inset: 4px var(--space-md); }
+.spending-ring {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 122px);
+  width: 244px;
+  height: 244px;
+  overflow: visible;
+  transform: rotate(-90deg);
+  will-change: transform, opacity;
+}
 .spending-ring circle { fill: none; stroke-width: 20; }
 .spending-ring-track { stroke: var(--accent-light); }
-.spending-ring-arc { cursor: pointer; pointer-events: stroke; }
-.spending-ring-arc.is-selected { stroke-width: 28; }
+.spending-ring .is-selected { stroke-width: 32; }
+.spending-ring .is-faded { opacity: 0.28; }
 .spending-ring-middle {
   position: absolute;
-  inset: 34px;
+  top: 34px;
+  left: 0;
+  right: 0;
+  height: 176px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  pointer-events: none;
+  white-space: nowrap;
+  will-change: transform;
 }
 .spending-ring-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-md); color: var(--ink-soft); }
 .spending-ring-amount { margin: 2px 0 4px; font-size: 1.9375rem; font-weight: 500; }
 /* A long amount ("¥1234567.00") still has to fit inside the ring. */
 .spending-ring-amount.is-long { font-size: var(--text-3xl); }
-.spending-ring-note { max-width: 140px; min-height: 1.4em; font-size: var(--text-xs); line-height: 1.4; }
+.spending-ring-note { min-height: 1.4em; font-size: var(--text-xs); line-height: 1.4; }
+.spending-ring-middle.is-inside .spending-ring-label { max-width: 160px; }
+.spending-ring-middle.is-inside .spending-ring-note { max-width: 172px; white-space: normal; text-wrap: balance; }
+
+.spending-view { position: absolute; inset: 0; opacity: 0; font-size: var(--text-xs); color: var(--ink-soft); will-change: transform, opacity; }
+.spending-chart { position: absolute; left: 0; right: 0; bottom: 22px; height: 142px; }
+.spending-rule { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--border); display: flex; align-items: flex-end; line-height: 1.3; }
+.spending-plot { position: absolute; top: 0; left: var(--spending-margin, 36px); right: 0; height: 120px; display: flex; align-items: flex-end; }
+.spending-axis { position: absolute; left: var(--spending-margin, 36px); right: 0; bottom: 0; height: 16px; line-height: 16px; }
+.spending-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.spending-axis .is-read { color: var(--ink); font-weight: 600; }
+/* Twelve month names don't fit across the narrowest phones. */
+@media (max-width: 359px) { .spending-axis.is-year span:nth-child(even) { display: none; } }
+.spending-key { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; display: flex; justify-content: center; gap: 18px; line-height: 16px; white-space: nowrap; }
+.spending-key span { display: flex; align-items: center; gap: 8px; }
+.spending-key i { width: 18px; border-top: 3px solid var(--spending-line, var(--accent)); }
+.spending-key .is-before { border-top: 2px solid var(--border-strong); }
+.spending-key .is-average { border-top: 1.5px dashed var(--ink); }
+
+.spending-column { flex: 1; min-width: 0; padding: 0 clamp(0.5px, 5%, 1.5px); }
+.spending-plot.is-week .spending-column { padding: 0 3%; }
+.spending-plot.is-year .spending-column { padding: 0 1.1%; }
+.spending-column.is-faded { opacity: 0.35; }
+.spending-stack { max-width: 36px; margin: 0 auto; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: 4px 4px 0 0; transform-origin: bottom; }
+.spending-stack span { flex: none; }
+/* Spending with no category saved: the empty part of the ring. */
+.spending-stack .is-rest { background: var(--accent-light); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.spending-average { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px dashed var(--ink); }
+
+.spending-runs { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.spending-area { fill: var(--spending-line, var(--accent)); fill-opacity: 0.1; }
+.spending-run { fill: none; stroke: var(--spending-line, var(--accent)); stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.spending-run.is-before { stroke: var(--border-strong); stroke-width: 2; }
+.spending-marks { position: absolute; inset: 0; }
+.spending-marker { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--border-strong); }
+.spending-dot { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: var(--spending-line, var(--accent)); outline: 2px solid var(--bg); }
+.spending-dot.is-before { width: 10px; height: 10px; margin: -5px; background: var(--border-strong); }
+
+/* Which of the three it is, and the way there without swiping. */
+.stage-dots { display: flex; justify-content: center; }
+.stage-dots button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  cursor: pointer;
+}
+/* 44px each to a fingertip, with the dots still close together. */
+.stage-dots button:first-child { justify-content: flex-end; }
+.stage-dots button:last-child { justify-content: flex-start; }
+.stage-dots span { width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--border-strong); }
+.stage-dots [aria-pressed="true"] span { width: 20px; background: var(--accent); }
 
 .stats-pair { display: flex; margin: 0 0 var(--space-md); text-align: center; }
 .stats-pair > div { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0 var(--space-xs); }
@@ -1581,7 +1615,24 @@ html[data-travel]::view-transition-old(bill-total), html[data-travel]::view-tran
 .stats-panel .period-stepper { margin: 0 0 12px; }
 .stats-panel section + section { margin-top: var(--space-lg); }
 .stats-panel-title { margin: 0 0 var(--space-sm); font-family: var(--font-display); font-size: var(--text-lg); font-weight: 600; }
-.stats-caption { margin: 0 2px 6px; font-size: var(--text-xs); color: var(--ink-soft); text-align: right; }
+.stats-caption { display: flex; align-items: flex-end; justify-content: flex-end; min-height: 44px; margin: -8px 2px 0; padding-bottom: 6px; font-size: var(--text-xs); color: var(--ink-soft); }
+/* Undoes a touch on the figure above, one step at a time. */
+.stats-back {
+  display: flex;
+  align-items: flex-end;
+  min-height: 44px;
+  margin: 0 auto -6px 0;
+  padding: 0 0 5px;
+  border: none;
+  background: none;
+  color: var(--accent-dark);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
 .stats-card {
   list-style: none;
   margin: 0;
@@ -1640,8 +1691,14 @@ button.stats-row { cursor: pointer; }
     transition:
       stroke-dasharray 0.7s cubic-bezier(0.2, 0.8, 0.2, 1),
       stroke-dashoffset 0.7s cubic-bezier(0.2, 0.8, 0.2, 1),
-      stroke-width 0.2s ease;
+      stroke-width 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 0.25s ease;
   }
+  .spending-column { transition: opacity 0.2s ease; }
+  .spending-stack span { transition: height 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), margin 0.3s ease; }
+  .spending-average { transition: top 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .spending-area, .spending-run { transition: d 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .stage-dots span { transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.25s ease; }
   .stats-panel.is-coming-in { animation: rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .stats-page.is-opening {
     .period-picker { animation: rise 0.42s 0.04s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
@@ -1649,7 +1706,7 @@ button.stats-row { cursor: pointer; }
     .spending-ring-label { animation: appear 0.35s 0.15s ease backwards; }
     .spending-ring-amount { animation: appear 0.35s 0.1s ease backwards; }
     .spending-ring-note { animation: appear 0.35s 0.7s ease backwards; }
-    .stats-pair, .stats-others { animation: rise 0.42s 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    .stage-dots, .stats-pair, .stats-others { animation: rise 0.42s 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
     .stats-detail > .stats-tabs { animation: rise 0.42s 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
     .stats-caption, .stats-card { animation: appear 0.3s 0.4s ease backwards; }
     .stats-card > li { animation: rise 0.42s calc(0.445s + var(--rise-order, 0) * 0.055s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }

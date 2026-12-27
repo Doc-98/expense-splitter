@@ -16,8 +16,9 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  "Your Stats and Group stats have a new look: a ring of where the money went, drawn as the page opens, and everything else in tabs under it",
-  'Tap a colour in the ring, or a category in the list, to see its amount and how much of the whole it is',
+  'Your Stats and Group stats have a new look: a ring of where the money went, drawn as the page opens, and everything else in tabs under it',
+  'Swipe the ring to turn it into columns by day or month, then into a running total beside the period before. They replace the separate graphs page',
+  'Tap categories in the ring or the list to add them up. Tap a day in the columns or the running total to see what it was made of',
   'Tap the period at the top of the stats to go straight to any week, month or year',
   'Your budgets have their own tab in the stats. Settings → Layout now has a switch to show or hide them',
   "On a phone, tap a bill and its row grows into the bill's page. Going back shrinks it into its row, with the list where you left it",

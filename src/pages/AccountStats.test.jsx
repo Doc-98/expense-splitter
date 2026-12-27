@@ -325,6 +325,146 @@ describe('Your Stats', () => {
     expect(share()).toBe('€21.58')
   })
 
+  describe('the stage', () => {
+    // Straight to where a turn ends: a touch while it's still moving only
+    // stops it (that's covered below).
+    beforeEach(() => vi.stubGlobal('matchMedia', (query) => ({ matches: query.includes('reduce') })))
+    afterEach(() => vi.unstubAllGlobals())
+    // Laid out as on a phone: 350px wide at (20, 100).
+    const box = (left, width, top = 100, height = 250) => ({ left, width, top, height, right: left + width, bottom: top + height, x: left, y: top })
+    const stage = () => document.querySelector('.spending-stage')
+    const label = () => document.querySelector('.spending-ring-label').textContent
+    const note = () => document.querySelector('.spending-ring-note').textContent
+    const caption = () => document.querySelector('.stats-caption > span').textContent
+    const viewShown = () => within(screen.getByRole('group', { name: 'Show spending as' })).getByRole('button', { pressed: true }).getAttribute('aria-label')
+    function touch(x, y, to = x) {
+      const at = (clientX) => ({ pointerId: 1, isPrimary: true, button: 0, clientX, clientY: y })
+      fireEvent.pointerDown(stage(), at(x))
+      for (let i = 1; to !== x && i <= 5; i++) fireEvent.pointerMove(stage(), at(x + ((to - x) * i) / 5))
+      fireEvent.pointerUp(stage(), at(to))
+    }
+    async function open() {
+      renderPage()
+      await shareIs('€21.58')
+      stage().getBoundingClientRect = () => box(20, 350)
+      for (const plot of document.querySelectorAll('.spending-plot')) plot.getBoundingClientRect = () => box(56, 280, 200, 120)
+    }
+
+    it('adds up the categories touched in the ring, and lets go of them all in the middle', async () => {
+      await open()
+      // Clockwise from the top: Groceries 11.58, then Uncategorized 10.00.
+      touch(301, 222)
+      expect([label(), share(), note()]).toEqual(['Groceries', '€11.58', '54% of your share'])
+      touch(89, 222)
+      expect([label(), share(), note()]).toEqual(['2 categories', '€21.58', '100% of your share'])
+      expect(screen.getAllByRole('button', { pressed: true, name: /€/ })).toHaveLength(2)
+      touch(195, 222)
+      expect([label(), share()]).toEqual(['Your share', '€21.58'])
+    })
+
+    it('turns on a swipe either way, and not on a touch or a vertical drag', async () => {
+      await open()
+      touch(250, 200, 120)
+      expect(viewShown()).toBe('Columns')
+      touch(250, 200, 120)
+      expect(viewShown()).toBe('Running total')
+      touch(120, 200, 250)
+      expect(viewShown()).toBe('Columns')
+      touch(250, 200, 242)
+      expect(viewShown()).toBe('Columns')
+      const at = (clientX, clientY) => ({ pointerId: 1, isPrimary: true, button: 0, clientX, clientY })
+      fireEvent.pointerDown(stage(), at(200, 200))
+      fireEvent.pointerMove(stage(), at(150, 320))
+      fireEvent.pointerCancel(stage(), at(150, 320))
+      expect(viewShown()).toBe('Columns')
+    })
+
+    it('reads a day of the columns, beside a thin one too, and steps back out', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      expect(share()).toBe('€21.58')
+      touch(56 + 10 * 3.5, 300) // 4 February, beside the 3rd
+      expect(label()).toMatch(/^(3 February|February 3)$/)
+      expect([share(), note()]).toEqual(['€6.25', '29% of February'])
+      expect(caption()).toMatch(/^on /)
+      expect(rowOf('Groceries')).toHaveTextContent('€6.25')
+      expect(rowOf('Uncategorized')).toHaveTextContent('€0.00')
+      fireEvent.click(screen.getByRole('button', { name: 'Show all of February' }))
+      expect(share()).toBe('€21.58')
+    })
+
+    it('says what a day was of the categories picked, never of the month', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: /^Groceries/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      touch(56 + 2.5 * 10, 300)
+      expect(label()).toMatch(/^Groceries, /)
+      expect([share(), note()]).toEqual(['€6.25', '54% of €11.58'])
+    })
+
+    it('compares the running total with the same day of the month before', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: 'Running total' }))
+      expect(label()).toMatch(/^Your share by (15 February|February 15)$/)
+      expect(note()).toMatch(/^€17\.58 more than by (15 January|January 15)$/)
+      touch(56 + (1.5 / 31) * 280, 300)
+      expect(share()).toBe('€15.33')
+      expect(note()).toMatch(/^€15\.33 more than by/)
+      // The same day again lets go.
+      touch(56 + (1.5 / 31) * 280, 300)
+      expect(share()).toBe('€21.58')
+    })
+
+    it('leaves a second finger out of it', async () => {
+      await open()
+      const at = (pointerId, clientX, clientY = 222) => ({ pointerId, isPrimary: pointerId === 1, button: 0, clientX, clientY })
+      fireEvent.pointerDown(stage(), at(1, 195))
+      fireEvent.pointerDown(stage(), at(2, 301))
+      fireEvent.pointerMove(stage(), at(2, 150))
+      fireEvent.pointerUp(stage(), at(2, 150))
+      expect([viewShown(), label()]).toEqual(['Ring', 'Your share'])
+      // The first is still the one being followed.
+      fireEvent.pointerMove(stage(), at(1, 150))
+      fireEvent.pointerMove(stage(), at(1, 100))
+      fireEvent.pointerUp(stage(), at(1, 100))
+      expect(viewShown()).toBe('Columns')
+    })
+
+    it("doesn't take a touch that catches it mid-turn for a choice", async () => {
+      vi.stubGlobal('matchMedia', () => ({ matches: false }))
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      touch(56 + 2.5 * 10, 300)
+      expect([viewShown(), label()]).toEqual(['Columns', 'Your share'])
+    })
+
+    it('moves through the days with the arrow keys, leaving the period alone, and lets go with Escape', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      fireEvent.keyDown(stage(), { key: 'ArrowLeft' })
+      expect(label()).toMatch(/15/)
+      expect(note()).toBe('Nothing spent')
+      fireEvent.keyDown(stage(), { key: 'ArrowLeft' })
+      expect(label()).toMatch(/14/)
+      expect(screen.getByRole('button', { name: /^February 2026/ })).toBeInTheDocument()
+      fireEvent.keyDown(stage(), { key: 'Escape' })
+      expect(label()).toBe('Your share')
+      // On the ring they're the period's own keys.
+      fireEvent.click(screen.getByRole('button', { name: 'Ring' }))
+      fireEvent.keyDown(stage(), { key: 'ArrowLeft' })
+      expect(screen.getByRole('button', { name: /^January 2026/ })).toBeInTheDocument()
+    })
+
+    it('keeps the picked categories in another period, by name even where there is nothing of them', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: /^Groceries/ }))
+      showPeriod('Month', 'Jan')
+      expect([label(), share(), note()]).toEqual(['Groceries', '€0.00', '0% of your share'])
+      fireEvent.click(screen.getByRole('button', { name: 'Show every category' }))
+      expect([label(), share()]).toEqual(['Your share', '€4.00'])
+    })
+  })
+
   it('has no Budgets tab once they are hidden in Settings', async () => {
     mockFetchThresholds.mockResolvedValue([{ id: 't1', category_name: 'Groceries', amount: 100 }])
     setStatsPreferences({ thresholdsPosition: 'hidden' })

@@ -99,14 +99,15 @@ export function StatsSkeleton({ label = 'Loading stats…' }) {
           <Skeleton className="skeleton-period" />
         </div>
         <div className="stats-overview">
-          <div className="spending-ring">
-            <svg viewBox="0 0 244 244">
+          <div className="spending-stage">
+            <svg className="spending-ring" viewBox="0 0 244 244">
               <circle className="spending-ring-track" cx="122" cy="122" r="106" />
             </svg>
             <div className="spending-ring-middle">
               <Skeleton className="skeleton-ring-amount" />
             </div>
           </div>
+          <div className="stage-dots" style={{ height: 32 }} />
           <div className="stats-pair">
             {[0, 1].map((i) => (
               <div key={i}>
@@ -128,16 +129,6 @@ export function StatsSkeleton({ label = 'Loading stats…' }) {
           </div>
         </div>
       </div>
-    </LoadingState>
-  )
-}
-
-// Graph pages: one chart-sized block and a legend line or two.
-export function ChartSkeleton({ label = 'Loading graphs…' }) {
-  return (
-    <LoadingState label={label}>
-      <Skeleton className="skeleton-chart" />
-      <SkeletonLines count={2} />
     </LoadingState>
   )
 }

@@ -11,6 +11,7 @@ import {
   accountCurrencies,
   accountStatsByCurrency,
   accountStatsForRange,
+  dailyMapFromAccountPayload,
   filterAccountPayloadByCurrency,
   firstStatsDay,
   overallBalance as overallBalanceFrom,
@@ -30,13 +31,14 @@ import {
 } from '../lib/budgets'
 import { getPeriodRange, previousPeriodName } from '../lib/timeRange'
 import { useOpening } from '../lib/useOpening'
+import { useSpendingStage } from '../lib/useSpendingStage'
 import { formatMonthLabel } from '../lib/billDate'
 import { lastMonthKey, monthKey, monthName } from '../lib/monthStory'
-import { comparePeriods, comparisonTone, describeComparison } from '../lib/periodComparison'
+import { comparePeriods } from '../lib/periodComparison'
 import { formatAccountStatsRecap } from '../lib/recapText'
 import PeriodPicker from '../components/PeriodPicker'
 import PeriodStepper from '../components/PeriodStepper'
-import SpendingRing from '../components/SpendingRing'
+import SpendingStage from '../components/SpendingStage'
 import StatsTabs from '../components/StatsTabs'
 import StatsNotes from '../components/StatsNotes'
 import { CategoryList, MonthBars, StatsList } from '../components/StatsList'
@@ -44,7 +46,7 @@ import ComparisonBadge from '../components/ComparisonBadge'
 import ShareButton from '../components/ShareButton'
 import { PrintableAccountStatsRecap } from '../components/PrintableRecap'
 import BackButton from '../components/BackButton'
-import { ArrowRightIcon, LineChartIcon, PieChartIcon } from '../components/icons'
+import { ArrowRightIcon, PieChartIcon } from '../components/icons'
 import { StatsSkeleton } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import BudgetBars from '../components/BudgetBars'
@@ -52,7 +54,8 @@ import BudgetBars from '../components/BudgetBars'
 // The page's entrance, last row included (.is-opening in pages/stats.css).
 const OPENING_MS = 1400
 
-// Your stats: the period on top, your share of it in a ring of categories,
+// Your stats: the period on top, your share of it in a picture you can turn
+// (by category, by day, as a running total: SpendingStage),
 // and everything else in tabs under it (beside it on a wide screen).
 export default function AccountStats() {
   const { user } = useAuth()
@@ -91,13 +94,10 @@ export default function AccountStats() {
   // plenty. Shows a placeholder instead.
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState('categories')
-  // The category in the middle of the ring, by key.
-  const [chosen, setChosen] = useState(null)
   const [opening, endOpening] = useOpening(true, OPENING_MS, loaded)
   const changePeriod = useCallback((nextGranularity, nextOffset) => {
     setGranularity(nextGranularity)
     setOffset(nextOffset)
-    setChosen(null)
   }, [])
 
   // One RPC (get_account_stats) returns everything: live groups' own
@@ -291,15 +291,12 @@ export default function AccountStats() {
       .sort((a, b) => b.amount - a.amount)
     return { paidComparison: paidCmp, consumedComparison: consumedCmp, categoryRows: rows }
   }, [stats, scopedPayload, canCompare, granularity, offset, categoryColorByKey])
-  // The ring keeps every category in one order, spent on or not, so its
-  // arcs move in place from one period to the next.
-  const slices = useMemo(() => {
-    const amounts = new Map(categoryRows.map((c) => [c.key, c]))
-    const known = (payload?.categories || []).map((c) => ({ key: c.key, name: c.name, color: categoryColor(c.color), amount: 0 }))
-    const extra = categoryRows.filter((c) => !known.some((k) => k.key === c.key))
-    return [...known.map((k) => amounts.get(k.key) ?? k), ...extra]
-  }, [payload, categoryRows])
-
+  // Every category there is, for one that's picked in a period without it.
+  const known = useMemo(
+    () => (payload?.categories || []).map((c) => ({ key: c.key, name: c.name, color: categoryColor(c.color) })),
+    [payload]
+  )
+  const daily = useMemo(() => dailyMapFromAccountPayload(scopedPayload), [scopedPayload])
   // Feeds both the "Share as text" and "Download as PDF" recap options
   // (see ShareButton/PrintableAccountStatsRecap below) — one object, built
   // once from whatever's already on screen, same reasoning as GroupStats.jsx's
@@ -341,6 +338,20 @@ export default function AccountStats() {
   }
 
   const before = canCompare ? previousPeriodName(granularity, offset) : ''
+  const { stage, list } = useSpendingStage({
+    daily,
+    granularity,
+    offset,
+    scope: activeCurrency,
+    rows: categoryRows,
+    known,
+    total: myTotals.consumed,
+    label: 'Your share',
+    whole: 'your share',
+    comparison: consumedComparison,
+    before,
+    format: formatActive,
+  })
   const withCode = (amount, code) => `${formatMoney(amount, code)}${isMultiCurrency ? ` ${code}` : ''}`
 
   const tabs = [
@@ -348,7 +359,7 @@ export default function AccountStats() {
       key: 'categories',
       name: 'Categories',
       content: (
-        <CategoryList rows={categoryRows} before={before} selected={chosen} onSelect={setChosen} format={formatActive}>
+        <CategoryList list={list} format={formatActive}>
           {categoryRows.length === 0 && <li className="stats-row muted">No spending in this period.</li>}
           {storyMonth && (
             <li style={{ '--rise-order': Math.min(categoryRows.length, 9) }}>
@@ -430,11 +441,9 @@ export default function AccountStats() {
       <header className="page-header">
         <BackButton to="/" label="Groups" />
         <h1>Your stats</h1>
-        {/* Share (icon mode, same as GroupView.jsx's header) sits left of
-            Graphs — the two are the only header controls here, so
-            menuAlign="right" (its popover opening from the right edge)
-            keeps it from spilling past the page edge the way it would
-            opening left of a button already near the right side. */}
+        {/* menuAlign="right" opens its menu from the right edge: the button
+            is close to it, and opening the other way would spill past the
+            page. */}
         <ShareButton
           icon
           menuAlign="right"
@@ -442,15 +451,6 @@ export default function AccountStats() {
           title="Your stats"
           getText={() => formatAccountStatsRecap(recap, formatActive)}
         />
-        {/* Sized up a little from the default 20px (LineChartIcon's thin
-            diagonal line covers less of its own viewBox than ShareIcon's
-            three circles do of theirs, so the same nominal size reads as
-            less "there") — .page-header centers every icon button in the
-            row regardless of size, so this doesn't need its own alignment
-            class the way it once did. */}
-        <Link to="/stats/graphs" className="icon-btn" aria-label="See graphs" title="See graphs">
-          <LineChartIcon size={26} />
-        </Link>
       </header>
 
       {/* Rendered above the empty-state check below, not inside it — a
@@ -489,28 +489,14 @@ export default function AccountStats() {
                       role="tab"
                       aria-selected={cur === activeCurrency}
                       className={`tab ${cur === activeCurrency ? 'active' : ''}`}
-                      onClick={() => {
-                        setSelectedCurrency(cur)
-                        setChosen(null)
-                      }}
+                      onClick={() => setSelectedCurrency(cur)}
                     >
                       {cur}
                     </button>
                   ))}
                 </div>
               )}
-              <SpendingRing
-                key={activeCurrency}
-                label="Your share"
-                whole="your share"
-                total={myTotals.consumed}
-                slices={slices}
-                selected={chosen}
-                onSelect={setChosen}
-                note={consumedComparison ? describeComparison(consumedComparison, before) : ''}
-                noteTone={consumedComparison ? comparisonTone(consumedComparison) : ''}
-                format={formatActive}
-              />
+              <SpendingStage key={activeCurrency} stage={stage} format={formatActive} onStart={endOpening} />
               <dl className="stats-pair">
                 <div>
                   <dt>you fronted</dt>

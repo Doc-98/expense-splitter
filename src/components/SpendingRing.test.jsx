@@ -1,47 +1,44 @@
-import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { render } from '@testing-library/react'
 import SpendingRing from './SpendingRing'
 
 const slices = [
-  { key: 'food', name: 'Food', color: '#111111', amount: 75 },
-  { key: 'fun', name: 'Fun', color: '#222222', amount: 0 },
-  { key: 'gum', name: 'Gum', color: '#333333', amount: 0.05 },
-  { key: 'back', name: 'Refunds', color: '#444444', amount: -5 },
+  { key: 'food', color: '#111111', amount: 75 },
+  { key: 'gum', color: '#333333', amount: 0.05 },
+  { key: 'fun', color: '#222222', amount: 0 },
+  { key: 'back', color: '#444444', amount: -5 },
 ]
-function renderRing(props) {
-  const onSelect = vi.fn()
-  const { container } = render(
-    <SpendingRing label="Your share" whole="your share" total={100} slices={slices} selected={null} onSelect={onSelect} note="Same as November" noteTone="muted" format={(n) => `€${n.toFixed(2)}`} {...props} />
-  )
+const arcsOf = (props) => {
+  const { container } = render(<SpendingRing slices={slices} whole={100} picked={[]} {...props} />)
   const arcs = [...container.querySelectorAll('.spending-ring-arc')]
-  return { onSelect, arcs, lengths: arcs.map((a) => parseFloat(a.style.strokeDasharray)), middle: container.querySelector('.spending-ring-middle') }
+  const by = (key) => arcs.find((a) => a.style.stroke === { food: 'rgb(17, 17, 17)', fun: 'rgb(34, 34, 34)', gum: 'rgb(51, 51, 51)', back: 'rgb(68, 68, 68)' }[key])
+  return { arcs, by, length: (key) => parseFloat(by(key).style.strokeDasharray), start: (key) => -parseFloat(by(key).style.strokeDashoffset) }
 }
 
 describe('SpendingRing', () => {
-  it('gives each category its part, keeps the empty ones in place, and a tiny one still seen', () => {
-    const { lengths } = renderRing()
-    expect(lengths[0]).toBeCloseTo(74.2) // 75% less the gap
-    expect(lengths[1]).toBe(0)
-    expect(lengths[2]).toBe(0.6)
-    expect(lengths[3]).toBe(0)
+  it('gives each category its part, nothing to an empty or refunded one, and a tiny one still seen', () => {
+    const { length } = arcsOf()
+    expect(length('food')).toBeCloseTo(74.2) // 75% less the gap
+    expect(length('fun')).toBe(0)
+    expect(length('gum')).toBe(0.6)
+    expect(length('back')).toBe(0)
   })
-  it('never goes past a full ring when a refund makes the total smaller than its parts', () => {
-    const { lengths } = renderRing({ total: 60, slices: [slices[0]] })
-    expect(lengths).toEqual([100])
+  it('goes clockwise in the order of the list, without moving the arcs in the page', () => {
+    const turned = [{ key: 'gum', color: '#333333', amount: 40 }, { key: 'food', color: '#111111', amount: 30 }]
+    const first = arcsOf({ slices: turned })
+    expect(first.start('gum')).toBeLessThan(first.start('food'))
+    const second = arcsOf({ slices: [...turned].reverse() })
+    expect(second.start('food')).toBeLessThan(second.start('gum'))
+    expect(second.arcs.map((a) => a.style.stroke)).toEqual(first.arcs.map((a) => a.style.stroke))
   })
-  it('puts the chosen category in the middle, as a part of the whole', () => {
-    const { middle, arcs, onSelect } = renderRing({ selected: 'food' })
-    expect(middle).toHaveTextContent('Food')
-    expect(middle).toHaveTextContent('€75.00')
-    expect(middle).toHaveTextContent('75% of your share')
-    fireEvent.click(arcs[0])
-    expect(onSelect).toHaveBeenLastCalledWith(null)
-    fireEvent.click(arcs[2])
-    expect(onSelect).toHaveBeenLastCalledWith('gum')
+  it('makes the picked ones stand out and the rest fade', () => {
+    const { by } = arcsOf({ picked: ['food', 'gum'] })
+    expect(by('food')).toHaveClass('is-selected')
+    expect(by('gum')).toHaveClass('is-selected')
+    expect(by('fun')).toHaveClass('is-faded')
   })
-  it('draws nothing for a period with nothing in it', () => {
-    const { lengths, middle } = renderRing({ total: 0, slices: slices.map((s) => ({ ...s, amount: 0 })) })
-    expect(lengths).toEqual([0, 0, 0, 0])
-    expect(middle).toHaveTextContent('€0.00')
+  it('fills the ring with the only category there is, and draws nothing without any', () => {
+    expect(arcsOf({ slices: [slices[0]], whole: 75 }).length('food')).toBe(100)
+    expect(arcsOf({ whole: 0, slices: slices.map((s) => ({ ...s, amount: 0 })) }).arcs.map((a) => parseFloat(a.style.strokeDasharray))).toEqual([0, 0, 0, 0])
   })
 })

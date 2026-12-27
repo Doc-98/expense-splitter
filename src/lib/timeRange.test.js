@@ -2,7 +2,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   getPeriodRange,
-  getMultiMonthRange,
   getStatsWindowStart,
   filterByDateRange,
   periodOffset,
@@ -72,27 +71,6 @@ describe('getPeriodRange', () => {
   it('handles the 31st when stepping months', () => {
     vi.setSystemTime(d(2026, 1, 31, 12))
     expect(getPeriodRange('month', 1).start).toEqual(d(2026, 2, 1))
-  })
-})
-
-describe('getMultiMonthRange', () => {
-  it('ends with the current month, inclusive', () => {
-    const { start, end } = getMultiMonthRange(3, 0)
-    expect(start).toEqual(d(2026, 1, 1))
-    expect(end).toEqual(d(2026, 4, 1))
-  })
-
-  it('offsets move by whole windows and cross year boundaries', () => {
-    const { start, end } = getMultiMonthRange(3, -1)
-    expect(start).toEqual(d(2025, 10, 1))
-    expect(end).toEqual(d(2026, 1, 1))
-    expect(getMultiMonthRange(6, -2).start).toEqual(d(2024, 10, 1))
-  })
-
-  it('a 12-month window covers exactly twelve months', () => {
-    const { start, end } = getMultiMonthRange(12, 0)
-    expect(start).toEqual(d(2025, 4, 1))
-    expect(end).toEqual(d(2026, 4, 1))
   })
 })
 

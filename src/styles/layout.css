@@ -134,7 +134,7 @@
 /* align-items: center, not baseline. Two compounding problems with
    baseline: a bare SVG icon button has no real baseline of its own, so
    the browser synthesizes one from the icon's own bottom edge — two
-   differently-sized icons (LineChartIcon vs ShareIcon, say) then always
+   differently-sized icons then always
    land at different heights, matched-outer-footprint or not. Separately,
    a title that wraps to two lines (a long group name — see GroupView.jsx)
    uses its *first* line's baseline for this purpose, which sits near the
@@ -184,7 +184,7 @@
    everywhere: long forms and lists read worse stretched. Two kinds of page
    use the room on a tablet or laptop:
 
-   .page-wide (the stats and graphs pages) widens to 1000px from 768px up,
+   .page-wide (the stats pages) widens to 1000px from 768px up,
    and sets its parts out side by side (see .stats-page in
    pages/stats.css). */
 @media (min-width: 768px) {

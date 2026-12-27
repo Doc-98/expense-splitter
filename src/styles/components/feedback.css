@@ -142,7 +142,6 @@
 .skeleton-period { height: 44px; width: 170px; border-radius: var(--radius-pill); }
 .skeleton-ring-amount { height: 28px; width: 110px; }
 .skeleton-tabs { height: 44px; border-radius: var(--radius-md); margin-bottom: 12px; }
-.skeleton-chart { height: 200px; border-radius: var(--radius); margin-bottom: var(--space-md); }
 
 /* The app-wide crash screen (ErrorBoundary.jsx). */
 .error-boundary-actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; margin-top: var(--space-md); }
