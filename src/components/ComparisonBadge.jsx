@@ -1,27 +1,28 @@
-// Shared by GroupStats and AccountStats — both compare a current-period
-// amount against the previous equivalent period via comparePeriods()
-// (src/lib/periodComparison.js) and render the result identically.
-//
-// Spending less than the previous equivalent period reads as the "good"
-// direction (accent color), spending more as the "worth noticing" one
-// (warn color) — the inverse of how the same two color classes are used
-// for balances elsewhere, since "more spending" and "being owed money"
-// aren't the same kind of good.
-export default function ComparisonBadge({ comparison }) {
-  const { changePercent, current, previous } = comparison
-  if (previous === 0 && current === 0) return null
+import { comparisonTone, hasComparison, shownPercent } from '../lib/periodComparison'
 
-  if (changePercent === null) {
-    return <span className="comparison-badge muted">new vs last period</span>
-  }
-  if (changePercent === 0) {
-    return <span className="comparison-badge muted">same as last period</span>
-  }
-
-  const isIncrease = changePercent > 0
+// How much a figure changed since the period before, kept short: "▲ 17%".
+// `before` names that period ("November") for a screen reader; on screen
+// it's said once, above or beside the badges. Shared by both stats pages.
+// `comparison` comes from comparePeriods(), and is null for all time.
+export default function ComparisonBadge({ comparison, before }) {
+  if (!comparison || !hasComparison(comparison)) return null
+  const { changePercent } = comparison
   return (
-    <span className={`comparison-badge ${isIncrease ? 'balance-negative' : 'balance-positive'}`}>
-      {isIncrease ? '▲' : '▼'} {Math.abs(changePercent)}% vs last period
+    <span className={`comparison-badge ${comparisonTone(comparison)}`}>
+      {changePercent === null ? (
+        <>
+          new<span className="visually-hidden">, nothing in {before}</span>
+        </>
+      ) : changePercent === 0 ? (
+        <>
+          same<span className="visually-hidden"> as {before}</span>
+        </>
+      ) : (
+        <>
+          <span aria-hidden="true">{changePercent > 0 ? '▲' : '▼'} </span>
+          {shownPercent(changePercent)}<span className="visually-hidden"> {changePercent > 0 ? 'more' : 'less'} than {before}</span>
+        </>
+      )}
     </span>
   )
 }

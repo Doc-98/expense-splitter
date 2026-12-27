@@ -119,6 +119,15 @@ describe('GroupSplit on a phone', () => {
     expect(screen.queryByTestId('group')).not.toBeInTheDocument()
   })
 
+  it('opens a bill at its top, however far down the list you were', () => {
+    setWide(false)
+    window.scrollTo = vi.fn()
+    window.scrollY = 500
+    renderAt('/groups/g1/bills/b1')
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0)
+    window.scrollY = 0
+  })
+
   it('falls back to the phone layout where matchMedia is missing', () => {
     renderAt('/groups/g1/bills/b1')
     expect(screen.queryByTestId('group')).not.toBeInTheDocument()

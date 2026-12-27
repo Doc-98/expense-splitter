@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { parseAmount } from '../lib/parseNumber'
@@ -25,6 +25,8 @@ import { ReceiptIcon } from '../components/icons'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
+import { useOpening } from '../lib/useOpening'
+import { billGrowsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
 import { useQueuedBill } from '../lib/receiptQueue'
 import { useBillData } from '../lib/useBillData'
@@ -34,6 +36,9 @@ import EmptyState from '../components/EmptyState'
 import { groupItemsByCategory } from '../lib/itemGroups'
 import { categoryColor } from '../lib/categoryPalette'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+
+// The entrance, last row included (.is-opening in motion.css).
+const OPENING_MS = 1200
 
 // The bill page. What it shows from the database, and keeping that
 // current, is useBillData's job; changes to items are useBillItemActions';
@@ -54,6 +59,7 @@ export default function BillView() {
     group,
     bill,
     setBill,
+    confirmed,
     billPayers,
     setBillPayers,
     allMembers,
@@ -61,12 +67,25 @@ export default function BillView() {
     items,
     setItems,
     itemsStatus,
+    expected,
     error,
     setError,
     refreshItems,
     deletingIdsRef,
     buyerWritesPendingRef,
   } = useBillData({ groupId, billId })
+  // Opened from its row in the list: the page grows out of it, and its
+  // items rise as it does.
+  const [opening] = useOpening(() => isGrowingInto(billId), OPENING_MS)
+  useLayoutEffect(() => {
+    if (bill) pageArrived()
+  }, [bill])
+  // ...and shrinks back into it on the way out.
+  function closeBill(event) {
+    if (!billGrowsOn(event)) return
+    event.preventDefault()
+    shrinkIntoRow(billId, () => navigate(`/groups/${groupId}`))
+  }
   const [payerModalOpen, setPayerModalOpen] = useState(false)
   // Default "split with" saves, one after another — see saveDefaultBuyers.
   const defaultBuyersWriteRef = useRef(Promise.resolve())
@@ -165,7 +184,7 @@ export default function BillView() {
   const scanIsOff = scannedTotal !== null && Math.abs(scannedTotal - scanCheck.receipt) >= 0.005
   const isMultiPayer = billPayers.length > 0
   const payerSum = billPayers.reduce((sum, p) => sum + Number(p.amount), 0)
-  const payerMismatch = isMultiPayer && Math.abs(payerSum - total) > 0.01
+  const payerMismatch = confirmed && itemsStatus === 'ready' && isMultiPayer && Math.abs(payerSum - total) > 0.01
 
   // The simple view's own amount field — same total_price back-solve as
   // updateItemField's 'total_price' branch (useBillItemActions.js; quantity stays fixed at
@@ -381,28 +400,33 @@ export default function BillView() {
     )
   }
 
+  // Until the bill itself is here, what the list knew of it is only to look
+  // at. `inert` rather than disabled, so nothing fades as the page opens.
   const content = (
     <>
-      <BillDetails
-        billId={billId}
-        bill={bill}
-        group={group}
-        billPayers={billPayers}
-        members={allMembers}
-        activeMembers={activeMembers}
-        categories={categories}
-        defaultBuyerIds={defaultBuyerIds}
-        showNextItemSplit={!isSimpleView}
-        avatarSize={avatarSize}
-        onPaidBySelect={handlePaidBySelect}
-        onOpenPayers={() => setPayerModalOpen(true)}
-        onCategoryChange={setBillCategory}
-        onToggleDefaultBuyer={toggleDefaultBuyer}
-        onOnlyDefaultBuyer={setOnlyDefaultBuyer}
-        onDateSave={updateBillDate}
-        setError={setError}
-        disabled={!isOnline}
-      />
+      <div className="bill-held" inert={!confirmed}>
+        <BillDetails
+          billId={billId}
+          bill={bill}
+          group={group}
+          billPayers={billPayers}
+          members={allMembers}
+          activeMembers={activeMembers}
+          categories={categories}
+          defaultBuyerIds={defaultBuyerIds}
+          showNextItemSplit={!isSimpleView}
+          avatarSize={avatarSize}
+          onPaidBySelect={handlePaidBySelect}
+          onOpenPayers={() => setPayerModalOpen(true)}
+          onCategoryChange={setBillCategory}
+          onToggleDefaultBuyer={toggleDefaultBuyer}
+          onOnlyDefaultBuyer={setOnlyDefaultBuyer}
+          onDateSave={updateBillDate}
+          onNoteSaved={(id, note) => setBill((b) => (b?.id === id ? { ...b, note } : b))}
+          setError={setError}
+          disabled={!isOnline}
+        />
+      </div>
 
       {payerMismatch && (
         <p className="status-error">
@@ -416,78 +440,96 @@ export default function BillView() {
       {error && <p className="status-error">{error}</p>}
 
       {isSimpleView ? (
-        <SimpleBillAmount
-          item={items[0]}
-          members={allMembers}
-          showSplit={Boolean(group && !group.is_personal)}
-          avatarSize={avatarSize}
-          onSaveAmount={saveSimpleAmount}
-          onToggleBuyer={(memberId) => toggleBuyer(items[0], memberId)}
-          onOnlyBuyer={(memberId) => setOnlyBuyer(items[0], memberId)}
-          onAddAnother={startItemizing}
-          disabled={!isOnline}
-        />
-      ) : (
-        <>
-          <ItemNames
-            key={billId}
-            items={items}
-            offer={readAsPrinted}
-            onKeep={keepNames}
-            onPrinted={putPrintedBack}
-            onSuggest={suggestNames}
+        <div className="bill-held" inert={!confirmed}>
+          <SimpleBillAmount
+            item={items[0]}
+            members={allMembers}
+            showSplit={Boolean(group && !group.is_personal)}
+            avatarSize={avatarSize}
+            onSaveAmount={saveSimpleAmount}
+            onToggleBuyer={(memberId) => toggleBuyer(items[0], memberId)}
+            onOnlyBuyer={(memberId) => setOnlyBuyer(items[0], memberId)}
+            onAddAnother={startItemizing}
             disabled={!isOnline}
           />
-          <div className="receipt-tape">
-            {groupedByCategory
-              ? groupItemsByCategory(items, categories, bill?.category_id).map((g) => (
-                  <Fragment key={g.key}>
-                    <div className="item-group-head">
-                      {g.category ? (
-                        <>
-                          <span className="category-dot" style={{ background: categoryColor(g.category.color) }} />
-                          {g.category.name}
-                        </>
-                      ) : (
-                        'No category'
-                      )}
-                      <span className="item-group-total mono">{format(g.total)}</span>
-                    </div>
-                    {g.items.map(renderItemRow)}
-                  </Fragment>
-                ))
-              : items.map(renderItemRow)}
-            {items.length === 0 && itemsStatus === 'loading' && (
-              <LoadingState label="Loading items…">
-                <SkeletonLines count={3} />
-              </LoadingState>
-            )}
-            {items.length === 0 && itemsStatus === 'error' && isOnline && (
-              <p className="status-error" role="alert">
-                Couldn't load this bill's items.{' '}
-                <button type="button" className="btn-link" onClick={refreshItems}>
-                  Try again
-                </button>
-              </p>
-            )}
-            {items.length === 0 && itemsStatus === 'ready' && (
-              <EmptyState
-                icon={ReceiptIcon}
-                title="No items yet"
-                action={
-                  isOnline ? (
-                    <button type="button" className="btn-primary" onClick={() => nameRef.current?.focus()}>
-                      Add an item
-                    </button>
-                  ) : null
-                }
-              >
-                {isOnline ? 'Scan the receipt, or type the items in one by one.' : "You're offline — reconnect to add items."}
-              </EmptyState>
-            )}
-            <div className="receipt-total-row">
-              <span>Total</span>
-              <span className="mono">{itemsStatus === 'ready' ? format(total) : '—'}</span>
+        </div>
+      ) : itemsStatus === 'loading' && expected?.count === 1 ? (
+        <div className="amount-card">
+          <span className="amount-card-label">Amount</span>
+          <span className="amount-card-value mono">
+            <span className="bill-total-figure">{format(expected.total)}</span>
+          </span>
+          <LoadingState label="Loading items…">
+            <SkeletonLines count={1} />
+          </LoadingState>
+        </div>
+      ) : (
+        <>
+          {/* The items can be here before the bill is. While they aren't, what's
+              shown instead (loading, or a way to try again) stays usable. */}
+          <div className="bill-held" inert={!confirmed && itemsStatus === 'ready'}>
+            <ItemNames
+              key={billId}
+              items={items}
+              offer={readAsPrinted}
+              onKeep={keepNames}
+              onPrinted={putPrintedBack}
+              onSuggest={suggestNames}
+              disabled={!isOnline}
+            />
+            <div className="receipt-tape">
+              {groupedByCategory
+                ? groupItemsByCategory(items, categories, bill?.category_id).map((g) => (
+                    <Fragment key={g.key}>
+                      <div className="item-group-head">
+                        {g.category ? (
+                          <>
+                            <span className="category-dot" style={{ background: categoryColor(g.category.color) }} />
+                            {g.category.name}
+                          </>
+                        ) : (
+                          'No category'
+                        )}
+                        <span className="item-group-total mono">{format(g.total)}</span>
+                      </div>
+                      {g.items.map(renderItemRow)}
+                    </Fragment>
+                  ))
+                : items.map(renderItemRow)}
+              {items.length === 0 && itemsStatus === 'loading' && (
+                <LoadingState label="Loading items…">
+                  <SkeletonLines count={Math.min(expected?.count || 3, 8)} />
+                </LoadingState>
+              )}
+              {items.length === 0 && itemsStatus === 'error' && isOnline && (
+                <p className="status-error" role="alert">
+                  Couldn't load this bill's items.{' '}
+                  <button type="button" className="btn-link" onClick={refreshItems}>
+                    Try again
+                  </button>
+                </p>
+              )}
+              {items.length === 0 && itemsStatus === 'ready' && (
+                <EmptyState
+                  icon={ReceiptIcon}
+                  title="No items yet"
+                  action={
+                    isOnline ? (
+                      <button type="button" className="btn-primary" onClick={() => nameRef.current?.focus()}>
+                        Add an item
+                      </button>
+                    ) : null
+                  }
+                >
+                  {isOnline ? 'Scan the receipt, or type the items in one by one.' : "You're offline — reconnect to add items."}
+                </EmptyState>
+              )}
+              <div className="receipt-total-row">
+                <span>Total</span>
+                <span className="mono bill-total-figure">
+                  {itemsStatus === 'ready' ? format(total) : itemsStatus === 'loading' && expected ? format(expected.total) : '—'}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -503,21 +545,23 @@ export default function BillView() {
             />
           )}
 
-          <AddItemForm nameRef={nameRef} onAdd={addItem} disabled={!isOnline} />
+          <div className="bill-held" inert={!confirmed}>
+            <AddItemForm nameRef={nameRef} onAdd={addItem} disabled={!isOnline} />
 
-          <ScanReceiptButton
-            scanning={scanning}
-            setScanning={setScanning}
-            onScanned={handleScanned}
-            onError={setScanError}
-            groupId={groupId}
-            categories={categories}
-            title={bill?.title}
-            disabled={!isOnline}
-          />
-          <button type="button" className="btn-link sample-link" disabled={!isOnline} onClick={trySampleReceipt}>
-            Try sample items instead (no API key needed)
-          </button>
+            <ScanReceiptButton
+              scanning={scanning}
+              setScanning={setScanning}
+              onScanned={handleScanned}
+              onError={setScanError}
+              groupId={groupId}
+              categories={categories}
+              title={bill?.title}
+              disabled={!isOnline}
+            />
+            <button type="button" className="btn-link sample-link" disabled={!isOnline} onClick={trySampleReceipt}>
+              Try sample items instead (no API key needed)
+            </button>
+          </div>
           {scanError && <p className="status-error">{scanError}</p>}
           {scanIsOff && !scanning && !scanError && <ReceiptTotalCheck items={scannedTotal} receipt={scanCheck.receipt} />}
         </>
@@ -526,18 +570,18 @@ export default function BillView() {
   )
 
   return (
-    <div className={`page receipt-page ${queued ? 'has-queue' : ''}`}>
+    <div className={`page receipt-page ${queued ? 'has-queue' : ''} ${opening ? 'is-opening' : ''}`}>
       <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} />
+        <BackButton to={`/groups/${groupId}`} onClick={closeBill} />
         <h1>
           <InlineEditable
             className="item-editable bill-title-editable"
             inputClassName="item-editable-input bill-title-editable-input"
             value={bill?.title ?? ''}
-            display={bill?.title}
+            display={bill && <span className="bill-title-text">{bill.title}</span>}
             onSave={updateBillTitle}
             ariaLabel={bill?.title ? `Rename ${bill.title}` : 'Bill title'}
-            disabled={!isOnline}
+            disabled={!isOnline || !confirmed}
           />
         </h1>
         {/* Icon mode, same position/pattern as Group View/Group Stats/Your
@@ -565,7 +609,14 @@ export default function BillView() {
       <PrintableBillRecap bill={{ ...bill, payers: billPayers }} items={items} members={allMembers} categories={categories} />
 
       {!queued && (
-        <button type="button" className="btn-secondary confirm-btn" onClick={() => navigate(`/groups/${groupId}`)}>
+        <button
+          type="button"
+          className="btn-secondary confirm-btn"
+          onClick={(e) => {
+            closeBill(e)
+            if (!e.defaultPrevented) navigate(`/groups/${groupId}`)
+          }}
+        >
           Done
         </button>
       )}

@@ -31,18 +31,20 @@ export default function BillDetails({
   onToggleDefaultBuyer,
   onOnlyDefaultBuyer,
   onDateSave,
+  onNoteSaved,
   setError,
   disabled = false,
 }) {
   const [detailsOpen, setDetailsOpen] = useState(true)
-  // The note being typed. Takes the bill's own note when a bill first
-  // loads (or another one opens), and never again after that — a realtime
-  // refresh of the bill must not clobber whatever is being typed.
-  const [noteDraft, setNoteDraft] = useState(bill?.note || '')
-  const [noteForBillId, setNoteForBillId] = useState(bill?.id)
-  if (bill?.id !== noteForBillId) {
-    setNoteForBillId(bill?.id)
-    setNoteDraft(bill?.note || '')
+  // The note being typed. Follows the bill's own note until you change it:
+  // a refresh of the bill must not clobber what's being typed, and a note
+  // you haven't touched must not go on showing (or save) an older one.
+  const billNote = bill?.note || ''
+  const [noteDraft, setNoteDraft] = useState(billNote)
+  const [noteFrom, setNoteFrom] = useState({ billId: bill?.id, note: billNote })
+  if (bill?.id !== noteFrom.billId || billNote !== noteFrom.note) {
+    if (bill?.id !== noteFrom.billId || noteDraft === noteFrom.note) setNoteDraft(billNote)
+    setNoteFrom({ billId: bill?.id, note: billNote })
   }
   const [noteSaved, setNoteSaved] = useState(false)
 
@@ -58,13 +60,16 @@ export default function BillDetails({
       setError(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
-    const { error: saveError } = await supabase.from('bills').update({ note: noteDraft || null }).eq('id', billId)
+    if (noteDraft === billNote) return
+    const note = noteDraft || null
+    const { error: saveError } = await supabase.from('bills').update({ note }).eq('id', billId)
     if (saveError) {
       // Without this check, "Saved" showed unconditionally regardless of
       // whether the update actually went through.
       setError(saveError.message)
       return
     }
+    onNoteSaved(billId, note)
     setNoteSaved(true)
     setTimeout(() => setNoteSaved(false), 1200)
   }

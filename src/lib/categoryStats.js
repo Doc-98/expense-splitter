@@ -86,8 +86,7 @@ export function computeMyCategorySpend({ bills, items, itemShares, myParticipant
 }
 
 // The whole-group counterpart of computeDailyTotalsForUser()
-// (settlement.js) — same "bucket by local calendar day" idea, feeding the
-// spending-graphs line/pie charts, but with no
+// (settlement.js) — same "bucket by local calendar day" idea, but with no
 // notion of "mine": every item's full total_price counts, on whichever day
 // its bill falls, regardless of who paid or who it's split with. Bucketed
 // by category *id* rather than name (see computeCategoryTotals above) —
@@ -100,7 +99,7 @@ export function computeMyCategorySpend({ bills, items, itemShares, myParticipant
 // time — every other day-bucketed dataset in this app (this one included)
 // needs to agree on that exact format to line up when combined or compared.
 //
-// No page calls this any more (the stats and graphs pages read
+// No page calls this any more (the stats pages read
 // get_group_stats' per-day totals); it stays as the JS reference that
 // statsParity.test.js checks the SQL against.
 export function computeDailyTotalsForGroup({ bills, items }) {

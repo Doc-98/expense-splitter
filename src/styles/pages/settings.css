@@ -414,26 +414,6 @@
 .settings-preview-items > div + div .item-group-head { margin-top: var(--space-sm); }
 .settings-preview-categories li { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
 
-/* The Budgets position preview's own bar rows — same colors/shape as the
-   real .stats-bar-row on Your Stats (accent fill, warn when over budget),
-   but with flexible rather than fixed label/value column widths: those
-   fixed widths (110px/130px) are sized for the full-width Stats page and
-   would force this preview box wider than a phone's settings page ever
-   gets, or overflow it, if reused as-is here. */
-.settings-preview-stats-mock { display: flex; flex-direction: column; gap: 8px; }
-.settings-preview-budgets-block { background: var(--surface); border-radius: var(--radius-sm); padding: var(--space-sm); }
-.settings-preview-budgets-title { font-family: var(--font-display); font-size: var(--text-xs); font-weight: 600; margin: 0 0 8px; }
-.settings-preview-budget-row { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); margin-bottom: 8px; }
-.settings-preview-budget-row:last-child { margin-bottom: 0; }
-.settings-preview-budget-label {
-  flex: 0 1 80px; min-width: 0; color: var(--ink-soft); display: flex; align-items: center; gap: var(--space-xs);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.settings-preview-budget-track { flex: 1; min-width: 30px; height: 8px; background: var(--surface); border-radius: var(--radius-pill); overflow: hidden; }
-.settings-preview-budget-fill { height: 100%; border-radius: var(--radius-pill); background: var(--accent); }
-.settings-preview-budget-fill.over-budget { background: var(--negative); }
-.settings-preview-budget-value { flex: none; white-space: nowrap; }
-
 /* Spending thresholds / scan settings, collapsed by default on the
    Settings page — same visual language as .guide-section (Guide.jsx) but
    kept as its own rule rather than sharing that class, since the two

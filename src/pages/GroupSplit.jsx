@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { Outlet, useMatch, useParams } from 'react-router-dom'
 import GroupView from './GroupView'
 import ErrorBoundary from '../components/ErrorBoundary'
@@ -18,6 +19,10 @@ import { SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 // own; with no bill open the right pane says how to open one, and takes a
 // dropped receipt (NoBillOpen.jsx).
 //
+// On a phone the list goes while a bill is open, so where you were in it
+// (`place`, its page and scroll) is kept here for when it comes back, and
+// a bill always opens at its top.
+//
 // The new bill page (/groups/:groupId/bills/new) opens the same way, as if
 // "new" were the open bill. The floating buttons belong to the group page,
 // so they go whenever that does, and while a new bill, or one saved from a
@@ -28,6 +33,10 @@ export default function GroupSplit() {
   const activeBillId = billMatch?.params.billId ?? null
   const { groupId } = useParams()
   const inQueue = Boolean(useQueuedBill(activeBillId))
+  const place = useRef(null)
+  useLayoutEffect(() => {
+    if (!wide && activeBillId && window.scrollY > 0) window.scrollTo(0, 0)
+  }, [wide, activeBillId])
 
   // One unified tree with stable keyed wrappers keeps GroupView (and any
   // open draft sheet or typed input inside it) mounted across the 1024px
@@ -42,7 +51,7 @@ export default function GroupSplit() {
         <div key="list" className={wide ? 'group-split-list' : undefined}>
           {/* Only one page's print recap at a time: the open bill's when
               there is one, else the group's own. */}
-          <GroupView activeBillId={wide ? activeBillId : null} printable={!activeBillId} />
+          <GroupView activeBillId={wide ? activeBillId : null} printable={!activeBillId} place={place} />
         </div>
       )}
       {(wide || activeBillId) && (

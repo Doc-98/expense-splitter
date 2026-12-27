@@ -1,12 +1,13 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { groupStatsForRange } from '../lib/statsPayload'
 import { groupBudgetRows, groupBudgetTrackRecord } from '../lib/groupBudgets'
 import { budgetComparisonRange } from '../lib/budgetPeriod'
 import { BUDGET_HISTORY_MAX_STEPS, BUDGET_TRACK_RECORD_PERIODS, describeTrackRecord } from '../lib/budgets'
 import BudgetBars from './BudgetBars'
+import PeriodStepper from './PeriodStepper'
 
-// Shared "Group budgets" section on GroupStats.jsx:
+// Shared "Group budgets", in the Budgets tab of GroupStats.jsx:
 // Shown to every active member (admin and non-admin) whenever the group admin
 // has enabled shared group budgets and set at least one category limit.
 // Measures the group's total spending per category from the get_group_stats
@@ -18,8 +19,11 @@ export default function SharedGroupBudgetsSection({
   budgets,
   budgetPeriod,
   isAdmin,
+  // Which week or month: 0 is the current one. The page keeps it, so that
+  // it's still there after a look at another tab.
+  offset: budgetOffset,
+  onOffset,
 }) {
-  const [budgetOffset, setBudgetOffset] = useState(0)
   const budgetRange = useMemo(() => budgetComparisonRange(budgetPeriod, budgetOffset), [budgetPeriod, budgetOffset])
 
   const spendForRange = useCallback(
@@ -32,8 +36,14 @@ export default function SharedGroupBudgetsSection({
     [budgets, categories, spendForRange, budgetRange, budgetPeriod]
   )
 
-  const trackRecord = useMemo(
-    () => groupBudgetTrackRecord(budgets, categories, spendForRange, budgetPeriod, BUDGET_TRACK_RECORD_PERIODS),
+  const records = useMemo(
+    () =>
+      Object.fromEntries(
+        groupBudgetTrackRecord(budgets, categories, spendForRange, budgetPeriod, BUDGET_TRACK_RECORD_PERIODS).map((row) => [
+          row.key,
+          { over: row.overCount > 0, text: describeTrackRecord(row.overCount, budgetPeriod, row.periods) },
+        ])
+      ),
     [budgets, categories, spendForRange, budgetPeriod]
   )
 
@@ -43,61 +53,19 @@ export default function SharedGroupBudgetsSection({
   const budgetUnit = budgetPeriod === 'week' ? 'week' : 'month'
 
   return (
-    <section className="stats-section">
-      <h2 className="settings-section-title">Group budgets</h2>
-      <div className="time-range-nav">
-        <button
-          type="button"
-          className="btn-icon"
-          onClick={() => setBudgetOffset((o) => Math.max(-maxBack, o - 1))}
-          disabled={budgetOffset <= -maxBack}
-          aria-label={`Previous ${budgetUnit}`}
-          title={`Previous ${budgetUnit}`}
-        >
-          ‹
-        </button>
-        <span className="time-range-label-stack">
-          {budgetRange.yearLabel && <span className="time-range-year mono">{budgetRange.yearLabel}</span>}
-          <span className="time-range-label">{budgetRange.label}</span>
+    <section>
+      <h2 className="stats-panel-title">Group budgets</h2>
+      <PeriodStepper
+        unit={budgetUnit}
+        canGoBack={budgetOffset > -maxBack}
+        canGoOn={budgetOffset < 0}
+        onStep={(step) => onOffset(budgetOffset + step)}
+      >
+        <span className="period-step-name" aria-live="polite">
+          {budgetRange.label}
         </span>
-        <button
-          type="button"
-          className="btn-icon"
-          onClick={() => setBudgetOffset((o) => Math.min(0, o + 1))}
-          disabled={budgetOffset >= 0}
-          aria-label={`Next ${budgetUnit}`}
-          title={`Next ${budgetUnit}`}
-        >
-          ›
-        </button>
-      </div>
-
-      <BudgetBars rows={rows} />
-
-      <table className="stats-table budget-track-record">
-        <thead>
-          <tr>
-            <th>Category</th>
-            <th>Last {BUDGET_TRACK_RECORD_PERIODS} {budgetUnit}s</th>
-          </tr>
-        </thead>
-        <tbody>
-          {trackRecord.map((row) => (
-            <tr key={row.key}>
-              <td>
-                <span className="category-label">
-                  <span className="category-dot" style={{ background: row.color }} />
-                  {row.name}
-                </span>
-              </td>
-              <td className={row.overCount > 0 ? 'balance-negative' : 'muted'}>
-                {describeTrackRecord(row.overCount, budgetPeriod, row.periods)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
+      </PeriodStepper>
+      <BudgetBars rows={rows} records={records} />
       <p className="muted stats-note">
         Total group spending (all members combined) for {budgetRange.label}.
         {isAdmin && (

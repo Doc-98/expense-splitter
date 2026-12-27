@@ -2,9 +2,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   getPeriodRange,
-  getMultiMonthRange,
   getStatsWindowStart,
   filterByDateRange,
+  periodOffset,
+  previousPeriodName,
 } from './timeRange'
 
 const d = (y, m, day = 1, h = 0) => new Date(y, m - 1, day, h)
@@ -73,27 +74,6 @@ describe('getPeriodRange', () => {
   })
 })
 
-describe('getMultiMonthRange', () => {
-  it('ends with the current month, inclusive', () => {
-    const { start, end } = getMultiMonthRange(3, 0)
-    expect(start).toEqual(d(2026, 1, 1))
-    expect(end).toEqual(d(2026, 4, 1))
-  })
-
-  it('offsets move by whole windows and cross year boundaries', () => {
-    const { start, end } = getMultiMonthRange(3, -1)
-    expect(start).toEqual(d(2025, 10, 1))
-    expect(end).toEqual(d(2026, 1, 1))
-    expect(getMultiMonthRange(6, -2).start).toEqual(d(2024, 10, 1))
-  })
-
-  it('a 12-month window covers exactly twelve months', () => {
-    const { start, end } = getMultiMonthRange(12, 0)
-    expect(start).toEqual(d(2025, 4, 1))
-    expect(end).toEqual(d(2026, 4, 1))
-  })
-})
-
 describe('getStatsWindowStart', () => {
   it('is January 1st of the previous year', () => {
     expect(getStatsWindowStart(d(2026, 3, 18))).toEqual(d(2025, 1, 1))
@@ -143,3 +123,32 @@ describe('filterByDateRange', () => {
   })
 })
 
+
+describe('periodOffset', () => {
+  // Wednesday 18 March 2026.
+  it.each([
+    ['week', d(2026, 3, 16), 0],
+    ['week', d(2026, 3, 22, 23), 0],
+    ['week', d(2026, 3, 15), -1],
+    ['week', d(2025, 12, 29), -11],
+    ['week', d(2026, 3, 30), 2], // past the clock change
+    ['month', d(2026, 3, 1), 0],
+    ['month', d(2025, 12, 31), -3],
+    ['year', d(2024, 6, 1), -2],
+  ])('%s of %s', (granularity, date, offset) => {
+    expect(periodOffset(granularity, date)).toBe(offset)
+    const { start, end } = getPeriodRange(granularity, offset)
+    expect(start <= date && date < end).toBe(true)
+  })
+  it('is always 0 for all time', () => {
+    expect(periodOffset('all', d(2020, 6, 1))).toBe(0)
+  })
+})
+
+describe('previousPeriodName', () => {
+  it('is the month or year by name, and a week in words', () => {
+    expect(previousPeriodName('month', 0)).toBe(d(2026, 2).toLocaleDateString(undefined, { month: 'long' }))
+    expect(previousPeriodName('year', -1)).toBe('2024')
+    expect(previousPeriodName('week', 0)).toBe('the week before')
+  })
+})

@@ -109,14 +109,27 @@ function renderPage() {
   )
 }
 
-const summaryValue = (text) => screen.findByText(text, { selector: '.stats-summary-value' })
+// The figure in the ring, and one of the two under it by its words.
+const share = () => document.querySelector('.spending-ring-amount .visually-hidden')?.textContent
+const pair = (words) => within(document.querySelector('.stats-pair')).getByText(words).parentElement
+const shareIs = (text) => waitFor(() => expect(share()).toBe(text))
+const openTab = (name) => fireEvent.click(screen.getByRole('button', { name }))
+const tabNames = () => [...document.querySelectorAll('.stats-detail .stats-tabs .tab')].map((t) => t.textContent)
+const rowOf = (name) => screen.getByText(name, { selector: '.stats-row-name, .stats-row-name *' }).closest('.stats-row')
+// Through the sheet: the kind of period, then one of them.
+function showPeriod(kind, choice) {
+  fireEvent.click(screen.getByRole('button', { name: /Change period/ }))
+  const sheet = within(screen.getByRole('dialog', { name: 'Show me' }))
+  fireEvent.click(sheet.getByRole('button', { name: kind }))
+  if (choice) fireEvent.click(sheet.getByRole('button', { name: choice }))
+}
 
 describe('Your Stats', () => {
   it('shows a loading placeholder, never "No stats yet", while the first load is in flight', async () => {
     renderPage()
     expect(screen.getByText('Loading your stats…')).toBeInTheDocument()
     expect(screen.queryByText('No stats yet')).not.toBeInTheDocument()
-    expect(await summaryValue('€50.00')).toBeInTheDocument()
+    await shareIs('€21.58')
     expect(screen.queryByText('Loading your stats…')).not.toBeInTheDocument()
   })
 
@@ -136,38 +149,35 @@ describe('Your Stats', () => {
 
   it('sums the month from the payload: fronted, share, groups and categories', async () => {
     renderPage()
-    expect(await summaryValue('€50.00')).toBeInTheDocument()
-    expect(screen.getByText('€21.58', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    await shareIs('€21.58')
+    expect(pair('you fronted')).toHaveTextContent('€50.00')
 
-    const groups = within(document.querySelector('.stats-grid')).getByRole('heading', { name: 'By group' }).closest('section')
-    const rowOf = (name) => within(groups).getByText(name, { exact: false }).closest('tr')
+    expect(rowOf('Groceries')).toHaveTextContent('€11.58')
+    expect(rowOf('Uncategorized')).toHaveTextContent('€10.00')
+    // March's rent is outside February.
+    expect(screen.queryByText('Rent', { selector: '.stats-row-name' })).not.toBeInTheDocument()
+
+    openTab('Groups')
     expect(within(rowOf('Flat')).getByText('€35.00')).toBeInTheDocument()
     expect(within(rowOf('Flat')).getByText('€12.83')).toBeInTheDocument()
     expect(within(rowOf('Me')).getAllByText('€2.50')).toHaveLength(2)
     expect(within(rowOf('Old trip (left)')).getByText('€12.50')).toBeInTheDocument()
     expect(within(rowOf('Old trip (left)')).getByText('€6.25')).toBeInTheDocument()
-    expect(within(groups).getByText('you owe €12.30, left unsettled')).toBeInTheDocument()
-
-    const categories = within(document.querySelector('.stats-grid')).getByRole('heading', { name: 'By category' }).closest('section')
-    expect(within(categories).getByText('Groceries').closest('.stats-bar-row')).toHaveTextContent('€11.58')
-    expect(within(categories).getByText('Uncategorized').closest('.stats-bar-row')).toHaveTextContent('€10.00')
-    // March's rent is outside February.
-    expect(within(categories).queryByText('Rent')).not.toBeInTheDocument()
+    expect(screen.getByText('you owe €12.30, left unsettled')).toBeInTheDocument()
   })
 
   it("shows the overall balance: each group's balance plus unsettled balances from groups left, whatever the period", async () => {
     renderPage()
     // -377.83 - 12.30
-    expect(await summaryValue(/390\.13/)).toBeInTheDocument()
-    const tile = screen.getByText('€390.13', { selector: '.stats-summary-value' })
-    expect(tile).toHaveClass('balance-negative')
+    await shareIs('€21.58')
     // In words, not with a sign.
-    expect(tile.parentElement).toHaveTextContent('you owe overall (now)')
+    const owed = within(pair('you owe overall, as of now')).getByText('€390.13')
+    expect(owed).toHaveClass('balance-negative')
   })
 
   it('loads everything through one get_account_stats call, never the bill lists or per-group balances', async () => {
     renderPage()
-    expect(await summaryValue('€50.00')).toBeInTheDocument()
+    await shareIs('€21.58')
     expect(statsRequests()).toEqual([{ time_zone: deviceTimeZone() }])
     expect(mockRpc.mock.calls.map(([fn]) => fn)).toEqual(['get_account_stats'])
     expect(mockFrom).not.toHaveBeenCalledWith('bills')
@@ -178,14 +188,15 @@ describe('Your Stats', () => {
     accountStatsPayloadCache.set(statsCacheKey('user-me', deviceTimeZone()), { payload: PAYLOAD, thresholds: [] })
     renderPage()
     // No await: painted from the cache before any request resolves.
-    expect(screen.getByText('€50.00', { selector: '.stats-summary-value' })).toBeInTheDocument()
+    expect(share()).toBe('€21.58')
     expect(screen.queryByText('Loading your stats…')).not.toBeInTheDocument()
     await waitFor(() => expect(statsRequests()).toHaveLength(1))
   })
 
   it('marks a left group settled, then reloads', async () => {
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark settled' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Groups' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark settled' }))
     expect(mockFrom).toHaveBeenCalledWith('departure_snapshots')
     await waitFor(() => expect(statsRequests()).toHaveLength(2))
   })
@@ -213,27 +224,28 @@ describe('Your Stats', () => {
       ],
     }
     renderPage()
-    expect(await summaryValue('€50.00')).toBeInTheDocument()
+    await shareIs('€21.58')
+    openTab('Groups')
     expect(screen.queryByText(/Summer 2025/)).not.toBeInTheDocument()
     expect(screen.getAllByText(/Old trip/).length).toBeGreaterThan(0)
 
-    fireEvent.click(screen.getByRole('button', { name: 'All time' }))
+    showPeriod('All time')
     expect((await screen.findAllByText(/Summer 2025/)).length).toBeGreaterThan(0)
   })
 
   it('re-sums on a period switch without another get_account_stats call, and keeps the overall balance', async () => {
     renderPage()
-    expect(await summaryValue('€50.00')).toBeInTheDocument()
+    await shareIs('€21.58')
 
-    fireEvent.click(screen.getByRole('button', { name: 'All time' }))
+    showPeriod('All time')
     // 12.83 + 2.50 + 450.00 + 4.00 + 6.25
-    expect(await summaryValue('€475.58')).toBeInTheDocument()
-    expect(screen.getByText(/390\.13/, { selector: '.stats-summary-value' })).toBeInTheDocument()
+    await shareIs('€475.58')
+    expect(pair('you owe overall, as of now')).toHaveTextContent('€390.13')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Month' }))
-    expect(await summaryValue('€21.58')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Year' }))
-    expect(await summaryValue('€475.58')).toBeInTheDocument()
+    showPeriod('Month', 'Feb')
+    await shareIs('€21.58')
+    showPeriod('Year', '2026')
+    await shareIs('€475.58')
     expect(statsRequests()).toHaveLength(1)
   })
 
@@ -243,8 +255,9 @@ describe('Your Stats', () => {
       .mockResolvedValueOnce({ data: PAYLOAD, error: null })
       .mockResolvedValueOnce({ data: { ...PAYLOAD, departed: [{ ...PAYLOAD.departed[0], balance_settled: true }] }, error: null })
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark settled' }))
-    expect(await summaryValue(/377\.83/)).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Groups' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark settled' }))
+    await waitFor(() => expect(pair('you owe overall, as of now')).toHaveTextContent('€377.83'))
     expect(screen.queryByRole('button', { name: 'Mark settled' })).not.toBeInTheDocument()
   })
 
@@ -267,37 +280,251 @@ describe('Your Stats', () => {
     mockFetchThresholds.mockResolvedValue([{ id: 't1', category_name: 'Food', amount: 100 }])
     renderPage()
 
-    // Stacked summary tiles carry the multi-currency layout class and show EUR and JPY separately
-    expect(await screen.findByRole('tab', { name: 'EUR' })).toBeInTheDocument()
-    expect(document.querySelector('.stats-summary')).toHaveClass('is-multi-currency')
-    expect(screen.getByRole('tab', { name: 'JPY' })).toBeInTheDocument()
-    expect(screen.getAllByText('€25.00 EUR', { selector: '.stats-summary-value' })).toHaveLength(2)
-    expect(screen.getByText('¥1000.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
-    expect(screen.getByText('¥500.00 JPY', { selector: '.stats-summary-value' })).toBeInTheDocument()
-    const owed = screen.getByText('€20.00 EUR', { selector: '.stats-summary-value' })
-    expect(owed.parentElement).toHaveTextContent("you're owed")
-    const owing = screen.getByText('¥5000.00 JPY', { selector: '.stats-summary-value' })
-    expect(owing.parentElement).toHaveTextContent('you owe')
-    // Comparison badges remain visible per currency in multi-currency mode (+25% for EUR, new for JPY)
-    expect(screen.getAllByText(/25% vs last period/).length).toBeGreaterThanOrEqual(2)
-    expect(screen.getAllByText('new vs last period').length).toBeGreaterThanOrEqual(2)
+    // The ring is in one currency, and the other is said in words under it.
+    expect(await screen.findByRole('tab', { name: 'EUR' })).toHaveAttribute('aria-selected', 'true')
+    expect(share()).toBe('€25.00')
+    expect(pair('you fronted')).toHaveTextContent('€25.00 EUR')
+    expect(pair("you're owed overall, as of now")).toHaveTextContent('€20.00 EUR')
+    const others = document.querySelector('.stats-others')
+    expect(others).toHaveTextContent(
+      'Your share ¥500.00 JPY new, nothing in January, you fronted ¥1000.00 JPY new, nothing in January, you owe ¥5000.00 JPY overall'
+    )
+    // Compared within the currency on show: January's €20 to February's €25.
+    expect(document.querySelector('.spending-ring-note')).toHaveTextContent('25% more than January')
+    fireEvent.click(screen.getByRole('button', { name: /^Food/ }))
+    expect(document.querySelector('.spending-ring-label')).toHaveTextContent('Food')
     // Personal budgets show on the home/personal currency tab (EUR)
-    expect(screen.getByRole('heading', { name: 'Budgets' })).toBeInTheDocument()
+    expect(tabNames()).toEqual(['Categories', 'Groups', 'Budgets'])
 
     // Printable recap also carries per-currency totals and group currencies
     const printRoot = document.getElementById('print-root')
     expect(printRoot.textContent).toContain('€25.00 EUR, ¥1000.00 JPY')
     expect(printRoot.textContent).toContain('¥500.00 JPY')
 
-    // Switching to JPY updates By category to JPY and hides personal EUR budgets (never formatting €100 as ¥100)
+    // Switching to JPY updates the categories to JPY and hides personal EUR budgets (never formatting €100 as ¥100)
     fireEvent.click(screen.getByRole('tab', { name: 'JPY' }))
     expect(screen.getByRole('tab', { name: 'JPY' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText('¥500.00', { selector: '.stats-bar-value' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Budgets' })).not.toBeInTheDocument()
+    expect(share()).toBe('¥500.00')
+    // What was picked in euros isn't picked in yen.
+    expect(document.querySelector('.spending-ring-label')).toHaveTextContent('Your share')
+    expect(rowOf('Food')).toHaveTextContent('¥500.00')
+    expect(document.querySelector('.spending-ring-note')).toHaveTextContent('Nothing in January')
+    expect(tabNames()).toEqual(['Categories', 'Groups'])
 
     // Switching back to EUR restores personal Budgets
     fireEvent.click(screen.getByRole('tab', { name: 'EUR' }))
-    expect(screen.getByRole('heading', { name: 'Budgets' })).toBeInTheDocument()
+    openTab('Budgets')
+    expect(rowOf('Food')).toHaveTextContent('€25.00 of €100.00')
+  })
+
+  it('puts the category you choose in the ring, and lets go of it again', async () => {
+    renderPage()
+    await shareIs('€21.58')
+    const groceries = screen.getByRole('button', { name: /^Groceries/ })
+    fireEvent.click(groceries)
+    expect(groceries).toHaveAttribute('aria-pressed', 'true')
+    expect(share()).toBe('€11.58')
+    expect(document.querySelector('.spending-ring-middle')).toHaveTextContent('54% of your share')
+    fireEvent.click(groceries)
+    expect(share()).toBe('€21.58')
+  })
+
+  describe('the stage', () => {
+    // Straight to where a turn ends: a touch while it's still moving only
+    // stops it (that's covered below).
+    beforeEach(() => vi.stubGlobal('matchMedia', (query) => ({ matches: query.includes('reduce') })))
+    afterEach(() => vi.unstubAllGlobals())
+    // Laid out as on a phone: 350px wide at (20, 100).
+    const box = (left, width, top = 100, height = 250) => ({ left, width, top, height, right: left + width, bottom: top + height, x: left, y: top })
+    const stage = () => document.querySelector('.spending-stage')
+    const label = () => document.querySelector('.spending-ring-label').textContent
+    const note = () => document.querySelector('.spending-ring-note').textContent
+    const caption = () => document.querySelector('.stats-caption > span').textContent
+    const viewShown = () => within(screen.getByRole('group', { name: 'Show spending as' })).getByRole('button', { pressed: true }).getAttribute('aria-label')
+    function touch(x, y, to = x) {
+      const at = (clientX) => ({ pointerId: 1, isPrimary: true, button: 0, clientX, clientY: y })
+      fireEvent.pointerDown(stage(), at(x))
+      for (let i = 1; to !== x && i <= 5; i++) fireEvent.pointerMove(stage(), at(x + ((to - x) * i) / 5))
+      fireEvent.pointerUp(stage(), at(to))
+    }
+    async function open() {
+      renderPage()
+      await shareIs('€21.58')
+      stage().getBoundingClientRect = () => box(20, 350)
+      for (const plot of document.querySelectorAll('.spending-plot')) plot.getBoundingClientRect = () => box(56, 280, 200, 120)
+    }
+
+    it('adds up the categories touched in the ring, and lets go of them all in the middle', async () => {
+      await open()
+      // Clockwise from the top: Groceries 11.58, then Uncategorized 10.00.
+      touch(301, 222)
+      expect([label(), share(), note()]).toEqual(['Groceries', '€11.58', '54% of your share'])
+      touch(89, 222)
+      expect([label(), share(), note()]).toEqual(['2 categories', '€21.58', '100% of your share'])
+      expect(screen.getAllByRole('button', { pressed: true, name: /€/ })).toHaveLength(2)
+      touch(195, 222)
+      expect([label(), share()]).toEqual(['Your share', '€21.58'])
+    })
+
+    it('turns on a swipe either way, and not on a touch or a vertical drag', async () => {
+      await open()
+      touch(250, 200, 120)
+      expect(viewShown()).toBe('Columns')
+      touch(250, 200, 120)
+      expect(viewShown()).toBe('Running total')
+      touch(120, 200, 250)
+      expect(viewShown()).toBe('Columns')
+      touch(250, 200, 242)
+      expect(viewShown()).toBe('Columns')
+      const at = (clientX, clientY) => ({ pointerId: 1, isPrimary: true, button: 0, clientX, clientY })
+      fireEvent.pointerDown(stage(), at(200, 200))
+      fireEvent.pointerMove(stage(), at(150, 320))
+      fireEvent.pointerCancel(stage(), at(150, 320))
+      expect(viewShown()).toBe('Columns')
+    })
+
+    it('reads a day of the columns, beside a thin one too, and steps back out', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      expect(share()).toBe('€21.58')
+      touch(56 + 10 * 3.5, 300) // 4 February, beside the 3rd
+      expect(label()).toMatch(/^(3 February|February 3)$/)
+      expect([share(), note()]).toEqual(['€6.25', '29% of February'])
+      expect(caption()).toMatch(/^on /)
+      expect(rowOf('Groceries')).toHaveTextContent('€6.25')
+      expect(rowOf('Uncategorized')).toHaveTextContent('€0.00')
+      fireEvent.click(screen.getByRole('button', { name: 'Show all of February' }))
+      expect(share()).toBe('€21.58')
+    })
+
+    it('says what a day was of the categories picked, never of the month', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: /^Groceries/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      touch(56 + 2.5 * 10, 300)
+      expect(label()).toMatch(/^Groceries, /)
+      expect([share(), note()]).toEqual(['€6.25', '54% of €11.58'])
+    })
+
+    it('compares the running total with the same day of the month before', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: 'Running total' }))
+      expect(label()).toMatch(/^Your share by (15 February|February 15)$/)
+      expect(note()).toMatch(/^€17\.58 more than by (15 January|January 15)$/)
+      touch(56 + (1.5 / 31) * 280, 300)
+      expect(share()).toBe('€15.33')
+      expect(note()).toMatch(/^€15\.33 more than by/)
+      // The same day again lets go.
+      touch(56 + (1.5 / 31) * 280, 300)
+      expect(share()).toBe('€21.58')
+    })
+
+    it('leaves a second finger out of it', async () => {
+      await open()
+      const at = (pointerId, clientX, clientY = 222) => ({ pointerId, isPrimary: pointerId === 1, button: 0, clientX, clientY })
+      fireEvent.pointerDown(stage(), at(1, 195))
+      fireEvent.pointerDown(stage(), at(2, 301))
+      fireEvent.pointerMove(stage(), at(2, 150))
+      fireEvent.pointerUp(stage(), at(2, 150))
+      expect([viewShown(), label()]).toEqual(['Ring', 'Your share'])
+      // The first is still the one being followed.
+      fireEvent.pointerMove(stage(), at(1, 150))
+      fireEvent.pointerMove(stage(), at(1, 100))
+      fireEvent.pointerUp(stage(), at(1, 100))
+      expect(viewShown()).toBe('Columns')
+    })
+
+    it("doesn't take a touch that catches it mid-turn for a choice", async () => {
+      vi.stubGlobal('matchMedia', () => ({ matches: false }))
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      touch(56 + 2.5 * 10, 300)
+      expect([viewShown(), label()]).toEqual(['Columns', 'Your share'])
+    })
+
+    it('moves through the days with the arrow keys, leaving the period alone, and lets go with Escape', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      fireEvent.keyDown(stage(), { key: 'ArrowLeft' })
+      expect(label()).toMatch(/15/)
+      expect(note()).toBe('Nothing spent')
+      fireEvent.keyDown(stage(), { key: 'ArrowLeft' })
+      expect(label()).toMatch(/14/)
+      expect(screen.getByRole('button', { name: /^February 2026/ })).toBeInTheDocument()
+      fireEvent.keyDown(stage(), { key: 'Escape' })
+      expect(label()).toBe('Your share')
+      // On the ring they're the period's own keys.
+      fireEvent.click(screen.getByRole('button', { name: 'Ring' }))
+      fireEvent.keyDown(stage(), { key: 'ArrowLeft' })
+      expect(screen.getByRole('button', { name: /^January 2026/ })).toBeInTheDocument()
+    })
+
+    it('keeps the picked categories in another period, by name even where there is nothing of them', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: /^Groceries/ }))
+      showPeriod('Month', 'Jan')
+      expect([label(), share(), note()]).toEqual(['Groceries', '€0.00', '0% of your share'])
+      fireEvent.click(screen.getByRole('button', { name: 'Show every category' }))
+      expect([label(), share()]).toEqual(['Your share', '€4.00'])
+    })
+
+    it('steps back with Escape one thing at a time: the day, then the categories', async () => {
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: /^Groceries/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      fireEvent.keyDown(stage(), { key: 'ArrowLeft' })
+      expect(label()).toMatch(/^Groceries, /)
+      fireEvent.keyDown(stage(), { key: 'Escape' })
+      expect(label()).toBe('Groceries')
+      fireEvent.keyDown(stage(), { key: 'Escape' })
+      expect(label()).toBe('Your share')
+    })
+
+    it('comes to the same in all three with a bill dated ahead', async () => {
+      const ahead = { day: '2026-02-25', group_id: 'flat', paid: 1000, consumed: 1000, categories: { groceries: 1000 } }
+      serverPayload = { ...PAYLOAD, days: [...PAYLOAD.days, ahead] }
+      renderPage()
+      await shareIs('€31.58')
+      for (const view of ['Columns', 'Running total']) {
+        fireEvent.click(screen.getByRole('button', { name: view }))
+        expect(share()).toBe('€31.58')
+      }
+    })
+
+    it('has all three in a period with nothing in it, with nothing drawn read out', async () => {
+      serverPayload = { ...PAYLOAD, days: [PAYLOAD.days.at(-1)], departed: [{ ...PAYLOAD.departed[0], days: [PAYLOAD.departed[0].days[0]] }] }
+      renderPage()
+      expect(await screen.findByText('No spending in this period.')).toBeInTheDocument()
+      for (const [view, name] of [['Columns', 'by day'], ['Running total', 'running total'], ['Ring', 'by category']]) {
+        fireEvent.click(screen.getByRole('button', { name: view }))
+        expect(stage()).toHaveAccessibleName(`Your share, ${name}`)
+        expect(share()).toBe('€0.00')
+      }
+      const drawn = stage().querySelectorAll('.spending-plot, .spending-column')
+      expect(drawn.length).toBeGreaterThan(2)
+      for (const part of drawn) expect(part.closest('[aria-hidden="true"]')).not.toBeNull()
+    })
+  })
+
+  it('has no Budgets tab once they are hidden in Settings', async () => {
+    mockFetchThresholds.mockResolvedValue([{ id: 't1', category_name: 'Groceries', amount: 100 }])
+    setStatsPreferences({ thresholdsPosition: 'hidden' })
+    renderPage()
+    await shareIs('€21.58')
+    expect(tabNames()).toEqual(['Categories', 'Groups'])
+  })
+
+  it('lists the months of a year, with what you fronted in each', async () => {
+    renderPage()
+    await shareIs('€21.58')
+    expect(tabNames()).not.toContain('Months')
+    showPeriod('Year', '2026')
+    openTab('Months')
+    expect(within(document.querySelector('.stats-panel')).getByText('February 2026').closest('.stats-bar-row')).toHaveTextContent('€50.00')
+    // Back in a month there's no such tab, and the first takes over.
+    showPeriod('Month', 'Feb')
+    expect(tabNames()).not.toContain('Months')
+    expect(screen.getByRole('button', { name: 'Categories' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('formats printable recap in JPY when every group is JPY even if device currency is EUR', async () => {
@@ -310,7 +537,8 @@ describe('Your Stats', () => {
       departed: [],
     }
     renderPage()
-    expect(await summaryValue('¥1000.00')).toBeInTheDocument()
+    await shareIs('¥500.00')
+    expect(pair('you fronted')).toHaveTextContent('¥1000.00')
     const printRoot = document.getElementById('print-root')
     expect(printRoot.textContent).toContain('¥1000.00')
     expect(printRoot.textContent).toContain('you owe ¥500.00')

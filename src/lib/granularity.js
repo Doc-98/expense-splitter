@@ -1,4 +1,4 @@
-// The time-period granularities TimeRangeSelector offers, and their labels.
+// The time-period granularities PeriodPicker offers, and their labels.
 // Lives outside the component file (React Fast Refresh needs a component
 // file to export only components) and is shared with the Settings page's
 // own "Default period" picker (Profile section) — same list and labels, so

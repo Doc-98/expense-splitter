@@ -307,8 +307,7 @@ another.
 
 **Why plain CSS files instead of CSS-in-JS or per-component
 stylesheets.** Same reasoning as this app's charts being hand-rolled
-SVG instead of a charting library (see `PieChart.jsx`/`LineChart.jsx`'s
-own comments) — no build-time CSS tooling beyond what Vite already
+SVG instead of a charting library (see [Spending graphs](#spending-graphs)) — no build-time CSS tooling beyond what Vite already
 does out of the box, and one set of design tokens (`:root` custom
 properties for color/spacing/type/shadows, in `src/styles/tokens.css`)
 that every component shares rather than re-declaring. The CSS is split by
@@ -330,9 +329,9 @@ are deliberate 1–3px optical nudges.
 **Phones first, wider screens where it helps.** Every page is a 560px
 reading column on a phone, and most stay one everywhere: forms and lists
 read worse stretched. Two exceptions use a tablet's or laptop's room. The
-stats and graphs pages (`.page-wide`) widen to 1000px from 768px up, and
-their sections (each a `.stats-section` in a `.stats-grid`) sit two to a
-row. The group page and an open bill share one layout route
+stats pages (`.page-wide`) widen to 1000px from 768px up, and
+the stats' ring and tabs (`.stats-overview`, `.stats-detail`) sit side by
+side. The group page and an open bill share one layout route
 (`GroupSplit.jsx`): from 1024px (`SPLIT_MEDIA_QUERY`) the bill list stays
 on the left and the open bill fills the right, each pane scrolling on its
 own; narrower, it renders one page at a time exactly as before. Because
@@ -1193,8 +1192,7 @@ group or Personal space). Inside any group route (`/groups/:groupId/**`),
 every bill, balance, and group stats screen uses the group's symbol. The group
 admin can change a group's currency in Group Settings → **General** via the
 `set_group_currency()` RPC (changing the symbol only, with no FX conversion).
-Whenever cross-group views meet (`Your Stats`, `Account Graphs`, and personal
-`Budgets`), accounts with groups in more than one currency show separate
+Whenever cross-group views meet (`Your Stats` and personal `Budgets`), accounts with groups in more than one currency show separate
 totals per currency and currency tabs — never summing across currencies.
 Departed groups snapshot their `currency_code` on `departure_snapshots`.
 
@@ -1224,7 +1222,7 @@ Categories.
 
 The presets (`src/lib/categoryPalette.js`) were picked with a validator rather
 than by eye: each clears 3:1 against the page in both themes, and any two
-stay clearly apart for full color vision — *any* two, because pie slices sort
+stay clearly apart for full color vision — *any* two, because ring slices sort
 by amount, so any pair can end up side by side. What's saved on a category is
 the preset's hex; what's painted goes through `categoryColor()`, which turns a
 preset into `var(--category-N)`. `src/styles/tokens.css` defines those variables per
@@ -1236,12 +1234,11 @@ opt-in. Custom colors skip all of this and show exactly as picked.
 
 No palette can make seven or more categories reliably distinguishable by
 color alone for color-blind readers, so the category name belongs next to
-its color, everywhere one is drawn: the pie legend, stats bars, budget rows,
+its color, everywhere one is drawn: the rows under the stats ring, stats bars, budget rows,
 filter chips, subscriptions, and a bill's items. Items show it one of two
 ways (Settings → Layout, per device): on a small line under each item (the
 default, receipt order kept), or grouped under one heading per category with
-that category's subtotal (`src/lib/itemGroups.js`). Labels on the pie slices
-themselves are the one remaining gap, tracked on the project board. The pre-September-2026 presets were
+that category's subtotal (`src/lib/itemGroups.js`). The pre-September-2026 presets were
 migrated to the new ones (`20260928171620_category_palette.sql`); the old
 yellow/pink/navy extras were dropped as presets and stay as custom colors
 where used.
@@ -1262,21 +1259,19 @@ internally (state names, the `spending_thresholds` table, `lib/thresholds.js`)
 to avoid a database migration and a much wider rename for no visible
 benefit; only user-facing copy changed.
 
-Shows as a progress bar on **Your Stats** (`/stats`) once set — compared
-to the *current* week or month (whichever the switch above picks),
-regardless of whatever period Your Stats' own selector shows, and always your own proportional share of what's
-been spent, never what you've fronted for anyone else. Its own ‹ › arrows
-step back through past weeks or months (up to a year), and a small table
-underneath says how many of the last six each budget went over — measured
-against the budget as it is today, since only the current amount is
-stored.
+They have a **Budgets** tab on **Your stats** (`/stats`) once set. It has its
+own ‹ › week or month (whichever the switch above picks, up to a year back),
+whatever period the page shows, and always counts your own proportional share
+of what's been spent, never what you've fronted for anyone else. Each budget
+says how many of the last six weeks or months it went over, measured against
+the budget as it is today, since only the current amount is stored.
 
-Each group's stats page has a **Your budgets** section too, for the
-budgets whose category that group has: the same this-week-or-month figure
-(still across every group, so it never disagrees with Your Stats), plus
-how much of it was spent in that group. It loads on its own, only if you
-have any budgets, and only fetches the current week or month.
-`src/lib/budgets.js` holds the maths both pages share;
+Each group's stats page has **Your budgets** in its Budgets tab too, for the
+budgets whose category that group has: the same figure for this week or month
+(still across every group, so it never disagrees with Your stats), plus
+how much of it was spent in that group. `useGroupBudgets()` loads it on its
+own, only if you have any budgets; the page calls it to know whether there's
+a tab to offer. `src/lib/budgets.js` holds the maths both pages share;
 `src/components/BudgetBars.jsx` draws the bars on both.
 
 Shared **group budgets** are separate from personal budgets (`group_budgets`
@@ -1285,53 +1280,54 @@ Budgets** (`?section=budgets`), the group admin can turn shared group budgets
 on and set monthly/weekly category limits (enforced in Postgres RLS via
 `is_group_admin()` and `set_group_budgets_enabled()`). When enabled, every
 active member sees **Group budgets** and their progress against the **group's
-total spending** (all members combined) on **Group Stats**
+total spending** (all members combined) in the same tab of **Group stats**
 (`src/components/SharedGroupBudgetsSection.jsx`, `src/lib/groupBudgets.js`).
 
 ## Period-over-period comparison
 
-Group Stats and Your Stats both compare whatever period you're viewing
-(week/month/year) against the equivalent previous one — a "▲ 15% vs last
-period" badge next to the total and each category's own bar. A category with
-nothing spent last period shows "new vs last period" instead of a
-nonsensical percentage. Your Stats includes departed groups in both figures,
-via their frozen departure snapshots.
+Group stats and Your stats both compare whatever period you're viewing
+(week/month/year) against the one before. The ring says it in words ("17% more
+than November", `describeComparison()`); each category, and what you fronted,
+has a short badge ("▲ 17%", `ComparisonBadge.jsx`) that a screen reader hears in
+full. Something with nothing spent on it before is "new" instead of a
+nonsensical percentage. More is red and less is green, the other way round from
+a balance. Your stats includes departed groups in both figures, via their frozen
+departure snapshots.
 
 ## Time period controls
 
-`TimeRangeSelector` (`src/components/TimeRangeSelector.jsx`) is the
-week/month/year/all-time picker shared by both stats pages. The ‹ / ›
-single-step buttons also respond to the ← / → arrow keys — see [Keyboard
-navigation](#keyboard-navigation).
+Both stats pages are laid out alike: the period, what was spent and on what
+(`SpendingStage.jsx`) with two figures under it, then tabs (`StatsTabs.jsx`) of
+rows (`StatsList.jsx`), and "How these numbers are counted" folded at the end.
+A tab is there only when it has something: **Months** for a year or all time,
+**People** in a shared group, **Budgets** once there are any.
+
+- **The period** (`PeriodPicker.jsx`) is a name between two arrows. Tapping the
+  name opens a sheet with every week, month and year there is; nothing before
+  the first bill or after today can be picked. The arrows also answer to ← / →,
+  see [Keyboard navigation](#keyboard-navigation).
+- **The figure at the top** turns between a ring, columns and a running total:
+  see [Spending graphs](#spending-graphs).
+- **With several currencies** the figure is in one, picked above it. The others
+  are said in words under it, never added up.
 
 <details>
-<summary>Jump tiers, saved defaults, and where the numbers come from</summary>
+<summary>Saved defaults, and where the numbers come from</summary>
 
-- **Year label in week view** — a week's own label ("Aug 17 – Aug 23") never
-  showed which year; now shown on its own line above the range (both years,
-  on a boundary-spanning week).
-- **Jumping across long spans** — beyond the ordinary ‹/› step, month view
-  gets ‹‹/›› (a full year); week view gets two extra tiers, ‹‹/›› (a month)
-  and ‹‹‹/››› (a year) — a year-jump alone still left up to ~25 clicks to
-  land on one specific week.
 - **A shared default period** — every stats page opens on your saved default
   (out of the box, Month), set from Settings → Layout; it's one preference,
   not one per page — changing it there changes it everywhere.
-- **Where Budgets sits on the stats pages** — pinned to the very top or
-  very bottom of the page (never mid-page), since budgets follow their own
-  week or month regardless of the selector while everything else on the
-  page moves with it — or hidden altogether. One per-device choice for
-  both Your Stats and each group's page, set from Settings → Layout, no
-  obviously-correct default.
+- **Hiding your budgets** — a switch in Settings → Layout, for both pages, on
+  this device. It's saved as `thresholdsPosition`: `'hidden'`, or anything else
+  for shown (`'top'` and `'bottom'` were places on the page before the tabs).
 - **Stats come from the server, per day** — Group Stats and Your Stats make
   one call each (`get_group_stats()` / `get_account_stats()`, see [How the
   data model works](#how-the-data-model-works)) that returns integer-cent
   totals per calendar day in your device's time zone, so every period on the
-  picker — and the Budgets section's own week/month history — is just a sum
+  picker, and the Budgets tab's own week/month history, is just a sum
   of days on the phone, with no second request and no "still loading your
-  history" step. The Graphs pages and a group's "Your budgets" section read
-  the same per-day data (shared in memory, so going from Stats to Graphs
-  doesn't fetch again).
+  history" step. A group's "Your budgets" section reads the same per-day data
+  (shared in memory, so it isn't fetched twice).
 
 All of the above persist in `localStorage`, same mechanism as currency and
 dark mode — they won't follow you to a different device.
@@ -1339,23 +1335,52 @@ dark mode — they won't follow you to a different device.
 
 ## Spending graphs
 
-A line chart of spending over time, plus a donut chart by category — a
-separate, lazy-loaded page (`AccountGraphs.jsx` / `GroupGraphs.jsx`) reached
-via the line-chart icon in either stats page's own header, so nobody who
-never opens it pays anything for it.
+The figure at the top of both stats pages is a stage with three pictures of the
+same spending (`SpendingStage.jsx`). They sit on a wheel, so swiping either way
+goes round and round; the dots under it do the same, and say which one is up.
 
-Three tabs — **This month** (one point per day), **Last 4 months** and
-**This year** (one point per month; a finer per-week/per-bill tier was tried
-for the wider views and reverted for reading too spiky even with curve
-smoothing). A category dropdown switches the line's y-axis to that
-category's own spending; clicking a donut slice does the same — one shared
-selection between the two charts.
+- **The ring** (`SpendingRing.jsx`): by category, clockwise from the top in the
+  list's own order, largest first. A group you left before category history was
+  kept shows as an empty part.
+- **The columns** (`SpendingColumns.jsx`): a day each for a week or month, a
+  month each for a year or all time, with the categories stacked in the same
+  order. A dashed line marks the average month, counting whole months only, from
+  the first with a bill in it.
+- **The running total** (`SpendingLine.jsx`): the period up to today, with the
+  period before beside it in grey. The figure is compared with the same day of
+  that period, which is fairer than a whole month against part of one.
 
-Both charts are hand-rolled SVG, not a charting library, consistent with the
-rest of the app.
+**Touching focuses.** On the ring, or in the list, a touch adds a category: the
+middle shows the sum of those picked, the columns and the line only those. They
+stay picked in the other pictures and in other periods. On the columns or the
+line a touch reads a day (or month), and the list follows with that day's
+amounts. "Show every category" or "Show all of December", above the list, goes
+back a step, and so does touching the same thing again.
 
-The line is smoothed without inventing values (`src/lib/smoothPath.js`): it
-never goes below zero or past a real point on its way to the next one.
+<details>
+<summary>How it works</summary>
+
+- **One hook for both pages** (`src/lib/useSpendingStage.js`) holds the view,
+  the picked categories and the point being read, and writes every caption. The
+  pages only hand it their days and categories.
+- **The numbers** (`src/lib/spendingViews.js`) come from the per-day totals the
+  page already has, added up in cents. The line and the columns end today, or
+  later if a bill is dated ahead: the total counts it, so they do too.
+- **The movement** (`src/lib/useStageTurn.js`) is one number, set by the finger
+  and then carried on by a spring at the finger's own speed. Each frame is
+  written straight onto the few elements that move and React only renders once
+  a turn is decided; that's what keeps it smooth on a slow phone. A swipe counts
+  when it's quick, however short, or has come 55px; a mostly vertical one
+  scrolls the page. With reduced motion it jumps to the next picture.
+- **Keyboard and screen readers:** the pictures are hidden from screen readers.
+  The figure, the dots (buttons) and the category rows say the same in words. The
+  stage takes focus: ← / → move through the days there, `Esc` goes back a step.
+- Everything is hand-rolled SVG and CSS, not a charting library, consistent
+  with the rest of the app.
+
+The graphs had pages of their own before; `/stats/graphs` still leads to the
+stats.
+</details>
 
 ## Your month
 
@@ -1387,6 +1412,7 @@ into any field (search, an amount, a filter) is never intercepted.
 | Same lists | `←` / `→` | Flip pages |
 | A group's bill list | `/` | Jump straight to search |
 | Stats pages | `←` / `→` | Previous / next period |
+| Stats pages, with the columns or the line focused | `←` / `→`, `Esc` | Previous / next day or month, back a step |
 | Your month | `←` / `→`, `Esc` | Previous / next page, close |
 | Anywhere with a popover open | `Esc` | Close it (menus, search, filters) |
 
@@ -1571,9 +1597,18 @@ book (**Motion**). There's no animation library.
   A named one remembers what it last showed, so a balance that changed while its
   page was closed rolls on from there (`src/lib/rollingAmounts.js`, wiped at
   sign-out). Screen readers get the plain amount.
-- **A card growing into its page** (`src/lib/pageGrowth.js`) uses the browser's
-  View Transitions, for taps and clicks only. A browser without them, or a link
-  opened from the keyboard, just changes page.
+- **A row growing into its page** (`src/lib/pageGrowth.js`): a group's card on the
+  groups page, and on a phone a bill's row, with its name and total flying to
+  their place. The page shrinks back into the row on the way out. It uses the
+  browser's View Transitions, for taps and clicks only. A browser without them,
+  or a link opened from the keyboard, just changes page. The bill page starts
+  from what the list already knew (`expected` in `useBillData.js`), so it opens
+  at its real size on a first visit; that's only to look at until the bill
+  itself has loaded (`confirmed`), and the list comes back on the page and at
+  the scroll you left (`place` in `GroupSplit.jsx`).
+- **The stats ring** draws itself from the top as the page opens, while its amount
+  counts up and the rest rises under it, about 1.2s in all (`.is-opening` in
+  `pages/stats.css`, `useOpening()`). Another period moves the arcs in place.
 - **Settle up**: a seesaw levels out as debts are paid (`SettleSeesaw.jsx`), and
   a paid row leaves with its amount sliding across and a stamp
   (`PaidDebtRow.jsx`). The leaving row is only a picture. Which debts can still

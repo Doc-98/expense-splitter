@@ -1,39 +1,297 @@
-/* Stats and graphs: summary tiles, bars, tables, time range, line and pie charts.
+/* Stats: the period picker, the stage (ring, columns and line), tabs of rows, bars, tables.
    Layer: pages (see src/styles.css for the order). */
 
-/* ---------- Group stats page ---------- */
-/* Each heading and what's under it is a .stats-section (inside a
-   .stats-grid), so the divider between sections belongs to the section
-   rather than to its heading: on a phone it's the same hairline above every
-   section after the first that .settings-section-title draws on its own
-   elsewhere, and on a tablet or laptop (below) two sections share a row. A
-   Budgets section placed at the top of Your Stats sits before the grid, so
-   the grid's first section then gets a divider too. */
-.stats-grid > .stats-section > .settings-section-title { margin-top: 0; padding-top: 0; border-top: none; }
-.stats-grid > .stats-section + .stats-section,
-.stats-section ~ .stats-grid > .stats-section:first-child {
-  margin-top: var(--space-lg);
-  padding-top: var(--space-lg);
-  border-top: 1px solid var(--border);
-}
+/* ---------- Your stats and Group stats ----------
+   The period, the ring with its two figures (.stats-overview), and the tabs
+   (.stats-detail): one under the other on a phone, the last two side by side
+   from a tablet up. */
 @media (min-width: 768px) {
-  .stats-grid {
+  .stats-page {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     column-gap: 40px;
     align-items: start;
   }
-  /* The first row sits right under the summary tiles: no divider, even when
-     a Budgets or Shared Group Budgets section precedes the grid. */
-  .stats-grid > .stats-section:nth-child(-n + 2),
-  .stats-section ~ .stats-grid > .stats-section:first-child { margin-top: 0; padding-top: 0; border-top: none; }
-  /* The line chart scales with its width; past this height its labels
-     would grow oversized, so the drawing stays centred at this size. */
-  .page-wide .line-chart { max-height: 320px; }
-  /* Past this, a legend row's amount drifts too far from its name. */
-  .page-wide .pie-chart-legend { max-width: 440px; }
+  .stats-page > .period-picker { grid-column: 1 / -1; }
 }
 
+/* Which period: ‹ December 2026 › and the sheet behind the name. */
+.period-picker { display: flex; justify-content: center; margin-bottom: var(--space-md); }
+.period-stepper { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.period-arrow {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.period-arrow:disabled { opacity: 0.3; cursor: default; }
+.period-arrow .is-back { transform: rotate(180deg); }
+.period-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px var(--space-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  cursor: pointer;
+}
+.period-name svg { flex: none; transform: rotate(90deg); color: var(--ink-soft); }
+.period-step-name { min-width: 150px; font-size: var(--text-base); font-weight: 600; text-align: center; }
+.sheet-panel .stats-tabs { margin: var(--space-sm) 0; }
+.period-choices { display: grid; gap: 8px; margin-top: var(--space-sm); }
+.period-choices.is-month { grid-template-columns: repeat(3, 1fr); }
+.period-choices.is-year { grid-template-columns: repeat(2, 1fr); max-height: 50vh; overflow-y: auto; }
+.period-choice {
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-base);
+  cursor: pointer;
+}
+.period-choice.is-current { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.period-choice:disabled { opacity: 0.4; cursor: default; }
+
+/* The stage: a figure, and three pictures of it that turn past under the
+   finger. Where each one is, how visible and how far drawn is written on the
+   elements by lib/useStageTurn.js, frame by frame; the rest is here. */
+.spending-stage {
+  position: relative;
+  height: 250px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.spending-stage * { pointer-events: none; }
+/* What turns away leaves at the edges of the screen, not of the column. */
+.spending-window { position: absolute; inset: -4px calc(-1 * var(--space-md)); overflow: hidden; }
+.spending-window > div { position: absolute; inset: 4px var(--space-md); }
+.spending-ring {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 122px);
+  width: 244px;
+  height: 244px;
+  overflow: visible;
+  transform: rotate(-90deg);
+  will-change: transform, opacity;
+}
+.spending-ring circle { fill: none; stroke-width: 20; }
+.spending-ring-track { stroke: var(--accent-light); }
+.spending-ring .is-selected { stroke-width: 32; }
+.spending-ring .is-faded { opacity: 0.28; }
+.spending-ring-middle {
+  position: absolute;
+  top: 34px;
+  left: 0;
+  right: 0;
+  height: 176px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  will-change: transform;
+}
+.spending-ring-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-md); color: var(--ink-soft); }
+.spending-ring-amount { margin: 2px 0 4px; font-size: 1.9375rem; font-weight: 500; }
+/* A long amount ("¥1234567.00") still has to fit inside the ring. */
+.spending-ring-amount.is-long { font-size: var(--text-3xl); }
+.spending-ring-note { min-height: 1.4em; font-size: var(--text-xs); line-height: 1.4; }
+.spending-ring-middle.is-inside .spending-ring-label { max-width: 160px; }
+.spending-ring-middle.is-inside .spending-ring-note { max-width: 172px; white-space: normal; text-wrap: balance; }
+
+.spending-view { position: absolute; inset: 0; opacity: 0; font-size: var(--text-xs); color: var(--ink-soft); will-change: transform, opacity; }
+.spending-chart { position: absolute; left: 0; right: 0; bottom: 22px; height: 142px; }
+.spending-rule { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--border); display: flex; align-items: flex-end; line-height: 1.3; }
+.spending-plot { position: absolute; top: 0; left: var(--spending-margin, 36px); right: 0; height: 120px; display: flex; align-items: flex-end; }
+.spending-axis { position: absolute; left: var(--spending-margin, 36px); right: 0; bottom: 0; height: 16px; line-height: 16px; }
+.spending-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.spending-axis .is-read { color: var(--ink); font-weight: 600; }
+/* Twelve month names don't fit across the narrowest phones. */
+@media (max-width: 359px) { .spending-axis.is-year span:nth-child(even) { display: none; } }
+.spending-key { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; display: flex; justify-content: center; gap: 18px; line-height: 16px; white-space: nowrap; }
+.spending-key span { display: flex; align-items: center; gap: 8px; }
+.spending-key i { width: 18px; border-top: 3px solid var(--spending-line, var(--accent)); }
+.spending-key .is-before { border-top: 2px solid var(--border-strong); }
+.spending-key .is-average { border-top: 1.5px dashed var(--ink); }
+
+.spending-column { flex: 1; min-width: 0; padding: 0 clamp(0.5px, 5%, 1.5px); }
+.spending-plot.is-week .spending-column { padding: 0 3%; }
+.spending-plot.is-year .spending-column { padding: 0 1.1%; }
+.spending-column.is-faded { opacity: 0.35; }
+.spending-stack { max-width: 36px; margin: 0 auto; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: var(--radius-xs) var(--radius-xs) 0 0; transform-origin: bottom; }
+.spending-stack span { flex: none; }
+/* Spending with no category saved: the empty part of the ring. */
+.spending-stack .is-rest { background: var(--accent-light); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.spending-average { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px dashed var(--ink); }
+
+.spending-runs { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.spending-area { fill: var(--spending-line, var(--accent)); fill-opacity: 0.1; }
+.spending-run { fill: none; stroke: var(--spending-line, var(--accent)); stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.spending-run.is-before { stroke: var(--border-strong); stroke-width: 2; }
+.spending-marks { position: absolute; inset: 0; }
+.spending-marker { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--border-strong); }
+.spending-dot { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: var(--spending-line, var(--accent)); outline: 2px solid var(--bg); }
+.spending-dot.is-before { width: 10px; height: 10px; margin: -5px; background: var(--border-strong); }
+
+/* Which of the three it is, and the way there without swiping. */
+.stage-dots { display: flex; justify-content: center; }
+.stage-dots button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  cursor: pointer;
+}
+/* 44px each to a fingertip, with the dots still close together. */
+.stage-dots button:first-child { justify-content: flex-end; }
+.stage-dots button:last-child { justify-content: flex-start; }
+.stage-dots span { width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--border-strong); }
+.stage-dots [aria-pressed="true"] span { width: 20px; background: var(--accent); }
+
+.stats-pair { display: flex; margin: 0 0 var(--space-md); text-align: center; }
+.stats-pair > div { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0 var(--space-xs); }
+.stats-pair > div + div { border-left: 1px solid var(--border); }
+.stats-pair dt { order: 1; font-size: var(--text-sm); color: var(--ink-soft); text-wrap: balance; }
+.stats-pair dd { margin: 0; font-size: var(--text-xl); }
+.stats-pair dd + dd { order: 2; font-size: inherit; }
+.stats-others { list-style: none; margin: 0 0 var(--space-md); padding: 0; font-size: var(--text-sm); color: var(--ink-soft); text-align: center; line-height: 1.5; }
+
+/* The tabs, and what each lists. */
+.stats-tabs { margin-bottom: 12px; overflow-x: auto; scrollbar-width: none; }
+.stats-tabs .tab { flex: 1 1 auto; min-height: 36px; padding-inline: var(--space-xs); white-space: nowrap; }
+/* Five tabs have to fit across a phone, down to the narrowest. */
+@media (max-width: 429px) { .stats-tabs:has(.tab:nth-child(5)) .tab { font-size: var(--text-xs); } }
+@media (max-width: 359px) { .stats-tabs .tab { padding-inline: 4px; font-size: var(--text-xs); } }
+.stats-panel .period-stepper { margin: 0 0 12px; }
+.stats-panel section + section { margin-top: var(--space-lg); }
+.stats-panel-title { margin: 0 0 var(--space-sm); font-family: var(--font-display); font-size: var(--text-lg); font-weight: 600; }
+.stats-caption { display: flex; align-items: flex-end; justify-content: flex-end; min-height: 44px; margin: -8px 2px 0; padding-bottom: 6px; font-size: var(--text-xs); color: var(--ink-soft); }
+/* Undoes a touch on the figure above, one step at a time. */
+.stats-back {
+  display: flex;
+  align-items: flex-end;
+  min-height: 44px;
+  margin: 0 auto -6px 0;
+  padding: 0 0 5px;
+  border: none;
+  background: none;
+  color: var(--accent-dark);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.stats-card {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.stats-card.is-padded { padding: var(--space-md); }
+.stats-card > * + *, .stats-card > .stats-row + .stats-row { border-top: 1px solid var(--border); }
+.stats-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-sm) 14px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+}
+button.stats-row { cursor: pointer; }
+.stats-row .category-dot { margin-right: 0; }
+.stats-row.is-selected { background: var(--accent-light); font-weight: 600; }
+.stats-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.stats-row-name { overflow-wrap: anywhere; }
+.stats-row-name .muted { font-size: inherit; }
+.stats-row-note { font-size: var(--text-sm); font-weight: 400; color: var(--ink-soft); }
+.stats-row-amount { flex: none; }
+.stats-row-unsettled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-sm); margin-top: 2px; }
+.stats-story { justify-content: space-between; color: var(--accent-dark); font-weight: 500; text-decoration: none; }
+.stats-story svg { flex: none; }
+.budget-row { flex-direction: column; align-items: stretch; gap: 8px; padding-block: 12px; }
+.budget-row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-sm); }
+.budget-row-line .stats-row-name { flex: 1; }
+.budget-row-amounts { font-size: var(--text-md); }
+.budget-row-record { flex: 1; display: flex; flex-direction: column; }
+.budget-row .stats-bar-track { flex: none; height: 8px; }
+.budget-row .stats-bar-fill { display: block; }
+
+.stats-notes { margin-top: var(--space-md); font-size: var(--text-sm); color: var(--ink-soft); }
+.stats-notes summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.stats-notes p { margin: 0 0 var(--space-sm); line-height: 1.5; }
+
+/* As the page opens: the ring draws itself from the top while its amount
+   counts up, then the rest rises under it. Only on opening; a tab brings in
+   what it shows, and another period moves the arcs in place. */
+@keyframes ring-draw { from { stroke-dasharray: 0 100; stroke-dashoffset: 0; } }
+@keyframes appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .spending-ring-arc {
+    transition:
+      stroke-dasharray 0.7s cubic-bezier(0.2, 0.8, 0.2, 1),
+      stroke-dashoffset 0.7s cubic-bezier(0.2, 0.8, 0.2, 1),
+      stroke-width 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 0.25s ease;
+  }
+  .spending-column { transition: opacity 0.2s ease; }
+  .spending-stack span { transition: height 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), margin 0.3s ease; }
+  .spending-average { transition: top 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .spending-area, .spending-run { transition: d 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .stage-dots span { transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.25s ease; }
+  .stats-panel.is-coming-in { animation: rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .stats-page.is-opening {
+    .period-picker { animation: rise 0.42s 0.04s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    .spending-ring-arc { animation: ring-draw 0.95s 0.1s cubic-bezier(0.3, 0.7, 0.2, 1) backwards; }
+    .spending-ring-label { animation: appear 0.35s 0.15s ease backwards; }
+    .spending-ring-amount { animation: appear 0.35s 0.1s ease backwards; }
+    .spending-ring-note { animation: appear 0.35s 0.7s ease backwards; }
+    .stage-dots, .stats-pair, .stats-others { animation: rise 0.42s 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    .stats-detail > .stats-tabs { animation: rise 0.42s 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    .stats-caption, .stats-card { animation: appear 0.3s 0.4s ease backwards; }
+    .stats-card > li { animation: rise 0.42s calc(0.445s + var(--rise-order, 0) * 0.055s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    .stats-notes { animation: rise 0.42s 0.78s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  }
+}
+
+/* ---------- Summary tiles ----------
+   The group page's Quick stats, and their preview in Settings. */
 .stats-summary {
   display: flex;
   flex-wrap: wrap;
@@ -62,13 +320,6 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.stats-summary-item .comparison-badge { text-align: center; }
-.stats-balance-direction { display: block; }
-.stats-summary.is-multi-currency .stats-summary-item { flex: 1 1 11em; }
-@media (max-width: 519px) {
-  .stats-summary.is-multi-currency .stats-summary-item { flex-basis: 100%; }
-}
-
 /* GroupView.jsx's "Quick stats" preview only — a smaller, tighter variant
    for a tile that now sits right under the action row instead of at the
    bottom of the page, where the full stats-page size (above) would
@@ -110,17 +361,15 @@
 .stats-bar-fill { height: 100%; background: var(--accent); border-radius: var(--radius-pill); }
 .stats-bar-fill.over-budget { background: var(--negative); }
 .stats-bar-value { width: 70px; text-align: right; flex-shrink: 0; }
-.threshold-bar-value { width: 130px; text-align: right; flex-shrink: 0; }
-.stats-bar-group { margin-bottom: 8px; }
-.comparison-badge { display: block; text-align: right; font-size: var(--text-2xs); margin-top: 2px; }
-/* One amount never breaks in the middle ("€1,050.00 / €1,200.00" may wrap
-   at the slash, never inside a figure). */
+.comparison-badge { flex: none; font-size: var(--text-xs); font-weight: 400; }
+/* One amount never breaks in the middle ("€1,050.00 of €1,200.00" may wrap
+   between the two, never inside one). */
 .stats-bar-amount { white-space: nowrap; }
 
 /* Where subgrid is supported (every current browser), a list of bars is
    one grid and each row borrows its columns, so every row in a list
    shares the same label and value widths and the tracks line up. The
-   columns size to their content instead of the fixed 110px/70px/130px
+   columns size to their content instead of the fixed 110px/70px
    above, which cut off long category names and big amounts on a phone:
    the label takes what it needs up to 40% (then wraps, indented past its
    dot), the value takes what it needs up to 45%, and the track gets the
@@ -132,21 +381,16 @@
     column-gap: var(--space-sm);
     row-gap: 8px;
   }
-  .stats-bars > .stats-bar-row,
-  .stats-bars > .stats-bar-group,
-  .stats-bar-group > .stats-bar-row {
+  .stats-bars > .stats-bar-row {
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
     align-items: center;
   }
-  .stats-bar-group { margin-bottom: 0; }
-  .stats-bar-group > .comparison-badge { grid-column: 1 / -1; }
   .stats-bar-label { width: auto; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-xs); overflow-wrap: anywhere; }
   /* the dot sits on the first line, centred on it (13px text, ~16px line) */
   .stats-bar-label > .category-dot { margin: 3px 0 0; }
-  .stats-bar-value, .threshold-bar-value { width: auto; white-space: nowrap; }
-  .threshold-bar-value { white-space: normal; }
+  .stats-bar-value { width: auto; white-space: nowrap; }
 }
 
 .time-range { margin-bottom: var(--space-lg); }
@@ -155,7 +399,7 @@
    (not plain .tab-row, shared with the sign-in/sign-up toggle on the login
    screen) so that page's tabs are unaffected. */
 .time-range-tabs { margin-bottom: var(--space-sm); gap: var(--space-xs); }
-/* Keep "All time" on one line down to 320px instead of stretching all four
+/* Keep the longest one on one line down to 320px instead of stretching all four
    period tabs to two lines. */
 .time-range-tabs .tab { flex: 1 1 auto; white-space: nowrap; padding-inline: var(--space-xs); }
 .time-range-nav {
@@ -166,7 +410,6 @@
   gap: var(--space-xs);
 }
 .time-range-label-stack { display: flex; flex-direction: column; align-items: center; min-width: 110px; }
-.time-range-year { font-size: var(--text-2xs); color: var(--ink-soft); line-height: 1.4; }
 .time-range-label { font-size: var(--text-md); font-weight: 500; text-align: center; }
 .time-range-nav .btn-icon {
   font-size: var(--text-3xl); padding: 4px;
@@ -177,112 +420,4 @@
   display: inline-flex; align-items: center; justify-content: center;
 }
 .time-range-nav .btn-icon::after { content: none; }
-/* Week view has six arrows (‹‹‹ ‹‹ ‹ · › ›› ›››): at 44px each the row
-   needs ~410px and would wrap on a 360px phone, so there they keep their
-   natural width and only the height goes to 44px. Month view (four
-   arrows, ~310px) keeps the full 44×44. */
-.time-range-nav:has(> .btn-icon:nth-of-type(6)) .btn-icon { min-width: 0; }
-/* At 320px even the 4-arrow Month row (~310px) would push ›› onto a second
-   line inside a 288px column — narrow the arrows horizontally while keeping
-   the full 44px tap height. */
-@media (max-width: 359px) {
-  .time-range-nav { gap: 4px; }
-  .time-range-nav .btn-icon { min-width: 32px; }
-  .time-range-label-stack { min-width: 0; }
-}
 .time-range-nav .btn-icon:disabled { opacity: 0.3; cursor: default; }
-/* The extra "jump ~1 month" / "jump ~1 year" tiers — smaller and softer
-   than the ordinary single-step ‹ / ›, which stays the biggest/clearest
-   tap target since it's the one actually used most often. Still large
-   enough to tell apart at a glance and tap accurately, which the first
-   pass at this (font-size 16px, 2px padding, no inter-button gap) wasn't. */
-.time-range-nav .btn-icon.time-range-jump { font-size: var(--text-2xl); color: var(--ink-soft); }
-
-.stale-balance {
-  display: inline-block;
-  font-size: var(--text-xs);
-  margin-left: 8px;
-}
-.stats-table .btn-link {
-  font-size: var(--text-xs);
-  margin-left: 6px;
-}
-
-/* ---------- Spending graphs (AccountGraphs.jsx / GroupGraphs.jsx) ----------
-   GraphsPeriodSelector itself reuses .time-range/.tab-row/.tab/
-   .time-range-nav/.btn-icon from TimeRangeSelector's own styles above —
-   nothing new needed just for that part. */
-.graphs-history-note { margin-bottom: var(--space-sm); }
-.graphs-category-filter {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: var(--text-md);
-  margin-bottom: var(--space-md);
-}
-.graphs-category-filter select { flex: 1; max-width: 260px; }
-.graphs-period-total { font-size: var(--text-base); margin-bottom: var(--space-sm); }
-
-.line-chart-wrap { width: 100%; margin-bottom: var(--space-lg); }
-.line-chart { width: 100%; height: auto; display: block; overflow: visible; }
-/* Same rough height a real chart would occupy, so the page doesn't jump
-   when a period with no bills renders this instead of the SVG. */
-.line-chart-empty { display: flex; align-items: center; justify-content: center; min-height: 140px; }
-.line-chart-max-label { font-size: var(--text-2xs); fill: var(--ink-soft); font-family: var(--font-mono); }
-.line-chart-baseline { stroke: var(--border); stroke-width: 1; }
-.line-chart-x-label { font-size: var(--text-2xs); fill: var(--ink-soft); }
-.line-chart-tooltip rect { fill: var(--ink); opacity: 0.92; }
-.line-chart-tooltip-label { font-size: var(--text-2xs); fill: var(--bg); text-anchor: middle; }
-.line-chart-tooltip-amount { font-size: var(--text-2xs); fill: var(--bg); text-anchor: middle; font-weight: 600; }
-
-.pie-chart-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-lg);
-  margin-bottom: var(--space-lg);
-}
-/* 192px for a 240-unit viewBox keeps the donut itself the 160px it always
-   was; the extra is the margin its percent labels sit in. Sizes inside the
-   SVG are in its own units, 0.8px each. */
-.pie-chart { width: 192px; height: 192px; flex-shrink: 0; overflow: visible; }
-/* A filled wedge (see donutWedgePath() in PieChart.jsx), so "highlight the
-   hovered one" is a transform now rather than the stroke-width bump a
-   stroked circle used — transform-origin at the donut's own center keeps
-   the pop centered on the ring instead of drifting toward a corner. The
-   highlighted wedge also gets an ink outline, so it doesn't rely on the
-   size change alone. */
-.pie-chart-slice { cursor: pointer; transform-origin: 120px 120px; transition: transform 0.1s ease; }
-.pie-chart-slice.active { transform: scale(1.05); stroke: var(--ink); stroke-width: 1.5; }
-@media (prefers-reduced-motion: reduce) { .pie-chart-slice { transition: none; } }
-.pie-chart-total-amount { font-size: var(--text-base); fill: var(--ink); font-weight: 600; }
-.pie-chart-total-label { font-size: var(--text-2xs); fill: var(--ink-soft); }
-.pie-chart-center-name { font-size: var(--text-sm); fill: var(--ink); font-weight: 600; }
-.pie-chart-percent { font-size: var(--text-md); fill: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.pie-chart-percent.active { fill: var(--ink); font-weight: 600; }
-.pie-chart-empty { flex-direction: column; align-items: flex-start; gap: var(--space-sm); }
-.pie-chart-empty-label { font-size: var(--text-md); }
-
-.pie-chart-legend { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 200px; }
-.pie-chart-legend-item { border-radius: var(--radius); outline: 1px solid transparent; }
-.pie-chart-legend-item.active { background: var(--surface-tint); outline-color: var(--border); }
-.pie-chart-legend-item.active .pie-chart-legend-name { font-weight: 600; }
-.pie-chart-legend-btn {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  width: 100%;
-  gap: 8px;
-  padding: 4px var(--space-xs);
-  background: none;
-  border: none;
-  font-family: inherit;
-  font-size: var(--text-sm);
-  color: var(--ink);
-  cursor: pointer;
-  text-align: left;
-}
-.pie-chart-legend-btn:disabled { cursor: default; }
-.pie-chart-legend-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pie-chart-legend-amount { flex-shrink: 0; }
-.pie-chart-legend-percent { flex-shrink: 0; width: 36px; text-align: right; }

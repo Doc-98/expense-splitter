@@ -11,7 +11,9 @@ import {
   accountCurrencies,
   accountStatsByCurrency,
   accountStatsForRange,
+  dailyMapFromAccountPayload,
   filterAccountPayloadByCurrency,
+  firstStatsDay,
   overallBalance as overallBalanceFrom,
   overallBalanceByCurrency,
   makeSpendForRangeFromPayload,
@@ -26,23 +28,35 @@ import {
   budgetTrackRecord,
   describeTrackRecord,
   BUDGET_HISTORY_MAX_STEPS,
-  BUDGET_TRACK_RECORD_PERIODS,
 } from '../lib/budgets'
-import { getPeriodRange } from '../lib/timeRange'
+import { getPeriodRange, previousPeriodName } from '../lib/timeRange'
+import { useOpening } from '../lib/useOpening'
+import { useSpendingStage } from '../lib/useSpendingStage'
 import { formatMonthLabel } from '../lib/billDate'
 import { lastMonthKey, monthKey, monthName } from '../lib/monthStory'
 import { comparePeriods } from '../lib/periodComparison'
 import { formatAccountStatsRecap } from '../lib/recapText'
-import TimeRangeSelector from '../components/TimeRangeSelector'
+import PeriodPicker from '../components/PeriodPicker'
+import PeriodStepper from '../components/PeriodStepper'
+import SpendingStage from '../components/SpendingStage'
+import StatsTabs from '../components/StatsTabs'
+import StatsNotes from '../components/StatsNotes'
+import { CategoryList, MonthBars, StatsList } from '../components/StatsList'
 import ComparisonBadge from '../components/ComparisonBadge'
 import ShareButton from '../components/ShareButton'
 import { PrintableAccountStatsRecap } from '../components/PrintableRecap'
 import BackButton from '../components/BackButton'
-import { ArrowRightIcon, LineChartIcon, PieChartIcon } from '../components/icons'
+import { ArrowRightIcon, PieChartIcon } from '../components/icons'
 import { StatsSkeleton } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import BudgetBars from '../components/BudgetBars'
 
+// The page's entrance, last row included (.is-opening in pages/stats.css).
+const OPENING_MS = 1400
+
+// Your stats: the period on top, your share of it in a picture you can turn
+// (by category, by day, as a running total: SpendingStage),
+// and everything else in tabs under it (beside it on a wide screen).
 export default function AccountStats() {
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
@@ -68,10 +82,10 @@ export default function AccountStats() {
   // No setter — this page only ever reads it, same "read once on mount"
   // reasoning as granularity above. Both preferences are set exclusively
   // from Settings → Profile now, not from any control on this page itself.
-  const [thresholdsPosition] = useState(() => getStatsPreferences().thresholdsPosition)
+  const [showBudgets] = useState(() => getStatsPreferences().thresholdsPosition !== 'hidden')
   const [budgetPeriod] = useState(() => getStatsPreferences().budgetPeriod)
-  // Which week or month the Budgets section shows: 0 is the current one,
-  // -1 the one before, and so on (its own ‹ › arrows, not the page's).
+  // Which week or month the Budgets tab shows: 0 is the current one, -1 the
+  // one before, and so on (its own arrows, not the page's).
   const [budgetOffset, setBudgetOffset] = useState(0)
   const [error, setError] = useState(null)
   // False until there's something real to show (the cache, the first
@@ -79,6 +93,12 @@ export default function AccountStats() {
   // value, and the page would claim "No stats yet" to someone who has
   // plenty. Shows a placeholder instead.
   const [loaded, setLoaded] = useState(false)
+  const [tab, setTab] = useState('categories')
+  const [opening, endOpening] = useOpening(true, OPENING_MS, loaded)
+  const changePeriod = useCallback((nextGranularity, nextOffset) => {
+    setGranularity(nextGranularity)
+    setOffset(nextOffset)
+  }, [])
 
   // One RPC (get_account_stats) returns everything: live groups' own
   // figures per day, departed groups' snapshots, category names and each
@@ -182,6 +202,7 @@ export default function AccountStats() {
     return days.some((d) => d.consumed > 0 && d.day.startsWith(month)) ? month : null
   }, [granularity, period, payload])
   const { label, yearLabel } = period
+  const firstDay = useMemo(() => firstStatsDay(payload), [payload])
 
   const categoryColorByKey = useMemo(
     () => new Map((payload?.categories || []).map((c) => [c.key, c.color])),
@@ -205,7 +226,13 @@ export default function AccountStats() {
     [thresholds, spendForRange, budgetRange, budgetPeriod, categoryColorByKey]
   )
   const trackRecord = useMemo(
-    () => budgetTrackRecord(thresholds, spendForRange, budgetPeriod),
+    () =>
+      Object.fromEntries(
+        Object.entries(budgetTrackRecord(thresholds, spendForRange, budgetPeriod)).map(([key, over]) => [
+          key,
+          { over: over > 0, text: describeTrackRecord(over, budgetPeriod) },
+        ])
+      ),
     [thresholds, spendForRange, budgetPeriod]
   )
   const budgetUnit = budgetPeriod === 'week' ? 'week' : 'month'
@@ -213,6 +240,10 @@ export default function AccountStats() {
   const allGroupsStats = useMemo(() => accountStatsForRange(payload, period), [payload, period])
   const stats = useMemo(() => accountStatsForRange(scopedPayload, period), [scopedPayload, period])
   const totalsByCurrency = useMemo(() => accountStatsByCurrency(payload, period), [payload, period])
+  const previousByCurrency = useMemo(
+    () => (granularity === 'all' ? [] : accountStatsByCurrency(payload, getPeriodRange(granularity, offset - 1))),
+    [payload, granularity, offset]
+  )
   const myTotals = { paid: stats.paid, consumed: stats.consumed }
 
   // "Previous period" only means something for week/month/year — there's no
@@ -225,7 +256,6 @@ export default function AccountStats() {
   // departed groups alike, so the chart never mixes "everyone's spending"
   // with "just my spending" depending on whether a group is still live.
   const monthlyRows = stats.monthly
-  const maxMonthly = Math.max(1, ...monthlyRows.map(([, v]) => v))
 
   // A departed group's row only shows for "all time" or when it has
   // something in the selected period. Always shows every group across all
@@ -261,14 +291,12 @@ export default function AccountStats() {
       .sort((a, b) => b.amount - a.amount)
     return { paidComparison: paidCmp, consumedComparison: consumedCmp, categoryRows: rows }
   }, [stats, scopedPayload, canCompare, granularity, offset, categoryColorByKey])
-  const maxCategoryAmount = Math.max(1, ...categoryRows.map((c) => c.amount))
-
-  const previousTotalsByCurrency = useMemo(() => {
-    if (!canCompare || !isMultiCurrency) return new Map()
-    const prev = accountStatsByCurrency(payload, getPeriodRange(granularity, offset - 1))
-    return new Map(prev.map((row) => [row.currencyCode, row]))
-  }, [payload, canCompare, isMultiCurrency, granularity, offset])
-
+  // Every category there is, for one that's picked in a period without it.
+  const known = useMemo(
+    () => (payload?.categories || []).map((c) => ({ key: c.key, name: c.name, color: categoryColor(c.color) })),
+    [payload]
+  )
+  const daily = useMemo(() => dailyMapFromAccountPayload(scopedPayload), [scopedPayload])
   // Feeds both the "Share as text" and "Download as PDF" recap options
   // (see ShareButton/PrintableAccountStatsRecap below) — one object, built
   // once from whatever's already on screen, same reasoning as GroupStats.jsx's
@@ -309,88 +337,113 @@ export default function AccountStats() {
     }
   }
 
-  // Built once and placed at whichever end of the page thresholdsPosition
-  // says — top (above the period selector) or bottom (after everything
-  // else) — never in the middle, since every other section on this page
-  // moves with the period selector and this one deliberately doesn't. A
-  // third preference value, 'hidden', needs no branch of its own here —
-  // it just matches neither check below, so thresholdsSection ends up
-  // built but never actually placed anywhere on the page.
-  // (Variable/preference names here stay "threshold" — see
-  // statsPreferences.js — only the heading and links say "Budgets" now.)
-  const thresholdsSection = showPersonalBudgets && thresholdRows.length > 0 && (
-    <section className="stats-section">
-      <h2 className="settings-section-title">Budgets</h2>
-      <div className="time-range-nav">
-        <button
-          type="button"
-          className="btn-icon"
-          onClick={() => setBudgetOffset((o) => o - 1)}
-          disabled={budgetOffset <= -BUDGET_HISTORY_MAX_STEPS[budgetPeriod]}
-          aria-label={`Previous ${budgetUnit}`}
-        >
-          ‹
-        </button>
-        <span className="time-range-label-stack">
-          {budgetRange.yearLabel && <span className="time-range-year mono">{budgetRange.yearLabel}</span>}
-          <span className="time-range-label">{budgetRange.label}</span>
-        </span>
-        <button
-          type="button"
-          className="btn-icon"
-          onClick={() => setBudgetOffset((o) => Math.min(0, o + 1))}
-          disabled={budgetOffset >= 0}
-          aria-label={`Next ${budgetUnit}`}
-        >
-          ›
-        </button>
-      </div>
-      <BudgetBars rows={thresholdRows} format={formatActive} />
-      <table className="stats-table">
-        <thead>
-          <tr>
-            <th>Category</th>
-            <th>
-              Last {BUDGET_TRACK_RECORD_PERIODS} {budgetUnit}s
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {thresholdRows.map((t) => (
-            <tr key={t.key}>
-              <td>
-                <span className="category-dot" style={{ background: t.color, marginRight: 'var(--space-xs)' }} />
-                {t.name}
-              </td>
-              <td className={trackRecord[t.key] > 0 ? 'balance-negative' : 'muted'}>
-                {describeTrackRecord(trackRecord[t.key], budgetPeriod)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="muted stats-note">
-        {budgetPeriod === 'week' ? 'Weeks run Monday–Sunday. ' : ''}Always your own share, for the{' '}
-        {budgetUnit} picked here rather than the page&rsquo;s own period; past {budgetUnit}s are
-        compared with each budget as it is today. Manage budgets, or
-        switch between weekly and monthly, from{' '}
-        <Link to="/settings?section=budgets">Settings → Budgets</Link>; where this
-        section sits on the page is set from{' '}
-        <Link to="/settings?section=layout">Settings → Layout</Link>.
-      </p>
-    </section>
-  )
+  const before = canCompare ? previousPeriodName(granularity, offset) : ''
+  const { stage, list } = useSpendingStage({
+    daily,
+    granularity,
+    offset,
+    scope: activeCurrency,
+    rows: categoryRows,
+    known,
+    total: myTotals.consumed,
+    label: 'Your share',
+    whole: 'your share',
+    comparison: consumedComparison,
+    before,
+    format: formatActive,
+  })
+  const withCode = (amount, code) => `${formatMoney(amount, code)}${isMultiCurrency ? ` ${code}` : ''}`
+
+  const tabs = [
+    {
+      key: 'categories',
+      name: 'Categories',
+      content: (
+        <CategoryList list={list} format={formatActive}>
+          {categoryRows.length === 0 && <li className="stats-row muted">No spending in this period.</li>}
+          {storyMonth && (
+            <li style={{ '--rise-order': Math.min(categoryRows.length, 9) }}>
+              <Link to={`/stats/month?m=${storyMonth}`} className="stats-row stats-story">
+                See {monthName(storyMonth)} as a story
+                <ArrowRightIcon size={18} />
+              </Link>
+            </li>
+          )}
+        </CategoryList>
+      ),
+    },
+    {
+      key: 'groups',
+      name: 'Groups',
+      content: (
+        <StatsList
+          caption="your share"
+          rows={byGroup.map((g) => ({
+            key: g.id,
+            name: g.left ? <span className="muted">{g.name} (left)</span> : <Link to={`/groups/${g.id}/stats`}>{g.name}</Link>,
+            amount: withCode(g.consumed, g.currencyCode),
+            note: (
+              <>
+                fronted <span className="mono">{withCode(g.paid, g.currencyCode)}</span>
+                {g.left && !g.balanceSettled && Math.abs(g.balance) > 0.01 && (
+                  <span className="stats-row-unsettled">
+                    <span className={g.balance < 0 ? 'balance-negative' : 'balance-positive'}>
+                      {balanceDirection(g.balance)} {withCode(Math.abs(g.balance), g.currencyCode)}, left unsettled
+                    </span>
+                    <button type="button" className="btn-link" disabled={!isOnline} onClick={() => markSettled(g.snapshotId)}>
+                      Mark settled
+                    </button>
+                  </span>
+                )}
+              </>
+            ),
+          }))}
+        />
+      ),
+    },
+    showMonthly &&
+      monthlyRows.length > 0 && {
+        key: 'months',
+        name: 'Months',
+        content: (
+          <MonthBars
+            caption="what you fronted"
+            rows={monthlyRows.map(([key, amount]) => ({ key, label: formatMonthLabel(key), amount }))}
+            format={formatActive}
+          />
+        ),
+      },
+    showBudgets &&
+      showPersonalBudgets &&
+      thresholdRows.length > 0 && {
+        key: 'budgets',
+        name: 'Budgets',
+        content: (
+          <>
+            <PeriodStepper
+              unit={budgetUnit}
+              canGoBack={budgetOffset > -BUDGET_HISTORY_MAX_STEPS[budgetPeriod]}
+              canGoOn={budgetOffset < 0}
+              onStep={(step) => setBudgetOffset((o) => o + step)}
+            >
+              <span className="period-step-name" aria-live="polite">
+                {budgetRange.label}
+              </span>
+            </PeriodStepper>
+            <BudgetBars rows={thresholdRows} records={trackRecord} format={formatActive} />
+          </>
+        ),
+      },
+  ].filter(Boolean)
 
   return (
     <div className="page page-wide">
       <header className="page-header">
         <BackButton to="/" label="Groups" />
         <h1>Your stats</h1>
-        {/* Share (icon mode, same as GroupView.jsx's header) sits left of
-            Graphs — the two are the only header controls here, so
-            menuAlign="right" (its popover opening from the right edge)
-            keeps it from spilling past the page edge the way it would
-            opening left of a button already near the right side. */}
+        {/* menuAlign="right" opens its menu from the right edge: the button
+            is close to it, and opening the other way would spill past the
+            page. */}
         <ShareButton
           icon
           menuAlign="right"
@@ -398,15 +451,6 @@ export default function AccountStats() {
           title="Your stats"
           getText={() => formatAccountStatsRecap(recap, formatActive)}
         />
-        {/* Sized up a little from the default 20px (LineChartIcon's thin
-            diagonal line covers less of its own viewBox than ShareIcon's
-            three circles do of theirs, so the same nominal size reads as
-            less "there") — .page-header centers every icon button in the
-            row regardless of size, so this doesn't need its own alignment
-            class the way it once did. */}
-        <Link to="/stats/graphs" className="icon-btn" aria-label="See graphs" title="See graphs">
-          <LineChartIcon size={26} />
-        </Link>
       </header>
 
       {/* Rendered above the empty-state check below, not inside it — a
@@ -432,204 +476,110 @@ export default function AccountStats() {
         </EmptyState>
       ) : (
         <>
-          {thresholdsPosition === 'top' && thresholdsSection}
+          <div className={`stats-page ${opening ? 'is-opening' : ''}`}>
+            <PeriodPicker granularity={granularity} offset={offset} onChange={changePeriod} firstDay={firstDay} />
 
-          <TimeRangeSelector
-            granularity={granularity}
-            setGranularity={setGranularity}
-            offset={offset}
-            setOffset={setOffset}
-            label={label}
-            yearLabel={yearLabel}
-          />
-          {storyMonth && (
-            <Link to={`/stats/month?m=${storyMonth}`} className="story-invite is-quiet">
-              <span>See {monthName(storyMonth)} as a story</span>
-              <ArrowRightIcon size={18} />
-            </Link>
-          )}
-
-          <div className={`stats-summary${isMultiCurrency ? ' is-multi-currency' : ''}`}>
-            <div className="stats-summary-item">
-              {isMultiCurrency ? (
-                totalsByCurrency.map((row) => {
-                  const prev = previousTotalsByCurrency.get(row.currencyCode)
-                  const cmp = canCompare ? comparePeriods(row.paid, prev?.paid || 0) : null
-                  return (
-                    <div key={row.currencyCode}>
-                      <span className="stats-summary-value mono">
-                        {formatMoney(row.paid, row.currencyCode)} {row.currencyCode}
-                      </span>
-                      {cmp && <ComparisonBadge comparison={cmp} />}
-                    </div>
-                  )
-                })
-              ) : (
-                <span className="stats-summary-value mono">{formatActive(myTotals.paid)}</span>
-              )}
-              <span className="muted">you fronted</span>
-              {!isMultiCurrency && paidComparison && <ComparisonBadge comparison={paidComparison} />}
-            </div>
-            <div className="stats-summary-item">
-              {isMultiCurrency ? (
-                totalsByCurrency.map((row) => {
-                  const prev = previousTotalsByCurrency.get(row.currencyCode)
-                  const cmp = canCompare ? comparePeriods(row.consumed, prev?.consumed || 0) : null
-                  return (
-                    <div key={row.currencyCode}>
-                      <span className="stats-summary-value mono">
-                        {formatMoney(row.consumed, row.currencyCode)} {row.currencyCode}
-                      </span>
-                      {cmp && <ComparisonBadge comparison={cmp} />}
-                    </div>
-                  )
-                })
-              ) : (
-                <span className="stats-summary-value mono">{formatActive(myTotals.consumed)}</span>
-              )}
-              <span className="muted">your share</span>
-              {!isMultiCurrency && consumedComparison && <ComparisonBadge comparison={consumedComparison} />}
-            </div>
-            <div className="stats-summary-item">
-              {isMultiCurrency ? (
-                Object.entries(balancesByCurrency).map(([currencyCode, balance]) => (
-                  <div key={currencyCode}>
-                    <span
-                      className={`stats-summary-value mono ${balance < 0 ? 'balance-negative' : 'balance-positive'}`}
+            <div className="stats-overview">
+              {isMultiCurrency && (
+                <div className="tab-row stats-tabs" role="tablist" aria-label="Currency">
+                  {currencies.map((cur) => (
+                    <button
+                      key={cur}
+                      type="button"
+                      role="tab"
+                      aria-selected={cur === activeCurrency}
+                      className={`tab ${cur === activeCurrency ? 'active' : ''}`}
+                      onClick={() => setSelectedCurrency(cur)}
                     >
-                      {formatMoney(Math.abs(balance), currencyCode)} {currencyCode}
-                    </span>
-                    <span className="muted stats-balance-direction">{balanceDirection(balance)}</span>
-                  </div>
-                ))
-              ) : (
-                <span className={`stats-summary-value mono ${overallBalance < 0 ? 'balance-negative' : 'balance-positive'}`}>
-                  {formatMoney(Math.abs(overallBalance), activeCurrency)}
-                </span>
+                      {cur}
+                    </button>
+                  ))}
+                </div>
               )}
-              <span className="muted">{isMultiCurrency ? 'overall (now)' : `${balanceDirection(overallBalance)} overall (now)`}</span>
+              <SpendingStage key={activeCurrency} stage={stage} format={formatActive} onStart={endOpening} />
+              <dl className="stats-pair">
+                <div>
+                  <dt>you fronted</dt>
+                  <dd className="mono">{withCode(myTotals.paid, activeCurrency)}</dd>
+                  {paidComparison && (
+                    <dd>
+                      <ComparisonBadge comparison={paidComparison} before={before} />
+                    </dd>
+                  )}
+                </div>
+                <div>
+                  <dt>{balanceDirection(overallBalance)} overall, as of now</dt>
+                  <dd className={`mono ${overallBalance < 0 ? 'balance-negative' : 'balance-positive'}`}>
+                    {withCode(Math.abs(overallBalance), activeCurrency)}
+                  </dd>
+                </div>
+              </dl>
+              {isMultiCurrency && (
+                <ul className="stats-others">
+                  {currencies
+                    .filter((cur) => cur !== activeCurrency)
+                    .map((cur) => {
+                      const totals = totalsByCurrency.find((row) => row.currencyCode === cur)
+                      const previous = previousByCurrency.find((row) => row.currencyCode === cur)
+                      const change = (figure) =>
+                        canCompare && (
+                          <>
+                            {' '}
+                            <ComparisonBadge
+                              comparison={comparePeriods(totals?.[figure] ?? 0, previous?.[figure] ?? 0)}
+                              before={before}
+                            />
+                          </>
+                        )
+                      const balance = balancesByCurrency[cur] ?? 0
+                      return (
+                        <li key={cur}>
+                          Your share <span className="mono">{withCode(totals?.consumed ?? 0, cur)}</span>
+                          {change('consumed')}, you fronted{' '}
+                          <span className="mono">{withCode(totals?.paid ?? 0, cur)}</span>
+                          {change('paid')}, {balanceDirection(balance)}
+                          {balance !== 0 && (
+                            <>
+                              {' '}
+                              <span className="mono">{withCode(Math.abs(balance), cur)}</span>
+                            </>
+                          )}{' '}
+                          overall
+                        </li>
+                      )
+                    })}
+                </ul>
+              )}
             </div>
-          </div>
-          {isMultiCurrency && (
-            <div className="tab-row" role="tablist" aria-label="Currency">
-              {currencies.map((cur) => (
-                <button
-                  key={cur}
-                  type="button"
-                  role="tab"
-                  aria-selected={cur === activeCurrency}
-                  className={`tab ${cur === activeCurrency ? 'active' : ''}`}
-                  onClick={() => setSelectedCurrency(cur)}
-                >
-                  {cur}
-                </button>
-              ))}
+
+            <div className="stats-detail">
+              <StatsTabs
+                tabs={tabs}
+                open={tab}
+                onOpen={(key) => {
+                  endOpening()
+                  setTab(key)
+                }}
+              />
+              <StatsNotes>
+                <p>
+                  Your share and what you fronted are for the period at the top, and include groups you&rsquo;ve since
+                  left. What you&rsquo;re owed or owe overall is always as of now, with any balance still unsettled from
+                  a group you&rsquo;ve left.
+                </p>
+                <p>
+                  Categories count your own share. A group left before Spesa kept track of categories has none to show:
+                  it counts in the total, and is the empty part of the ring.
+                </p>
+                <p>
+                  Budgets are your own share too, for the {budgetUnit} picked there and not the page&rsquo;s own period.
+                  {budgetPeriod === 'week' ? ' Weeks run Monday to Sunday.' : ''} Earlier {budgetUnit}s are compared with
+                  each budget as it is today. Change them, or switch between weekly and monthly, in{' '}
+                  <Link to="/settings?section=budgets">Settings → Budgets</Link>; hide them here in{' '}
+                  <Link to="/settings?section=layout">Settings → Layout</Link>.
+                </p>
+              </StatsNotes>
             </div>
-          )}
-          <p className="muted stats-note">
-            The first two numbers are for the period selected above, and include groups you've since
-            left. What you're owed or owe overall is always right-now, not scoped to a time period — including any
-            not-yet-settled balance frozen from a group you've left.
-          </p>
-
-          {/* One <section> per heading, so a tablet or laptop can set them
-              out two to a row (.stats-grid, see pages/stats.css). */}
-          <div className="stats-grid">
-          {categoryRows.length > 0 && (
-            <section className="stats-section">
-              <h2 className="settings-section-title">By category</h2>
-              <div className="stats-bars">
-                {categoryRows.map((c) => (
-                  <div key={c.key} className="stats-bar-group">
-                    <div className="stats-bar-row">
-                      <span className="stats-bar-label">
-                        <span className="category-dot" style={{ background: c.color }} />
-                        {c.name}
-                      </span>
-                      <div className="stats-bar-track">
-                        <div
-                          className="stats-bar-fill"
-                          style={{ width: `${Math.max(0, (c.amount / maxCategoryAmount) * 100)}%`, background: c.color }}
-                        />
-                      </div>
-                      <span className="mono stats-bar-value">{formatActive(c.amount)}</span>
-                    </div>
-                    {c.comparison && <ComparisonBadge comparison={c.comparison} />}
-                  </div>
-                ))}
-              </div>
-              <p className="muted stats-note">
-                For the period selected above, and your own share only — same as the summary
-                numbers, including departed groups. The one exception is a group left before this
-                breakdown existed: its snapshot has no category data for that period to draw from,
-                so it's missing here even though its total still counts in the summary above.
-              </p>
-            </section>
-          )}
-
-          <section className="stats-section">
-          <h2 className="settings-section-title">By group</h2>
-          <table className="stats-table">
-            <thead>
-              <tr>
-                <th>Group</th>
-                <th>Fronted</th>
-                <th>Your share</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byGroup.map((g) => (
-                <tr key={g.id}>
-                  <td>
-                    {g.left ? (
-                      <span className="muted">{g.name} (left)</span>
-                    ) : (
-                      <Link to={`/groups/${g.id}/stats`}>{g.name}</Link>
-                    )}
-                    {g.left && !g.balanceSettled && Math.abs(g.balance) > 0.01 && (
-                      <>
-                        <span className={`stale-balance mono ${g.balance < 0 ? 'balance-negative' : 'balance-positive'}`}>
-                          {balanceDirection(g.balance)} {formatMoney(Math.abs(g.balance), g.currencyCode)}
-                          {isMultiCurrency ? ` ${g.currencyCode}` : ''}, left unsettled
-                        </span>
-                        <button type="button" className="btn-link" disabled={!isOnline} onClick={() => markSettled(g.snapshotId)}>
-                          Mark settled
-                        </button>
-                      </>
-                    )}
-                  </td>
-                  <td className="mono">
-                    {formatMoney(g.paid, g.currencyCode)}
-                    {isMultiCurrency ? ` ${g.currencyCode}` : ''}
-                  </td>
-                  <td className="mono">
-                    {formatMoney(g.consumed, g.currencyCode)}
-                    {isMultiCurrency ? ` ${g.currencyCode}` : ''}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </section>
-
-          {showMonthly && monthlyRows.length > 0 && (
-            <section className="stats-section">
-              <h2 className="settings-section-title">By month (fronted)</h2>
-              <div className="stats-bars">
-                {monthlyRows.map(([key, value]) => (
-                  <div key={key} className="stats-bar-row">
-                    <span className="stats-bar-label">{formatMonthLabel(key)}</span>
-                    <div className="stats-bar-track">
-                      <div className="stats-bar-fill" style={{ width: `${Math.max(0, (value / maxMonthly) * 100)}%` }} />
-                    </div>
-                    <span className="mono stats-bar-value">{formatActive(value)}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {thresholdsPosition === 'bottom' && thresholdsSection}
           </div>
 
           <PrintableAccountStatsRecap recap={recap} format={formatActive} />

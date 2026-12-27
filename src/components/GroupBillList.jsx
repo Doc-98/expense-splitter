@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { billTotal } from '../lib/billFilters'
 import { useLongPress } from '../lib/useLongPress'
@@ -7,6 +7,7 @@ import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import { useCurrency } from '../context/CurrencyContext'
 import { categoryColor } from '../lib/categoryPalette'
 import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
+import { billGrowsOn, growIntoBill } from '../lib/pageGrowth'
 import BillActionsMenu from './BillActionsMenu'
 
 // The group page's bill list: this page of bills under month and day
@@ -43,6 +44,7 @@ export default function GroupBillList({
   addedIsHidden = false,
 }) {
   const { format } = useCurrency()
+  const navigate = useNavigate()
   // Which bill (if any) is mid-rename via the ⋮ menu's own "Rename" —
   // same two-state shape (an id + a draft string) as GroupCategoriesSection/
   // GroupGuestsSection's own editing*Id/editing*Name pairs, and the same
@@ -248,6 +250,7 @@ export default function GroupBillList({
       )
     } else {
       const billBind = bindBillRow(bill)
+      const path = `/groups/${groupId}/bills/${bill.id}`
       // One bordered rectangle for the whole row, same shape as
       // GroupGuestsSection's .guest-row-outer — the ⋮ menu sits inside it,
       // at the far right, replacing what used to be a decorative chevron
@@ -256,16 +259,24 @@ export default function GroupBillList({
       // popover needs to escape this row's own bounds, which it can't do
       // from inside a container that clips overflow to slide the row.
       content = (
-        <div className="bill-row-outer">
+        <div className="bill-row-outer" data-bill-row={bill.id}>
           <div className="bill-row-shell">
             <button type="button" className="item-row-delete-action" {...billBind.deleteButton}>
               Delete
             </button>
             <Link
-              to={`/groups/${groupId}/bills/${bill.id}`}
+              to={path}
               className={`card-list-item ${String(bill.id) === activeBillId ? 'is-current' : ''}`}
               aria-current={String(bill.id) === activeBillId ? 'page' : undefined}
               {...billBind.row}
+              // On a phone the row grows into the bill's page, unless the
+              // press was held (into select mode) and not a tap.
+              onClick={(e) => {
+                billBind.row.onClick?.(e)
+                if (!billGrowsOn(e)) return
+                e.preventDefault()
+                growIntoBill(bill.id, () => navigate(path))
+              }}
             >
               {billLabel}
               <span className="bill-row-right">{billAmount}</span>

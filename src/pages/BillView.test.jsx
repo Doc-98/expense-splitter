@@ -23,7 +23,9 @@ function apply({ table, op, payload, filters }) {
     filters.every(([kind, col, val]) => (kind === 'eq' ? row[col] === val : row[col] !== val))
   if (table === 'bills' && op === 'update') Object.assign(db.bill, payload)
   if (table === 'items' && op === 'insert') {
-    db.items.push(...[payload].flat().map((row, i) => ({ id: `new-${db.items.length + i}`, item_shares: [], ...row })))
+    const added = [payload].flat().map((row, i) => ({ id: `new-${db.items.length + i}`, item_shares: [], ...row }))
+    db.items.push(...added)
+    return added
   }
   if (table === 'items' && op === 'update') db.items.filter(matches).forEach((row) => Object.assign(row, payload))
   if (table === 'items' && op === 'delete') db.items = db.items.filter((row) => !matches(row))
@@ -31,9 +33,10 @@ function apply({ table, op, payload, filters }) {
   for (const item of db.items) {
     const withItem = (share) => ({ ...share, item_id: item.id })
     if (op === 'delete') item.item_shares = item.item_shares.filter((sh) => !matches(withItem(sh)))
-    if ((op === 'insert' || op === 'upsert') && payload.item_id === item.id) {
-      if (!item.item_shares.some((sh) => sh.member_id === payload.member_id))
-        item.item_shares.push({ member_id: payload.member_id, shares: payload.shares })
+    if (op !== 'insert' && op !== 'upsert') continue
+    for (const row of [payload].flat().filter((sh) => sh.item_id === item.id)) {
+      if (!item.item_shares.some((sh) => sh.member_id === row.member_id))
+        item.item_shares.push({ member_id: row.member_id, shares: row.shares })
     }
   }
 }
@@ -45,8 +48,8 @@ function query(table) {
   const result = () => {
     if (q.op !== 'select') {
       writes.push({ table: q.table, op: q.op, payload: q.payload, filters: q.filters })
-      apply(q)
-      return { data: null, error: null }
+      const added = structuredClone(apply(q) ?? null)
+      return { data: q.single ? (added?.[0] ?? null) : added, error: null }
     }
     if (table === 'bills') return { data: db.bill, error: null }
     if (table === 'groups') return { data: { is_personal: db.isPersonal }, error: null }
@@ -58,7 +61,7 @@ function query(table) {
     order: () => chain,
     eq: (col, val) => (q.filters.push(['eq', col, val]), chain),
     neq: (col, val) => (q.filters.push(['neq', col, val]), chain),
-    single: () => chain,
+    single: () => ((q.single = true), chain),
     insert: (payload) => ((q.op = 'insert'), (q.payload = payload), chain),
     update: (payload) => ((q.op = 'update'), (q.payload = payload), chain),
     upsert: (payload) => ((q.op = 'upsert'), (q.payload = payload), chain),
@@ -94,9 +97,10 @@ vi.mock('../components/ScanReceiptButton', () => ({
   ),
 }))
 vi.mock('../components/PrintableRecap', () => ({ PrintableBillRecap: () => null }))
+const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() })) // the same one on every render, as the real one is
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ groupId: 'group-1', billId: db.bill.id }),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
   Link: ({ to, children, ...props }) => (
     <a href={to} {...props}>
       {children}
@@ -420,5 +424,26 @@ describe('"Everyone\'s part"', () => {
     })
     renderPage()
     expect(await screen.findByRole('button', { name: "Everyone's part" })).toHaveAttribute('aria-expanded', 'false')
+  })
+})
+
+describe('items that arrive before the bill', () => {
+  it("can be seen but not touched until it's here", async () => {
+    let membersArrive
+    mockFetchAllGroupMembers.mockReturnValue(new Promise((resolve) => (membersArrive = () => resolve(MEMBERS))))
+    db.items.push({ ...db.items[0], id: 'item-2', name: 'Wine', name_suggested: true, printed_name: 'WN RD' })
+    render(
+      <CurrencyProvider>
+        <BillView />
+      </CurrencyProvider>
+    )
+    const check = await screen.findByText('Check') // the names an AI suggested
+    expect(check.closest('.bill-held[inert]')).not.toBeNull()
+    const rows = [...document.querySelectorAll('.item-row')]
+    expect(rows).toHaveLength(2)
+    for (const row of rows) expect(row.closest('.bill-held[inert]')).not.toBeNull()
+    membersArrive()
+    await waitFor(() => expect(document.querySelector('.bill-held[inert]')).toBeNull())
+    expect(document.querySelectorAll('.item-row')).toHaveLength(2)
   })
 })

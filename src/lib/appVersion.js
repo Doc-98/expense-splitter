@@ -16,14 +16,12 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'The groups page opens with your overall balance, and every group shows where you stand and who is in it',
-  'Tap a group and its card grows into the page',
-  'Saving a bill shows it landing in the list, while your balance rolls to its new value',
-  'Settle up has a seesaw that levels out as people pay, and a stamp on every debt paid',
-  'New: Your month, a month told in a few pages you tap through. Open it from Your Stats',
-  'The running total of a scan rolls up as items are found',
-  "Bills show their category's colour and name in the list",
-  'Spending graphs no longer dip below zero before a rise',
-  'Your Stats says "you owe" or "you\'re owed" instead of a plus or minus sign',
-  "All of it stays still if your device is set to reduce motion",
+  'Your Stats and Group stats have a new look: a ring of where the money went, drawn as the page opens, and everything else in tabs under it',
+  'Swipe the ring to turn it into columns by day or month, then into a running total beside the period before. They replace the separate graphs page',
+  'Tap categories in the ring or the list to add them up. Tap a day in the columns or the running total to see what it was made of',
+  'Tap the period at the top of the stats to go straight to any week, month or year',
+  'Your budgets have their own tab in the stats. Settings → Layout now has a switch to show or hide them',
+  "On a phone, tap a bill and its row grows into the bill's page. Going back shrinks it into its row, with the list where you left it",
+  'A bill opened for the first time shows its name, date and total at once',
+  'Opening a second group no longer blanks the page behind it',
 ]

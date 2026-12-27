@@ -51,6 +51,12 @@ describe('icon button touch targets', () => {
     expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
   })
 
+  it('keeps the dots under the stats figure, and the link that undoes a touch on it, at 44px', () => {
+    expect(ruleFor('.stage-dots button')).toMatch(/width:\s*44px/)
+    expect(ruleFor('.stage-dots button')).toMatch(/height:\s*44px/)
+    expect(ruleFor('.stats-back')).toMatch(/min-height:\s*44px/)
+  })
+
   it('lays chips out in a row, so their text stays centred in the 44px height', () => {
     // .buyer-chip is a <label>, which base.css stacks in a column.
     expect(ruleFor('.buyer-chip')).toMatch(/flex-direction:\s*row/)
@@ -72,7 +78,6 @@ describe('icon button touch targets', () => {
       '.buyer-chip',
       '.mark-paid-btn',
       '.settle-actions .btn-primary',
-      '.pie-chart-legend-btn',
       '.guide-group-tab',
       '.bank-tx-card-include',
       '.settings-row-label-btn',

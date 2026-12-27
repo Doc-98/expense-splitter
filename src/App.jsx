@@ -59,12 +59,6 @@ const CategorizeBills = lazy(() => import('./pages/CategorizeBills'))
 // (two more AI provider calls) — no reason for anyone who never touches
 // the Personal space's bank import to pay for any of it.
 const ImportBankStatement = lazy(() => import('./pages/ImportBankStatement'))
-// A second, more visual stats page most people will never open at all —
-// deliberately a separate page from Your Stats/Group Stats rather than
-// folded into them, so its charts (and the SVG chart components they pull
-// in) never cost anyone who just wants the plain numbers anything.
-const AccountGraphs = lazy(() => import('./pages/AccountGraphs'))
-const GroupGraphs = lazy(() => import('./pages/GroupGraphs'))
 
 // `bare`: a page that takes the whole screen, without the app's header.
 function RequireAuth({ children, bare = false }) {
@@ -194,7 +188,8 @@ function Shell() {
           <Route path="/about" element={<RequireAuth><About /></RequireAuth>} />
           <Route path="/guide" element={<RequireAuth><Guide /></RequireAuth>} />
           <Route path="/stats" element={<RequireAuth><AccountStats /></RequireAuth>} />
-          <Route path="/stats/graphs" element={<RequireAuth><AccountGraphs /></RequireAuth>} />
+          {/* The graphs had pages of their own until they joined the stats. */}
+          <Route path="/stats/graphs" element={<Navigate to="/stats" replace />} />
           <Route path="/stats/month" element={<RequireAuth bare><MonthStory /></RequireAuth>} />
           <Route path="/scan-settings" element={<RequireAuth><ScanSettings /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
@@ -216,7 +211,7 @@ function Shell() {
             <Route path="record-payment" element={<RequireAuth><RecordPayment /></RequireAuth>} />
             <Route path="settings" element={<RequireAuth><GroupSettings /></RequireAuth>} />
             <Route path="stats" element={<RequireAuth><GroupStats /></RequireAuth>} />
-            <Route path="stats/graphs" element={<RequireAuth><GroupGraphs /></RequireAuth>} />
+            <Route path="stats/graphs" element={<Navigate to="../stats" replace />} />
             <Route path="import" element={<RequireAuth><ImportBills /></RequireAuth>} />
             <Route path="import-bank-statement" element={<RequireAuth><ImportBankStatement /></RequireAuth>} />
             <Route path="categorize" element={<RequireAuth><CategorizeBills /></RequireAuth>} />

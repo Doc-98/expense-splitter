@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { useBillData } from './useBillData'
 import { billViewCache } from './billViewCache'
+import { groupViewCache } from './groupViewCache'
 
 const {
   mockFrom,
@@ -113,6 +114,7 @@ function wrapper({ children }) {
 
 beforeEach(() => {
   billViewCache.clear()
+  groupViewCache.clear()
   groupHandlers = {
     'group-1': () => Promise.resolve({ data: GROUP_1, error: null }),
     'group-2': () => Promise.resolve({ data: GROUP_2, error: null }),
@@ -383,3 +385,71 @@ describe('useBillData — stale ID & unmount async guards', () => {
   })
 })
 
+describe('useBillData — a bill first opened from its group\'s list', () => {
+  const LISTED = { ...BILL_1, items: [{ id: 'item-1', total_price: 30 }, { id: 'item-9', total_price: 12.5 }] }
+  const open = () => renderHook(() => useBillData({ groupId: 'group-1', billId: 'bill-1' }), { wrapper })
+
+  it('starts from what the list knew: the bill itself, and how many items for how much', async () => {
+    groupViewCache.set('group-1', { group: GROUP_1, bills: [LISTED], allMembers: MEMBERS_1, categories: CATS_1 })
+    const { result } = open()
+    // Before any request resolves.
+    expect(result.current.bill.title).toBe('First dinner')
+    expect(result.current.group).toEqual(GROUP_1)
+    expect(result.current.expected).toEqual({ count: 2, total: 42.5 })
+    expect(result.current.itemsStatus).toBe('loading')
+    await waitFor(() => expect(result.current.itemsStatus).toBe('ready'))
+    expect(result.current.items.map((i) => i.name)).toEqual(['Pasta'])
+  })
+
+  it('knows nothing of a bill the list does not have', async () => {
+    groupViewCache.set('group-1', { group: GROUP_1, bills: [], allMembers: MEMBERS_1, categories: CATS_1 })
+    const { result } = open()
+    expect(result.current.bill).toBeNull()
+    expect(result.current.expected).toBeNull()
+    await waitFor(() => expect(result.current.bill?.title).toBe('First dinner'))
+  })
+  it('is not to be edited, or kept as loaded, until the bill itself is here', async () => {
+    const gate = deferred()
+    billHandlers['bill-1'] = () => gate.promise
+    groupViewCache.set('group-1', {
+      group: GROUP_1,
+      bills: [{ ...BILL_1, title: 'Old name', items: [] }],
+      allMembers: MEMBERS_1,
+      categories: CATS_1,
+    })
+    const { result } = open()
+    await waitFor(() => expect(result.current.itemsStatus).toBe('ready'))
+    expect(result.current.bill.title).toBe('Old name')
+    expect(result.current.confirmed).toBe(false)
+    expect(billViewCache.get('group-1:bill-1')).toBeFalsy()
+
+    await act(async () => gate.resolve({ data: structuredClone(BILL_1), error: null }))
+    await waitFor(() => expect(result.current.confirmed).toBe(true))
+    expect(result.current.bill.title).toBe('First dinner')
+    expect(billViewCache.get('group-1:bill-1').bill.title).toBe('First dinner')
+  })
+
+  it('stays not to be edited when only the bill has been reloaded, until its group and members are here too', async () => {
+    const channel = makeChannel()
+    mockChannel.mockImplementation(() => channel)
+    memberHandlers['group-1'] = () => Promise.reject(new Error('no signal'))
+    groupViewCache.set('group-1', { group: GROUP_1, bills: [{ ...BILL_1, items: [] }], allMembers: [], categories: [] })
+    const { result } = open()
+    await waitFor(() => expect(result.current.error).toBeTruthy())
+    const payersChanged = channel.on.mock.calls.find(([, on]) => on.table === 'bill_payers')[2]
+
+    // Someone changes who paid, while the members still can't be loaded.
+    const loads = mockFetchAllGroupMembers.mock.calls.length
+    await act(async () => payersChanged({}))
+    await waitFor(() => expect(mockFetchAllGroupMembers.mock.calls.length).toBeGreaterThan(loads))
+    await act(async () => {})
+    expect(result.current.confirmed).toBe(false)
+    expect(billViewCache.get('group-1:bill-1')).toBeFalsy()
+
+    memberHandlers['group-1'] = () => Promise.resolve(MEMBERS_1)
+    await act(async () => payersChanged({}))
+    await waitFor(() => expect(result.current.confirmed).toBe(true))
+    expect(result.current.allMembers).toEqual(MEMBERS_1)
+    expect(result.current.error).toBeNull()
+  })
+})

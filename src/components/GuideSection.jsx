@@ -653,15 +653,25 @@ const GROUPS = [
       {
         id: 'stats',
         title: 'Stats',
-        keywords: 'stats statistics spending week month year category person loading history incomplete story recap wrapped',
+        keywords: 'stats statistics spending week month year category person ring graph chart columns running total swipe tabs period compare story recap wrapped',
         body: (
           <>
             <p>
-              A group's page shows a quick "this week / this month" total near the bottom.{' '}
-              <Glyph Icon={PieChartIcon} /> <strong>Group stats</strong> goes further — spending by
-              person, by category, by month, and the biggest bills. <strong>Your stats</strong>{' '}
-              does the same across every group you're in, plus your overall balance, including a
-              frozen record for any group you've since left.
+              A group's page shows a quick "this week / this month" total.{' '}
+              <Glyph Icon={PieChartIcon} /> <strong>Group stats</strong> goes further: what the
+              whole group spent, by category, by person, by month, and the biggest bills.{' '}
+              <strong>Your stats</strong> does the same for your own share across every group
+              you're in, plus your overall balance, including a frozen record for any group you've
+              since left.
+            </p>
+            <p>
+              The ring shows where the money went. Swipe it, or tap the dots under it, for the same
+              spending day by day, then as a running total beside the period before.
+            </p>
+            <p>
+              Tap a colour in the ring, or a category in the list, to see its amount; tap more to add
+              them up. On the other two, tap a day to see what it was made of. Tap the same thing
+              again, or the link above the list, to go back. The tabs have everything else.
             </p>
             <p>
               <strong>Your month</strong> tells a month in a few full-screen pages you tap through:
@@ -669,22 +679,15 @@ const GROUPS = [
               from Your Stats, or from the groups page in the first days of a new month.
             </p>
             <p>
-              Both switch between week/month/year/all-time, and show a "▲/▼ vs last period" badge
-              (except on "all time," which has nothing to compare against). Your Stats' own
-              comparison and category breakdown include any group you've left too — the one
-              exception is a group left before this app tracked category history, whose frozen
-              record only has plain totals.
+              Tap the period at the top to pick any week, month or year, or all time; the arrows
+              beside it go one back or forward. Every stats page opens on your default period
+              (<SettingsLink section="layout">Settings → Layout</SettingsLink>), one for all of them.
             </p>
             <p>
-              Viewing by month adds a ‹‹/›› pair that jumps a full year; viewing by week adds two
-              more pairs (a month-jump and a year-jump), since a year-jump alone still leaves a lot
-              of clicking to land on one exact week. Every stats page opens on your saved default
-              period (<SettingsLink section="profile">Settings → Profile</SettingsLink>) — one shared default, not per page.
-            </p>
-            <p>
-              On a group with a lot of history, both pages load the last year or two first so they
-              open quickly, then keep loading further back in the background — a small note appears
-              if you jump further than that before it's finished.
+              Each figure is compared with the period before: ▲ is more, ▼ is less, and "new" means
+              nothing was spent on it then. All time has nothing to be compared with. Groups you've
+              left count too, except that one left before this app kept track of categories only has
+              plain totals: it's the empty part of the ring.
             </p>
           </>
         ),
@@ -707,9 +710,10 @@ const GROUPS = [
               another share a single budget rather than two separate ones.
             </p>
             <p>
-              Once set, it shows as a progress bar on Your Stats — always the current week or
-              month (whichever you've picked), and always just your own share of what's been
-              spent, not anything you've fronted for the rest of the group.
+              Once set, they have a <strong>Budgets</strong> tab in Your stats, and in the stats of
+              any group that has the category. It's always for a week or a month (whichever you've
+              picked), and always your own share, not what you've fronted for the rest of the group.
+              You can hide it in <SettingsLink section="layout">Settings → Layout</SettingsLink>.
             </p>
           </>
         ),
@@ -817,8 +821,11 @@ const GROUPS = [
             </p>
             <ul>
               <li>
-                <strong>Profile</strong> — display name, dark mode, currency, saved default period
-                for both stats pages.
+                <strong>Profile</strong> — display name and currency.
+              </li>
+              <li>
+                <strong>Layout</strong> — dark mode, the period the stats pages open on, whether
+                they show your budgets, and how group pages look.
               </li>
               <li>
                 <strong>Groups</strong> — every group you're in, with a way to leave one directly,
