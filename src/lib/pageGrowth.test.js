@@ -81,6 +81,14 @@ describe('growing into a group', () => {
     expect(isGrowingInto('b')).toBe(true)
     expect(document.documentElement.dataset.travel).toBe('open')
   })
+  it('keeps the names when the same card is tapped again before the first trip is over', async () => {
+    growIntoGroup('a', vi.fn())
+    growIntoGroup('a', vi.fn())
+    await trips[0].updated
+    trips[0].finish()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(named()).toEqual(['a'])
+  })
   it('lets go of its animation at the end, so that it never lands on the next trip', async () => {
     const motion = { cancel: vi.fn() }
     document.documentElement.animate = vi.fn(() => motion)

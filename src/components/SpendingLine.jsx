@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { amountOf, niceTop, twinOf } from '../lib/spendingViews'
+import { amountOf, lineTop, twinOf } from '../lib/spendingViews'
 import { SpendingAxis, SpendingScale } from './SpendingPlot'
 
 const HEIGHT = 120
@@ -14,7 +14,7 @@ export default memo(function SpendingLine({ views, picked, point, color, nowName
   const { line, before, span } = views
   const at = point ?? line.length - 1
   const twin = twinOf(views, at)
-  const top = niceTop(Math.max(...line.map((p) => amountOf(p, picked)), ...(before ?? []).map((p) => amountOf(p, picked))))
+  const top = lineTop(views, picked)
   const y = (amount) => HEIGHT - (Math.max(0, amount) / top) * HEIGHT
 
   // `upTo` is where it ends, in days along the plot. Each day's point is in

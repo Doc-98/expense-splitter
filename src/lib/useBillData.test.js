@@ -428,4 +428,28 @@ describe('useBillData — a bill first opened from its group\'s list', () => {
     expect(result.current.bill.title).toBe('First dinner')
     expect(billViewCache.get('group-1:bill-1').bill.title).toBe('First dinner')
   })
+
+  it('stays not to be edited when only the bill has been reloaded, until its group and members are here too', async () => {
+    const channel = makeChannel()
+    mockChannel.mockImplementation(() => channel)
+    memberHandlers['group-1'] = () => Promise.reject(new Error('no signal'))
+    groupViewCache.set('group-1', { group: GROUP_1, bills: [{ ...BILL_1, items: [] }], allMembers: [], categories: [] })
+    const { result } = open()
+    await waitFor(() => expect(result.current.error).toBeTruthy())
+    const payersChanged = channel.on.mock.calls.find(([, on]) => on.table === 'bill_payers')[2]
+
+    // Someone changes who paid, while the members still can't be loaded.
+    const loads = mockFetchAllGroupMembers.mock.calls.length
+    await act(async () => payersChanged({}))
+    await waitFor(() => expect(mockFetchAllGroupMembers.mock.calls.length).toBeGreaterThan(loads))
+    await act(async () => {})
+    expect(result.current.confirmed).toBe(false)
+    expect(billViewCache.get('group-1:bill-1')).toBeFalsy()
+
+    memberHandlers['group-1'] = () => Promise.resolve(MEMBERS_1)
+    await act(async () => payersChanged({}))
+    await waitFor(() => expect(result.current.confirmed).toBe(true))
+    expect(result.current.allMembers).toEqual(MEMBERS_1)
+    expect(result.current.error).toBeNull()
+  })
 })

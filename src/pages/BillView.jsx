@@ -465,67 +465,71 @@ export default function BillView() {
         </div>
       ) : (
         <>
-          <ItemNames
-            key={billId}
-            items={items}
-            offer={readAsPrinted}
-            onKeep={keepNames}
-            onPrinted={putPrintedBack}
-            onSuggest={suggestNames}
-            disabled={!isOnline}
-          />
-          <div className="receipt-tape">
-            {groupedByCategory
-              ? groupItemsByCategory(items, categories, bill?.category_id).map((g) => (
-                  <Fragment key={g.key}>
-                    <div className="item-group-head">
-                      {g.category ? (
-                        <>
-                          <span className="category-dot" style={{ background: categoryColor(g.category.color) }} />
-                          {g.category.name}
-                        </>
-                      ) : (
-                        'No category'
-                      )}
-                      <span className="item-group-total mono">{format(g.total)}</span>
-                    </div>
-                    {g.items.map(renderItemRow)}
-                  </Fragment>
-                ))
-              : items.map(renderItemRow)}
-            {items.length === 0 && itemsStatus === 'loading' && (
-              <LoadingState label="Loading items…">
-                <SkeletonLines count={Math.min(expected?.count || 3, 8)} />
-              </LoadingState>
-            )}
-            {items.length === 0 && itemsStatus === 'error' && isOnline && (
-              <p className="status-error" role="alert">
-                Couldn't load this bill's items.{' '}
-                <button type="button" className="btn-link" onClick={refreshItems}>
-                  Try again
-                </button>
-              </p>
-            )}
-            {items.length === 0 && itemsStatus === 'ready' && (
-              <EmptyState
-                icon={ReceiptIcon}
-                title="No items yet"
-                action={
-                  isOnline ? (
-                    <button type="button" className="btn-primary" onClick={() => nameRef.current?.focus()}>
-                      Add an item
-                    </button>
-                  ) : null
-                }
-              >
-                {isOnline ? 'Scan the receipt, or type the items in one by one.' : "You're offline — reconnect to add items."}
-              </EmptyState>
-            )}
-            <div className="receipt-total-row">
-              <span>Total</span>
-              <span className="mono bill-total-figure">
-                {itemsStatus === 'ready' ? format(total) : itemsStatus === 'loading' && expected ? format(expected.total) : '—'}
-              </span>
+          {/* The items can be here before the bill is. While they aren't, what's
+              shown instead (loading, or a way to try again) stays usable. */}
+          <div className="bill-held" inert={!confirmed && itemsStatus === 'ready'}>
+            <ItemNames
+              key={billId}
+              items={items}
+              offer={readAsPrinted}
+              onKeep={keepNames}
+              onPrinted={putPrintedBack}
+              onSuggest={suggestNames}
+              disabled={!isOnline}
+            />
+            <div className="receipt-tape">
+              {groupedByCategory
+                ? groupItemsByCategory(items, categories, bill?.category_id).map((g) => (
+                    <Fragment key={g.key}>
+                      <div className="item-group-head">
+                        {g.category ? (
+                          <>
+                            <span className="category-dot" style={{ background: categoryColor(g.category.color) }} />
+                            {g.category.name}
+                          </>
+                        ) : (
+                          'No category'
+                        )}
+                        <span className="item-group-total mono">{format(g.total)}</span>
+                      </div>
+                      {g.items.map(renderItemRow)}
+                    </Fragment>
+                  ))
+                : items.map(renderItemRow)}
+              {items.length === 0 && itemsStatus === 'loading' && (
+                <LoadingState label="Loading items…">
+                  <SkeletonLines count={Math.min(expected?.count || 3, 8)} />
+                </LoadingState>
+              )}
+              {items.length === 0 && itemsStatus === 'error' && isOnline && (
+                <p className="status-error" role="alert">
+                  Couldn't load this bill's items.{' '}
+                  <button type="button" className="btn-link" onClick={refreshItems}>
+                    Try again
+                  </button>
+                </p>
+              )}
+              {items.length === 0 && itemsStatus === 'ready' && (
+                <EmptyState
+                  icon={ReceiptIcon}
+                  title="No items yet"
+                  action={
+                    isOnline ? (
+                      <button type="button" className="btn-primary" onClick={() => nameRef.current?.focus()}>
+                        Add an item
+                      </button>
+                    ) : null
+                  }
+                >
+                  {isOnline ? 'Scan the receipt, or type the items in one by one.' : "You're offline — reconnect to add items."}
+                </EmptyState>
+              )}
+              <div className="receipt-total-row">
+                <span>Total</span>
+                <span className="mono bill-total-figure">
+                  {itemsStatus === 'ready' ? format(total) : itemsStatus === 'loading' && expected ? format(expected.total) : '—'}
+                </span>
+              </div>
             </div>
           </div>
 

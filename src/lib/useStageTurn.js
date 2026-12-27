@@ -13,6 +13,8 @@ const VIEWS = 3
 // (a third of a turn at that radius).
 const TURN_PX = 222
 const START_PX = 6
+// A touch that ends further off than this was a drag, up or down.
+const TAP_PX = 12
 
 const clamp = (n, low = 0, high = 1) => Math.max(low, Math.min(high, n))
 
@@ -135,6 +137,13 @@ export function useStageTurn({ stageRef, turns, onTurn, onTap, onStart }) {
     }
   }, [])
 
+  function letGo(e) {
+    const m = motion.current
+    if (!m.pressed || e.pointerId !== m.id) return
+    m.pressed = m.swiping = false
+    settle(0)
+  }
+
   return {
     // The short way round to one of the views.
     turnTo(view) {
@@ -184,7 +193,7 @@ export function useStageTurn({ stageRef, turns, onTurn, onTap, onStart }) {
         if (!m.swiping) {
           settle(0)
           // A touch that caught it mid-turn only stops it there.
-          if (!m.moving) {
+          if (!m.moving && Math.hypot(e.clientX - m.x, e.clientY - m.y) <= TAP_PX) {
             onStart?.()
             onTap(e.clientX, e.clientY)
           }
@@ -198,11 +207,12 @@ export function useStageTurn({ stageRef, turns, onTurn, onTap, onStart }) {
         const speed = e.timeStamp - end < 80 ? (endX - startX) / Math.max(8, end - start) : 0
         turn(turnsFor({ distance: e.clientX - m.x, speed, moving: m.moving }), (-speed * 1000) / TURN_PX)
       },
-      onPointerCancel(e) {
-        const m = motion.current
-        if (!m.pressed || e.pointerId !== m.id) return
-        m.pressed = m.swiping = false
-        settle(0)
+      onPointerCancel: letGo,
+      // Comes after every up and cancel too, when there's nothing left to do.
+      // On its own it means neither is coming, and the stage would wait for
+      // them for ever.
+      onLostPointerCapture(e) {
+        if (e.target === e.currentTarget) letGo(e)
       },
     },
   }

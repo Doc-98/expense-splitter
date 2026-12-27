@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { amountOf, averageOf, axisNames, buildSpendingViews, niceTop, shortAmount, sliceAt, twinOf } from './spendingViews'
+import { amountOf, averageOf, axisNames, buildSpendingViews, columnsTop, lineTop, niceTop, shortAmount, sliceAt, twinOf } from './spendingViews'
 
 const day = (total, categories = {}) => ({ total, categories })
 const euros = (n) => `€${n.toFixed(2)}`
@@ -112,6 +112,11 @@ describe('the average month', () => {
     expect(averageOf(views('year'), [])).toBeNull()
     expect(averageOf(views('month'), [])).toBeNull()
   })
+  it('has none when more came back than was spent', () => {
+    const daily = { '2025-11-10': day(-20, { food: -20 }), '2025-12-01': day(-10, { food: -30, fun: 20 }) }
+    expect(averageOf(views('year', -1, daily), [])).toBeNull()
+    expect(averageOf(views('year', -1, daily), ['fun'])).toBe(10)
+  })
 })
 
 it('adds up the picked categories, or everything when none is', () => {
@@ -123,6 +128,15 @@ it('adds up the picked categories, or everything when none is', () => {
 describe('scales', () => {
   it('ends on a round figure at or above the most spent', () => {
     expect([0, -4, 0.07, 9.5, 10, 74, 101, 1268].map(niceTop)).toEqual([1, 1, 0.08, 10, 10, 80, 150, 1500])
+  })
+  it('has room for a category that a refund cancels out, and for the period before', () => {
+    const daily = { '2026-01-05': day(700), '2026-02-03': day(0, { food: 1200, fun: -1200 }), '2026-02-04': day(50, { food: 10, fun: -10 }) }
+    expect(columnsTop(views('month', 0, daily), [])).toBe(1500)
+    expect(columnsTop(views('month', 0, daily), ['food'])).toBe(1500)
+    expect(columnsTop(views('month', 0, daily), ['fun'])).toBe(1)
+    expect(columnsTop(views('month', -1, daily), [])).toBe(800)
+    expect(lineTop(views('month', 0, daily), [])).toBe(800)
+    expect(lineTop(views('month', 0, daily), ['food'])).toBe(1500)
   })
   it('keeps amounts short enough for the margin', () => {
     expect([300, 2.5, 1500, 12500, 120000, 100000].map((n) => shortAmount(n, euros))).toEqual(['€300', '€2.50', '€1500', '€12.5k', '€120k', '€100k'])

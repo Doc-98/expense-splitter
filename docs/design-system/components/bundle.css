@@ -1563,7 +1563,7 @@ html[data-travel]::view-transition-old(bill-total), html[data-travel]::view-tran
 .spending-plot.is-week .spending-column { padding: 0 3%; }
 .spending-plot.is-year .spending-column { padding: 0 1.1%; }
 .spending-column.is-faded { opacity: 0.35; }
-.spending-stack { max-width: 36px; margin: 0 auto; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: 4px 4px 0 0; transform-origin: bottom; }
+.spending-stack { max-width: 36px; margin: 0 auto; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: var(--radius-xs) var(--radius-xs) 0 0; transform-origin: bottom; }
 .spending-stack span { flex: none; }
 /* Spending with no category saved: the empty part of the ring. */
 .spending-stack .is-rest { background: var(--accent-light); box-shadow: inset 0 0 0 1px var(--border-strong); }

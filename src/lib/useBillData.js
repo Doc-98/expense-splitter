@@ -43,6 +43,11 @@ export function useBillData({ groupId, billId }) {
   // date, so it's shown but not to be edited, or kept as if it were loaded.
   const [confirmedKey, setConfirmedKey] = useState(null)
   const confirmed = confirmedKey === `${groupId}:${billId}`
+  const confirmedKeyRef = useRef(null) // the same, for the loaders
+  const confirm = useCallback((key) => {
+    confirmedKeyRef.current = key
+    setConfirmedKey(key)
+  }, [])
   const [error, setError] = useState(null)
   // Ids removed optimistically; a deleted UUID never legitimately comes back.
   const deletingIdsRef = useRef(new Set())
@@ -95,10 +100,67 @@ export function useBillData({ groupId, billId }) {
     relevanceRef.current.learn([{ id: billId, items: data || [] }])
   }, [groupId, billId, isCurrent])
 
+  const loadWholeBill = useCallback(async () => {
+    const key = `${groupId}:${billId}`
+    setError(null)
+    try {
+      // Run in parallel and land in one setState pass, rather than four
+      // sequential awaits each committing its own render — the "paid by"/
+      // "split with" rows only ever show once `group` is known (never for
+      // the split second beforehand where its absence would otherwise
+      // read as "not personal, go ahead and show them"), but a fetch that
+      // lagged behind the others still meant those rows flashed visible
+      // then vanished the instant it caught up. Fetching everything
+      // together removes that lag rather than just papering over it.
+      // fetchAllGroupMembers/fetchCategories already throw on failure
+      // (see lib/members.js, lib/categories.js) — the try/catch below is
+      // what actually catches that, rather than leaving an unhandled
+      // rejection that silently aborts this effect with the page stuck
+      // showing nothing and no error.
+      const [billResult, allMembersData, categoriesData, groupResult] = await Promise.all([
+        supabase.from('bills').select('*, bill_payers(member_id, amount)').eq('id', billId).single(),
+        fetchAllGroupMembers(groupId),
+        fetchCategories(groupId),
+        supabase.from('groups').select('is_personal').eq('id', groupId).single(),
+      ])
+      if (!isCurrent(key)) return
+      // A bill (or, far more rarely, the group itself) that's already
+      // gone by the time this page loads — a stale link, a delete that
+      // landed just before this one opened it, someone else in the group
+      // deleting it — used to surface PostgREST's own raw "JSON object
+      // requested, multiple (or no) rows returned" wording here instead
+      // of anything a person could make sense of. Bounce back instead,
+      // same as the realtime path in loadBill below.
+      if (isNotFoundError(billResult.error)) {
+        navigate(`/groups/${groupId}`, { state: { notice: 'This bill was deleted.' } })
+        return
+      }
+      if (isNotFoundError(groupResult.error)) {
+        navigate('/', { state: { notice: 'This group is no longer available.' } })
+        return
+      }
+      if (billResult.error) throw billResult.error
+      if (groupResult.error) throw groupResult.error
+      const billData = billResult.data
+      setBill(billData)
+      setBillPayers(billData?.bill_payers || [])
+      setAllMembers(allMembersData)
+      setCategories(categoriesData)
+      setGroup(groupResult.data)
+      confirm(key)
+    } catch (err) {
+      if (isCurrent(key)) setError(loadErrorMessage(err))
+    }
+  }, [groupId, billId, navigate, isCurrent, confirm])
+
   const loadBill = useCallback(async () => {
     // Used for realtime updates only. A note being typed lives in
     // BillDetails, which never lets a reload of the bill clobber it.
     const key = `${groupId}:${billId}`
+    // Nothing whole to update yet: the first load is still on its way, or
+    // failed. The bill alone, without its group and members, isn't enough
+    // to be edited.
+    if (confirmedKeyRef.current !== key) return loadWholeBill()
     const { data: billData, error: loadError } = await supabase
       .from('bills')
       .select('*, bill_payers(member_id, amount)')
@@ -122,8 +184,7 @@ export function useBillData({ groupId, billId }) {
     }
     setBill(billData)
     setBillPayers(billData?.bill_payers || [])
-    setConfirmedKey(key)
-  }, [billId, groupId, navigate, isCurrent])
+  }, [billId, groupId, navigate, isCurrent, loadWholeBill])
 
   // See coalescedRunner.js — realtime handlers schedule(), this page's own
   // writes call refreshItems().
@@ -164,7 +225,7 @@ export function useBillData({ groupId, billId }) {
     activeKeyRef.current = key
     setStateKey(key)
     const cached = billViewCache.get(key)
-    setConfirmedKey(cached ? key : null)
+    confirm(cached ? key : null)
     if (cached) {
       setGroup(cached.group)
       setBill(cached.bill)
@@ -214,58 +275,7 @@ export function useBillData({ groupId, billId }) {
       }
     }
 
-    async function loadBillAndMembers() {
-      setError(null)
-      try {
-        // Run in parallel and land in one setState pass, rather than four
-        // sequential awaits each committing its own render — the "paid by"/
-        // "split with" rows only ever show once `group` is known (never for
-        // the split second beforehand where its absence would otherwise
-        // read as "not personal, go ahead and show them"), but a fetch that
-        // lagged behind the others still meant those rows flashed visible
-        // then vanished the instant it caught up. Fetching everything
-        // together removes that lag rather than just papering over it.
-        // fetchAllGroupMembers/fetchCategories already throw on failure
-        // (see lib/members.js, lib/categories.js) — the try/catch below is
-        // what actually catches that, rather than leaving an unhandled
-        // rejection that silently aborts this effect with the page stuck
-        // showing nothing and no error.
-        const [billResult, allMembersData, categoriesData, groupResult] = await Promise.all([
-          supabase.from('bills').select('*, bill_payers(member_id, amount)').eq('id', billId).single(),
-          fetchAllGroupMembers(groupId),
-          fetchCategories(groupId),
-          supabase.from('groups').select('is_personal').eq('id', groupId).single(),
-        ])
-        if (!isCurrent(key)) return
-        // A bill (or, far more rarely, the group itself) that's already
-        // gone by the time this page loads — a stale link, a delete that
-        // landed just before this one opened it, someone else in the group
-        // deleting it — used to surface PostgREST's own raw "JSON object
-        // requested, multiple (or no) rows returned" wording here instead
-        // of anything a person could make sense of. Bounce back instead,
-        // same as the realtime path in loadBill above.
-        if (isNotFoundError(billResult.error)) {
-          navigate(`/groups/${groupId}`, { state: { notice: 'This bill was deleted.' } })
-          return
-        }
-        if (isNotFoundError(groupResult.error)) {
-          navigate('/', { state: { notice: 'This group is no longer available.' } })
-          return
-        }
-        if (billResult.error) throw billResult.error
-        if (groupResult.error) throw groupResult.error
-        const billData = billResult.data
-        setBill(billData)
-        setBillPayers(billData?.bill_payers || [])
-        setAllMembers(allMembersData)
-        setCategories(categoriesData)
-        setGroup(groupResult.data)
-        setConfirmedKey(key)
-      } catch (err) {
-        if (isCurrent(key)) setError(loadErrorMessage(err))
-      }
-    }
-    loadBillAndMembers()
+    loadWholeBill()
     itemsRunner.now()
 
     // `filter` narrows each subscription to *this* bill specifically —
@@ -297,7 +307,7 @@ export function useBillData({ groupId, billId }) {
       activeKeyRef.current = null
       supabase.removeChannel(channel)
     }
-  }, [billId, groupId, isOnline, navigate, itemsRunner, billRunner, resyncBill, isCurrent])
+  }, [billId, groupId, isOnline, itemsRunner, billRunner, resyncBill, confirm, loadWholeBill])
 
   return {
     group,

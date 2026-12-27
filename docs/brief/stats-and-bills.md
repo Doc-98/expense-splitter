@@ -33,7 +33,7 @@ time, the average month's line, keeping picked categories when the period change
    hole in the middle or the space around lets go of all of them.
 4. **Columns:** one per day for a week or month, one per month for a year or all time, categories stacked. Days still to
    come are empty. For months, a dashed line marks the average month: whole months only, from the first with a bill in
-   it, not the one going on or any after it, and only when there are at least two.
+   it, not the one going on or any after it, and only when there are at least two and they come to zero or more.
 5. **Running total:** everything spent so far, day by day, up to today (or to a later bill in the period), with the
    period before beside it. It's compared with the same day of the week, month or date of the period before, or its last
    day when that one was shorter. All time has nothing to compare with.

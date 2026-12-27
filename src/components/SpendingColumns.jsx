@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { amountOf, averageOf, niceTop, shortAmount } from '../lib/spendingViews'
+import { averageOf, columnsTop, shortAmount } from '../lib/spendingViews'
 import { SpendingAxis, SpendingScale } from './SpendingPlot'
 
 const HEIGHT = 120
@@ -21,9 +21,7 @@ export default memo(function SpendingColumns({ views, order, picked, point, form
     }
     return pieces
   })
-  const top = niceTop(
-    Math.max(...columns.map((c) => amountOf(c, picked)), ...stacks.map((pieces) => pieces.reduce((sum, p) => sum + p.amount, 0)))
-  )
+  const top = columnsTop(views, picked)
   const average = averageOf(views, picked)
   const height = (amount) => (amount > 0 ? Math.max(2, (amount / top) * HEIGHT) : 0)
 
@@ -52,7 +50,7 @@ export default memo(function SpendingColumns({ views, order, picked, point, form
               </div>
             )
           })}
-          {average !== null && <span className="spending-average" style={{ top: HEIGHT - (Math.max(0, average) / top) * HEIGHT }} />}
+          {average !== null && <span className="spending-average" style={{ top: HEIGHT - (average / top) * HEIGHT }} />}
         </div>
         <SpendingAxis views={views} point={point} />
       </div>
@@ -60,7 +58,7 @@ export default memo(function SpendingColumns({ views, order, picked, point, form
         {average !== null && !byDay && (
           <span>
             <i className="is-average" />
-            {shortAmount(Math.abs(average) < 10 ? average : Math.round(average), format)} a month on average
+            {shortAmount(average < 10 ? average : Math.round(average), format)} a month on average
             {columns.some((c) => c.going) ? ', without this month' : ''}
           </span>
         )}

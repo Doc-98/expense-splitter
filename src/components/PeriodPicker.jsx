@@ -16,7 +16,10 @@ export default function PeriodPicker({ granularity, offset, onChange, firstDay }
   const { label, yearLabel } = getPeriodRange(granularity, offset)
   // A week's label has no year in it: said when it isn't this one.
   const name = yearLabel && yearLabel !== String(new Date().getFullYear()) ? `${label}, ${yearLabel}` : label
-  const canGoBack = offset > periodOffset(granularity, firstDay ?? new Date())
+  // The only bills there are may be dated ahead.
+  const today = new Date()
+  const first = firstDay && firstDay < today ? firstDay : today
+  const canGoBack = offset > periodOffset(granularity, first)
   const canGoOn = granularity !== 'all' && offset < 0
 
   // ←/→ are the arrows' own keys.
@@ -68,7 +71,7 @@ export default function PeriodPicker({ granularity, offset, onChange, firstDay }
         <PeriodSheet
           granularity={granularity}
           offset={offset}
-          firstDay={firstDay ?? new Date()}
+          firstDay={first}
           onPick={(nextGranularity, nextOffset) => {
             onChange(nextGranularity, nextOffset)
             close()
@@ -137,7 +140,7 @@ function PeriodSheet({ granularity, offset, firstDay, onPick, onClose }) {
       >
         <div className="sheet-grabber" aria-hidden="true" />
         <h2 id="period-sheet-title">Show me</h2>
-        <div className="tab-row stats-tabs">
+        <div className="tab-row stats-tabs" role="group" aria-label="Kind of period">
           {GRANULARITIES.map((g) => (
             <button
               key={g}

@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useStageTurn } from '../lib/useStageTurn'
 import { COLUMNS, LINE, RING } from '../lib/useSpendingStage'
-import { amountOf, niceTop, shortAmount, sliceAt } from '../lib/spendingViews'
+import { amountOf, columnsTop, lineTop, shortAmount, sliceAt } from '../lib/spendingViews'
 import RollingAmount from './RollingAmount'
 import SpendingColumns from './SpendingColumns'
 import SpendingLine from './SpendingLine'
@@ -63,10 +63,7 @@ export default function SpendingStage({ stage, format, onStart }) {
   const amount = format(middle.amount)
   // Room for the longest amount on either scale.
   const longest = Math.max(
-    ...[views.columns, views.line].map((points) => {
-      const top = niceTop(Math.max(...points.map((p) => p.total)))
-      return Math.max(shortAmount(top, format).length, shortAmount(top / 2, format).length)
-    })
+    ...[columnsTop(views, picked), lineTop(views, picked)].flatMap((top) => [top, top / 2].map((n) => shortAmount(n, format).length))
   )
   const margin = `max(36px, ${longest}ch + 4px)`
   const what = view === RING ? 'by category' : view === LINE ? 'running total' : views.byDay ? 'by day' : 'by month'

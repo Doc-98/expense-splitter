@@ -137,4 +137,13 @@ describe('PeriodPicker', () => {
     expect(pill()).toHaveTextContent('2026')
     expect(pill()).toHaveFocus()
   })
+
+  it('still offers this year when the only bill is dated in the next one', () => {
+    render(<Harness firstDay={new Date(2027, 4, 1)} />)
+    expect(back()).toBeDisabled()
+    const sheet = openSheet()
+    expect(sheet.getByRole('button', { name: 'Mar' })).toBeEnabled()
+    fireEvent.click(sheet.getByRole('button', { name: 'Year' }))
+    expect(sheet.getByRole('button', { name: '2026' })).toBeEnabled()
+  })
 })

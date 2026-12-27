@@ -104,7 +104,10 @@ function travel(direction, kind, id, changePage) {
       // Held at its end until here. Left on, it would go on to hide the
       // page being left on the next trip.
       trip.motion?.cancel()
+      // Once only: by the second time (taken over, then finished) the names
+      // may belong to the next trip from the same row.
       unname?.()
+      unname = null
       if (current === trip) current = null
     },
   }

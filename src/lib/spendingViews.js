@@ -129,12 +129,15 @@ export function twinOf(views, index) {
 }
 
 // A month's typical amount, for the dashed line: whole months only, from the
-// first one with anything in it. Null for days, and with too few to average.
+// first one with anything in it. Null for days, with too few to average, and
+// below zero.
 export function averageOf(views, picked) {
   if (views.byDay) return null
   const whole = views.columns.filter((c) => c.over && !c.early)
   if (whole.length < 2) return null
-  return whole.reduce((sum, c) => sum + amountOf(c, picked), 0) / whole.length
+  const average = whole.reduce((sum, c) => sum + amountOf(c, picked), 0) / whole.length
+  // More came back than was spent: there's no place on the scale for that.
+  return average < 0 ? null : average
 }
 
 // The round figure at the top of a scale.
@@ -143,6 +146,22 @@ export function niceTop(most) {
   const power = 10 ** Math.floor(Math.log10(most))
   return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map((n) => n * power).find((n) => n >= most - 1e-9) ?? 10 * power
 }
+
+// How high a column's pieces reach. A category given back more than was spent
+// on it takes off the total but has no piece of its own, so that can be more
+// than the total.
+const stackOf = (column, picked) => {
+  const amounts = Object.entries(column.categories)
+  const rest = picked.length === 0 ? column.total - amounts.reduce((sum, [, amount]) => sum + amount, 0) : 0
+  return amounts
+    .filter(([key, amount]) => amount > 0 && (picked.length === 0 || picked.includes(key)))
+    .reduce((sum, [, amount]) => sum + amount, Math.max(0, rest))
+}
+
+// The top of each picture's scale.
+export const columnsTop = ({ columns }, picked) =>
+  niceTop(Math.max(...columns.flatMap((c) => [amountOf(c, picked), stackOf(c, picked)])))
+export const lineTop = ({ line, before }, picked) => niceTop(Math.max(...[...line, ...(before ?? [])].map((p) => amountOf(p, picked))))
 
 // A scale's figure, short enough for the margin: "€300", "€2.50", "¥120k".
 export function shortAmount(amount, format) {
