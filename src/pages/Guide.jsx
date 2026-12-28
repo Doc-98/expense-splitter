@@ -1,8 +1,10 @@
 import { useSafeBack } from '../lib/useSafeBack'
+import { usePageArrived } from '../lib/usePageArrived'
 import GuideSection from '../components/GuideSection'
 import BackButton from '../components/BackButton'
 
 export default function Guide() {
+  usePageArrived()
   const goBack = useSafeBack('/')
 
   return (

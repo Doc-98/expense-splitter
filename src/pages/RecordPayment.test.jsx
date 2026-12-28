@@ -193,7 +193,13 @@ describe('RecordPayment — dropdowns layout', () => {
     await user.click(screen.getByRole('button', { name: 'Record payment' }))
 
     expect(await screen.findByText('could not record payment')).toBeInTheDocument()
+    expect(spill).not.toHaveBeenCalled()
     expect(mockNavigate).not.toHaveBeenCalled()
+
+    // And it can be sent again.
+    paymentsInsertResult = { error: null }
+    await user.click(screen.getByRole('button', { name: 'Record payment' }))
+    await waitFor(() => expect(spill).toHaveBeenCalledOnce())
   })
 
   it("shows an error when the group itself can't be loaded", async () => {
@@ -502,6 +508,7 @@ describe('RecordPayment offline drafts', () => {
         state: { notice: 'Payment saved offline — will sync when you reconnect.', confirmed: true },
       })
     )
+    expect(spill).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Alice paid Bob', caption: 'Saved offline' }))
     await new Promise((r) => setTimeout(r, 30))
     const drafts = await readOutboxEntries('user-me')
     expect(drafts).toHaveLength(1)

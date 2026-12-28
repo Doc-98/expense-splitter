@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closePage, growIntoBill, growsOn, isGrowingInto, isTravelling, openPage, pageArrived, shrinkIntoRow, travelEnded } from './pageGrowth'
 import { setPageOpening } from './pageOpening'
+import { rememberPage } from './pageTrail'
 
 // What the browser does: runs the page change, then plays; `finished`
 // resolves when the test says so.
@@ -82,6 +83,31 @@ describe('opening a group', () => {
     await new Promise((resolve) => setTimeout(resolve))
     expect(isGrowingInto('b')).toBe(true)
     expect(document.documentElement.dataset.travel).toBe('open')
+  })
+  it('changes the page once when tapped again before the browser has its picture', () => {
+    const updates = []
+    document.startViewTransition = (update) => {
+      updates.push(update)
+      return { ready: Promise.reject(new Error('skipped')), finished: new Promise((resolve) => trips.push({ finish: resolve })) }
+    }
+    const first = vi.fn()
+    const later = vi.fn()
+    openPage('group', first, 'a')
+    openPage('group', later, 'b')
+    closePage('group', later, 'a')
+    growIntoBill('b1', later)
+    shrinkIntoRow('b1', later)
+    for (const update of updates) update()
+    expect(first).toHaveBeenCalledOnce()
+    expect(later).not.toHaveBeenCalled()
+    pageArrived()
+  })
+  it('takes any id an address can hold', () => {
+    const changePage = vi.fn()
+    closePage('group', changePage, 'a"]b')
+    pageArrived()
+    shrinkIntoRow('a"]b\\', changePage)
+    expect(changePage).toHaveBeenCalledTimes(2)
   })
   it('keeps the names when the same card is tapped again before the first trip is over', async () => {
     openPage('group', vi.fn(), 'a')
@@ -192,6 +218,7 @@ describe('what comes along to a page', () => {
   it('finds the page under it where you left it', async () => {
     window.scrollTo = vi.fn()
     window.scrollY = 240
+    rememberPage(window.location.pathname)
     setUp(group)
     openPage('settle', pageArrived)
     await trips[0].updated
@@ -200,6 +227,23 @@ describe('what comes along to a page', () => {
     closePage('settle', pageArrived)
     await trips[1].updated
     expect(window.scrollTo).toHaveBeenLastCalledWith(0, 240)
+  })
+
+  it('finds the page two quick swipes lead to where you left that one', async () => {
+    window.scrollTo = vi.fn()
+    rememberPage('/')
+    window.scrollY = 120
+    openPage('group', pageArrived, 'g1')
+    await trips[0].updated
+    rememberPage('/groups/g1')
+    window.scrollY = 500
+    openPage('history', pageArrived)
+    await trips[1].updated
+    // Closing History, but the address is the home page's by the time it's done.
+    closePage('history', pageArrived)
+    await trips[2].updated
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 120)
+    window.scrollY = 0
   })
 
   it('says when it is over', async () => {
@@ -249,6 +293,14 @@ describe('growing into a bill', () => {
     expect(names()).toEqual(['bill-title', 'bill-total'])
     expect(document.documentElement.dataset.travelOf).toBe('bill')
     expect(isGrowingInto('b1')).toBe(true)
+  })
+
+  it.each(['sheet', 'side'])('opens out of its row also where pages open as a %s', (opening) => {
+    const names = setUp(row())
+    setPageOpening(opening)
+    growIntoBill('b1', vi.fn())
+    expect(document.documentElement.dataset.travelStyle).toBe('grow')
+    expect(names()).toEqual(['bill-title', 'bill-total'])
   })
 
   it("leaves the dash of a bill you're not in where it is", () => {

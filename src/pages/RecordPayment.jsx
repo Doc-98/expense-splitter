@@ -15,6 +15,7 @@ import { debtBetween, defaultPaymentSides, describePayment, describeSides } from
 import { useCurrency } from '../context/CurrencyContext'
 import { centreOf, useInk } from '../context/InkContext'
 import AvatarGlyph from '../components/AvatarGlyph'
+import { useReturnWithNotice } from '../lib/pageTrail'
 import { usePageArrived } from '../lib/usePageArrived'
 import BackButton from '../components/BackButton'
 import { OfflineIcon } from '../components/icons'
@@ -64,6 +65,7 @@ export default function RecordPayment() {
   const submittingRef = useRef(false)
   const saveRef = useRef(null)
   const { spill } = useInk()
+  const returnWithNotice = useReturnWithNotice()
   const openRef = useRef(true)
   useEffect(() => {
     openRef.current = true
@@ -148,8 +150,7 @@ export default function RecordPayment() {
   const canDraftOffline = Boolean(user?.id && allMembers.length >= 2)
   const formDisabled = !isOnline && !canDraftOffline
 
-  // The same ink as a saved bill, then the group page in this one's place, so
-  // Back never returns to the form.
+  // The same ink as a saved bill, then the group page.
   function showSaved(amt, notice, caption) {
     // Gone back already while it was saving: stay where they are now.
     if (!openRef.current) return
@@ -158,7 +159,7 @@ export default function RecordPayment() {
       title: describeSides({ from, to, members: allMembers, myParticipantId }),
       amount: format(amt),
       caption,
-      onCovered: () => openRef.current && navigate(`/groups/${groupId}`, { replace: true, state: { notice, confirmed: true } }),
+      onCovered: () => openRef.current && returnWithNotice(`/groups/${groupId}`, notice),
     })
   }
 

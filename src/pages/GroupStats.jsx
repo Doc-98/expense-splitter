@@ -159,6 +159,7 @@ export default function GroupStats() {
         setError(null)
         setLoaded(true)
       } catch (err) {
+        await travelEnded()
         if (isCancelled()) return
         setError(loadErrorMessage(err))
       } finally {

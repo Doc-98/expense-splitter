@@ -127,6 +127,7 @@ export default function AccountStats() {
       // silently aborted the rest of load() with nothing shown — whatever
       // state had already been set before the failure just stayed on
       // screen, incomplete, with no indication anything had gone wrong.
+      await travelEnded()
       setError(loadErrorMessage(err))
     } finally {
       setLoaded(true)

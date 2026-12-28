@@ -49,6 +49,8 @@ import { useQueuedReceipt } from '../lib/useQueuedReceipt'
 import { makeReceipt, useReceiptScan } from '../lib/useReceiptScan'
 import { useSafeBack } from '../lib/useSafeBack'
 import { announceAddedBill, cameFromList } from '../lib/addedBill'
+import { useReturnWithNotice } from '../lib/pageTrail'
+import { usePageArrived } from '../lib/usePageArrived'
 import { centreOf, useInk } from '../context/InkContext'
 import { receiptMismatches } from '../lib/receiptTotal'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
@@ -85,6 +87,7 @@ import { CheckIcon, ChevronIcon, CloseIcon, GroupsNavIcon, PlusIcon } from '../c
 // one at a time (lib/receiptQueue.js), starting over for every receipt with
 // what's already filled in on it.
 export default function NewBill() {
+  usePageArrived()
   const { user } = useAuth()
   const location = useLocation()
   const [round, setRound] = useState(0)
@@ -190,6 +193,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   const { groupId: routeGroupId } = useParams()
   const leave = useSafeBack(routeGroupId ? `/groups/${routeGroupId}` : '/')
   const { spill } = useInk()
+  const returnWithNotice = useReturnWithNotice()
   const beside = useMediaQuery(SPLIT_MEDIA_QUERY)
   const saveRef = useRef(null)
   const { confirm, sheetProps: confirmSheet } = useConfirm()
@@ -632,12 +636,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
         title: name.trim(),
         amount: format(total),
         caption: 'Saved offline',
-        onCovered: () =>
-          openRef.current &&
-          navigate(`/groups/${groupId}`, {
-            replace: true,
-            state: { notice: 'Saved offline — will sync when you reconnect.', confirmed: true },
-          }),
+        onCovered: () => openRef.current && returnWithNotice(`/groups/${groupId}`, 'Saved offline — will sync when you reconnect.'),
       })
     }
   }

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { canGrow, closePage, growIntoBill, isChangingPage, openPage, shrinkIntoRow } from './pageGrowth'
-import { rememberPage } from './pageTrail'
+import { isReturningUnseen, rememberPage, shownPage } from './pageTrail'
 
 // The browser's own back and forward (the phone's back gesture, its back
 // button) move the way the page's links and back arrow do.
@@ -45,13 +45,10 @@ export function movementBetween(before, after) {
 const MOVES = { close: closePage, open: openPage }
 const BILL_MOVES = { close: shrinkIntoRow, open: growIntoBill }
 
-// The page on screen. By the time the browser says it went back, the address
-// is already the new one.
-let shown = null
+// Keeps track of the page on screen (pageTrail.js).
 export function useShownPage() {
   const location = useLocation()
   useEffect(() => {
-    shown = location.pathname
     rememberPage(location.pathname)
   }, [location])
 }
@@ -69,15 +66,15 @@ function onPopState(event) {
   // It may be part of a movement that's already starting (a back arrow that
   // goes back in history). And some phones show a movement of their own for a
   // swipe: one is enough.
-  if (passingOn || event.hasUAVisualTransition || isChangingPage() || !canGrow() || shown === null) return
-  const move = movementBetween(shown, window.location.pathname)
+  if (passingOn || event.hasUAVisualTransition || isChangingPage() || isReturningUnseen() || !canGrow() || shownPage() === null) return
+  const move = movementBetween(shownPage(), window.location.pathname)
   if (!move) return
   event.stopImmediatePropagation()
   // The browser now scrolls to where the other page was, with this one still
   // showing: back again, before it takes its picture.
   const { scrollY } = window
   requestAnimationFrame(() => {
-    if (window.scrollY !== scrollY) window.scrollTo(0, scrollY)
+    if (isChangingPage() && window.scrollY !== scrollY) window.scrollTo(0, scrollY)
   })
   if (move.page === 'bill') BILL_MOVES[move.direction](move.id, changePage)
   else MOVES[move.direction](move.page, changePage, move.id)

@@ -1,4 +1,5 @@
 import { getPageOpening } from './pageOpening'
+import { shownPage } from './pageTrail'
 import { prefersReducedMotion } from './reducedMotion'
 
 // How one page turns into another. A bill's row grows into the bill's page
@@ -30,8 +31,9 @@ const ARRIVING_MS = 1300
 let current = null
 let arriving = null
 
-const findBill = (id) => document.querySelector(`[data-bill-row="${id}"]`)
-const findCard = (id) => document.querySelector(`[data-group-card="${id}"]`)
+// The id is from the address, so it can be anything: never part of a selector.
+const findBill = (id) => [...document.querySelectorAll('[data-bill-row]')].find((row) => row.dataset.billRow === String(id))
+const findCard = (id) => [...document.querySelectorAll('[data-group-card]')].find((card) => card.dataset.groupCard === String(id))
 
 // The parts of a bill that fly between its row and its page. Only one side
 // has the names at a time: from 1024px the list stays beside the open bill,
@@ -215,25 +217,28 @@ const along = {
 const STYLES = { grow: growing, along, sheet: wholePage, side: wholePage }
 
 // A page opens at its top, and closing it finds the one under it where you
-// left it, with the right card in sight on the list of groups.
+// left it, with the right card in sight on the list of groups. By address:
+// two quick swipes land one page further than the movement they started.
 const leftAt = new Map()
+export const rememberPlace = () => void leftAt.set(shownPage(), window.scrollY)
 function placeOnArrival(direction, page, id) {
   if (direction === 'open') return window.scrollTo(0, 0)
-  window.scrollTo(0, leftAt.get(page) ?? 0)
-  leftAt.delete(page)
+  const { pathname } = window.location
+  window.scrollTo(0, leftAt.get(pathname) ?? 0)
+  leftAt.delete(pathname)
   if (page === 'group') bringIntoView(findCard(id))
 }
 
 function travel({ direction, style, page, id = '', changePage }) {
   // A page is about to change already (a double tap): once is enough.
-  if (current && !current.changed) return
+  if (isAboutToChange()) return
   const root = document.documentElement
   const what = { direction, page, id }
   // Another row tapped before the last trip was over: end that one, since
   // two names on the page at once would cancel the new one's animation.
   current?.end()
   setArriving()
-  if (direction === 'open' && style !== 'grow') leftAt.set(page, window.scrollY)
+  if (direction === 'open' && style !== 'grow') rememberPlace()
   const start = STYLES[style].before(what)
   let unname = start?.parts && nameParts(start.parts)
   root.dataset.travel = direction
@@ -316,7 +321,10 @@ export function pageArrived() {
   current?.arrived?.()
 }
 
-// Whether a page is about to change, or waiting for the new one.
+// Whether a page is about to change: the browser is taking its picture.
+export const isAboutToChange = () => current !== null && !current.changed
+
+// The same, or waiting for the new one.
 export const isChangingPage = () => current !== null && !current.settled
 
 // Whether a page is opening or closing right now, and when that's over: an

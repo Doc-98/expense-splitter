@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { debtBetween, defaultPaymentSides } from './payments'
+import { debtBetween, defaultPaymentSides, describePayment, describeSides } from './payments'
 
 const members = [
   { id: 'me', active: true },
@@ -32,5 +32,26 @@ describe('debtBetween', () => {
     expect(debtBetween(settlement, 'me', 'bob')).toBe(4)
     expect(debtBetween(settlement, 'bob', 'me')).toBeNull()
     expect(debtBetween(null, 'me', 'bob')).toBeNull()
+  })
+})
+
+describe('who paid whom', () => {
+  const named = [{ id: 'me', name: 'Alex' }, { id: 'marta', name: 'Marta' }, { id: 'bob', name: 'Bob' }]
+  const say = (from, to, myParticipantId = 'me') => describeSides({ from, to, members: named, myParticipantId })
+
+  it('is said from your side when you are in it', () => {
+    expect(say('marta', 'me')).toBe('Marta paid you')
+    expect(say('me', 'bob')).toBe('You paid Bob')
+    expect(say('marta', 'bob')).toBe('Marta paid Bob')
+  })
+
+  it('is still said without knowing who you are, or who they were', () => {
+    expect(say('me', 'bob', null)).toBe('Alex paid Bob')
+    expect(say('gone', 'bob')).toBe('Someone paid Bob')
+  })
+
+  it('makes a sentence with the amount', () => {
+    const format = (amount) => `€${amount.toFixed(2)}`
+    expect(describePayment({ from: 'marta', to: 'me', members: named, myParticipantId: 'me', amount: 18.2, format })).toBe('Marta paid you €18.20.')
   })
 })

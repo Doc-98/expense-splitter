@@ -1626,7 +1626,9 @@ book (**Motion**). There's no animation library.
   names is behind this one, however many pages back, so the phone's own back
   never reopens what was just left. `src/lib/pageTrail.js` remembers which page is
   where in the history, as the browser doesn't tell. A page opened directly (from
-  a notification, say) gives its place to the one the arrow leads to.
+  a notification, say) gives its place to the one the arrow leads to. A payment,
+  or a bill saved offline, steps back to its group the same way and takes its
+  notice along (`useReturnWithNotice()`), so the group isn't there twice.
 - **A bill's row growing into its page** (same file), whatever the
   choice above, also from 1024px, where it opens beside the list and the list
   stays still: its name and total fly to their place, and the page shrinks

@@ -2,16 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
-const { load } = vi.hoisted(() => ({ load: vi.fn() }))
-vi.mock('../lib/pageChunks', () => ({ pageChunks: { settle: load } }))
+const { load, loadOther } = vi.hoisted(() => ({ load: vi.fn(), loadOther: vi.fn() }))
+vi.mock('../lib/pageChunks', () => ({ pageChunks: { settle: load, history: loadOther } }))
 
 import BackButton from './BackButton'
+import { pageArrived } from '../lib/pageGrowth'
 import PageLink from './PageLink'
+import { rememberPage } from '../lib/pageTrail'
 
 let transitions
 beforeEach(() => {
   transitions = 0
   load.mockReset().mockResolvedValue({})
+  loadOther.mockReset().mockResolvedValue({})
   document.startViewTransition = (update) => {
     transitions += 1
     const updated = Promise.resolve(update())
@@ -60,6 +63,51 @@ describe('PageLink', () => {
     expect(await screen.findByRole('link', { name: 'Back' })).toBeInTheDocument()
   })
 
+  describe('with another page tapped right after', () => {
+    const showTwo = () =>
+      render(
+        <MemoryRouter>
+          <PageLink page="settle" to="/settle">Settle up</PageLink>
+          <PageLink page="history" to="/history">History</PageLink>
+          <Routes>
+            <Route path="/" element={<p>Home</p>} />
+            <Route path="/settle" element={<p>Settling</p>} />
+            <Route path="/history" element={<p>Payments</p>} />
+          </Routes>
+        </MemoryRouter>
+      )
+
+    it('opens the last one, also when the first is ready sooner', async () => {
+      let ready
+      loadOther.mockReturnValue(new Promise((resolve) => (ready = resolve)))
+      showTwo()
+      fireEvent.click(screen.getByText('Settle up'), { detail: 1 })
+      fireEvent.click(screen.getByText('History'), { detail: 1 })
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+      expect(screen.getByText('Home')).toBeInTheDocument()
+      await act(async () => ready({}))
+      expect(await screen.findByText('Payments')).toBeInTheDocument()
+      expect(transitions).toBe(1)
+    })
+
+    it('stays with the first once it is about to open', async () => {
+      let update
+      document.startViewTransition = (callback) => {
+        update = callback // the browser takes a moment to call it
+        return { ready: Promise.reject(new Error('skipped')), finished: new Promise(() => {}) }
+      }
+      loadOther.mockRejectedValue(new Error('offline'))
+      showTwo()
+      fireEvent.click(screen.getByText('Settle up'), { detail: 1 })
+      await waitFor(() => expect(update).toBeDefined())
+      fireEvent.click(screen.getByText('History'), { detail: 1 })
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+      expect(screen.getByText('Home')).toBeInTheDocument()
+      act(() => void update())
+      expect(await screen.findByText('Settling')).toBeInTheDocument()
+    })
+  })
+
   it('stays an ordinary link to the page you are on', () => {
     window.history.replaceState(null, '', '/settle')
     show()
@@ -84,6 +132,20 @@ describe('PageLink', () => {
     expect(transitions).toBe(0)
   })
 
+  it('goes back to where you were, also when it opened without moving', async () => {
+    window.scrollTo = vi.fn()
+    load.mockRejectedValue(new Error('offline'))
+    rememberPage(window.location.pathname)
+    show()
+    window.scrollY = 200
+    fireEvent.click(screen.getByText('Settle up'), { detail: 1 })
+    fireEvent.click(await screen.findByRole('link', { name: 'Back' }), { detail: 1 })
+    window.scrollY = 0
+    expect(transitions).toBe(1)
+    act(() => pageArrived())
+    await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, 200))
+  })
+
   it('takes the place of a page that was opened directly', async () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/', '/settle']}>
@@ -102,7 +164,8 @@ describe('PageLink', () => {
     const link = screen.getByRole('link', { name: 'Back' })
     expect(link).toHaveAttribute('href', '/groups/g1')
     // Not taken over (jsdom goes nowhere).
-    expect(fireEvent.click(link, { detail: 1, ctrlKey: true })).toBe(true)
+    for (const how of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }])
+      expect(fireEvent.click(link, { detail: 1, ...how })).toBe(true)
   })
 
   it('goes back with onClick where there is no fixed place to go to', () => {

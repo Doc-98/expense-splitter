@@ -17,7 +17,7 @@ describe('how pages open', () => {
     expect(setPageOpening('bogus')).toBe('along')
   })
 
-  it('works without storage', () => {
+  it('works without storage, until a refresh', () => {
     const refuse = () => {
       throw new DOMException('no', 'SecurityError')
     }
@@ -25,5 +25,10 @@ describe('how pages open', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse)
     expect(getPageOpening()).toBe('along')
     expect(setPageOpening('side')).toBe('side')
+    expect(getPageOpening()).toBe('side')
+    vi.restoreAllMocks()
+    setPageOpening('sheet')
+    localStorage.clear()
+    expect(getPageOpening()).toBe('along')
   })
 })

@@ -5,6 +5,7 @@ import { fetchAllRows } from '../lib/fetchAllRows'
 import { fetchCategories } from '../lib/categories'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { billTotal } from '../lib/billFilters'
+import { usePageArrived } from '../lib/usePageArrived'
 import { useCurrency } from '../context/CurrencyContext'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
@@ -42,6 +43,7 @@ const TIER_LABELS = {
 }
 
 export default function CategorizeBills() {
+  usePageArrived()
   const { groupId } = useParams()
   const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()

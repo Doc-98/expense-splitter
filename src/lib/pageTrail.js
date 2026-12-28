@@ -16,10 +16,17 @@ function readTrail() {
 }
 
 const trail = readTrail()
+// The page on screen. When the browser goes back, the address is the new one
+// before the page is.
+let shown = null
+export const shownPage = () => shown
+
 const position = () => window.history.state?.idx ?? 0
 
 export function rememberPage(path) {
-  // What's further on is written again as it's walked, or still right.
+  shown = path
+  // What's further on stays: forward can jump over a page, and the arrow there
+  // still has to find it. Opening something else writes over it as it's walked.
   trail[position()] = path
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(trail))
@@ -50,3 +57,32 @@ export function useStepBack() {
     [navigate]
   )
 }
+
+// Once something is saved: to the group's page, with a notice, where the form
+// was. Steps back like the arrow, so the group isn't in the history twice, and
+// back never returns to the form.
+let unseen = false
+export function useReturnWithNotice() {
+  const navigate = useNavigate()
+  return useCallback(
+    (path, notice) => {
+      const arrive = () => navigate(path, { replace: true, state: { notice, confirmed: true } })
+      const steps = stepsBackTo(path)
+      if (!steps) return arrive()
+      unseen = true
+      // Going back can't carry the notice, so it's added on arrival: after the
+      // router, which has been listening for longer.
+      const arrived = () => {
+        unseen = false
+        arrive()
+        // The browser puts the page where it was scrolled. The notice is at its top.
+        requestAnimationFrame(() => window.scrollTo(0, 0))
+      }
+      window.addEventListener('popstate', arrived, { once: true })
+      navigate(-steps)
+    },
+    [navigate]
+  )
+}
+// The ink covers that step, so it has no movement of its own.
+export const isReturningUnseen = () => unseen

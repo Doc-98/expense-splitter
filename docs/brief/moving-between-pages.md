@@ -24,6 +24,9 @@ Chosen by Claude while building, open to change: timings and curves, how long a 
 bill whose row can't be seen, the ink for bills and payments saved offline, and a payment's form giving its place in the
 history to the group page.
 
+After Antigravity's tests and review (2026-12-28): 4, 6 and 17 made exact, and the public surface says what an address, a
+sentence and reduced motion mean.
+
 ## Behaviour
 ### Pages that open and close
 1. It applies to: a group (from the home page), Settle up, Record payment, History, stats and settings (from the group), Your
@@ -33,9 +36,10 @@ history to the group page.
 3. Only a plain tap or click moves. The keyboard, a modifier key, another mouse button, reduced motion, or a browser
    without View Transitions: the page just changes, to the same address.
 4. A page's code is loaded before it moves. When that takes over 250ms or fails, the page just changes. When something else
-   was opened meanwhile, the first tap is dropped.
+   was opened or tapped meanwhile, the first tap is dropped: the last one opens.
 5. A double tap opens the page once. A link to the page you're already on doesn't move.
-6. A page opens at its top. Going back finds the page under it at the scroll you left.
+6. A page opens at its top. Going back finds the page under it at the scroll you left, also when it opened without
+   moving, and after two quick swipes. Only a refresh forgets it.
 
 ### A bill
 7. A tap on its row grows it into the bill's page; the back arrow, Done and the phone's back shrink it into the row.
@@ -60,7 +64,9 @@ history to the group page.
 15. **Record payment:** once saved, ink spreads from the button with who paid whom ("Marta paid you", "You paid Bob", "Alice
     paid Bob") and the amount. Then the group is there, saying "Payment recorded. Marta paid you €18.20.".
 16. Saved offline, a payment or a bill does the same, with "Saved offline" as well.
-17. The payment form's place in the history goes to the group page, so back never returns to a filled-in form.
+17. Saving a payment, or a bill offline, steps back to the group page with its notice at the top, without a movement under the
+    ink. When the group isn't behind the form, it takes the form's place. So back never returns to a filled-in form, and
+    never finds the group twice.
 18. While the ink spreads the payment can't be sent again. Going back in the meantime leaves you where you went: the
     page doesn't change under you afterwards. A payment that fails shows its error, without ink, and can be sent again.
 19. With reduced motion there's no ink: the group page is simply there.
@@ -80,20 +86,21 @@ history to the group page.
   `window.history.state.idx` (0 when missing). `stepsBackTo(path) →` how many steps back it was last on screen, 0 when it
   isn't behind. Stored under `spesa-page-trail` in `sessionStorage` and read when the module loads. In a test, set the place
   with `history.replaceState({ idx }, '')`. `useStepBack() → (path) => void` goes there (inside a router).
-- `src/lib/browserMoves.js`: `movementBetween(before, after)`, two paths, `→ { direction: 'open' | 'close', page, id } | null`.
+- `src/lib/browserMoves.js`: `movementBetween(before, after)`, two `location.pathname`s (no query, no slash at the end), `→ { direction: 'open' | 'close', page, id } | null`.
   `page` is `group`, `settle`, `record`, `history`, `stats`, `settings`, `bill`, `your-stats` or `your-settings`; `id` only for a
   group or a bill. Addresses: `/stats`, `/settings`, `/groups/:id` and under it `settle-up`, `record-payment`, `history`, `stats`,
   `settings`, `bills/:billId`. The new bill page (`bills/new`) is none of these. `listenForBrowserMoves()` has to run before the
   router is rendered, and `useShownPage()` inside it.
 - `src/lib/pageGrowth.js`: `canGrow()`, `growsOn(event)`; `openPage(page, changePage, id)`, `closePage(page, changePage, id)`,
   `growIntoBill(id, changePage)` and `shrinkIntoRow(id, changePage)` call `changePage` once (not at all when a page is already about to
-  change); `pageArrived()` says the new page can be shown; `isTravelling()`, `travelEnded() → Promise`.
+  change, which is until the browser calls the update of `startViewTransition`); `pageArrived()` says the new page can be shown; `isTravelling()`, `travelEnded() → Promise`.
 - `src/lib/payments.js`: `describeSides({ from, to, members: [{ id, name }], myParticipantId })`, `describePayment({ …the same,
-  amount, format })`.
+  amount, format })`, a sentence with its full stop.
 - `src/components/PageLink.jsx` (default): `to`, `page` (a key of `src/lib/pageChunks.js`), otherwise a link.
 - `src/components/BackButton.jsx` (default): with `to` a link named `label` ("Back" unless given); with only `onClick` a button.
 - `src/context/InkContext.js`: `InkContext.Provider value={{ covering: false, spill }}`; `spill({ from, title, amount, caption,
-  onCovered })`, where calling `onCovered` changes the page.
+  onCovered })`, where calling `onCovered` changes the page. With reduced motion it's still called: `InkProvider` leaves out
+  the ink.
 - **Pages:** `src/pages/RecordPayment.jsx`, `NewBill.jsx`, `GroupSplit.jsx` (default exports). Their `.test.jsx` files, and
   `src/lib/pageGrowth.test.js` and `browserMoves.test.jsx`, hold the mocks they need: reuse the set-up, but don't read
   the test cases.
