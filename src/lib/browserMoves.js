@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { canGrow, closePage, growIntoBill, isChangingPage, openPage, shrinkIntoRow } from './pageGrowth'
+import { rememberPage } from './pageTrail'
 import { SPLIT_MEDIA_QUERY } from './useMediaQuery'
 
 // The browser's own back and forward (the phone's back gesture, its back
@@ -47,10 +48,11 @@ const BILL_MOVES = { close: shrinkIntoRow, open: growIntoBill }
 // is already the new one.
 let shown = null
 export function useShownPage() {
-  const { pathname } = useLocation()
+  const location = useLocation()
   useEffect(() => {
-    shown = pathname
-  }, [pathname])
+    shown = location.pathname
+    rememberPage(location.pathname)
+  }, [location])
 }
 
 // The router would change the page before the browser has its picture of the

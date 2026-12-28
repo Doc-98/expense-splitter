@@ -84,6 +84,27 @@ describe('PageLink', () => {
     expect(transitions).toBe(0)
   })
 
+  it('takes the place of a page that was opened directly', async () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/', '/settle']}>
+        <Routes>
+          <Route path="/" element={<p>Home</p>} />
+          <Route path="/settle" element={<BackButton to="/" />} />
+        </Routes>
+      </MemoryRouter>
+    )
+    fireEvent.click(container.querySelector('a'), { detail: 0 })
+    expect(await screen.findByText('Home')).toBeInTheDocument()
+  })
+
+  it('is still a link, for a new tab', () => {
+    render(<MemoryRouter><BackButton to="/groups/g1" /></MemoryRouter>)
+    const link = screen.getByRole('link', { name: 'Back' })
+    expect(link).toHaveAttribute('href', '/groups/g1')
+    // Not taken over (jsdom goes nowhere).
+    expect(fireEvent.click(link, { detail: 1, ctrlKey: true })).toBe(true)
+  })
+
   it('goes back with onClick where there is no fixed place to go to', () => {
     const goBack = vi.fn()
     render(

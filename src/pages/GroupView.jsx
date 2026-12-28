@@ -36,6 +36,7 @@ import DraftBillSheet from '../components/DraftBillSheet'
 import { useInk } from '../context/InkContext'
 import { expireAddedBill, rememberListVisit, useAddedBill } from '../lib/addedBill'
 import { closePage, growsOn, pageArrived } from '../lib/pageGrowth'
+import { useStepBack } from '../lib/pageTrail'
 
 const BILLS_PAGE_SIZE = 15
 // How long a bill just added stays marked in the list.
@@ -56,6 +57,7 @@ const ADDED_MS = 6000
 export default function GroupView({ activeBillId = null, printable = true, place = null }) {
   const { groupId } = useParams()
   const navigate = useNavigate()
+  const stepBack = useStepBack()
   const location = useLocation()
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
@@ -387,7 +389,7 @@ export default function GroupView({ activeBillId = null, printable = true, place
             // The personal space has no card to go back into.
             if (!group || group.is_personal || !growsOn(e)) return
             e.preventDefault()
-            closePage('group', () => navigate('/'), groupId)
+            closePage('group', () => stepBack('/'), groupId)
           }}
         />
         <span className="header-spacer" aria-hidden="true" />

@@ -1622,6 +1622,11 @@ book (**Motion**). There's no animation library.
   its picture of the old page, then passes it on to the router, so it has to
   listen before the router does (`main.jsx`). Where the phone already slides the
   page itself (`hasUAVisualTransition`, iPhones for one), it stays out of the way.
+- **The back arrow** (`BackButton.jsx`) takes a real step back when the page it
+  names is behind this one, however many pages back, so the phone's own back
+  never reopens what was just left. `src/lib/pageTrail.js` remembers which page is
+  where in the history, as the browser doesn't tell. A page opened directly (from
+  a notification, say) gives its place to the one the arrow leads to.
 - **A bill's row growing into its page** (same file, on a phone), whatever the
   choice above: its name and total fly to their place, and the page shrinks
   back into the row on the way out. The bill page starts

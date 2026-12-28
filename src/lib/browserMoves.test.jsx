@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom'
 
 const moves = vi.hoisted(() => ({
@@ -9,9 +9,11 @@ const moves = vi.hoisted(() => ({
   openPage: vi.fn(),
   shrinkIntoRow: vi.fn(),
   growIntoBill: vi.fn(),
+  growsOn: () => false,
 }))
 vi.mock('./pageGrowth', () => moves)
 
+import BackButton from '../components/BackButton'
 import { listenForBrowserMoves, movementBetween, useShownPage } from './browserMoves'
 
 describe('movementBetween', () => {
@@ -50,7 +52,8 @@ describe("the browser's own back", () => {
   function Page() {
     useShownPage()
     go = useNavigate()
-    return <p>{useLocation().pathname}</p>
+    const { pathname } = useLocation()
+    return <><p>{pathname}</p><BackButton to="/groups/g1" /></>
   }
   const visit = async (path, options) => {
     act(() => void go(path, options))
@@ -86,6 +89,15 @@ describe("the browser's own back", () => {
     await back()
     expect(await screen.findByText('/')).toBeInTheDocument()
     expect(moves.closePage).not.toHaveBeenCalled()
+  })
+
+  it('leads to the same page after the back arrow as without it', async () => {
+    moves.canGrow.mockReturnValue(false)
+    await visit('/groups/g1/settle-up')
+    fireEvent.click(screen.getByRole('link', { name: 'Back' }))
+    expect(await screen.findByText('/groups/g1')).toBeInTheDocument()
+    await back()
+    expect(await screen.findByText('/')).toBeInTheDocument()
   })
 
   it("leaves a swipe to the phone's own movement", async () => {
