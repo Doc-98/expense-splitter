@@ -10,7 +10,6 @@ import { shareOrCopyText } from '../lib/shareText'
 import { useEscapeKey } from '../lib/useEscapeKey'
 import { useListKeyboardNav } from '../lib/useListKeyboardNav'
 import { useConfirm } from '../lib/useConfirm'
-import { useOpening } from '../lib/useOpening'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { subscribeOutboxSynced, useOutboxStatus } from '../lib/offlineOutbox'
@@ -27,6 +26,7 @@ import BulkSelectBar from '../components/BulkSelectBar'
 import GroupBillList from '../components/GroupBillList'
 import { PrintableSettlementRecap, PrintablePersonalSpaceRecap } from '../components/PrintableRecap'
 import { SearchIcon, PieChartIcon, SettingsIcon, ReceiptIcon, OfflineIcon, DangerIcon } from '../components/icons'
+import PageLink from '../components/PageLink'
 import BackButton from '../components/BackButton'
 import { LoadingState, Skeleton, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
@@ -35,13 +35,11 @@ import ConfirmSheet from '../components/ConfirmSheet'
 import DraftBillSheet from '../components/DraftBillSheet'
 import { useInk } from '../context/InkContext'
 import { expireAddedBill, rememberListVisit, useAddedBill } from '../lib/addedBill'
-import { growsOn, isGrowingInto, pageArrived, shrinkIntoCard } from '../lib/pageGrowth'
+import { closePage, growsOn, pageArrived } from '../lib/pageGrowth'
 
 const BILLS_PAGE_SIZE = 15
 // How long a bill just added stays marked in the list.
 const ADDED_MS = 6000
-// The rows' entrance, last one included (.is-opening in motion.css).
-const OPENING_MS = 1200
 
 // The group page. What it shows from the database, and keeping that
 // current, is useGroupViewData's job; the search and filters are
@@ -102,9 +100,6 @@ export default function GroupView({ activeBillId = null, printable = true, place
   useEffect(() => {
     if (added && !covering) expireAddedBill(ADDED_MS)
   }, [added, covering])
-  // Opened from its card on the home page: the page grows out of it, and
-  // its rows rise as it does. Only once, not for rows that come later.
-  const [opening] = useOpening(() => isGrowingInto(groupId), OPENING_MS)
 
   // Back from a bill: the list as you left it, unless there's something new
   // to see at the top (the bill just added, a notice).
@@ -373,7 +368,7 @@ export default function GroupView({ activeBillId = null, printable = true, place
   const personalRecap = group?.is_personal ? buildPersonalSpaceRecap(group, bills, categories) : null
 
   return (
-    <div className={`page has-fab ${opening ? 'is-opening' : ''}`}>
+    <div className="page has-fab">
       {/* Back arrow + action icons only — no title sharing this row
           anymore (see .page-title below, its own full-width row). Back
           stays the one fixed-width item on the left; .header-spacer is
@@ -392,7 +387,7 @@ export default function GroupView({ activeBillId = null, printable = true, place
             // The personal space has no card to go back into.
             if (!group || group.is_personal || !growsOn(e)) return
             e.preventDefault()
-            shrinkIntoCard(groupId, () => navigate('/'))
+            closePage('group', () => navigate('/'), groupId)
           }}
         />
         <span className="header-spacer" aria-hidden="true" />
@@ -442,22 +437,23 @@ export default function GroupView({ activeBillId = null, printable = true, place
             onExportCsv={bills && bills.length > 0 ? exportCsv : undefined}
           />
         )}
-        <Link to={`/groups/${groupId}/stats`} className="icon-btn" aria-label="Stats" title="Stats">
-          <PieChartIcon />
-        </Link>
+        <PageLink page="stats" to={`/groups/${groupId}/stats`} className="icon-btn" aria-label="Stats" title="Stats">
+          <PieChartIcon data-fly="stats.ring" />
+        </PageLink>
         {/* Members/Guests/Categories/Subscriptions are the four Group
             Settings tabs that hit the database — fired the instant this is
             clicked, same reasoning (and pattern) as AppHeader.jsx's own
             account chip warming Settings' Groups/Budgets sections. */}
-        <Link
+        <PageLink
+          page="settings"
           to={`/groups/${groupId}/settings`}
           className="icon-btn"
           aria-label="Settings"
           title="Settings"
           onClick={() => isOnline && prefetchGroupSettings(groupId)}
         >
-          <SettingsIcon />
-        </Link>
+          <SettingsIcon data-fly="settings.gear" />
+        </PageLink>
       </header>
 
       {notice &&
@@ -482,7 +478,7 @@ export default function GroupView({ activeBillId = null, printable = true, place
           the header above), so a long group name wraps cleanly instead of
           fighting Share/Stats/Settings for space. */}
       {group ? (
-        <h1 className="page-title group-title">{group.name}</h1>
+        <h1 className="page-title group-title" data-fly="group.title">{group.name}</h1>
       ) : (
         !error && <Skeleton className="skeleton-page-title" />
       )}

@@ -25,6 +25,7 @@ import SecretSettingsSection from '../components/SecretSettingsSection'
 import SettingsNav from '../components/SettingsNav'
 import AvatarPicker from '../components/AvatarPicker'
 import ConfirmSheet from '../components/ConfirmSheet'
+import { usePageArrived } from '../lib/usePageArrived'
 import BackButton from '../components/BackButton'
 import {
   MenuIcon,
@@ -388,6 +389,7 @@ function SignOutWithDraftsSheet({
 }
 
 export default function Settings() {
+  usePageArrived()
   const goBack = useSafeBack('/')
   const { session } = useAuth()
   const { isOnline } = useOnlineStatus()
@@ -470,7 +472,7 @@ export default function Settings() {
   return (
     <div className="page settings-page">
       <header className="page-header">
-        <BackButton onClick={goBack} />
+        <BackButton onClick={goBack} page="your-settings" />
         <button
           type="button"
           className={`icon-btn${expanded ? ' active-toggle' : ''}`}

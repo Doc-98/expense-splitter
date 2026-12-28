@@ -26,6 +26,7 @@ vi.mock('../lib/prefetchSettings', () => ({
   prefetchBudgets: mockPrefetchBudgets,
 }))
 vi.mock('react-router-dom', () => ({
+  useNavigate: () => vi.fn(),
   Link: ({ to, children, ...props }) => (
     <a href={to} {...props}>
       {children}

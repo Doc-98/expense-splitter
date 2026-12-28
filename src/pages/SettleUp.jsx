@@ -12,6 +12,7 @@ import { isNotFoundError } from '../lib/notFound'
 import { useCoalescedRunner } from '../lib/coalescedRunner'
 import { useResync, resyncOnRejoin } from '../lib/realtimeResync'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { usePageArrived } from '../lib/usePageArrived'
 import BackButton from '../components/BackButton'
 import { LoadingState, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
@@ -38,6 +39,7 @@ const PAID_ROW_MS = 1800
 // form on the group page to do), just not competing for attention with the
 // debts that are actually yours.
 export default function SettleUp() {
+  usePageArrived()
   const { groupId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -286,8 +288,8 @@ export default function SettleUp() {
   return (
     <div className="page">
       <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} label={group?.name || 'Group'} />
-        <h1>Settle up</h1>
+        <BackButton page="settle" to={`/groups/${groupId}`} label={group?.name || 'Group'} />
+        <h1 data-fly="settle.title">Settle up</h1>
       </header>
 
       {groupError && <p className="status-error">{groupError}</p>}
@@ -325,20 +327,23 @@ export default function SettleUp() {
               {rowsOf(mine, true, (t, place) => {
                 const iOwe = t.from === myParticipantId
                 const colorClass = iOwe ? 'balance-negative' : 'balance-positive'
+                const otherId = iOwe ? t.to : t.from
                 return (
                   <li>
-                    <span className="balance-avatar" aria-hidden="true">
+                    <span className="balance-avatar" aria-hidden="true" data-fly={`settle.face.${otherId}`}>
                       <AvatarGlyph
-                        iconId={memberOf(iOwe ? t.to : t.from)?.avatarIcon}
-                        name={nameOf(iOwe ? t.to : t.from)}
+                        iconId={memberOf(otherId)?.avatarIcon}
+                        name={nameOf(otherId)}
                         size={17}
                       />
                     </span>
-                    <span className={`debtor ${colorClass}`}>{iOwe ? 'You' : nameOf(t.from)}</span>
-                    <span className={`settlement-verb ${colorClass}`}>{iOwe ? 'owe' : 'owes'}</span>
-                    <span className={`creditor ${colorClass}`}>{iOwe ? nameOf(t.to) : 'you'}</span>
+                    <span className="settlement-words" data-fly={`settle.words.${otherId}`}>
+                      <span className={`debtor ${colorClass}`}>{iOwe ? 'You' : nameOf(t.from)}</span>
+                      <span className={`settlement-verb ${colorClass}`}>{iOwe ? 'owe' : 'owes'}</span>
+                      <span className={`creditor ${colorClass}`}>{iOwe ? nameOf(t.to) : 'you'}</span>
+                    </span>
                     <span className="settlement-action">
-                      <span className={`mono amount ${colorClass}`}>{format(t.amount)}</span>
+                      <span className={`mono amount ${colorClass}`} data-fly={`settle.amount.${otherId}`}>{format(t.amount)}</span>
                       <button
                         type="button"
                         className="btn-secondary mark-paid-btn"

@@ -1,12 +1,23 @@
+import { getPageOpening } from './pageOpening'
 import { prefersReducedMotion } from './reducedMotion'
 import { SPLIT_MEDIA_QUERY } from './useMediaQuery'
 
-// A row growing into the page it opens, and the page shrinking back into
-// its row: a group's card on the home page, a bill's row on the group page.
+// How one page turns into another. A bill's row grows into the bill's page
+// and the page shrinks back into it. A group, and the pages inside it, open
+// the way chosen in Settings > Secret (pageOpening.js):
+//   'along'  what was tapped comes along: the parts both pages have (a name,
+//            an amount, a face, the button's own words) fly to their place
+//            on the new page, and the rest of it comes in around them
+//   'sheet'  the page comes up from the bottom, over the one you were on
+//   'side'   it comes in from the right
+// and each plays backwards on the way out.
+//
 // Built on the browser's View Transitions: it keeps a picture of the page
-// being left, so the new one can open over it. Without them, or with less
-// motion asked for, or when opened from the keyboard, the page simply
-// changes.
+// being left, and moves any element that has the same view-transition-name
+// before and after. Without them, or with less motion asked for, or when
+// opened from the keyboard, the page simply changes. The movements
+// themselves are in motion.css, by html[data-travel] ('open' or 'close'),
+// [data-travel-style], [data-arriving] and [data-returning].
 
 const OPEN_MS = 460
 const CLOSE_MS = 330
@@ -14,35 +25,56 @@ const CLOSE_MS = 330
 // isn't there yet, open on its placeholder rather than leave the tap
 // unanswered.
 const WAIT_MS = 250
-
-// What grows into what: how to find the row, and which of its parts fly to
-// their place on the page. A part's name on the page itself comes from
-// motion.css, by html[data-travel-of].
-const KINDS = {
-  group: {
-    row: (id) => `[data-group-card="${id}"]`,
-    parts: { 'group-title': '.card-list-item-title' },
-  },
-  bill: {
-    row: (id) => `[data-bill-row="${id}"]`,
-    // A bill you're not in may show a dash instead of its total.
-    parts: { 'bill-title': '.card-list-item-title', 'bill-total': '.bill-amount-total:not(.is-uninvolved)' },
-  },
-}
+// The last thing to come in on a page that opens 'along' is in place by then.
+const ARRIVING_MS = 1300
 
 let current = null
+let arriving = null
 
-const findRow = (kind, id) => document.querySelector(KINDS[kind].row(id))
+const findBill = (id) => document.querySelector(`[data-bill-row="${id}"]`)
+const findCard = (id) => document.querySelector(`[data-group-card="${id}"]`)
 
-// Gives the row's parts their names, and returns how to take them back.
-function nameParts(kind, id) {
-  const row = findRow(kind, id)
-  const named = Object.entries(KINDS[kind].parts)
-    .map(([name, selector]) => [name, row?.querySelector(selector)])
-    .filter(([, element]) => element)
-  for (const [name, element] of named) element.style.setProperty('view-transition-name', name)
+// The parts of a bill's row that fly to their place on its page, where
+// motion.css names them. A bill you're not in may show a dash instead of its
+// total.
+const BILL_PARTS = { 'bill-title': '.card-list-item-title', 'bill-total': '.bill-amount-total:not(.is-uninvolved)' }
+
+function findBillParts(id) {
+  const row = findBill(id)
+  const parts = Object.entries(BILL_PARTS).map(([name, selector]) => [name, row?.querySelector(selector)])
+  return new Map(parts.filter(([, element]) => element))
+}
+
+function isOnScreen(element) {
+  const box = element.getBoundingClientRect()
+  if (box.bottom < 0 || box.top > window.innerHeight) return false
+  return element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true
+}
+
+// What's on this page that flies when `page` opens or closes. An element
+// says what it is in data-fly, as one or more "<page>.<part>": the same part
+// on both pages is one thing that moves. The floating buttons ("fabs") get
+// out of the way of any page without them. On the home page, only the card
+// that was tapped takes part.
+function findFlying(page, id) {
+  // Your stats has a ring like a group's. Your settings has no gear to fly to.
+  const prefix = `${page === 'your-stats' ? 'stats' : page}.`
+  const found = new Map()
+  for (const element of document.querySelectorAll('[data-fly]')) {
+    const card = element.closest('[data-group-card]')
+    if (card && card.dataset.groupCard !== String(id)) continue
+    const part = element.dataset.fly.split(' ').find((p) => p === 'fabs' || p.startsWith(prefix))
+    const name = part && `fly-${part.replace(/[^\w-]/g, '-')}`
+    if (name && !found.has(name) && isOnScreen(element)) found.set(name, element)
+  }
+  return found
+}
+
+// Gives the parts their names, and returns how to take them back.
+function nameParts(parts) {
+  for (const [name, element] of parts) element.style.setProperty('view-transition-name', name)
   return () => {
-    for (const [, element] of named) element.style.removeProperty('view-transition-name')
+    for (const element of parts.values()) element.style.removeProperty('view-transition-name')
   }
 }
 
@@ -76,34 +108,136 @@ function bringIntoView(row) {
   if (box && (box.top < 0 || box.bottom > window.innerHeight)) row.scrollIntoView({ block: 'center' })
 }
 
-function clearTravel() {
-  delete document.documentElement.dataset.travel
-  delete document.documentElement.dataset.travelOf
+// html[data-arriving]: what's on the page comes in piece by piece, or all
+// together for one you're back on (html[data-returning]). Only for a moment,
+// so nothing that shows up later does it too.
+function setArriving(direction, page) {
+  const { dataset } = document.documentElement
+  clearTimeout(arriving)
+  delete dataset.arriving
+  delete dataset.returning
+  if (!page) return
+  dataset[direction === 'open' ? 'arriving' : 'returning'] = page
+  arriving = setTimeout(setArriving, ARRIVING_MS)
 }
 
-function travel(direction, kind, id, changePage) {
+function clearTravel() {
+  const { dataset } = document.documentElement
+  delete dataset.travel
+  delete dataset.travelOf
+  delete dataset.travelStyle
+}
+
+// Each kind of movement: what to name before and after the page changes,
+// and what to move by hand once the browser is ready.
+const growing = {
+  before: ({ direction, id }) => {
+    if (direction === 'close') return null
+    const from = insetOf(findBill(id))
+    return { from, parts: findBillParts(id) }
+  },
+  after: ({ direction, id }) => {
+    if (direction === 'open') return null
+    bringIntoView(findBill(id))
+    return findBillParts(id)
+  },
+  move: ({ direction, id }, start) => {
+    const opening = direction === 'open'
+    const small = opening ? start.from : insetOf(findBill(id))
+    // The row isn't in the list any more (another page of it): the page
+    // just changes.
+    if (!small) return []
+    const full = 'inset(0px 0px 0px 0px round 0px)'
+    const frames = opening
+      ? [{ clipPath: small }, { clipPath: full }]
+      : // Fading as well, so the name lands on its row and not on the page's text.
+        [{ clipPath: full, opacity: 1 }, { opacity: 0.4, offset: 0.35 }, { clipPath: small, opacity: 0 }]
+    return [
+      document.documentElement.animate(frames, {
+        duration: opening ? OPEN_MS : CLOSE_MS,
+        easing: 'cubic-bezier(.2,.8,.2,1)',
+        fill: 'both',
+        pseudoElement: opening ? '::view-transition-new(root)' : '::view-transition-old(root)',
+      }),
+    ]
+  },
+}
+
+const wholePage = {
+  before: () => null,
+  after: ({ direction, page, id }) => {
+    placeOnArrival(direction, page, id)
+    return null
+  },
+  move: () => [],
+}
+
+const along = {
+  before: ({ page, id }) => {
+    const parts = findFlying(page, id)
+    return { parts, from: parts.get('fly-history-title')?.closest('a')?.getBoundingClientRect() }
+  },
+  after: ({ direction, page, id }, start) => {
+    placeOnArrival(direction, page, id)
+    const parts = findFlying(page, id)
+    // Something only the new page has comes in with the rest of it.
+    for (const name of parts.keys()) if (name !== 'fly-fabs' && !start.parts.has(name)) parts.delete(name)
+    setArriving(direction, page)
+    return parts
+  },
+  // The payments fan out of the button they were behind.
+  move: ({ direction, page }, start) => {
+    if (direction !== 'open' || page !== 'history' || !start.from) return []
+    const { left, top, width, height } = start.from
+    return [...document.querySelectorAll('.page .bill-list-item')].slice(0, 10).map((row, i) => {
+      const box = row.getBoundingClientRect()
+      const x = left + width / 2 - box.left - box.width / 2
+      const y = top + height / 2 - box.top - box.height / 2
+      return row.animate([{ transform: `translate(${x}px, ${y}px) scale(.3)`, opacity: 0 }, { opacity: 1, offset: 0.5 }, { transform: 'none' }], {
+        duration: 480,
+        delay: 120 + i * 55,
+        easing: 'cubic-bezier(.2,.85,.25,1)',
+        fill: 'backwards',
+      })
+    })
+  },
+}
+
+const STYLES = { grow: growing, along, sheet: wholePage, side: wholePage }
+
+// The links to these pages are at the top of theirs, so both ways start
+// there; only a list of groups may have to be scrolled to the right card.
+function placeOnArrival(direction, page, id) {
+  if (direction === 'open') window.scrollTo(0, 0)
+  else if (page === 'group') bringIntoView(findCard(id))
+}
+
+function travel({ direction, style, page, id = '', changePage }) {
+  // A page is about to change already (a double tap): once is enough.
+  if (current && !current.changed) return
   const root = document.documentElement
+  const what = { direction, page, id }
   // Another row tapped before the last trip was over: end that one, since
   // two names on the page at once would cancel the new one's animation.
   current?.end()
-  let from = null
-  let unname = null
-  if (direction === 'open') {
-    from = insetOf(findRow(kind, id))
-    unname = nameParts(kind, id)
-  }
+  setArriving()
+  const start = STYLES[style].before(what)
+  let unname = start?.parts && nameParts(start.parts)
   root.dataset.travel = direction
-  root.dataset.travelOf = kind
+  root.dataset.travelOf = page
+  root.dataset.travelStyle = style
   const trip = {
     direction,
     id,
+    changed: false,
     arrived: null,
-    motion: null,
+    motions: [],
+    over: null,
     end() {
       trip.arrived?.()
       // Held at its end until here. Left on, it would go on to hide the
       // page being left on the next trip.
-      trip.motion?.cancel()
+      if (style === 'grow') trip.motions.forEach((motion) => motion.cancel())
       // Once only: by the second time (taken over, then finished) the names
       // may belong to the next trip from the same row.
       unname?.()
@@ -123,11 +257,14 @@ function travel(direction, kind, id, changePage) {
             clearTimeout(timer)
             resolve()
           }
+          trip.changed = true
           changePage()
         }).then(() => {
-          if (direction !== 'close' || current !== trip) return
-          bringIntoView(findRow(kind, id))
-          unname = nameParts(kind, id)
+          if (current !== trip) return
+          const parts = STYLES[style].after(what, start)
+          if (!parts) return
+          unname?.()
+          unname = nameParts(parts)
         })
     )
   } catch {
@@ -139,26 +276,10 @@ function travel(direction, kind, id, changePage) {
   }
   transition.ready
     .then(() => {
-      const opening = direction === 'open'
-      const small = opening ? from : insetOf(findRow(kind, id))
-      // The row isn't in the list any more (another page of it): the page
-      // just changes.
-      if (!small) return
-      const full = 'inset(0px 0px 0px 0px round 0px)'
-      const frames = opening
-        ? [{ clipPath: small }, { clipPath: full }]
-        : // Fading as well, so the name lands on its row and not on the page's text.
-          [{ clipPath: full, opacity: 1 }, { opacity: 0.4, offset: 0.35 }, { clipPath: small, opacity: 0 }]
-      if (current !== trip) return
-      trip.motion = root.animate(frames, {
-        duration: opening ? OPEN_MS : CLOSE_MS,
-        easing: 'cubic-bezier(.2,.8,.2,1)',
-        fill: 'both',
-        pseudoElement: opening ? '::view-transition-new(root)' : '::view-transition-old(root)',
-      })
+      if (current === trip) trip.motions = STYLES[style].move(what, start)
     })
     .catch(() => {}) // skipped by the browser: the page has changed anyway
-  transition.finished
+  trip.over = transition.finished
     .catch(() => {})
     .then(() => {
       trip.end()
@@ -166,16 +287,25 @@ function travel(direction, kind, id, changePage) {
     })
 }
 
-export const growIntoGroup = (groupId, changePage) => travel('open', 'group', groupId, changePage)
-export const shrinkIntoCard = (groupId, changePage) => travel('close', 'group', groupId, changePage)
-export const growIntoBill = (billId, changePage) => travel('open', 'bill', billId, changePage)
-export const shrinkIntoRow = (billId, changePage) => travel('close', 'bill', billId, changePage)
+// `page`: 'group', or a page inside one or beside it (pageChunks.js).
+// `changePage` does the navigating. `id` is for a group: which one.
+export const openPage = (page, changePage, id) =>
+  travel({ direction: 'open', style: getPageOpening(), page, id, changePage })
+export const closePage = (page, changePage, id) =>
+  travel({ direction: 'close', style: getPageOpening(), page, id, changePage })
+export const growIntoBill = (id, changePage) => travel({ direction: 'open', style: 'grow', page: 'bill', id, changePage })
+export const shrinkIntoRow = (id, changePage) => travel({ direction: 'close', style: 'grow', page: 'bill', id, changePage })
 
 // Called by the page being opened once it has something real to show.
 export function pageArrived() {
   current?.arrived?.()
 }
 
-// Whether this group's or bill's page is being grown into right now, for
-// its rows to rise as it opens.
+// Whether a page is opening or closing right now, and when that's over: an
+// element taken off the page while it flies would cut the movement short.
+export const isTravelling = () => current !== null
+export const travelEnded = () => current?.over ?? Promise.resolve()
+
+// Whether this bill's page is being grown into right now, for its rows to
+// rise as it opens.
 export const isGrowingInto = (id) => current?.direction === 'open' && current.id === id

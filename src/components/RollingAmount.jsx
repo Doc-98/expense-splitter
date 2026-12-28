@@ -12,8 +12,10 @@ const withZeros = (text) => text.replace(/\d/g, '0')
 // (see rollingAmounts.js); a named figure seen for the first time counts up from
 // zero. `hold` keeps the old value on screen for now, while something covers
 // it. `fromZero` counts up every time it appears, not only the first (the
-// stats ring, which draws itself along with it). Screen readers get the plain text and never the moving digits.
-export default function RollingAmount({ text, name = null, hold = false, fromZero = false, className = '' }) {
+// stats ring, which draws itself along with it). `fly` names it for a page
+// opening with it (pageGrowth.js). Screen readers get the plain text and
+// never the moving digits.
+export default function RollingAmount({ text, name = null, hold = false, fromZero = false, fly, className = '' }) {
   const [shown, setShown] = useState(() => {
     if (prefersReducedMotion()) return text
     if (fromZero) return withZeros(text)
@@ -29,7 +31,7 @@ export default function RollingAmount({ text, name = null, hold = false, fromZer
 
   const characters = Array.from(shown)
   return (
-    <span className={`rolling ${className}`}>
+    <span className={`rolling ${className}`} data-fly={fly}>
       <span className="visually-hidden">{text}</span>
       <span className="rolling-digits" aria-hidden="true">
         {characters.map((character, i) => {

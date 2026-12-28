@@ -12,6 +12,8 @@ import { dailyMapFromGroupPayload, firstStatsDay, groupStatsForRange } from '../
 import { groupStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import { getPeriodRange, previousPeriodName } from '../lib/timeRange'
+import { pageArrived, travelEnded } from '../lib/pageGrowth'
+import { usePageArrived } from '../lib/usePageArrived'
 import { useOpening } from '../lib/useOpening'
 import { useSpendingStage } from '../lib/useSpendingStage'
 import { useGroupBudgets } from '../lib/useGroupBudgets'
@@ -85,6 +87,7 @@ export default function GroupStats() {
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState('categories')
   const [opening, endOpening] = useOpening(true, OPENING_MS, loaded)
+  usePageArrived(loaded)
   const changePeriod = useCallback((nextGranularity, nextOffset) => {
     setGranularity(nextGranularity)
     setOffset(nextOffset)
@@ -109,6 +112,8 @@ export default function GroupStats() {
           supabase.from('groups').select('name, is_personal, admin_id, group_budgets_enabled').eq('id', groupId).single(),
           fetchGroupStats(supabase, groupId, timeZone),
         ])
+        // The page may still be opening, on its placeholder's ring.
+        await travelEnded()
         if (isCancelled()) return
         // Already gone (deleted elsewhere while this page was open, or no
         // longer a member — the RPC answers null for both) — bounce back
@@ -183,6 +188,8 @@ export default function GroupStats() {
       setCategories(cached.categories)
       setPayload(cached.payload)
       setLoaded(true)
+    } else {
+      pageArrived()
     }
     if (!isOnline) {
       if (!cached) {
@@ -382,7 +389,7 @@ export default function GroupStats() {
   return (
     <div className="page page-wide">
       <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} />
+        <BackButton page="stats" to={`/groups/${groupId}`} />
         <div className="page-header-titles">
           <h1>Group stats</h1>
           {groupName && <p className="page-header-subtitle">{groupName}</p>}

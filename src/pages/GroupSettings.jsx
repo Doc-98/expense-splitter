@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useSectionParam } from '../lib/useSectionParam'
+import { usePageArrived } from '../lib/usePageArrived'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { fetchGroupRole } from '../lib/groupRole'
@@ -38,7 +39,7 @@ import { useOnlineStatus } from '../lib/onlineStatus'
 // is_personal on the groups table) — so those two tabs simply aren't
 // offered there at all, rather than existing but showing nothing.
 const ALL_SECTIONS = [
-  { id: 'general', label: 'General', Icon: SettingsIcon },
+  { id: 'general', label: 'General', Icon: SettingsIcon, fly: 'settings.gear' },
   { id: 'members', label: 'Members', Icon: GroupsNavIcon, hideWhenPersonal: true },
   { id: 'guests', label: 'Guests', Icon: GuestIcon, hideWhenPersonal: true },
   { id: 'categories', label: 'Categories', Icon: TagIcon },
@@ -60,6 +61,7 @@ const CONTENT = {
 }
 
 export default function GroupSettings() {
+  usePageArrived()
   const { groupId } = useParams()
   const auth = useAuth()
   const user = auth?.user ?? null
@@ -143,7 +145,7 @@ export default function GroupSettings() {
   return (
     <div className="page settings-page">
       <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} />
+        <BackButton to={`/groups/${groupId}`} page="settings" />
         <button
           type="button"
           className={`icon-btn${expanded ? ' active-toggle' : ''}`}

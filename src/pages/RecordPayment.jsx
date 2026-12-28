@@ -14,6 +14,7 @@ import { fetchGroupSettlement } from '../lib/groupBalances'
 import { debtBetween, defaultPaymentSides, describePayment } from '../lib/payments'
 import { useCurrency } from '../context/CurrencyContext'
 import AvatarGlyph from '../components/AvatarGlyph'
+import { usePageArrived } from '../lib/usePageArrived'
 import BackButton from '../components/BackButton'
 import { OfflineIcon } from '../components/icons'
 
@@ -31,6 +32,7 @@ function pastLabel(m) {
 }
 
 export default function RecordPayment() {
+  usePageArrived()
   const { groupId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -197,7 +199,7 @@ export default function RecordPayment() {
   return (
     <div className="page">
       <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} label={group?.name || 'Group'} />
+        <BackButton page="record" to={`/groups/${groupId}`} label={group?.name || 'Group'} />
         <h1>Record a payment</h1>
       </header>
 
@@ -322,7 +324,7 @@ export default function RecordPayment() {
           </p>
         )}
 
-        <button type="submit" className="btn-primary" disabled={!canSubmit}>
+        <button type="submit" className="btn-primary" data-fly="record.button" disabled={!canSubmit}>
           {submitting
             ? isOnline
               ? 'Recording…'

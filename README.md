@@ -900,7 +900,8 @@ are gone now that Settings → Budgets reaches the exact same component.
 **Secret** section under it, on that device only, until "Hide secret
 settings" takes it away. It's the home for small extras that don't deserve a
 place in the everyday settings; for now, the choice of
-[opening animation](#opening-animation). `src/lib/secretSettings.js` counts
+[opening animation](#opening-animation) and of how
+[pages open](#motion). `src/lib/secretSettings.js` counts
 the taps and remembers the unlocking; until then `?section=secret` opens
 Profile like any unknown section, and nothing in the app or its guide
 mentions it.
@@ -1597,11 +1598,28 @@ book (**Motion**). There's no animation library.
   A named one remembers what it last showed, so a balance that changed while its
   page was closed rolls on from there (`src/lib/rollingAmounts.js`, wiped at
   sign-out). Screen readers get the plain amount.
-- **A row growing into its page** (`src/lib/pageGrowth.js`): a group's card on the
-  groups page, and on a phone a bill's row, with its name and total flying to
-  their place. The page shrinks back into the row on the way out. It uses the
-  browser's View Transitions, for taps and clicks only. A browser without them,
-  or a link opened from the keyboard, just changes page. The bill page starts
+- **One page turning into another** (`src/lib/pageGrowth.js`, `PageLink.jsx`,
+  `BackButton.jsx`'s `page`): a group, the pages inside it, Your stats and the
+  account settings open and close in one of three ways, kept per device
+  (`src/lib/pageOpening.js`):
+  - `along`, the default: what you tapped comes along. The parts both pages
+    have (a name, an amount, a face, a button's own words) fly to their place,
+    and the rest comes in around them. An element says what it is in
+    `data-fly="<page>.<part>"`; the same part on both pages is one thing that
+    moves. What holds something flying may only fade in: moving it would move
+    the target.
+  - `sheet`: the page comes up from the bottom, over the one you were on.
+  - `side`: it comes in from the right.
+
+  It uses the browser's View Transitions, for taps and clicks only. A browser
+  without them, a link opened from the keyboard, or the browser's own back just
+  changes page. `PageLink` loads the page's code first (`src/lib/pageChunks.js`,
+  a quarter of a second at most), and the page says when it has something to
+  show (`usePageArrived()`). Nothing that flies may leave the page half way:
+  wait for `travelEnded()` before swapping a placeholder for the real thing.
+- **A bill's row growing into its page** (same file, on a phone), whatever the
+  choice above: its name and total fly to their place, and the page shrinks
+  back into the row on the way out. The bill page starts
   from what the list already knew (`expected` in `useBillData.js`), so it opens
   at its real size on a first visit; that's only to look at until the bill
   itself has loaded (`confirmed`), and the list comes back on the page and at

@@ -58,7 +58,7 @@ export default function FloatingBillButtons({ groupId = null, billOpen = false }
   const ReceiptButtonIcon = computer ? UploadIcon : ScanIcon
 
   return (
-    <div className={`fab-group ${words ? 'has-words' : ''}`}>
+    <div className={`fab-group ${words ? 'has-words' : ''}`} data-fly="fabs">
       {problem && (
         <p className="status-error" role="alert">
           {problem}

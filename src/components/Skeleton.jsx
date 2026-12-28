@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { holdLaunch } from '../lib/launchGate'
+import { isTravelling } from '../lib/pageGrowth'
 
 // Loading placeholders: a pale outline of the content about to appear,
 // instead of a bare "Loading…" line. Each is sized like the real thing
@@ -93,14 +94,15 @@ export function PageSkeleton({ label = 'Loading…' }) {
 // Stats pages: the period, the ring, the two figures and a few rows.
 export function StatsSkeleton({ label = 'Loading stats…' }) {
   return (
-    <LoadingState label={label}>
+    // At once when the page is opening: its ring is on its way (pageGrowth.js).
+    <LoadingState label={label} delay={isTravelling() ? 0 : undefined}>
       <div className="stats-page">
         <div className="period-picker">
           <Skeleton className="skeleton-period" />
         </div>
         <div className="stats-overview">
           <div className="spending-stage">
-            <svg className="spending-ring" viewBox="0 0 244 244">
+            <svg className="spending-ring" data-fly="stats.ring" viewBox="0 0 244 244">
               <circle className="spending-ring-track" cx="122" cy="122" r="106" />
             </svg>
             <div className="spending-ring-middle">
