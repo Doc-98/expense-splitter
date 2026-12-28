@@ -31,6 +31,10 @@ describe('movementBetween', () => {
     expect(movementBetween('/settings', '/groups/g1/stats')).toMatchObject({ direction: 'close', page: 'your-settings' })
     expect(movementBetween('/groups/g1', '/settings')).toMatchObject({ direction: 'open', page: 'your-settings' })
   })
+  it('goes from one bill to another in the same group', () => {
+    expect(movementBetween('/groups/g1/bills/b2', '/groups/g1/bills/b1')).toEqual({ direction: 'open', page: 'bill', id: 'b1' })
+    expect(movementBetween('/groups/g1/bills/b2', '/groups/g2/bills/b1')).toBeNull()
+  })
   it('leaves everything else alone', () => {
     expect(movementBetween('/groups/g1', '/groups/g1')).toBeNull()
     expect(movementBetween('/groups/g1/settle-up', '/groups/g2')).toBeNull()

@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { canGrow, closePage, growIntoBill, isChangingPage, openPage, shrinkIntoRow } from './pageGrowth'
 import { rememberPage } from './pageTrail'
-import { SPLIT_MEDIA_QUERY } from './useMediaQuery'
 
 // The browser's own back and forward (the phone's back gesture, its back
 // button) move the way the page's links and back arrow do.
@@ -37,7 +36,9 @@ export function movementBetween(before, after) {
   const left = pageAt(before)
   const reached = pageAt(after)
   if (opensFrom(left, after)) return { direction: 'close', page: left.page, id: left.id }
-  if (opensFrom(reached, before)) return { direction: 'open', page: reached.page, id: reached.id }
+  // From one bill to another, in the list beside them.
+  const nextBill = left?.page === 'bill' && reached?.page === 'bill' && left.from === reached.from
+  if (nextBill || opensFrom(reached, before)) return { direction: 'open', page: reached.page, id: reached.id }
   return null
 }
 
@@ -71,8 +72,6 @@ function onPopState(event) {
   if (passingOn || event.hasUAVisualTransition || isChangingPage() || !canGrow() || shown === null) return
   const move = movementBetween(shown, window.location.pathname)
   if (!move) return
-  const isBill = move.page === 'bill'
-  if (isBill && window.matchMedia?.(SPLIT_MEDIA_QUERY).matches) return
   event.stopImmediatePropagation()
   // The browser now scrolls to where the other page was, with this one still
   // showing: back again, before it takes its picture.
@@ -80,7 +79,7 @@ function onPopState(event) {
   requestAnimationFrame(() => {
     if (window.scrollY !== scrollY) window.scrollTo(0, scrollY)
   })
-  if (isBill) BILL_MOVES[move.direction](move.id, changePage)
+  if (move.page === 'bill') BILL_MOVES[move.direction](move.id, changePage)
   else MOVES[move.direction](move.page, changePage, move.id)
 }
 

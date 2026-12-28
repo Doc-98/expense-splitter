@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 
-// The ink that covers the screen for the two or three moments worth it: a
-// bill saved, a group settled, a page of the month story turned.
+// The ink that covers the screen for the few moments worth it: a
+// bill or a payment saved, a group settled, a page of the month story turned.
 //
 //   spill({ from, title, amount, caption, onCovered }) spreads ink from
 //   `from` ({ x, y } on the screen), calls onCovered once nothing underneath

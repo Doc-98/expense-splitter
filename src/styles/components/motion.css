@@ -87,9 +87,8 @@ html[data-travel]::view-transition-old(*), html[data-travel]::view-transition-ne
 html[data-travel]::view-transition-old(root), html[data-travel]::view-transition-new(root) { width: 100%; height: auto; }
 
 /* A bill: the script clips the page being opened (or left); here the page
-   under it just stays put, and what flies gets its name on the page. */
-html[data-travel-of='bill'] .bill-title-text { view-transition-name: bill-title; }
-html[data-travel-of='bill'] .bill-total-figure { view-transition-name: bill-total; }
+   under it just stays put. Beside the list, that leaves the list still
+   while the bill comes out of its row. */
 html[data-travel-style='grow']::view-transition-group(*) { animation-duration: 0.46s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
 html[data-travel-style='grow'][data-travel='close']::view-transition-group(*) { animation-duration: 0.33s; }
 

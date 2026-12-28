@@ -458,7 +458,7 @@ export default function GroupView({ activeBillId = null, printable = true, place
         </PageLink>
       </header>
 
-      {notice &&
+      {notice && !covering &&
         (notice.confirmed ? (
           <ConfirmedStatus>{notice.text}</ConfirmedStatus>
         ) : (

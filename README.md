@@ -1627,8 +1627,9 @@ book (**Motion**). There's no animation library.
   never reopens what was just left. `src/lib/pageTrail.js` remembers which page is
   where in the history, as the browser doesn't tell. A page opened directly (from
   a notification, say) gives its place to the one the arrow leads to.
-- **A bill's row growing into its page** (same file, on a phone), whatever the
-  choice above: its name and total fly to their place, and the page shrinks
+- **A bill's row growing into its page** (same file), whatever the
+  choice above, also from 1024px, where it opens beside the list and the list
+  stays still: its name and total fly to their place, and the page shrinks
   back into the row on the way out. The bill page starts
   from what the list already knew (`expected` in `useBillData.js`), so it opens
   at its real size on a first visit; that's only to look at until the bill

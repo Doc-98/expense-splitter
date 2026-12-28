@@ -20,8 +20,8 @@ import { SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 // dropped receipt (NoBillOpen.jsx).
 //
 // On a phone the list goes while a bill is open, so where you were in it
-// (`place`, its page and scroll) is kept here for when it comes back, and
-// a bill always opens at its top.
+// (`place`, its page and scroll) is kept here for when it comes back. A bill
+// always opens at its top, on either.
 //
 // The new bill page (/groups/:groupId/bills/new) opens the same way, as if
 // "new" were the open bill. The floating buttons belong to the group page,
@@ -34,8 +34,10 @@ export default function GroupSplit() {
   const { groupId } = useParams()
   const inQueue = Boolean(useQueuedBill(activeBillId))
   const place = useRef(null)
+  const detail = useRef(null)
   useLayoutEffect(() => {
-    if (!wide && activeBillId && window.scrollY > 0) window.scrollTo(0, 0)
+    if (wide) detail.current.scrollTop = 0
+    else if (activeBillId && window.scrollY > 0) window.scrollTo(0, 0)
   }, [wide, activeBillId])
 
   // One unified tree with stable keyed wrappers keeps GroupView (and any
@@ -57,6 +59,7 @@ export default function GroupSplit() {
       {(wide || activeBillId) && (
         <div
           key="detail"
+          ref={detail}
           className={wide ? 'group-split-detail' : undefined}
           data-own-keys={wide ? '' : undefined}
         >

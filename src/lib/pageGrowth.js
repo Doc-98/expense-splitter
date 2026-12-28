@@ -1,6 +1,5 @@
 import { getPageOpening } from './pageOpening'
 import { prefersReducedMotion } from './reducedMotion'
-import { SPLIT_MEDIA_QUERY } from './useMediaQuery'
 
 // How one page turns into another. A bill's row grows into the bill's page
 // and the page shrinks back into it. A group, and the pages inside it, open
@@ -34,15 +33,25 @@ let arriving = null
 const findBill = (id) => document.querySelector(`[data-bill-row="${id}"]`)
 const findCard = (id) => document.querySelector(`[data-group-card="${id}"]`)
 
-// The parts of a bill's row that fly to their place on its page, where
-// motion.css names them. A bill you're not in may show a dash instead of its
-// total.
-const BILL_PARTS = { 'bill-title': '.card-list-item-title', 'bill-total': '.bill-amount-total:not(.is-uninvolved)' }
+// The parts of a bill that fly between its row and its page. Only one side
+// has the names at a time: from 1024px the list stays beside the open bill,
+// so both are on the screen. A bill you're not in may show a dash in its row
+// instead of its total.
+const ROW_PARTS = { 'bill-title': '.card-list-item-title', 'bill-total': '.bill-amount-total:not(.is-uninvolved)' }
+const BILL_PAGE_PARTS = { 'bill-title': '.bill-title-text', 'bill-total': '.bill-total-figure' }
 
-function findBillParts(id) {
-  const row = findBill(id)
-  const parts = Object.entries(BILL_PARTS).map(([name, selector]) => [name, row?.querySelector(selector)])
+function findParts(within, selectors) {
+  const parts = Object.entries(selectors).map(([name, selector]) => [name, within?.querySelector(selector)])
   return new Map(parts.filter(([, element]) => element))
+}
+
+// The bill's row, unless it's scrolled out of the list beside the bill: the
+// list stays where you put it, and nothing flies to what can't be seen.
+function findBillRow(id) {
+  const row = findBill(id)
+  const list = row?.closest('.group-split-list')?.getBoundingClientRect()
+  const box = row?.getBoundingClientRect()
+  return list && (box.bottom <= list.top || box.top >= list.bottom) ? null : row
 }
 
 function isOnScreen(element) {
@@ -101,10 +110,7 @@ export function growsOn(event) {
   )
 }
 
-// From 1024px a bill opens beside the list instead of over it.
-export const billGrowsOn = (event) => growsOn(event) && !window.matchMedia?.(SPLIT_MEDIA_QUERY).matches
-
-// The list may come back scrolled elsewhere (its filters are gone, say).
+// The page may come back scrolled elsewhere (a list's filters are gone, say).
 function bringIntoView(row) {
   const box = row?.getBoundingClientRect()
   if (box && (box.top < 0 || box.bottom > window.innerHeight)) row.scrollIntoView({ block: 'center' })
@@ -134,23 +140,24 @@ function clearTravel() {
 // and what to move by hand once the browser is ready.
 const growing = {
   before: ({ direction, id }) => {
-    if (direction === 'close') return null
-    const from = insetOf(findBill(id))
-    return { from, parts: findBillParts(id) }
+    if (direction === 'close') return { parts: findParts(document, BILL_PAGE_PARTS) }
+    const row = findBillRow(id)
+    return { from: insetOf(row), parts: findParts(row, ROW_PARTS) }
   },
   after: ({ direction, id }) => {
-    if (direction === 'open') return null
-    bringIntoView(findBill(id))
-    return findBillParts(id)
+    if (direction === 'open') return findParts(document, BILL_PAGE_PARTS)
+    const row = findBillRow(id)
+    if (!row?.closest('.group-split-list')) bringIntoView(row)
+    return findParts(row, ROW_PARTS)
   },
   move: ({ direction, id }, start) => {
     const opening = direction === 'open'
-    const small = opening ? start.from : insetOf(findBill(id))
-    // The row isn't in the list any more (another page of it): the page
-    // just changes.
-    if (!small) return []
+    const small = opening ? start.from : insetOf(findBillRow(id))
+    if (!small && opening) return []
     const full = 'inset(0px 0px 0px 0px round 0px)'
-    const frames = opening
+    // Without a row to go back to (it's on another page of the list), the
+    // bill only fades.
+    const frames = !small ? [{ opacity: 1 }, { opacity: 0 }] : opening
       ? [{ clipPath: small }, { clipPath: full }]
       : // Fading as well, so the name lands on its row and not on the page's text.
         [{ clipPath: full, opacity: 1 }, { opacity: 0.4, offset: 0.35 }, { clipPath: small, opacity: 0 }]

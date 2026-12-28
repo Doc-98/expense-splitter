@@ -18,5 +18,7 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 export const WHATS_NEW = [
   'What you tap now comes along: open a group and its name and balance travel to their place on the page, and the same goes for Settle up, Record payment, History, stats and settings. Going back does the same in reverse, with the phone’s back gesture too',
   'The back arrow really goes back now: swiping back after it no longer reopens the page you just left',
+  'Recording a payment now gets the same green finish as saving a bill',
+  'On a computer, bills open out of their row too, beside the list',
   'The amount in the middle of the stats ring is a little smaller, so long amounts have more room',
 ]

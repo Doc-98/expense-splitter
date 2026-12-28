@@ -26,7 +26,7 @@ import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import { useOpening } from '../lib/useOpening'
-import { billGrowsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
+import { growsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
 import { useStepBack } from '../lib/pageTrail'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
 import { useQueuedBill } from '../lib/receiptQueue'
@@ -83,7 +83,7 @@ export default function BillView() {
   }, [bill])
   // ...and shrinks back into it on the way out.
   function closeBill(event) {
-    if (!billGrowsOn(event)) return
+    if (!growsOn(event)) return
     event.preventDefault()
     shrinkIntoRow(billId, () => stepBack(`/groups/${groupId}`))
   }

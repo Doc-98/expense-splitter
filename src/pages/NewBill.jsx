@@ -627,9 +627,17 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
         onCovered: () => openRef.current && showSaved({ id: savedId, groupId, title, total }),
       })
     } else {
-      navigate(`/groups/${groupId}`, {
-        replace: true,
-        state: { notice: 'Saved offline — will sync when you reconnect.', confirmed: true },
+      spill({
+        from: centreOf(saveRef.current),
+        title: name.trim(),
+        amount: format(total),
+        caption: 'Saved offline',
+        onCovered: () =>
+          openRef.current &&
+          navigate(`/groups/${groupId}`, {
+            replace: true,
+            state: { notice: 'Saved offline — will sync when you reconnect.', confirmed: true },
+          }),
       })
     }
   }

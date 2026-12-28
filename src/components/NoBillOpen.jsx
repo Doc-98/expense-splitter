@@ -4,6 +4,7 @@ import { groupViewCache } from '../lib/groupViewCache'
 import { GROUPS_LIST_CACHE_KEY, groupsListCache } from '../lib/groupsListCache'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import { COMPUTER_QUERY, useMediaQuery } from '../lib/useMediaQuery'
+import { usePageArrived } from '../lib/usePageArrived'
 import { useStartBillFromReceipts } from '../lib/useStartBillFromReceipt'
 import EmptyState from './EmptyState'
 import { ReceiptIcon, UploadIcon } from './icons'
@@ -12,6 +13,7 @@ import { ReceiptIcon, UploadIcon } from './icons'
 // just the card, takes receipts dropped from the computer and starts a new
 // bill in this group with them.
 export default function NoBillOpen({ groupId }) {
+  usePageArrived()
   const { isOnline } = useOnlineStatus()
   const canDrop = useMediaQuery(COMPUTER_QUERY) && isOnline
   const startFromReceipts = useStartBillFromReceipts(groupId)

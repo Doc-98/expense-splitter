@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { billGrowsOn, closePage, growIntoBill, growsOn, isGrowingInto, isTravelling, openPage, pageArrived, shrinkIntoRow, travelEnded } from './pageGrowth'
+import { closePage, growIntoBill, growsOn, isGrowingInto, isTravelling, openPage, pageArrived, shrinkIntoRow, travelEnded } from './pageGrowth'
 import { setPageOpening } from './pageOpening'
 
 // What the browser does: runs the page change, then plays; `finished`
@@ -231,10 +231,12 @@ describe('growing into a bill', () => {
 
   const row = (total = '') =>
     `<div data-bill-row="b1"><span class="card-list-item-title">Rent</span><span class="bill-amount-total ${total}">€5.00</span></div>`
+  let flying
   const setUp = (html) => {
     document.body.innerHTML = html
     const names = new Map()
-    for (const part of document.querySelectorAll('.card-list-item-title, .bill-amount-total')) {
+    flying = names
+    for (const part of document.querySelectorAll('.card-list-item-title, .bill-amount-total, .bill-title-text, .bill-total-figure')) {
       vi.spyOn(part.style, 'setProperty').mockImplementation((k, v) => names.set(part, v))
       vi.spyOn(part.style, 'removeProperty').mockImplementation(() => names.delete(part))
     }
@@ -269,11 +271,34 @@ describe('growing into a bill', () => {
     expect(namesNow()).toEqual([])
   })
 
-  it('stays put where the bill opens beside the list', () => {
-    const tap = { detail: 1, button: 0 }
-    expect(billGrowsOn(tap)).toBe(true)
-    window.matchMedia = (query) => ({ matches: query.includes('min-width') })
-    expect(billGrowsOn(tap)).toBe(false)
-    delete window.matchMedia
+  const page = '<h1 class="bill-title-text">Rent</h1><span class="bill-total-figure">€5.00</span>'
+  const named = () => [...flying.keys()].map((part) => part.classList[0])
+
+  it('names only one side at a time where the bill opens beside the list', async () => {
+    setUp(`<div class="group-split-list">${row()}</div>${page}`)
+    document.querySelector('.group-split-list').getBoundingClientRect = () => ({ top: 0, bottom: 600 })
+    document.querySelector('[data-bill-row]').getBoundingClientRect = () => ({ top: 100, bottom: 160, left: 0, right: 300 })
+    growIntoBill('b1', pageArrived)
+    expect(named()).toEqual(['card-list-item-title', 'bill-amount-total'])
+    await trips[0].updated
+    expect(named()).toEqual(['bill-title-text', 'bill-total-figure'])
+    trips[0].finish()
+    await vi.waitFor(() => expect(named()).toEqual([]))
+    shrinkIntoRow('b1', pageArrived)
+    expect(named()).toEqual(['bill-title-text', 'bill-total-figure'])
+    await trips[1].updated
+    expect(named()).toEqual(['card-list-item-title', 'bill-amount-total'])
+  })
+
+  it('flies nothing to a row scrolled out of the list beside it, which stays where it is', async () => {
+    setUp(`<div class="group-split-list">${row()}</div>${page}`)
+    document.querySelector('.group-split-list').getBoundingClientRect = () => ({ top: 0, bottom: 600 })
+    const outside = document.querySelector('[data-bill-row]')
+    outside.getBoundingClientRect = () => ({ top: 700, bottom: 760 })
+    outside.scrollIntoView = vi.fn()
+    shrinkIntoRow('b1', pageArrived)
+    await trips[0].updated
+    expect(named()).toEqual([])
+    expect(outside.scrollIntoView).not.toHaveBeenCalled()
   })
 })

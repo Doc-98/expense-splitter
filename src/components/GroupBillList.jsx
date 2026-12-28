@@ -7,7 +7,7 @@ import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import { useCurrency } from '../context/CurrencyContext'
 import { categoryColor } from '../lib/categoryPalette'
 import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
-import { billGrowsOn, growIntoBill } from '../lib/pageGrowth'
+import { growIntoBill, growsOn } from '../lib/pageGrowth'
 import BillActionsMenu from './BillActionsMenu'
 
 // The group page's bill list: this page of bills under month and day
@@ -269,11 +269,11 @@ export default function GroupBillList({
               className={`card-list-item ${String(bill.id) === activeBillId ? 'is-current' : ''}`}
               aria-current={String(bill.id) === activeBillId ? 'page' : undefined}
               {...billBind.row}
-              // On a phone the row grows into the bill's page, unless the
-              // press was held (into select mode) and not a tap.
+              // The row grows into the bill's page, unless the press was
+              // held (into select mode) and not a tap, or it's open already.
               onClick={(e) => {
                 billBind.row.onClick?.(e)
-                if (!billGrowsOn(e)) return
+                if (String(bill.id) === activeBillId || !growsOn(e)) return
                 e.preventDefault()
                 growIntoBill(bill.id, () => navigate(path))
               }}
