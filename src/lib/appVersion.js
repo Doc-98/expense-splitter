@@ -16,12 +16,9 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Your Stats and Group stats have a new look: a ring of where the money went, drawn as the page opens, and everything else in tabs under it',
-  'Swipe the ring to turn it into columns by day or month, then into a running total beside the period before. They replace the separate graphs page',
-  'Tap categories in the ring or the list to add them up. Tap a day in the columns or the running total to see what it was made of',
-  'Tap the period at the top of the stats to go straight to any week, month or year',
-  'Your budgets have their own tab in the stats. Settings → Layout now has a switch to show or hide them',
-  "On a phone, tap a bill and its row grows into the bill's page. Going back shrinks it into its row, with the list where you left it",
-  'A bill opened for the first time shows its name, date and total at once',
-  'Opening a second group no longer blanks the page behind it',
+  'What you tap now comes along: open a group and its name and balance travel to their place on the page, and the same goes for Settle up, Record payment, History, stats and settings. Going back does the same in reverse, with the phone’s back gesture too',
+  'The back arrow really goes back now: swiping back after it no longer reopens the page you just left',
+  'Recording a payment now gets the same green finish as saving a bill',
+  'On a computer, bills open out of their row too, beside the list',
+  'The amount in the middle of the stats ring is a little smaller, so long amounts have more room',
 ]

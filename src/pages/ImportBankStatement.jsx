@@ -9,6 +9,7 @@ import { fetchCategories } from '../lib/categories'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { getStatsWindowStart } from '../lib/timeRange'
 import { formatShortDate } from '../lib/billDate'
+import { usePageArrived } from '../lib/usePageArrived'
 import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
 import { parseBankStatementCsv } from '../lib/bankStatementCsv'
 import { parseBankStatementXlsx } from '../lib/bankStatementXlsx'
@@ -41,6 +42,7 @@ function fileToBase64(file) {
 }
 
 export default function ImportBankStatement() {
+  usePageArrived()
   const { groupId } = useParams()
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()

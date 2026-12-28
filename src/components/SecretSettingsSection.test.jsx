@@ -158,6 +158,21 @@ describe('SecretSettingsSection', () => {
     expect(screen.getByText(REDUCED_MOTION_TEXT)).toBeInTheDocument()
   })
 
+  it('saves how pages open, "Comes along" unless changed', () => {
+    const { unmount } = render(<SecretSettingsSection onHide={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Comes along' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sheet' }))
+    expect(localStorage.getItem('spesa-page-opening')).toBe('sheet')
+    expect(screen.getByText(/comes up from the bottom/)).toBeInTheDocument()
+    unmount()
+
+    render(<SecretSettingsSection onHide={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Sheet' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Slide' }))
+    expect(localStorage.getItem('spesa-page-opening')).toBe('side')
+  })
+
   it('calls onHide when "Hide secret settings" is clicked', () => {
     const onHide = vi.fn()
     render(<SecretSettingsSection justFound={false} onHide={onHide} />)

@@ -747,6 +747,29 @@ describe('New bill: leaving', () => {
     expect(screen.getByText('At /groups/g2')).toBeInTheDocument()
   })
 
+  it('says in the ink that a bill was saved offline', async () => {
+    online.value = false
+    groupViewCache.set('g1', { group: GROUPS.g1, allMembers: MEMBERS.g1, categories: CATEGORIES.g1 })
+    const spill = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <CurrencyProvider>
+        <InkContext.Provider value={{ covering: false, spill }}>
+          <MemoryRouter initialEntries={['/groups/g1/bills/new']}>
+            <Routes>
+              <Route path="/groups/:groupId/bills/new" element={<NewBill />} />
+            </Routes>
+          </MemoryRouter>
+        </InkContext.Provider>
+      </CurrencyProvider>
+    )
+    await screen.findByLabelText('Category')
+    await user.type(screen.getByLabelText('Bill name'), 'Train')
+    await user.type(screen.getByLabelText('Amount'), '18.50')
+    await user.click(saveButton())
+    await waitFor(() => expect(spill).toHaveBeenCalledWith(expect.objectContaining({ title: 'Train', caption: 'Saved offline' })))
+  })
+
   it('steps back to the list it was opened from, leaving no second copy of it', async () => {
     window.history.replaceState({ idx: 4 }, '')
     rememberListVisit('g1')

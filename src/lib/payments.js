@@ -3,11 +3,16 @@
 
 // "Marta paid you €12.50." — said back once a payment is saved. "You" for
 // whichever side is the person looking.
-export function describePayment({ from, to, amount, members, myParticipantId, format }) {
+export function describePayment({ amount, format, ...sides }) {
+  return `${describeSides(sides)} ${format(amount)}.`
+}
+
+// "You paid Bob"
+export function describeSides({ from, to, members, myParticipantId }) {
   const nameOf = (id) => members.find((m) => m.id === id)?.name || 'Someone'
   const payer = from === myParticipantId ? 'You' : nameOf(from)
   const receiver = to === myParticipantId ? 'you' : nameOf(to)
-  return `${payer} paid ${receiver} ${format(amount)}.`
+  return `${payer} paid ${receiver}`
 }
 
 // Who the Record a payment form starts on, from the group's settled-up

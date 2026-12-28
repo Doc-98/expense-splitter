@@ -10,6 +10,7 @@ import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { parseSplitwiseCsv, checkImportBalances } from '../lib/splitwiseImport'
 import { splitEvenly } from '../lib/splitEvenly'
 import { formatShortDate } from '../lib/billDate'
+import { usePageArrived } from '../lib/usePageArrived'
 import MultiPayerModal from '../components/MultiPayerModal'
 import BackButton from '../components/BackButton'
 
@@ -22,6 +23,7 @@ const REVIEWED_NOTE = 'Splitwise import: reviewed manually'
 const SKIPPED_NOTE = 'Splitwise import: needs review — payer not set'
 
 export default function ImportBills() {
+  usePageArrived()
   const { groupId } = useParams()
   const { user } = useAuth()
   const navigate = useNavigate()

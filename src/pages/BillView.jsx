@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { parseAmount } from '../lib/parseNumber'
 import { applyDateInputValue } from '../lib/billDate'
@@ -26,7 +26,8 @@ import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 import { useOpening } from '../lib/useOpening'
-import { billGrowsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
+import { growsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
+import { useStepBack } from '../lib/pageTrail'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
 import { useQueuedBill } from '../lib/receiptQueue'
 import { useBillData } from '../lib/useBillData'
@@ -48,7 +49,7 @@ const OPENING_MS = 1200
 // itself, and scanning.
 export default function BillView() {
   const { groupId, billId } = useParams()
-  const navigate = useNavigate()
+  const stepBack = useStepBack()
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
@@ -82,9 +83,9 @@ export default function BillView() {
   }, [bill])
   // ...and shrinks back into it on the way out.
   function closeBill(event) {
-    if (!billGrowsOn(event)) return
+    if (!growsOn(event)) return
     event.preventDefault()
-    shrinkIntoRow(billId, () => navigate(`/groups/${groupId}`))
+    shrinkIntoRow(billId, () => stepBack(`/groups/${groupId}`))
   }
   const [payerModalOpen, setPayerModalOpen] = useState(false)
   // Default "split with" saves, one after another — see saveDefaultBuyers.
@@ -614,7 +615,7 @@ export default function BillView() {
           className="btn-secondary confirm-btn"
           onClick={(e) => {
             closeBill(e)
-            if (!e.defaultPrevented) navigate(`/groups/${groupId}`)
+            if (!e.defaultPrevented) stepBack(`/groups/${groupId}`)
           }}
         >
           Done

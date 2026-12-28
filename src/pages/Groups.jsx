@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useLocation } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
@@ -21,6 +21,7 @@ import { PieChartIcon, ArrowRightIcon, GroupsNavIcon } from '../components/icons
 import { LoadingState, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import GroupCard from '../components/GroupCard'
+import PageLink from '../components/PageLink'
 import HomeBalance from '../components/HomeBalance'
 import MonthStoryInvite from '../components/MonthStoryInvite'
 
@@ -118,7 +119,7 @@ export default function Groups() {
     if (isOnline && groups?.length) loadDetails(groups.map((g) => g.id))
   })
 
-  // Coming back from a group: its page shrinks into its card, which has to
+  // Coming back from a group: its name goes back to its card, which has to
   // be in the list first (pageGrowth.js).
   useLayoutEffect(() => {
     if (groups) pageArrived()
@@ -227,9 +228,9 @@ export default function Groups() {
     <div className="page has-fab">
       <div className="page-header">
         <h1 className="page-title">Your groups</h1>
-        <Link to="/stats" className="icon-btn" aria-label="Your stats" title="Your stats">
-          <PieChartIcon />
-        </Link>
+        <PageLink page="your-stats" to="/stats" className="icon-btn" aria-label="Your stats" title="Your stats">
+          <PieChartIcon data-fly="stats.ring" />
+        </PageLink>
       </div>
 
       <div className="tab-row">

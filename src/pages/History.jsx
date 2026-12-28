@@ -8,6 +8,7 @@ import { fetchAllRows } from '../lib/fetchAllRows'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { groupItemsByDate } from '../lib/dateGroups'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
+import { usePageArrived } from '../lib/usePageArrived'
 import { isNotFoundError } from '../lib/notFound'
 import { useCoalescedRunner } from '../lib/coalescedRunner'
 import { useResync, resyncOnRejoin } from '../lib/realtimeResync'
@@ -40,6 +41,7 @@ const PAGE_SIZE = 15
 // "You received" — the same balance-positive/negative colors a bill row's
 // "You lent"/"You borrowed" already uses — instead of a bill's own note.
 export default function History() {
+  usePageArrived()
   const { groupId } = useParams()
   const navigate = useNavigate()
   const { user, session } = useAuth()
@@ -217,8 +219,8 @@ export default function History() {
   return (
     <div className="page">
       <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} label={group?.name || 'Group'} />
-        <h1>History</h1>
+        <BackButton page="history" to={`/groups/${groupId}`} label={group?.name || 'Group'} />
+        <h1 data-fly="history.title">History</h1>
       </header>
 
       {error && <p className="status-error">{error}</p>}

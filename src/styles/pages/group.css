@@ -126,6 +126,9 @@
   padding: var(--space-sm) 14px;
   font-size: var(--text-md);
 }
+/* "Marta owes you", as one thing: it flies in from the group page. Never so
+   wide that it leaves its 28px face on a line of its own. */
+.settlement-words { display: flex; flex-wrap: wrap; gap: 0 var(--space-xs); min-width: 0; max-width: calc(100% - 28px - var(--space-xs)); overflow-wrap: anywhere; }
 .debtor { font-weight: 600; }
 .creditor { font-weight: 600; }
 .settlement-verb { color: var(--ink-soft); }

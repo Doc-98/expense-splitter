@@ -1,6 +1,6 @@
 # Ink
 
-Ink that spreads over the whole screen from where you tapped, says one thing, and pulls back off the next page. For the few moments worth it: a bill saved, a group everyone has settled, a page of the month story turned.
+Ink that spreads over the whole screen from where you tapped, says one thing, and pulls back off the next page. For the few moments worth it: a bill or a payment saved, a group everyone has settled, a page of the month story turned.
 
 - Two shapes, the darker (`accent-dark`) a little ahead of the main one (`accent`) like a wet edge, drawn frame by frame from a wavy circle (spreading, 0.64s) and a wavy curtain (leaving upwards, 0.76s), with 0.42s in between to read the words.
 - Words: a Fraunces title in `text-6xl`, an optional `mono` amount in `text-4xl` and an optional 16px caption, all `on-accent`, rising in and leaving with the ink.

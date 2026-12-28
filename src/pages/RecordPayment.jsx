@@ -11,9 +11,12 @@ import { groupViewCache } from '../lib/groupViewCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { enqueuePaymentDraft } from '../lib/offlineOutbox'
 import { fetchGroupSettlement } from '../lib/groupBalances'
-import { debtBetween, defaultPaymentSides, describePayment } from '../lib/payments'
+import { debtBetween, defaultPaymentSides, describePayment, describeSides } from '../lib/payments'
 import { useCurrency } from '../context/CurrencyContext'
+import { centreOf, useInk } from '../context/InkContext'
 import AvatarGlyph from '../components/AvatarGlyph'
+import { useReturnWithNotice } from '../lib/pageTrail'
+import { usePageArrived } from '../lib/usePageArrived'
 import BackButton from '../components/BackButton'
 import { OfflineIcon } from '../components/icons'
 
@@ -31,6 +34,7 @@ function pastLabel(m) {
 }
 
 export default function RecordPayment() {
+  usePageArrived()
   const { groupId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -59,6 +63,16 @@ export default function RecordPayment() {
   const [amount, setAmount] = useState('')
   const [error, setError] = useState(null)
   const submittingRef = useRef(false)
+  const saveRef = useRef(null)
+  const { spill } = useInk()
+  const returnWithNotice = useReturnWithNotice()
+  const openRef = useRef(true)
+  useEffect(() => {
+    openRef.current = true
+    return () => {
+      openRef.current = false
+    }
+  }, [])
   const [submitting, setSubmitting] = useState(false)
   const [layout] = useState(() => getGroupViewPreferences().paymentFormLayout)
   // Current members only by default; people who've left (members and
@@ -136,6 +150,19 @@ export default function RecordPayment() {
   const canDraftOffline = Boolean(user?.id && allMembers.length >= 2)
   const formDisabled = !isOnline && !canDraftOffline
 
+  // The same ink as a saved bill, then the group page.
+  function showSaved(amt, notice, caption) {
+    // Gone back already while it was saving: stay where they are now.
+    if (!openRef.current) return
+    spill({
+      from: centreOf(saveRef.current),
+      title: describeSides({ from, to, members: allMembers, myParticipantId }),
+      amount: format(amt),
+      caption,
+      onCovered: () => openRef.current && returnWithNotice(`/groups/${groupId}`, notice),
+    })
+  }
+
   async function submit(e) {
     e.preventDefault()
     if (!isOnline && !canDraftOffline) {
@@ -147,6 +174,9 @@ export default function RecordPayment() {
     submittingRef.current = true
     setSubmitting(true)
     setError(null)
+    // Once saved the form stays shut, so it can't be sent twice while the ink
+    // is spreading.
+    let saved = false
     try {
       if (!isOnline) {
         const res = await enqueuePaymentDraft({
@@ -160,9 +190,8 @@ export default function RecordPayment() {
           setError(res.error)
           return
         }
-        navigate(`/groups/${groupId}`, {
-          state: { notice: 'Payment saved offline — will sync when you reconnect.', confirmed: true },
-        })
+        saved = true
+        showSaved(amt, 'Payment saved offline — will sync when you reconnect.', 'Saved offline')
         return
       }
       const { error: paymentError } = await supabase.from('payments').insert({
@@ -177,15 +206,13 @@ export default function RecordPayment() {
         return
       }
       const paidText = describePayment({ from, to, amount: amt, members: allMembers, myParticipantId, format })
-      navigate(`/groups/${groupId}`, {
-        state: {
-          notice: `Payment recorded. ${paidText}`,
-          confirmed: true,
-        },
-      })
+      saved = true
+      showSaved(amt, `Payment recorded. ${paidText}`)
     } finally {
-      submittingRef.current = false
-      setSubmitting(false)
+      if (!saved) {
+        submittingRef.current = false
+        setSubmitting(false)
+      }
     }
   }
 
@@ -197,7 +224,7 @@ export default function RecordPayment() {
   return (
     <div className="page">
       <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} label={group?.name || 'Group'} />
+        <BackButton page="record" to={`/groups/${groupId}`} label={group?.name || 'Group'} />
         <h1>Record a payment</h1>
       </header>
 
@@ -322,7 +349,7 @@ export default function RecordPayment() {
           </p>
         )}
 
-        <button type="submit" className="btn-primary" disabled={!canSubmit}>
+        <button ref={saveRef} type="submit" className="btn-primary" data-fly="record.button" disabled={!canSubmit}>
           {submitting
             ? isOnline
               ? 'Recording…'

@@ -29,7 +29,7 @@ export default memo(function SpendingRing({ slices, whole, picked }) {
   arcs.sort((a, b) => (a.key < b.key ? -1 : 1))
 
   return (
-    <svg className="spending-ring" viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} aria-hidden="true">
+    <svg className="spending-ring" data-fly="stats.ring" viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} aria-hidden="true">
       <circle className="spending-ring-track" cx={RING_SIZE / 2} cy={RING_SIZE / 2} r={RADIUS} />
       {arcs.map((arc) => (
         <circle

@@ -13,8 +13,10 @@ import PwaUpdater from './components/PwaUpdater'
 import ErrorBoundary from './components/ErrorBoundary'
 import GroupCurrencyRoute from './components/GroupCurrencyRoute'
 import { PageSkeleton } from './components/Skeleton'
+import { useShownPage } from './lib/browserMoves'
 import { useIgnoreStrayDrops } from './lib/fileDrop'
 import { getLaunchLook } from './lib/launchPreference'
+import { pageChunks } from './lib/pageChunks'
 import { isPageLoading, MAX_PAGE_WAIT_MS } from './lib/launchGate'
 import { savePendingRedirect, takePendingRedirect } from './lib/pendingRedirect'
 import { sanitizeNotificationUrl } from './swPush'
@@ -33,19 +35,19 @@ import NewBill from './pages/NewBill'
 // it (and precached by the service worker, so after the first visit it's
 // instant offline too). Keeps their code — and whatever only they import —
 // out of the main entry chunk every cold start has to download and parse.
-const SettleUp = lazy(() => import('./pages/SettleUp'))
-const History = lazy(() => import('./pages/History'))
-const RecordPayment = lazy(() => import('./pages/RecordPayment'))
+const SettleUp = lazy(pageChunks.settle)
+const History = lazy(pageChunks.history)
+const RecordPayment = lazy(pageChunks.record)
 const JoinGroup = lazy(() => import('./pages/JoinGroup'))
 const ClaimGuest = lazy(() => import('./pages/ClaimGuest'))
 const About = lazy(() => import('./pages/About'))
 const Guide = lazy(() => import('./pages/Guide'))
-const GroupSettings = lazy(() => import('./pages/GroupSettings'))
-const GroupStats = lazy(() => import('./pages/GroupStats'))
-const AccountStats = lazy(() => import('./pages/AccountStats'))
+const GroupSettings = lazy(pageChunks.settings)
+const GroupStats = lazy(pageChunks.stats)
+const AccountStats = lazy(pageChunks['your-stats'])
 const MonthStory = lazy(() => import('./pages/MonthStory'))
 const ScanSettings = lazy(() => import('./pages/ScanSettings'))
-const Settings = lazy(() => import('./pages/Settings'))
+const Settings = lazy(pageChunks['your-settings'])
 
 // A one-time-use flow for most people — kept out of the main bundle
 // entirely (same reasoning as lazy-loading Tesseract.js) so its code, and
@@ -123,6 +125,7 @@ function Launch() {
 function Shell() {
   const { session } = useAuth()
   useIgnoreStrayDrops()
+  useShownPage()
   const navigate = useNavigate()
   const location = useLocation()
 

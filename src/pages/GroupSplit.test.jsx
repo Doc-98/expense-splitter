@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, Link, useParams } from 'react-router-dom'
 import { clearQueue, settleReceipt, startQueue } from '../lib/receiptQueue'
@@ -171,6 +171,27 @@ describe('GroupSplit on a wide screen', () => {
     expect(screen.getByTestId('bill')).toHaveTextContent('bill b2 of g1')
     expect(screen.getByTestId('group')).toBe(group)
     expect(group).toHaveTextContent('open b2')
+  })
+})
+
+describe('GroupSplit from one bill to another beside the list', () => {
+  it('opens the next one at its top', () => {
+    setWide(true)
+    const { container } = render(
+      <MemoryRouter initialEntries={['/groups/g1/bills/b1']}>
+        <Link to="/groups/g1/bills/b2">Next</Link>
+        <Routes>
+          <Route element={<GroupSplit />}>
+            <Route path="/groups/:groupId/bills/:billId" element={<BillStub />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+    const pane = container.querySelector('.group-split-detail')
+    pane.scrollTop = 400
+    fireEvent.click(screen.getByText('Next'))
+    expect(screen.getByTestId('bill')).toHaveTextContent('bill b2 of g1')
+    expect(pane.scrollTop).toBe(0)
   })
 })
 

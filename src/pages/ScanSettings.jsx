@@ -1,4 +1,5 @@
 import { useSafeBack } from '../lib/useSafeBack'
+import { usePageArrived } from '../lib/usePageArrived'
 import ScanSettingsSection from '../components/ScanSettingsSection'
 import BackButton from '../components/BackButton'
 
@@ -7,6 +8,7 @@ import BackButton from '../components/BackButton'
 // This route stays around for the existing deep links straight here (see
 // ScanReceiptButton.jsx's scan-method chip and CategorizeBills.jsx).
 export default function ScanSettings() {
+  usePageArrived()
   // Goes back to whatever page was actually open before this one — a bill
   // you were mid-scan on, the group page, wherever — rather than always
   // landing on the groups list regardless of where you came from (or home,

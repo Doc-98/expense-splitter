@@ -32,7 +32,8 @@ export default function SettingsNav({ sections, activeId, onSelect, dangerId, on
           onClick={() => onSelect(s.id)}
           title={s.label}
         >
-          <s.Icon size={18} />
+          {/* `fly`: the one the page opens with, if any (pageGrowth.js). */}
+          <s.Icon size={18} data-fly={s.fly} />
           <span className="label">{s.label}</span>
         </button>
       ))}

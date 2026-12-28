@@ -30,6 +30,8 @@ import {
   BUDGET_HISTORY_MAX_STEPS,
 } from '../lib/budgets'
 import { getPeriodRange, previousPeriodName } from '../lib/timeRange'
+import { pageArrived, travelEnded } from '../lib/pageGrowth'
+import { usePageArrived } from '../lib/usePageArrived'
 import { useOpening } from '../lib/useOpening'
 import { useSpendingStage } from '../lib/useSpendingStage'
 import { formatMonthLabel } from '../lib/billDate'
@@ -95,6 +97,7 @@ export default function AccountStats() {
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState('categories')
   const [opening, endOpening] = useOpening(true, OPENING_MS, loaded)
+  usePageArrived(loaded)
   const changePeriod = useCallback((nextGranularity, nextOffset) => {
     setGranularity(nextGranularity)
     setOffset(nextOffset)
@@ -111,6 +114,8 @@ export default function AccountStats() {
         fetchAccountStats(supabase, timeZone),
         fetchThresholds(user.id),
       ])
+      // The page may still be opening, on its placeholder's ring.
+      await travelEnded()
       setPayload(statsData)
       setThresholds(thresholdsData)
       accountStatsPayloadCache.set(statsCacheKey(user.id, timeZone), { payload: statsData, thresholds: thresholdsData })
@@ -122,6 +127,7 @@ export default function AccountStats() {
       // silently aborted the rest of load() with nothing shown — whatever
       // state had already been set before the failure just stayed on
       // screen, incomplete, with no indication anything had gone wrong.
+      await travelEnded()
       setError(loadErrorMessage(err))
     } finally {
       setLoaded(true)
@@ -140,6 +146,8 @@ export default function AccountStats() {
       setPayload(cached.payload)
       setThresholds(cached.thresholds)
       setLoaded(true)
+    } else {
+      pageArrived()
     }
     if (!isOnline) {
       if (!cached) {
@@ -439,7 +447,7 @@ export default function AccountStats() {
   return (
     <div className="page page-wide">
       <header className="page-header">
-        <BackButton to="/" label="Groups" />
+        <BackButton page="your-stats" to="/" label="Groups" />
         <h1>Your stats</h1>
         {/* menuAlign="right" opens its menu from the right edge: the button
             is close to it, and opening the other way would spill past the

@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useCurrency } from '../context/CurrencyContext'
 import AvatarGlyph from './AvatarGlyph'
 import { SettleIcon, ReceiptIcon } from './icons'
 import NetBalanceLine from './NetBalanceLine'
+import PageLink from './PageLink'
 
 // A real group's "where do I stand" block on the group page: the debts
 // that involve you, then Settle up / Record payment / History. Rendered
@@ -42,6 +42,10 @@ export default function GroupBalanceSummary({
     Math.round(myBalanceLines.reduce((sum, t) => sum + (t.to === myParticipantId ? t.amount : -t.amount), 0) * 100) /
     100
   const showNet = myBalanceLines.length >= 2 && netBalanceStyle !== 'off'
+  // Which figure the group's card on the home page turns into, and which
+  // ones Settle up opens with (pageGrowth.js).
+  const flyingDebt = (t) => `settle.amount.${describe(t).other?.id}`
+  const oneDebt = myBalanceLines.length === 1
 
   // The figure from before the bill, to say how far it moved.
   const [settledNet, setSettledNet] = useState(net)
@@ -75,6 +79,7 @@ export default function GroupBalanceSummary({
               name={`group-${groupId}`}
               hold={hold}
               change={changeText}
+              fly={`group.amount ${showNet ? '' : flyingDebt(myBalanceLines[0])}`}
             />
           )}
           {(showNet || netBalanceStyle !== 'top') && myBalanceLines.map((t) => {
@@ -94,12 +99,17 @@ export default function GroupBalanceSummary({
                 className={`balance-line has-avatar ${highlightFullBalanceLine ? colorClass : ''}`}
               >
                 <Debt iOwe={iOwe} other={other} />{' '}
-                <span className={`mono ${highlightFullBalanceLine ? '' : colorClass}`}>{format(t.amount)}</span>
+                <span
+                  className={`mono ${highlightFullBalanceLine ? '' : colorClass}`}
+                  data-fly={`${oneDebt ? 'group.amount ' : ''}${flyingDebt(t)}`}
+                >
+                  {format(t.amount)}
+                </span>
               </p>
             )
           })}
           {showNet && netBalanceStyle !== 'top' && (
-            <NetBalanceLine net={net} layout={netBalanceStyle} highlight={highlightFullBalanceLine} />
+            <NetBalanceLine net={net} layout={netBalanceStyle} highlight={highlightFullBalanceLine} fly="group.amount" />
           )}
           </>
         )}
@@ -110,17 +120,17 @@ export default function GroupBalanceSummary({
           (RecordPayment.jsx/History.jsx), plain .btn-secondary like any
           other secondary action in this app. */}
       <div className="settle-actions">
-        <Link to={`/groups/${groupId}/settle-up`} className="btn-primary btn-with-icon">
+        <PageLink page="settle" to={`/groups/${groupId}/settle-up`} className="btn-primary btn-with-icon">
           <SettleIcon size={16} />
-          Settle up
-        </Link>
-        <Link to={`/groups/${groupId}/record-payment`} className="btn-secondary">
+          <span data-fly="settle.title">Settle up</span>
+        </PageLink>
+        <PageLink page="record" to={`/groups/${groupId}/record-payment`} className="btn-secondary" data-fly="record.button">
           Record payment
-        </Link>
-        <Link to={`/groups/${groupId}/history`} className="btn-secondary btn-with-icon">
+        </PageLink>
+        <PageLink page="history" to={`/groups/${groupId}/history`} className="btn-secondary btn-with-icon">
           <ReceiptIcon size={16} />
-          History
-        </Link>
+          <span data-fly="history.title">History</span>
+        </PageLink>
       </div>
     </>
   )
@@ -131,10 +141,10 @@ function Debt({ iOwe, other }) {
   const name = other?.name || 'Someone'
   return (
     <>
-      <span className="balance-avatar" aria-hidden="true">
+      <span className="balance-avatar" aria-hidden="true" data-fly={`group.face.${other?.id} settle.face.${other?.id}`}>
         <AvatarGlyph iconId={other?.avatarIcon} name={name} size={17} />
       </span>
-      <span>
+      <span data-fly={`settle.words.${other?.id}`}>
         {iOwe ? (
           <>
             You owe <strong>{name}</strong>

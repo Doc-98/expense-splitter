@@ -407,9 +407,9 @@ describe('GroupBillList — opening a bill', () => {
     expect(at()).toBe('/groups/group-1/bills/bill-0')
   })
 
-  it('just opens it beside the list on a wide screen', () => {
+  it('grows beside the list on a wide screen too, once', () => {
     openWith({ wide: true })
-    expect(document.startViewTransition).not.toHaveBeenCalled()
+    expect(document.startViewTransition).toHaveBeenCalledOnce()
     expect(at()).toBe('/groups/group-1/bills/bill-0')
   })
 })

@@ -15,11 +15,12 @@ import RollingAmount from './RollingAmount'
 // `hold` keeps it still for now, and `change` is a short note beside it
 // ("€18.47 more") right after a bill moved it. With a single debt there's
 // nothing to add up, so the headline is that debt, worded by `label`.
-export default function NetBalanceLine({ net, layout, highlight, name = null, hold = false, change = null, label = null }) {
+// `fly` names the amount for a page opening with it (pageGrowth.js).
+export default function NetBalanceLine({ net, layout, highlight, name = null, hold = false, change = null, label = null, fly }) {
   const { format } = useCurrency()
   const colorClass = net > 0 ? 'balance-positive' : net < 0 ? 'balance-negative' : ''
   const direction = net > 0 ? "you're owed" : 'you owe'
-  const amount = (className) => <span className={`mono ${className}`}>{format(Math.abs(net))}</span>
+  const amount = (className) => <span className={`mono ${className}`} data-fly={fly}>{format(Math.abs(net))}</span>
 
   if (layout === 'note') {
     return (
@@ -49,6 +50,7 @@ export default function NetBalanceLine({ net, layout, highlight, name = null, ho
           text={format(Math.abs(net))}
           name={name}
           hold={hold}
+          fly={fly}
         />
       )}
       {change && <span className="balance-change">{change}</span>}

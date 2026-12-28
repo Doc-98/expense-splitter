@@ -113,7 +113,7 @@
   will-change: transform;
 }
 .spending-ring-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-md); color: var(--ink-soft); }
-.spending-ring-amount { margin: 2px 0 4px; font-size: 1.9375rem; font-weight: 500; }
+.spending-ring-amount { margin: 2px 0 4px; font-size: var(--text-4xl); font-weight: 500; }
 /* A long amount ("¥1234567.00") still has to fit inside the ring. */
 .spending-ring-amount.is-long { font-size: var(--text-3xl); }
 .spending-ring-note { min-height: 1.4em; font-size: var(--text-xs); line-height: 1.4; }

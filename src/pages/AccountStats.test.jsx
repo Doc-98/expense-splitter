@@ -20,6 +20,7 @@ vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom, rpc: mockRpc }
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-me' } }) }))
 vi.mock('../lib/thresholds', () => ({ fetchThresholds: mockFetchThresholds }))
 vi.mock('react-router-dom', () => ({
+  useNavigate: () => vi.fn(),
   Link: ({ to, children, ...props }) => (
     <a href={to} {...props}>
       {children}

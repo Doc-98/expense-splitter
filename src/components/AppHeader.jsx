@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import PageLink from './PageLink'
 import { useAuth } from '../context/AuthContext'
 import { APP_VERSION } from '../lib/appVersion'
 import { prefetchSettingsGroups, prefetchBudgets } from '../lib/prefetchSettings'
@@ -26,8 +27,9 @@ export default function AppHeader() {
           so by the time either one's on screen the fetch may already be
           done. Not awaited, and never blocks the navigation itself — see
           prefetchSettings.js for why a failure here is silently swallowed. */}
-      <Link
+      <PageLink
         to="/settings"
+        page="your-settings"
         className="account-chip"
         onClick={() => {
           if (!isOnline) return
@@ -36,7 +38,7 @@ export default function AppHeader() {
         }}
       >
         {displayName || '…'}
-      </Link>
+      </PageLink>
     </div>
   )
 }

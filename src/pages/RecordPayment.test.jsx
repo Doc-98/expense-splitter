@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import RecordPayment from './RecordPayment'
 import { setGroupViewPreferences } from '../lib/groupViewPreferences'
 import { CurrencyProvider } from '../context/CurrencyProvider'
+import { InkContext } from '../context/InkContext'
 import { groupViewCache } from '../lib/groupViewCache'
 import { clearAllLruCaches } from '../lib/lruCache'
 import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
@@ -51,10 +52,14 @@ function paymentsTable() {
   return { insert: () => Promise.resolve(paymentsInsertResult) }
 }
 
+const spill = vi.fn()
+
 function renderPage() {
   return render(
     <CurrencyProvider>
-      <RecordPayment />
+      <InkContext.Provider value={{ covering: false, spill }}>
+        <RecordPayment />
+      </InkContext.Provider>
     </CurrencyProvider>
   )
 }
@@ -76,6 +81,7 @@ beforeEach(() => {
   mockFrom.mockReset().mockImplementation((table) => (table === 'groups' ? groupsTable() : paymentsTable()))
   mockFetchAllGroupMembers.mockReset().mockResolvedValue(MEMBERS)
   mockNavigate.mockReset()
+  spill.mockReset().mockImplementation(({ onCovered }) => onCovered())
   mockRpc.mockReset().mockResolvedValue({ data: [], error: null })
   // Real, localStorage-backed preference module (same as
   // avatarIconCache/groupRosterCache elsewhere in this suite) — reset to
@@ -149,10 +155,30 @@ describe('RecordPayment — dropdowns layout', () => {
 
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1', {
+        replace: true,
         state: { notice: 'Payment recorded. Alice paid Bob €12.50.', confirmed: true },
       })
     )
     expect(mockFrom).toHaveBeenCalledWith('payments')
+  })
+
+  it('says so in ink first, and stays where you went if you go back meanwhile', async () => {
+    spill.mockReset()
+    const user = userEvent.setup({ delay: null })
+    const { unmount } = renderPage()
+    await screen.findByRole('link', { name: 'Beach Trip' })
+    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
+    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-bob')
+    await user.type(screen.getByPlaceholderText('0.00'), '12.50')
+    await user.click(screen.getByRole('button', { name: 'Record payment' }))
+
+    await waitFor(() => expect(spill).toHaveBeenCalledWith(expect.objectContaining({ title: 'Alice paid Bob', amount: '€12.50' })))
+    // Can't be sent twice while the ink spreads.
+    expect(screen.getByRole('button', { name: 'Recording…' })).toBeDisabled()
+    expect(mockNavigate).not.toHaveBeenCalled()
+    unmount()
+    spill.mock.calls[0][0].onCovered()
+    expect(mockNavigate).not.toHaveBeenCalled()
   })
 
   it('shows an error and stays put when recording the payment fails', async () => {
@@ -167,7 +193,13 @@ describe('RecordPayment — dropdowns layout', () => {
     await user.click(screen.getByRole('button', { name: 'Record payment' }))
 
     expect(await screen.findByText('could not record payment')).toBeInTheDocument()
+    expect(spill).not.toHaveBeenCalled()
     expect(mockNavigate).not.toHaveBeenCalled()
+
+    // And it can be sent again.
+    paymentsInsertResult = { error: null }
+    await user.click(screen.getByRole('button', { name: 'Record payment' }))
+    await waitFor(() => expect(spill).toHaveBeenCalledOnce())
   })
 
   it("shows an error when the group itself can't be loaded", async () => {
@@ -472,9 +504,11 @@ describe('RecordPayment offline drafts', () => {
     fireEvent.submit(form)
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1', {
+        replace: true,
         state: { notice: 'Payment saved offline — will sync when you reconnect.', confirmed: true },
       })
     )
+    expect(spill).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Alice paid Bob', caption: 'Saved offline' }))
     await new Promise((r) => setTimeout(r, 30))
     const drafts = await readOutboxEntries('user-me')
     expect(drafts).toHaveLength(1)
