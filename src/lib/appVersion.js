@@ -16,6 +16,6 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'What you tap now comes along: open a group and its name and balance travel to their place on the page, and the same goes for Settle up, Record payment, History, stats and settings',
+  'What you tap now comes along: open a group and its name and balance travel to their place on the page, and the same goes for Settle up, Record payment, History, stats and settings. Going back does the same in reverse, with the phone’s back gesture too',
   'The amount in the middle of the stats ring is a little smaller, so long amounts have more room',
 ]

@@ -85,6 +85,9 @@ function insetOf(element) {
   return `inset(${box.top}px ${width - box.right}px ${height - box.bottom}px ${box.left}px round 12px)`
 }
 
+// Whether this browser, on this device, moves between pages at all.
+export const canGrow = () => typeof document.startViewTransition === 'function' && !prefersReducedMotion()
+
 // Only a plain tap or click grows; a click made with the keyboard (detail
 // 0), one that opens a new tab, or one that was already dealt with (a
 // swipe, a press that was held) is left alone.
@@ -94,8 +97,7 @@ export function growsOn(event) {
     event.detail > 0 &&
     event.button === 0 &&
     !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&
-    typeof document.startViewTransition === 'function' &&
-    !prefersReducedMotion()
+    canGrow()
   )
 }
 
@@ -205,11 +207,14 @@ const along = {
 
 const STYLES = { grow: growing, along, sheet: wholePage, side: wholePage }
 
-// The links to these pages are at the top of theirs, so both ways start
-// there; only a list of groups may have to be scrolled to the right card.
+// A page opens at its top, and closing it finds the one under it where you
+// left it, with the right card in sight on the list of groups.
+const leftAt = new Map()
 function placeOnArrival(direction, page, id) {
-  if (direction === 'open') window.scrollTo(0, 0)
-  else if (page === 'group') bringIntoView(findCard(id))
+  if (direction === 'open') return window.scrollTo(0, 0)
+  window.scrollTo(0, leftAt.get(page) ?? 0)
+  leftAt.delete(page)
+  if (page === 'group') bringIntoView(findCard(id))
 }
 
 function travel({ direction, style, page, id = '', changePage }) {
@@ -221,6 +226,7 @@ function travel({ direction, style, page, id = '', changePage }) {
   // two names on the page at once would cancel the new one's animation.
   current?.end()
   setArriving()
+  if (direction === 'open' && style !== 'grow') leftAt.set(page, window.scrollY)
   const start = STYLES[style].before(what)
   let unname = start?.parts && nameParts(start.parts)
   root.dataset.travel = direction
@@ -230,6 +236,7 @@ function travel({ direction, style, page, id = '', changePage }) {
     direction,
     id,
     changed: false,
+    settled: false,
     arrived: null,
     motions: [],
     over: null,
@@ -260,6 +267,7 @@ function travel({ direction, style, page, id = '', changePage }) {
           trip.changed = true
           changePage()
         }).then(() => {
+          trip.settled = true
           if (current !== trip) return
           const parts = STYLES[style].after(what, start)
           if (!parts) return
@@ -300,6 +308,9 @@ export const shrinkIntoRow = (id, changePage) => travel({ direction: 'close', st
 export function pageArrived() {
   current?.arrived?.()
 }
+
+// Whether a page is about to change, or waiting for the new one.
+export const isChangingPage = () => current !== null && !current.settled
 
 // Whether a page is opening or closing right now, and when that's over: an
 // element taken off the page while it flies would cut the movement short.

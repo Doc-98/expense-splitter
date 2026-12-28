@@ -1611,12 +1611,17 @@ book (**Motion**). There's no animation library.
   - `sheet`: the page comes up from the bottom, over the one you were on.
   - `side`: it comes in from the right.
 
-  It uses the browser's View Transitions, for taps and clicks only. A browser
-  without them, a link opened from the keyboard, or the browser's own back just
-  changes page. `PageLink` loads the page's code first (`src/lib/pageChunks.js`,
+  It uses the browser's View Transitions, for taps, clicks and the browser's
+  own back and forward. A browser without them, or a link opened from the
+  keyboard, just changes page. `PageLink` loads the page's code first (`src/lib/pageChunks.js`,
   a quarter of a second at most), and the page says when it has something to
   show (`usePageArrived()`). Nothing that flies may leave the page half way:
   wait for `travelEnded()` before swapping a placeholder for the real thing.
+- **The phone's back gesture** (`src/lib/browserMoves.js`) moves like the back
+  arrow, bills included. It holds the browser's `popstate` until the movement has
+  its picture of the old page, then passes it on to the router, so it has to
+  listen before the router does (`main.jsx`). Where the phone already slides the
+  page itself (`hasUAVisualTransition`, iPhones for one), it stays out of the way.
 - **A bill's row growing into its page** (same file, on a phone), whatever the
   choice above: its name and total fly to their place, and the page shrinks
   back into the row on the way out. The bill page starts

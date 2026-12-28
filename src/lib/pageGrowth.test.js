@@ -189,6 +189,19 @@ describe('what comes along to a page', () => {
     expect(name).toHaveBeenCalledWith('view-transition-name', 'fly-settings-gear')
   })
 
+  it('finds the page under it where you left it', async () => {
+    window.scrollTo = vi.fn()
+    window.scrollY = 240
+    setUp(group)
+    openPage('settle', pageArrived)
+    await trips[0].updated
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0)
+    window.scrollY = 0
+    closePage('settle', pageArrived)
+    await trips[1].updated
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 240)
+  })
+
   it('says when it is over', async () => {
     setUp(group)
     openPage('settle', pageArrived)

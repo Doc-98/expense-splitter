@@ -13,6 +13,7 @@ import PwaUpdater from './components/PwaUpdater'
 import ErrorBoundary from './components/ErrorBoundary'
 import GroupCurrencyRoute from './components/GroupCurrencyRoute'
 import { PageSkeleton } from './components/Skeleton'
+import { useShownPage } from './lib/browserMoves'
 import { useIgnoreStrayDrops } from './lib/fileDrop'
 import { getLaunchLook } from './lib/launchPreference'
 import { pageChunks } from './lib/pageChunks'
@@ -124,6 +125,7 @@ function Launch() {
 function Shell() {
   const { session } = useAuth()
   useIgnoreStrayDrops()
+  useShownPage()
   const navigate = useNavigate()
   const location = useLocation()
 
