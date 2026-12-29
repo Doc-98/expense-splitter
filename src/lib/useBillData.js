@@ -18,8 +18,9 @@ import { useOnlineStatus } from './onlineStatus'
 // members and categories, and the bill's items, refreshed by realtime
 // changes and after a dropped connection. A bill (or group) that's gone
 // sends you back with a notice. Item edits (useBillItemActions.js) share
-// deletingIdsRef and itemWritesPendingRef with the item loader here, so
-// a reload never undoes an edit still on its way to the server.
+// deletingIdsRef and itemWritesPendingRef with the item loader here, and the
+// bill's own (BillView.jsx) billWritesPendingRef with the bill loaders, so a
+// reload never undoes an edit still on its way to the server.
 export function useBillData({ groupId, billId }) {
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
@@ -54,6 +55,8 @@ export function useBillData({ groupId, billId }) {
   // How many writes are still pending per item — see useBillItemActions'
   // writeItem.
   const itemWritesPendingRef = useRef(new Map())
+  // The same for the bill itself, its payers included.
+  const billWritesPendingRef = useRef(0)
   // Which realtime events concern this bill — see realtimeRelevance.js.
   const relevanceRef = useRef(createRealtimeRelevance())
   // The bill (and group) the async work in flight belongs to — null between
@@ -94,6 +97,13 @@ export function useBillData({ groupId, billId }) {
     setItemsStatus('ready')
     relevanceRef.current.learn([{ id: billId, items: data || [] }])
   }, [groupId, billId, isCurrent])
+
+  // Not over changes still being saved: the bill reloads once they're done.
+  const showBill = useCallback((loaded) => {
+    if (billWritesPendingRef.current) return
+    setBill(loaded)
+    setBillPayers(loaded?.bill_payers || [])
+  }, [])
 
   const loadWholeBill = useCallback(async () => {
     const key = `${groupId}:${billId}`
@@ -136,9 +146,7 @@ export function useBillData({ groupId, billId }) {
       }
       if (billResult.error) throw billResult.error
       if (groupResult.error) throw groupResult.error
-      const billData = billResult.data
-      setBill(billData)
-      setBillPayers(billData?.bill_payers || [])
+      showBill(billResult.data)
       setAllMembers(allMembersData)
       setCategories(categoriesData)
       setGroup(groupResult.data)
@@ -146,10 +154,10 @@ export function useBillData({ groupId, billId }) {
     } catch (err) {
       if (isCurrent(key)) setError(loadErrorMessage(err))
     }
-  }, [groupId, billId, navigate, isCurrent, confirm])
+  }, [groupId, billId, navigate, isCurrent, confirm, showBill])
 
   const loadBill = useCallback(async () => {
-    // Used for realtime updates only. What's being typed lives in
+    // For realtime updates, and after the bill's own writes. What's being typed lives in
     // its own field (BillView, BillTiles), so a reload never clobbers it.
     const key = `${groupId}:${billId}`
     // Nothing whole to update yet: the first load is still on its way, or
@@ -177,18 +185,18 @@ export function useBillData({ groupId, billId }) {
       setError(loadErrorMessage(loadError))
       return
     }
-    setBill(billData)
-    setBillPayers(billData?.bill_payers || [])
-  }, [billId, groupId, navigate, isCurrent, loadWholeBill])
+    showBill(billData)
+  }, [billId, groupId, navigate, isCurrent, loadWholeBill, showBill])
 
   // See coalescedRunner.js — realtime handlers schedule(), this page's own
-  // writes call refreshItems().
+  // writes call refreshItems() and refreshBill().
   // One pair of runners per bill (see useCoalescedRunner's resetKey), so a
   // load still in flight for the previous bill can't hold this one's up.
   const runnerKey = `${groupId}:${billId}`
   const itemsRunner = useCoalescedRunner(loadItems, undefined, runnerKey)
   const billRunner = useCoalescedRunner(loadBill, undefined, runnerKey)
   const refreshItems = itemsRunner.now
+  const refreshBill = billRunner.now
 
   // Catches whatever realtime didn't deliver — see realtimeResync.js.
   const resyncBill = useCallback(() => {
@@ -320,7 +328,9 @@ export function useBillData({ groupId, billId }) {
     error,
     setError,
     refreshItems,
+    refreshBill,
     deletingIdsRef,
     itemWritesPendingRef,
+    billWritesPendingRef,
   }
 }

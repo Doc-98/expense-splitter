@@ -98,8 +98,10 @@ function Bill({ groupId, billId }) {
     error,
     setError,
     refreshItems,
+    refreshBill,
     deletingIdsRef,
     itemWritesPendingRef,
+    billWritesPendingRef,
   } = useBillData({ groupId, billId })
 
   // Opened from its row in the list: the page grows out of it...
@@ -176,12 +178,14 @@ function Bill({ groupId, billId }) {
   // ---------- The bill's own fields ----------
 
   // Shown at once, and put back if it can't be saved. One after another, who
-  // paid included, so quick changes land in the order they were made.
+  // paid included, so quick changes land in the order they were made. The bill
+  // reloads after the last one, for what somebody else changed meanwhile.
   const [writeBill] = useState(createOptimisticWrites)
   async function changeBill(patch, send) {
     if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
     setError(null)
-    const { error: writeError } = await writeBill('bill', {
+    billWritesPendingRef.current++
+    const { idle, error: writeError } = await writeBill('bill', {
       before: { ...bill, payers: billPayers },
       patch,
       show: ({ payers: shownPayers, ...fields }) => {
@@ -193,7 +197,9 @@ function Bill({ groupId, billId }) {
         if (sendError) throw sendError
       },
     })
+    billWritesPendingRef.current--
     if (writeError) setError(writeError.message)
+    if (idle) refreshBill()
   }
   const saveBill = (patch) => changeBill(patch, () => supabase.from('bills').update(patch).eq('id', billId))
 
@@ -251,19 +257,18 @@ function Bill({ groupId, billId }) {
     if (items.length !== 1) saveBill({ default_buyer_ids: change(defaultBuyerIds) })
   }
 
-  // The first item's people go on to the next ones.
+  // The first item's people go on to the next ones, once there is one.
   const keepFirstBuyers = () => {
     const usual = chosenBuyers.length ? chosenBuyers : activeIds
     if (!firstBuyers.length || (firstBuyers.length === usual.length && firstBuyers.every((id) => usual.includes(id)))) return
     saveBill({ default_buyer_ids: firstBuyers.length < activeIds.length ? firstBuyers : null })
   }
 
-  function saveItem(id, changes) {
+  async function saveItem(id, changes) {
     if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
     if (id !== 'new') return updateItem(items.find((it) => it.id === id), changes)
-    keepFirstBuyers()
     if (how === 'total' && oneAmount) setAim(total)
-    addItem(changes)
+    if (await addItem(changes)) keepFirstBuyers()
   }
 
   // ---------- Scanning onto it ----------
@@ -303,8 +308,8 @@ function Bill({ groupId, billId }) {
     const [mismatch] = receiptMismatches([{ id: 'scan', total: receiptTotal }], listed)
     setReadAsPrinted(onDevice)
     setScanCheck(mismatch ? { items: now.items, before: instead ? 0 : now.total, receipt: mismatch.receipt } : null)
-    now.keepFirstBuyers()
-    if (!(await now.addScannedItems(found, { replacing: instead ? now.items : null }))) setScanCheck(null)
+    if (await now.addScannedItems(found, { replacing: instead ? now.items : null })) now.keepFirstBuyers()
+    else setScanCheck(null)
   }
   // Follows the items as they're corrected, once the scanned ones are there.
   const scannedTotal = scanCheck && items !== scanCheck.items ? round2(total - scanCheck.before) : null

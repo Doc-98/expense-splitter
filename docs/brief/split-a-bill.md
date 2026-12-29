@@ -95,7 +95,7 @@ avatars and the link "Try sample items" are gone, since what they belonged to is
     takes a person off again. Nothing is changed or saved.
 28. What nobody shares is said: "€4.00 isn't shared by anyone yet.".
 29. **"Edit the bill"** turns the page into its form: the name can be typed over ("Bill name"), everyone active in the group is there to be tapped in or out, and the switch
-    and the four tiles appear. Done, or leaving, goes back. Every change is saved at once, and put back with a message when that fails.
+    and the four tiles appear. Done, or leaving, goes back. Every change is saved at once, and put back with a message when that fails. What somebody else changed meanwhile shows after it.
 30. Going from several items to "Split the total" asks "Split the total instead?" ("Remove the items"): they become one amount shared equally by whoever
     had something. Cancelling changes nothing, and neither does a failure: the items stay, with a message. With one item or none it doesn't ask.
 31. A receipt scanned onto a bill of one amount asks "Use the receipt instead of €48.00?": "Use the receipt" replaces the amount (or, when that fails,

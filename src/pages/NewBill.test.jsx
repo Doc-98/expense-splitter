@@ -202,6 +202,9 @@ afterEach(() => {
   localStorage.clear()
 })
 
+// Nearly 3 s by themselves, so more on a busy computer.
+const SLOW = { timeout: 15_000 }
+
 describe('New bill: typing it in', () => {
   it('saves a bill with an amount, paid by you and split with everyone active', async () => {
     const user = userEvent.setup()
@@ -238,7 +241,7 @@ describe('New bill: typing it in', () => {
     }
   })
 
-  it('saves the payer, split, category, date and note chosen', async () => {
+  it('saves the payer, split, category, date and note chosen', SLOW, async () => {
     const user = userEvent.setup()
     await openGroup()
     await fillIn(user, 'Rent', '100')
@@ -1418,7 +1421,7 @@ describe('New bill: a bill for each receipt', () => {
   }
   const nameIt = async (user, name) => user.type(await screen.findByLabelText(/^Bill name/), name)
 
-  it('saves them one by one, carrying over the payer and split but not the name or note', async () => {
+  it('saves them one by one, carrying over the payer and split but not the name or note', SLOW, async () => {
     const user = userEvent.setup()
     await start(user)
     await screen.findByRole('button', { name: /^Milk/ })

@@ -86,6 +86,7 @@ vi.mock('../supabaseClient', () => {
         rpcCalls.push({ fn, args })
         const error = db.fail.includes(fn) ? { message: 'Not saved' } : null
         db.fail = db.fail.filter((name) => name !== fn)
+        if (!error && fn === 'set_bill_payers') Object.assign(db.bill, { paid_by: args.single_paid_by, bill_payers: args.payers })
         return Promise.resolve({ data: null, error })
       },
       channel: () => channel,
@@ -357,6 +358,21 @@ describe('scanning onto a bill', () => {
     expect(screen.queryByText(/items add up to/)).toBeNull()
   })
 
+  it("doesn't keep the amount's people for the next items when the receipt couldn't take its place", async () => {
+    db.items[0].item_shares = shares('m-alice', 'm-carl')
+    mockRead.mockResolvedValue({ items: [MILK], total: 4 })
+    const { user } = await editBill()
+    await scanOnto(user)
+    db.fail = ['insert items']
+    await user.click(await screen.findByRole('button', { name: 'Use the receipt' }))
+    expect(await screen.findByText('Not saved')).toBeInTheDocument()
+    expect(db.bill.default_buyer_ids).toBeNull()
+    // Once one goes through, it does.
+    await scanOnto(user)
+    await user.click(await screen.findByRole('button', { name: 'Use the receipt' }))
+    await waitFor(() => expect(db.bill.default_buyer_ids).toEqual(['m-alice', 'm-carl']))
+  })
+
   it('says why it could not be read, leaving the bill alone', async () => {
     mockRead.mockRejectedValue(new Error('Too blurry'))
     const { user } = await editBill()
@@ -472,6 +488,17 @@ describe('editing one amount', () => {
     await waitFor(() => expect(person('You')).toHaveAccessibleName('You, €10.00, paid'))
   })
 
+  it('shows what somebody else changed meanwhile when a change fails', async () => {
+    const { user } = await editBill()
+    db.fail = ['update bills']
+    db.bill = { ...db.bill, title: 'Dinner at Bob’s', paid_by: 'm-bob' }
+    await user.clear(screen.getByLabelText('Bill name'))
+    await user.type(screen.getByLabelText('Bill name'), 'Supper{Enter}')
+    await waitFor(() => expect(screen.getByLabelText('Bill name')).toHaveValue('Dinner at Bob’s'))
+    expect(screen.getByText('Not saved')).toBeInTheDocument()
+    expect(person('Bob')).toHaveAccessibleName('Bob, €10.00, paid')
+  })
+
   it('keeps the last of two quick changes when only the first one fails', async () => {
     const { user } = await editBill()
     db.fail = ['update bills']
@@ -550,6 +577,15 @@ describe('one amount into items, and back', () => {
       ])
     )
     expect(screen.getByRole('button', { name: 'Split by item' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it("doesn't keep the first item's people when the next one couldn't be added", async () => {
+    db.items[0].item_shares = shares('m-alice', 'm-carl')
+    const { user } = await editBill()
+    db.fail = ['insert items']
+    await addItem(user, 'Wine', '8')
+    expect(await screen.findByText('Not saved')).toBeInTheDocument()
+    expect(writes).toEqual([])
   })
 
   it('asks before several items become one amount', async () => {

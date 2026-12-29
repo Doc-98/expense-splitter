@@ -57,9 +57,11 @@ export function useBillItemActions({
   }
 
   // `item`: its own fields, and `buyerIds`, whoever new ones default to
-  // when left out.
+  // when left out. Resolves to whether it was added.
   async function addItem(item) {
-    if (await insertItem({ buyerIds: defaultBuyerIds, ...item })) refreshItems()
+    const inserted = await insertItem({ buyerIds: defaultBuyerIds, ...item })
+    if (inserted) refreshItems()
+    return Boolean(inserted)
   }
 
   // One amount instead of everything listed. The new one goes in first, so
