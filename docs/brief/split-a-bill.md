@@ -23,7 +23,9 @@ Owner, 2026-12-28 and 2026-12-29:
 - The main page's + turns into a × and offers "New group" and "New bill". The text box for a new group is gone.
 - A new bill grows out of the green +. A saved one opens as a line its receipt hangs from.
 
-Chosen by Claude while building, open to change: the wheel goes back 60 days; the calendar also allows days ahead; a new bill needs an amount and at least
+- 2026-12-29, after the tests: no days ahead of today, on the wheel or in the calendar.
+
+Chosen by Claude while building, open to change: the wheel goes back 60 days; a new bill needs an amount and at least
 one person sharing it; removing somebody from "Split the total" on a saved bill is saved at once, like every other change there; the setting for the size of the
 avatars and the link "Try sample items" are gone, since what they belonged to is.
 
@@ -52,7 +54,7 @@ avatars and the link "Try sample items" are gone, since what they belonged to is
    - "Adds up to the €48.00 you typed."
    - "€2.00 more than the €48.00 you typed."
 
-   Back to the total, the items are kept aside and the amount becomes their sum. With no items it stays as typed. It's a reminder, not a
+   Back to the total, the items are kept aside and the amount becomes their sum. With no items, or items that come to nothing, it stays as typed. It's a reminder, not a
    condition: the bill can be saved without adding up, for the sum of its items.
 10. Changing the group resets payer, people, category, and each item's own category and people.
 11. **What stops saving** is said beside the button, one at a time and in this order: 'Choose a group to save this bill.' · 'Loading the
@@ -68,12 +70,12 @@ avatars and the link "Try sample items" are gone, since what they belonged to is
 ### The drawers
 15. A choice counts once the drawer closes, with Done, Escape or a tap outside. The focus goes back to the tile.
 16. **Category:** a list to turn, with "No category" first.
-17. **Date:** "Today", "Yesterday", then "Sat 26 Dec", from today back to 60 days ago; a chosen day outside that is included. "Open calendar" shows months
-    from Monday to Sunday.
+17. **Date:** "Today", "Yesterday", then "Sat 26 Dec", from today back to 60 days ago; a chosen day further back is included with those between. "Open calendar"
+    shows months from Monday to Sunday, up to this one; days after today are disabled. A bill already dated ahead keeps its day, the only one ahead that's offered.
 18. **"Who paid?":** one tap picks a person and closes. "More than one person paid" keeps it open: a tap adds or removes a person, never the last one.
-    Each has a field "What Marta paid". Whoever has no typed amount shares the rest equally. "Done" is disabled until it adds up, and closing another way before that
+    Each has a field "What Marta paid". Whoever has no typed amount shares the rest equally. "Done" is disabled until it adds up and every amount typed is a number, and closing another way before that
     changes nothing. "Only one person paid" goes back to one.
-19. Under it: 'Tap everyone who paid.' with one person, 'Split equally between them, once the bill has a total.' with no total, 'Adds up to
+19. Under it, once more than one person may have paid (nothing before that): 'Tap everyone who paid.' with one person so far, "That amount isn't a number.", 'Split equally between them, once the bill has a total.' with no total, 'Adds up to
     €48.00.', '€28.00 still to share out.', '€2.00 too much.'.
 20. The tile says "You", "You and Marta", or "3 people".
 
@@ -95,8 +97,9 @@ avatars and the link "Try sample items" are gone, since what they belonged to is
 29. **"Edit the bill"** turns the page into its form: the name can be typed over ("Bill name"), everyone active in the group is there to be tapped in or out, and the switch
     and the four tiles appear. Done, or leaving, goes back. Every change is saved at once, and put back with a message when that fails.
 30. Going from several items to "Split the total" asks "Split the total instead?" ("Remove the items"): they become one amount shared equally by whoever
-    had something. Cancelling changes nothing. With one item or none it doesn't ask.
-31. A receipt scanned onto a bill of one amount asks "Use the receipt instead of €48.00?": "Use the receipt" replaces the amount, "Keep both" adds the items to it.
+    had something. Cancelling changes nothing, and neither does a failure: the items stay, with a message. With one item or none it doesn't ask.
+31. A receipt scanned onto a bill of one amount asks "Use the receipt instead of €48.00?": "Use the receipt" replaces the amount (or, when that fails,
+    leaves the bill as it was), "Keep both" adds the items to it. It also asks after switching to "Split by item", while the amount is still all there is.
 32. When what several people paid no longer adds up to the total, the page says so, with "Fix it", which opens "Who paid?".
 33. Offline a bill can only be looked at. One never opened on this device shows only the message about it.
 34. Opening another bill never keeps anything of the one before: editing, the people being looked at, an open drawer.
@@ -118,9 +121,9 @@ avatars and the link "Try sample items" are gone, since what they belonged to is
 ## Public surface (what tests may call)
 An amount choice is `{ ids, typed }`: who paid, in the group's order, and the amounts typed as text, by id.
 - `src/lib/payerSplit.js`: `onePayer(id)`, `choiceFromPayers([{ member_id, amount }])`, `payerAmounts(choice, total) → { id: amount }`, `payerGap(choice, total)`
-  (positive: still to share out; negative: too much; 0 with one payer or no total), `payerHint(choice, total, format)`,
+  (positive: still to share out; negative: too much, also for a refund; 0 with one payer or no total), `payersAreValid(choice)`, `payerHint(choice, total, format)`,
   `payerNames(ids, nameOf)`, `payersToSave(choice, total) → { paidBy, payers: [{ member_id, amount }] }`.
-- `src/lib/splitWords.js`: `countItems(n)`, `splitLine(ids, nameOf, myId)`, `totalReminder(typed, listed, hasItems, format)` (null when nothing was typed),
+- `src/lib/splitWords.js`: `countItems(n)`, `splitLine(ids, nameOf, myId)`, `totalReminder(typed, listed, hasItems, format)` (`typed` and `listed` are numbers; null when `typed` is 0),
   `sharersNote(ids, everyone, nameOf)` ('' for everyone), `sharersLine(ids, everyone, nameOf, myId)`, `facesPerRow(n)`.
 - `src/lib/dayWords.js`, days as `'YYYY-MM-DD'` in local time: `today()`, `addDays(day, n)`, `shortDay(day)` ("23 Dec", with the year when it isn't this one), `dayName(day)`,
   `wheelDays(chosen, back = 60)` oldest first, `monthGrid(year, month)` (month from 0; 42 places from a Monday, null outside the month).

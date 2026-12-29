@@ -36,15 +36,17 @@ const { mockBills, mockWrite, mockSave, mockRemove, mockParse, mockPast, mockSav
 const GROUPS = {
   g1: { id: 'g1', name: 'Flat 3B', is_personal: false, currency_code: 'EUR' },
   g2: { id: 'g2', name: 'Lisbon trip', is_personal: false, currency_code: 'GBP' },
+  g5: { id: 'g5', name: 'Five', is_personal: false, currency_code: 'EUR' },
   p1: { id: 'p1', name: 'Personal', is_personal: true, currency_code: 'EUR' },
 }
 const person = (id, name, more = {}) => ({ id, name, userId: `user-${id}`, active: true, isGuest: false, ...more })
 const MEMBERS = {
   g1: [person('m1', 'Anna', { userId: 'me' }), person('m2', 'Luca'), person('m3', 'Marta', { active: false })],
   g2: [person('n1', 'Anna', { userId: 'me' }), person('n2', 'Sofia')],
+  g5: ['Anna', 'Luca', 'Marta', 'Sam', 'Sofia'].map((name, i) => person(`f${i}`, name, i ? {} : { userId: 'me' })),
   p1: [person('p-me', 'Anna', { userId: 'me' })],
 }
-const CATEGORIES = { g1: [{ id: 'c1', name: 'Groceries', color: '#534195' }], g2: [], p1: [] }
+const CATEGORIES = { g1: [{ id: 'c1', name: 'Groceries', color: '#534195' }], g2: [], g5: [], p1: [] }
 
 vi.mock('../supabaseClient', () => ({
   supabase: {
@@ -371,6 +373,17 @@ describe('New bill: typing it in', () => {
     expect(screen.getByText('Nobody shares it yet')).toBeInTheDocument()
     expect(screen.getByText('Choose who shares it.')).toBeInTheDocument()
     expect(saveButton()).toBeDisabled()
+  })
+
+  it('takes everyone out, or brings them back, with one tap from five people', async () => {
+    const user = userEvent.setup()
+    await openGroup('g5')
+    await splitTotal(user, '48')
+    expect(screen.getByText('Split 5 ways')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Leave everyone out' }))
+    expect(screen.getByText('Nobody shares it yet')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Bring everyone in' }))
+    expect(screen.getByText('Split 5 ways')).toBeInTheDocument()
   })
 
   it('starts on the category the last bill of that name had, until you pick one', async () => {
@@ -990,6 +1003,27 @@ describe('New bill: offline', () => {
     expect(saveButton()).toBeDisabled()
     expect(screen.getByText(/A bill with separate items can be saved once you're back/)).toBeInTheDocument()
   })
+
+  it('says why a bill several people paid has to wait', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await fillIn(user, 'Dinner', '50')
+    await user.click(tile('Paid by'))
+    await user.click(screen.getByRole('button', { name: 'More than one person paid' }))
+    await user.click(screen.getByRole('button', { name: 'Luca' }))
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    await drawerGone()
+    expect(screen.getByText("You're offline. A bill several people paid can be saved once you're back.")).toBeInTheDocument()
+    await choosePayerAgain(user)
+    await user.click(saveButton())
+    await waitFor(() => expect(mockEnqueue).toHaveBeenCalledOnce())
+  })
+  const choosePayerAgain = async (user) => {
+    await user.click(tile('Paid by'))
+    await user.click(screen.getByRole('button', { name: 'Only one person paid' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'You' }))
+    await drawerGone()
+  }
 
   it('only offers groups saved on this device', async () => {
     const user = userEvent.setup()

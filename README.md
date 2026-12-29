@@ -616,8 +616,9 @@ would otherwise open it in place of the app.
   "One amount" and "List the items".
 - **Four tiles** (`BillTiles.jsx`) hold category, who paid, date and note, each
   opening a drawer (`Drawer.jsx`). What's chosen there counts when the drawer
-  closes, however it's closed. The date's wheel goes back 60 days; its calendar
-  reaches any day, also one to come.
+  closes, however it's closed. The date's wheel goes back 60 days and its
+  calendar further. Neither goes past today; a bill already dated ahead keeps
+  its day until it's changed.
 - **Who paid** (`PayerDrawer.jsx`, maths in `payerSplit.js`): a tap on a face
   picks that person. "More than one person paid" gives each an amount; whoever
   has none typed shares what's left, and it can't be closed with Done, or saved,

@@ -95,6 +95,34 @@ describe('the four details of a bill', () => {
     expect(screen.getByRole('button', { name: 'Note Add a note' })).toHaveFocus()
   })
 
+  it('has no day ahead of today, on the wheel or in the calendar', () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 29, 12), toFake: ['Date'] })
+    try {
+      show()
+      const drawer = open('Date Today')
+      expect(drawer.getAllByRole('option').at(-1)).toHaveTextContent('Today')
+      fireEvent.click(drawer.getByRole('button', { name: 'Open calendar' }))
+      const day = drawer.getByRole('button', { name: '29 December 2026, today' })
+      expect(day).toHaveFocus()
+      expect(day).toBeEnabled()
+      expect(drawer.getByRole('button', { name: '30 December 2026' })).toBeDisabled()
+      expect(drawer.getByRole('button', { name: 'Next month' })).toBeDisabled()
+      fireEvent.click(drawer.getByRole('button', { name: 'Previous month' }))
+      expect(drawer.getByRole('button', { name: '30 November 2026' })).toBeEnabled()
+      expect(drawer.getByRole('button', { name: 'Next month' })).toBeEnabled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('passes on what was chosen when closed with Escape too', async () => {
+    show()
+    fireEvent.keyDown(open('Category No category').getByRole('listbox'), { key: 'ArrowDown' })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await gone()
+    expect(change.onCategory).toHaveBeenCalledExactlyOnceWith('c1')
+  })
+
   it("can't be opened while disabled", () => {
     show({ disabled: true })
     for (const button of screen.getAllByRole('button')) expect(button).toBeDisabled()

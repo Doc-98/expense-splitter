@@ -33,6 +33,7 @@ import { scannedItemFields } from '../lib/itemMath'
 import { round2 } from '../lib/money'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { growsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
+import { createOptimisticWrites } from '../lib/optimisticWrites'
 import { useStepBack } from '../lib/pageTrail'
 import { parseAmount } from '../lib/parseNumber'
 import { choiceFromPayers, onePayer, payerNames, payersToSave } from '../lib/payerSplit'
@@ -98,7 +99,7 @@ function Bill({ groupId, billId }) {
     setError,
     refreshItems,
     deletingIdsRef,
-    buyerWritesPendingRef,
+    itemWritesPendingRef,
   } = useBillData({ groupId, billId })
 
   // Opened from its row in the list: the page grows out of it...
@@ -166,7 +167,7 @@ function Bill({ groupId, billId }) {
       refreshItems,
       setError,
       deletingIdsRef,
-      buyerWritesPendingRef,
+      itemWritesPendingRef,
       defaultBuyerIds,
       billCategoryId: bill?.category_id,
       categories,
@@ -174,42 +175,35 @@ function Bill({ groupId, billId }) {
 
   // ---------- The bill's own fields ----------
 
-  // Shown at once, and put back if it can't be saved. One after another, so
-  // two quick changes land in the order they were made.
-  const billWriteRef = useRef(Promise.resolve())
-  function saveBill(patch) {
+  // Shown at once, and put back if it can't be saved. One after another, who
+  // paid included, so quick changes land in the order they were made.
+  const [writeBill] = useState(createOptimisticWrites)
+  async function changeBill(patch, send) {
     if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
-    const before = Object.fromEntries(Object.keys(patch).map((key) => [key, bill[key] ?? null]))
     setError(null)
-    setBill((b) => ({ ...b, ...patch }))
-    billWriteRef.current = billWriteRef.current.then(async () => {
-      const { error: updateError } = await supabase.from('bills').update(patch).eq('id', billId)
-      if (!updateError) return
-      setBill((b) => ({ ...b, ...before }))
-      setError(updateError.message)
+    const { error: writeError } = await writeBill('bill', {
+      before: { ...bill, payers: billPayers },
+      patch,
+      show: ({ payers: shownPayers, ...fields }) => {
+        setBill((b) => b && { ...b, ...fields })
+        if (shownPayers) setBillPayers(shownPayers)
+      },
+      send: async () => {
+        const { error: sendError } = await send()
+        if (sendError) throw sendError
+      },
     })
+    if (writeError) setError(writeError.message)
   }
+  const saveBill = (patch) => changeBill(patch, () => supabase.from('bills').update(patch).eq('id', billId))
 
   // set_bill_payers() does it all or nothing, so a bill is never left with
   // nobody who paid.
-  async function savePayers(choice) {
-    if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
+  function savePayers(choice) {
     const { paidBy, payers } = payersToSave(choice, total)
-    const before = { paidBy: bill.paid_by, payers: billPayers }
-    const show = (now) => {
-      setBill((b) => ({ ...b, paid_by: now.paidBy }))
-      setBillPayers(now.payers)
-    }
-    setError(null)
-    show({ paidBy, payers })
-    const { error: rpcError } = await supabase.rpc('set_bill_payers', {
-      target_bill_id: billId,
-      single_paid_by: paidBy,
-      payers,
-    })
-    if (!rpcError) return
-    show(before)
-    setError(rpcError.message)
+    changeBill({ paid_by: paidBy, payers }, () =>
+      supabase.rpc('set_bill_payers', { target_bill_id: billId, single_paid_by: paidBy, payers })
+    )
   }
 
   const payers = billPayers.length ? choiceFromPayers(billPayers) : onePayer(bill?.paid_by ?? null)
@@ -242,7 +236,7 @@ function Bill({ groupId, billId }) {
         confirmLabel: 'Remove the items',
       })
       if (!ok) return
-      await replaceWithOne({ name: billTitle, amount: total, buyerIds: sharing.length ? sharing : defaultBuyerIds })
+      if (!(await replaceWithOne({ name: billTitle, amount: total, buyerIds: sharing.length ? sharing : defaultBuyerIds }))) return
     }
     setAim(0)
     setHowChoice('total')
@@ -259,7 +253,9 @@ function Bill({ groupId, billId }) {
 
   // The first item's people go on to the next ones.
   const keepFirstBuyers = () => {
-    if (firstBuyers.length && firstBuyers.length < activeIds.length) saveBill({ default_buyer_ids: firstBuyers })
+    const usual = chosenBuyers.length ? chosenBuyers : activeIds
+    if (!firstBuyers.length || (firstBuyers.length === usual.length && firstBuyers.every((id) => usual.includes(id)))) return
+    saveBill({ default_buyer_ids: firstBuyers.length < activeIds.length ? firstBuyers : null })
   }
 
   function saveItem(id, changes) {
@@ -280,7 +276,9 @@ function Bill({ groupId, billId }) {
   // As the bill is when the scan ends, not as it was when it started.
   const latestRef = useRef(null)
   useEffect(() => {
-    latestRef.current = { items, total, how, oneAmount, addScannedItems, keepFirstBuyers }
+    // Still one amount, though the switch may be on items already.
+    const amount = oneAmount && (how === 'total' || aim === total)
+    latestRef.current = { items, total, amount, addScannedItems, keepFirstBuyers }
   })
   const { reading, problem: scanProblem, setProblem: setScanProblem, scan } = useBillScan({
     groupId,
@@ -293,8 +291,7 @@ function Bill({ groupId, billId }) {
     const comesTo = round2(listed.reduce((sum, it) => sum + it.total_price, 0))
     // Usually the receipt of the very amount that's there.
     const instead =
-      latestRef.current.oneAmount &&
-      latestRef.current.how === 'total' &&
+      latestRef.current.amount &&
       (await confirm({
         title: `Use the receipt instead of ${format(latestRef.current.total)}?`,
         body: `It lists ${countItems(found.length)}, ${format(comesTo)} in all. Keep both if they're for different things.`,
@@ -307,7 +304,7 @@ function Bill({ groupId, billId }) {
     setReadAsPrinted(onDevice)
     setScanCheck(mismatch ? { items: now.items, before: instead ? 0 : now.total, receipt: mismatch.receipt } : null)
     now.keepFirstBuyers()
-    await now.addScannedItems(found, { replacing: instead ? now.items : null })
+    if (!(await now.addScannedItems(found, { replacing: instead ? now.items : null }))) setScanCheck(null)
   }
   // Follows the items as they're corrected, once the scanned ones are there.
   const scannedTotal = scanCheck && items !== scanCheck.items ? round2(total - scanCheck.before) : null
@@ -625,19 +622,19 @@ function Fold({ open, children }) {
 }
 
 // Both save when you're done with them, and go back to what was there when
-// left empty.
+// left empty. `text` is null while they aren't being typed in.
 function TitleInput({ title, onSave }) {
-  const [text, setText] = useState(title)
+  const [text, setText] = useState(null)
   function finish() {
-    if (text.trim() && text.trim() !== title) onSave(text.trim())
-    else setText(title)
+    if (text?.trim() && text.trim() !== title) onSave(text.trim())
+    setText(null)
   }
   return (
     <input
       type="text"
       className="bill-title-input"
       aria-label="Bill name"
-      value={text}
+      value={text ?? title}
       onChange={(e) => setText(e.target.value)}
       onBlur={finish}
       onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
@@ -646,7 +643,6 @@ function TitleInput({ title, onSave }) {
 }
 
 function AmountField({ total, disabled, onSave }) {
-  // null while it isn't being typed in.
   const [text, setText] = useState(null)
   return (
     <AmountInput

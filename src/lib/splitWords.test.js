@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { facesPerRow, sharersLine, sharersNote, splitLine, totalReminder } from './splitWords'
+import { countItems, facesPerRow, sharersLine, sharersNote, splitLine, totalReminder } from './splitWords'
 
 const format = (n) => `€${n.toFixed(2)}`
 const nameOf = (id) => ({ me: 'You', m: 'Marta', l: 'Luca', s: 'Sofia' })[id]
@@ -32,6 +32,10 @@ describe('split wording', () => {
     expect(sharersLine(['me', 'l'], all, nameOf, 'me')).toBe('Shared by 2 people')
   })
 
+  it('counts items', () => {
+    expect([0, 1, 3].map(countItems)).toEqual(['0 items', '1 item', '3 items'])
+  })
+
   it('puts up to six faces in a row, then even rows', () => {
     expect([0, 1, 6, 7, 8, 12, 13].map(facesPerRow)).toEqual([1, 1, 6, 4, 4, 6, 5])
   })
@@ -41,6 +45,7 @@ describe('the total typed before listing items', () => {
   it.each([
     [0, 5, true, null],
     [20, 0, false, 'The items should add up to the €20.00 you typed.'],
+    [48, 0, true, '€48.00 of the €48.00 you typed is still to add.'],
     [20, 12.4, true, '€7.60 of the €20.00 you typed is still to add.'],
     [20, 20, true, 'Adds up to the €20.00 you typed.'],
     [20, 21.5, true, '€1.50 more than the €20.00 you typed.'],

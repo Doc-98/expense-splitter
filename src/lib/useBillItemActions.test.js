@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useBillItemActions } from './useBillItemActions'
@@ -36,7 +36,7 @@ const refreshItems = vi.fn()
 
 function useActions(billTitle = 'Lidl') {
   const [items, setItems] = useState(ITEMS)
-  const actions = useBillItemActions({ groupId: 'g1', billId: 'b1', billTitle, items, setItems, setError, refreshItems, categories: [], defaultBuyerIds: [] })
+  const actions = useBillItemActions({ groupId: 'g1', billId: 'b1', billTitle, items, setItems, setError, refreshItems, itemWritesPendingRef: useRef(new Map()), categories: [], defaultBuyerIds: [] })
   return { items, ...actions }
 }
 

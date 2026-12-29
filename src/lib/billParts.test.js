@@ -57,6 +57,14 @@ describe('computeBillParts', () => {
     ])
   })
 
+  it('keeps somebody who has left since on a bill they are part of', () => {
+    const members = [...MEMBERS, { id: 'gone', name: 'gone', active: false }]
+    expect(summary(parts({ members, bill: { id: 'b', paid_by: 'gone' }, items: [item('a', 20, even('you', 'gone'))] }))).toEqual([
+      ['you', 10, 0, -10],
+      ['gone', 10, 20, 10],
+    ])
+  })
+
   it('counts items nobody shares as unassigned, so everything still adds up', () => {
     const items = [...DINNER.slice(0, 4), item('desserts', 12, [])]
     const { people, unassigned } = parts({ items })

@@ -4,8 +4,8 @@ import { splitEvenly } from './splitEvenly'
 
 // Who paid a bill, as chosen in the "Who paid?" drawer (PayerDrawer.jsx):
 // { ids, typed }, where `typed` holds the amounts typed in, as text, by person.
-// Whoever has none shares what's left equally, so for two people one number is
-// enough.
+// Whoever has none (or an emptied field) shares what's left equally, so for two
+// people one number is enough.
 
 export const onePayer = (id) => ({ ids: [id], typed: {} })
 
@@ -22,7 +22,12 @@ const amountOf = (text) => {
   const amount = parseAmount(text)
   return Number.isFinite(amount) ? round2(amount) : 0
 }
-const isTyped = (typed, id) => typed[id] !== undefined
+const isTyped = (typed, id) => Boolean(typed[id]?.trim())
+
+// Whether everything typed is an amount. What isn't counts as nothing, and
+// must not be saved as that.
+export const payersAreValid = ({ ids, typed }) =>
+  ids.length < 2 || ids.every((id) => !isTyped(typed, id) || Number.isFinite(parseAmount(typed[id])))
 
 // What each of them paid, by id.
 export function payerAmounts({ ids, typed }, total) {
@@ -49,6 +54,7 @@ export function payerGap(choice, total) {
 export function payerHint(choice, total, format) {
   if (choice.ids.length < 2) return 'Tap everyone who paid.'
   if (!total) return 'Split equally between them, once the bill has a total.'
+  if (!payersAreValid(choice)) return "That amount isn't a number."
   const gap = payerGap(choice, total)
   if (gap === 0) return `Adds up to ${format(total)}.`
   return gap > 0 ? `${format(gap)} still to share out.` : `${format(-gap)} too much.`

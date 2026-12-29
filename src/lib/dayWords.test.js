@@ -22,11 +22,15 @@ describe('days in words', () => {
     expect(addDays('2026-10-26', -2)).toBe('2026-10-24')
   })
 
-  it('lists sixty days back, further for an older or a later one', () => {
+  it('lists sixty days back, further for an older one', () => {
     const usual = wheelDays('2026-12-29')
     expect([usual.length, usual[0], usual.at(-1)]).toEqual([61, '2026-10-30', '2026-12-29'])
     expect(wheelDays('2026-09-01')[0]).toBe('2026-09-01')
-    expect(wheelDays('2027-01-02').at(-1)).toBe('2027-01-02')
+    expect(wheelDays('2026-12-25', 10).filter((day) => day === '2026-12-25')).toHaveLength(1)
+  })
+
+  it('offers no day ahead of today, but keeps the one a bill already has', () => {
+    expect(wheelDays('2027-01-05', 2)).toEqual(['2026-12-27', '2026-12-28', '2026-12-29', '2027-01-05'])
   })
 
   it('lays a month out from Monday, always in six weeks', () => {
@@ -35,5 +39,7 @@ describe('days in words', () => {
     expect(december.slice(0, 2)).toEqual([null, '2026-12-01'])
     expect(december.filter(Boolean)).toHaveLength(31)
     expect(monthGrid(2027, 1).slice(0, 1)).toEqual(['2027-02-01'])
+    expect(monthGrid(2026, 10).indexOf('2026-11-01')).toBe(6)
+    expect([2024, 2026].map((year) => monthGrid(year, 1).filter(Boolean).length)).toEqual([29, 28])
   })
 })

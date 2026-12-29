@@ -260,7 +260,7 @@ describe('what comes along to a page', () => {
 })
 
 // What a browser that draws has: its pictures of the page, and moving them.
-function drawing() {
+function drawing(pictured = true) {
   const motions = []
   window.DOMMatrix = class {
     m41 = 0
@@ -271,10 +271,16 @@ function drawing() {
     motions.push(motion)
     return motion
   })
+  // The browser has a picture of these parts.
+  const real = window.getComputedStyle
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+    pseudo ? { transform: 'none', width: pictured ? '56px' : 'auto', height: pictured ? '56px' : 'auto' } : real(element)
+  )
   ready = Promise.resolve()
   return motions
 }
 afterEach(() => {
+  window.getComputedStyle.mockRestore?.()
   delete document.documentElement.animate
   delete window.DOMMatrix
 })
@@ -307,6 +313,17 @@ describe('a new bill, out of the +', () => {
     document.body.innerHTML = ''
     const motions = drawing()
     closeNewBill(pageArrived)
+    await vi.waitFor(() => expect(motions).toHaveLength(1))
+    expect(motions[0].frames).toEqual([{ opacity: 1 }, { opacity: 0 }])
+  })
+
+  it('only fades when the + came in too late to be in the picture', async () => {
+    document.body.innerHTML = ''
+    const motions = drawing(false)
+    closeNewBill(() => {
+      document.body.innerHTML = PLUS
+      pageArrived()
+    })
     await vi.waitFor(() => expect(motions).toHaveLength(1))
     expect(motions[0].frames).toEqual([{ opacity: 1 }, { opacity: 0 }])
   })

@@ -35,7 +35,7 @@ beforeEach(() => {
   })
 })
 
-describe('CreateMenu (black-box)', () => {
+describe('the main page\'s +', () => {
   it('toggles between Create and Close with aria-expanded and offers New group and New bill', async () => {
     const user = userEvent.setup({ delay: null })
     const onNewGroup = vi.fn()
@@ -54,14 +54,16 @@ describe('CreateMenu (black-box)', () => {
     expect(screen.getByRole('button', { name: 'Create' })).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('closes on Escape', async () => {
+  it('closes on Escape, going back to the +', async () => {
     const user = userEvent.setup({ delay: null })
     render(<MenuHarness />)
 
     await user.click(screen.getByRole('button', { name: 'Create' }))
     expect(screen.getByRole('button', { name: 'Close' })).toHaveAttribute('aria-expanded', 'true')
+    await user.tab()
     await user.keyboard('{Escape}')
     expect(screen.getByRole('button', { name: 'Create' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Create' })).toHaveFocus()
   })
 
   it('closes on tapping outside', async () => {
@@ -88,7 +90,7 @@ describe('CreateMenu (black-box)', () => {
   })
 })
 
-describe('NewGroupSheet (black-box)', () => {
+describe('a new group', () => {
   it('keeps Create group disabled while blank, calls create_group rpc, and calls onCreated', async () => {
     const user = userEvent.setup({ delay: null })
     const onCreated = vi.fn()

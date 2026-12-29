@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import { prefersReducedMotion } from '../lib/reducedMotion'
 import { useEscapeKey } from '../lib/useEscapeKey'
@@ -10,9 +10,12 @@ const LEAVE_MS = 180
 // closes it again.
 export default function CreateMenu({ open, setOpen, words, onNewGroup, onNewBill }) {
   const { isOnline } = useOnlineStatus()
+  const buttonRef = useRef(null)
   // Still there while it goes away.
   const [leaving, setLeaving] = useState(false)
   function close() {
+    // What was chosen goes with the menu.
+    buttonRef.current.focus({ preventScroll: true })
     setOpen(false)
     setLeaving(!prefersReducedMotion())
   }
@@ -31,6 +34,7 @@ export default function CreateMenu({ open, setOpen, words, onNewGroup, onNewBill
   return (
     <>
       <button
+        ref={buttonRef}
         type="button"
         className="fab fab-create"
         aria-label={label}
@@ -43,7 +47,7 @@ export default function CreateMenu({ open, setOpen, words, onNewGroup, onNewBill
       </button>
       {(open || leaving) && (
         <>
-          <div className={`fab-menu ${leaving && !open ? 'is-leaving' : ''}`} role="group" aria-label="Create">
+          <div className={`fab-menu ${leaving && !open ? 'is-leaving' : ''}`} role="group" aria-label="Create" inert={!open}>
             <Choice
               Icon={GroupsNavIcon}
               title="New group"

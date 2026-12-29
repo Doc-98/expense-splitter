@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { choiceFromPayers, onePayer, payerAmounts, payerGap, payerHint, payerNames, payersToSave } from './payerSplit'
+import { choiceFromPayers, onePayer, payerAmounts, payerGap, payerHint, payerNames, payersAreValid, payersToSave } from './payerSplit'
 
 const format = (n) => `€${n.toFixed(2)}`
 const both = (typed = {}) => ({ ids: ['a', 'b'], typed })
@@ -31,6 +31,19 @@ describe('what each one paid', () => {
     expect(payerAmounts(both({ a: '-5' }), -20)).toEqual({ a: -5, b: -15 })
     expect(payerGap(both({ a: '-5', b: '-5' }), -20)).toBe(10)
     expect(payerGap(both({ a: '-15', b: '-15' }), -20)).toBe(-10)
+    expect(Object.values(payerAmounts(three(), -10)).reduce((sum, n) => sum + n, 0)).toBeCloseTo(-10)
+  })
+
+  it('takes an emptied field as nothing typed', () => {
+    expect(payerAmounts(both({ a: '30', b: ' ' }), 50)).toEqual({ a: 30, b: 20 })
+    expect(payersAreValid(both({ b: '' }))).toBe(true)
+  })
+
+  it.each(['2o', '10+', '12.3.4'])("knows that %s isn't an amount, even when the rest adds up", (text) => {
+    expect(payerGap(both({ b: text }), 50)).toBe(0)
+    expect(payersAreValid(both({ b: text }))).toBe(false)
+    expect(payerHint(both({ b: text }), 50, format)).toBe("That amount isn't a number.")
+    expect(payersAreValid({ ids: ['b'], typed: { b: text } })).toBe(true)
   })
 })
 
@@ -62,6 +75,7 @@ describe('as it is saved', () => {
   it('is one person when the others paid nothing', () => {
     expect(payersToSave(both({ a: '50' }), 50)).toEqual({ paidBy: 'a', payers: [] })
     expect(payersToSave(both({ a: '0' }), 50)).toEqual({ paidBy: 'b', payers: [] })
+    expect(payersToSave(three({ a: '30', b: '20', c: '0' }), 50).payers.map((p) => p.member_id)).toEqual(['a', 'b'])
   })
 
   it('keeps saved amounts as facts when the total changes', () => {

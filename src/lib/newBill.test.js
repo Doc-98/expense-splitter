@@ -68,9 +68,21 @@ describe('saveNewBill', () => {
     expect(unassigned.ops()).toEqual(['insert bills', 'insert items'])
   })
 
-  it.each(['insert bills', 'insert items', 'insert item_shares'])('removes the bill again when "%s" fails', async (step) => {
+  const paidByTwo = { ...bill, paidBy: null, payers: [{ member_id: 'a', amount: 3 }, { member_id: 'b', amount: 1.53 }] }
+
+  it('writes what each one paid when several did', async () => {
+    const db = fakeSupabase()
+    expect(await saveNewBill(db, paidByTwo)).toEqual({ error: null })
+    expect(db.log[0].payload).toMatchObject({ paid_by: null })
+    expect(db.log.find((l) => l.op === 'insert bill_payers').payload).toEqual([
+      { bill_id: 'bill-1', member_id: 'a', amount: 3 },
+      { bill_id: 'bill-1', member_id: 'b', amount: 1.53 },
+    ])
+  })
+
+  it.each(['insert bills', 'insert bill_payers', 'insert items', 'insert item_shares'])('removes the bill again when "%s" fails', async (step) => {
     const db = fakeSupabase([step])
-    const { error } = await saveNewBill(db, bill)
+    const { error } = await saveNewBill(db, paidByTwo)
     expect(error).toBe(`Couldn't save this bill: ${step} failed`)
     expect(db.log.at(-1)).toEqual({ op: 'delete bills', payload: 'bill-1' })
   })

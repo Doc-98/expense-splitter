@@ -3,18 +3,22 @@ import { prefersReducedMotion } from '../lib/reducedMotion'
 import { useEscapeKey } from '../lib/useEscapeKey'
 
 const LEAVE_MS = 220
+const CAN_FOCUS = 'button:not(:disabled), input:not(:disabled), textarea, select, a[href], [tabindex="0"]'
 
 // A panel that comes up from the bottom to choose or fill in one thing, and
 // goes back down when it's done. `children` gets `close`, to call once
-// something is chosen; `done` closes it from outside. Focus goes to the panel, or to what has
-// `data-autofocus` in it, and back to what opened it.
-export default function Drawer({ title, aside, className = '', done = false, onClose, children }) {
+// something is chosen; `done` closes it from outside. Focus goes to the panel,
+// or to what has `data-autofocus` in it, stays inside, and goes back to what
+// opened it, or to `returnTo()` when that's gone.
+export default function Drawer({ title, aside, className = '', done = false, returnTo, onClose, children }) {
   const titleId = useId()
   const panelRef = useRef(null)
   const [leaving, setLeaving] = useState(false)
   const onCloseRef = useRef(onClose)
+  const returnToRef = useRef(returnTo)
   useEffect(() => {
     onCloseRef.current = onClose
+    returnToRef.current = returnTo
   })
   const close = useCallback(() => setLeaving(true), [])
   useEffect(() => {
@@ -28,16 +32,35 @@ export default function Drawer({ title, aside, className = '', done = false, onC
     const opener = document.activeElement
     const panel = panelRef.current
     ;(panel.querySelector('[data-autofocus]') || panel).focus({ preventScroll: true })
-    return () => opener?.focus?.({ preventScroll: true })
+    return () => (opener?.isConnected ? opener : returnToRef.current?.())?.focus?.({ preventScroll: true })
   }, [])
+  function keepFocus(e) {
+    if (e.key !== 'Tab') return
+    const stops = [...panelRef.current.querySelectorAll(CAN_FOCUS)]
+    const [from, to] = e.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]]
+    if (document.activeElement !== from && !(e.shiftKey && document.activeElement === panelRef.current)) return
+    e.preventDefault()
+    to?.focus()
+  }
+  const going = leaving || done
 
   return (
     <div
-      className={`sheet-backdrop drawer-backdrop ${leaving || done ? 'is-leaving' : ''}`}
+      className={`sheet-backdrop drawer-backdrop ${going ? 'is-leaving' : ''}`}
       data-own-keys
       onClick={(e) => e.target === e.currentTarget && close()}
     >
-      <div className={`sheet-panel drawer ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={panelRef}>
+      {/* On its way out it takes no second tap. */}
+      <div
+        className={`sheet-panel drawer ${className}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        ref={panelRef}
+        inert={going}
+        onKeyDown={keepFocus}
+      >
         <div className="sheet-grabber" aria-hidden="true" />
         <div className="drawer-head">
           <h2 id={titleId}>{title}</h2>

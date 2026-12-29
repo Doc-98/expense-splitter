@@ -62,6 +62,7 @@ export default function Wheel({ label, options, value, onChange }) {
     function up() {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
       if (!moved) return
       draggedAtRef.current = Date.now()
       list.scrollTo({ top: Math.round(list.scrollTop / ROW_HEIGHT) * ROW_HEIGHT, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
@@ -69,6 +70,7 @@ export default function Wheel({ label, options, value, onChange }) {
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
 
   return (

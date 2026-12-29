@@ -100,11 +100,14 @@ function nameParts(parts) {
 
 // Where something that's flying is, or lands. Read off the browser's own
 // picture of it: where the address bar slides away, that one starts higher up
-// than the page does.
+// than the page does. Null without one: a page that took too long came in
+// after the names were given.
 function pictureOf(name) {
   const style = getComputedStyle(document.documentElement, `::view-transition-group(${name})`)
   const { m41: left, m42: top } = new DOMMatrix(style.transform)
-  return { left, top, width: parseFloat(style.width), height: parseFloat(style.height) }
+  const width = parseFloat(style.width)
+  const height = parseFloat(style.height)
+  return Number.isFinite(width) && Number.isFinite(height) ? { left, top, width, height } : null
 }
 
 const movePicture = (picture, frames, duration) =>
@@ -175,6 +178,7 @@ const line = {
     const row = opening ? start.from : findBillRow(id)?.getBoundingClientRect()
     if (!row) return opening ? [] : [movePicture('group(bill-line)', [{ opacity: 1 }, { opacity: 0 }], LINE_MS.close / 2)]
     const end = pictureOf('bill-line')
+    if (!end) return []
     // How far the pictures are from the page.
     const lift = opening ? end.top - hanging.getBoundingClientRect().top : 0
     const color = hanging.matches('.slip-slot') ? 'var(--slip-slot)' : hanging.matches('.split-bar') ? 'var(--slice)' : 'var(--surface)'
@@ -204,9 +208,9 @@ const bloom = {
     const opening = direction === 'open'
     const page = opening ? 'new(root)' : 'old(root)'
     const duration = BLOOM_MS[direction]
-    if (!(opening ? start.parts : findPlus()).size)
+    const plus = (opening ? start.parts : findPlus()).size ? pictureOf('bloom') : null
+    if (!plus)
       return [movePicture(page, opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], duration)]
-    const plus = pictureOf('bloom')
     const x = plus.left + plus.width / 2
     const y = plus.top + plus.height / 2
     const far = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + Math.abs(plus.top)

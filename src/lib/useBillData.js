@@ -18,7 +18,7 @@ import { useOnlineStatus } from './onlineStatus'
 // members and categories, and the bill's items, refreshed by realtime
 // changes and after a dropped connection. A bill (or group) that's gone
 // sends you back with a notice. Item edits (useBillItemActions.js) share
-// deletingIdsRef and buyerWritesPendingRef with the item loader here, so
+// deletingIdsRef and itemWritesPendingRef with the item loader here, so
 // a reload never undoes an edit still on its way to the server.
 export function useBillData({ groupId, billId }) {
   const navigate = useNavigate()
@@ -51,9 +51,9 @@ export function useBillData({ groupId, billId }) {
   const [error, setError] = useState(null)
   // Ids removed optimistically; a deleted UUID never legitimately comes back.
   const deletingIdsRef = useRef(new Set())
-  // How many buyer writes are still pending per item — see
-  // useBillItemActions' queueBuyerWrite.
-  const buyerWritesPendingRef = useRef(new Map())
+  // How many writes are still pending per item — see useBillItemActions'
+  // writeItem.
+  const itemWritesPendingRef = useRef(new Map())
   // Which realtime events concern this bill — see realtimeRelevance.js.
   const relevanceRef = useRef(createRealtimeRelevance())
   // The bill (and group) the async work in flight belongs to — null between
@@ -83,18 +83,13 @@ export function useBillData({ groupId, billId }) {
       return
     }
     // A load that started before an optimistic delete landed would otherwise
-    // put the just-removed row back on screen. Likewise, an item whose buyer
-    // writes are still queued keeps the buyers shown on screen — the server
-    // is mid-way through catching up (see queueBuyerWrite, which reloads
-    // once they're done).
+    // put the just-removed row back on screen. Likewise, an item with writes
+    // still queued stays as it's shown — the server is mid-way through
+    // catching up (see writeItem, which reloads once they're done).
     setItems((current) =>
       (data || [])
         .filter((it) => !deletingIdsRef.current.has(it.id))
-        .map((it) => {
-          if (!buyerWritesPendingRef.current.has(it.id)) return it
-          const shown = current.find((c) => c.id === it.id)
-          return shown ? { ...it, item_shares: shown.item_shares } : it
-        })
+        .map((it) => (itemWritesPendingRef.current.has(it.id) && current.find((c) => c.id === it.id)) || it)
     )
     setItemsStatus('ready')
     relevanceRef.current.learn([{ id: billId, items: data || [] }])
@@ -326,6 +321,6 @@ export function useBillData({ groupId, billId }) {
     setError,
     refreshItems,
     deletingIdsRef,
-    buyerWritesPendingRef,
+    itemWritesPendingRef,
   }
 }

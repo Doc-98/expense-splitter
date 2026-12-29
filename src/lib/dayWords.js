@@ -31,14 +31,14 @@ export function dayName(value) {
   return `${WEEKDAYS[toDay(value).getDay()]} ${shortDay(value)}`
 }
 
-// Every day from 60 back to today, further when the one chosen is.
+// Every day from 60 back to today, further back when the one chosen is. One
+// ahead of today is only there when it's already the bill's.
 export function wheelDays(chosen, back = 60) {
   const now = today()
   const first = [addDays(now, -back), chosen].sort()[0]
-  const last = [now, chosen].sort()[1]
   const days = []
-  for (let day = first; day <= last; day = addDays(day, 1)) days.push(day)
-  return days
+  for (let day = first; day <= now; day = addDays(day, 1)) days.push(day)
+  return chosen > now ? [...days, chosen] : days
 }
 
 // Six weeks from the Monday on or before the 1st, so the sheet keeps its

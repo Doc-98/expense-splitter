@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useCurrency } from '../context/CurrencyContext'
 import { AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
-import { onePayer, payerAmounts, payerGap, payerHint } from '../lib/payerSplit'
+import { onePayer, payerAmounts, payerGap, payerHint, payersAreValid } from '../lib/payerSplit'
 import { prefersReducedMotion } from '../lib/reducedMotion'
 import AvatarGlyph from './AvatarGlyph'
 import Drawer from './Drawer'
@@ -24,6 +24,7 @@ export default function PayerDrawer({ members, nameOf, choice: before, total, on
   const { ids, typed } = choice
   const amounts = payerAmounts(choice, total)
   const gap = payerGap(choice, total)
+  const fits = gap === 0 && payersAreValid(choice)
 
   const [picked, setPicked] = useState(false)
   const [done, setDone] = useState(false)
@@ -48,12 +49,13 @@ export default function PayerDrawer({ members, nameOf, choice: before, total, on
   }
 
   function swapSeveral() {
+    setPicked(false)
     if (several) setChoice(onePayer(ids[0]))
     setSeveral(!several)
   }
 
   function finish() {
-    if (choice !== before && gap === 0) onChange(ids.length > 1 ? choice : onePayer(ids[0]))
+    if (choice !== before && fits) onChange(ids.length > 1 ? choice : onePayer(ids[0]))
     onClose()
   }
 
@@ -96,10 +98,10 @@ export default function PayerDrawer({ members, nameOf, choice: before, total, on
           </div>
           {several && (
             <>
-              <p role="status" className={`payer-hint ${gap < 0 ? 'is-over' : ''}`}>
+              <p role="status" className={`payer-hint ${gap < 0 || !payersAreValid(choice) ? 'is-over' : ''}`}>
                 {payerHint(choice, total, format)}
               </p>
-              <button type="button" className="btn-primary drawer-done" disabled={gap !== 0} onClick={close}>
+              <button type="button" className="btn-primary drawer-done" disabled={!fits} onClick={close}>
                 Done
               </button>
             </>

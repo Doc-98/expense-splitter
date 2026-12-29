@@ -39,6 +39,7 @@ export default function ItemSheet({
   const { format, symbol } = useCurrency()
   const tap = useDoubleTap()
   const nameRef = useRef(null)
+  const removingRef = useRef(false)
   const before = item?.item_shares.map((s) => s.member_id) ?? startWith
   const [name, setName] = useState(item?.name ?? '')
   const [price, setPrice] = useState(item ? asText(item.unit_price) : '')
@@ -97,7 +98,12 @@ export default function ItemSheet({
     <Drawer
       title={item ? 'Edit item' : 'New item'}
       className="item-sheet"
-      onClose={onClose}
+      // Its row goes once the sheet is out of the way.
+      onClose={() => {
+        if (removingRef.current) onRemove()
+        onClose()
+      }}
+      returnTo={() => document.querySelector('.new-bill .fab:not(.fab-small), .bill-fab')}
       aside={
         !item &&
         tally && (
@@ -127,7 +133,7 @@ export default function ItemSheet({
                 type="button"
                 className="btn-link item-sheet-remove"
                 onClick={() => {
-                  onRemove()
+                  removingRef.current = true
                   close()
                 }}
               >

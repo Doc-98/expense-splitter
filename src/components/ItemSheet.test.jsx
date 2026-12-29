@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ItemSheet from './ItemSheet'
 import { CurrencyProvider } from '../context/CurrencyProvider'
@@ -48,7 +48,7 @@ beforeEach(() => {
   })
 })
 
-describe('ItemSheet (black-box)', () => {
+describe('an item in its sheet', () => {
   it('renders New item drawer with required controls and keeps submit disabled until complete', async () => {
     const { user, props } = renderSheet()
     expect(screen.getByRole('heading', { name: 'New item' })).toBeInTheDocument()
@@ -222,6 +222,28 @@ describe('ItemSheet (black-box)', () => {
     }
     const { user, props } = renderSheet({ item: existing })
     await user.click(screen.getByRole('button', { name: /Remove/i }))
-    expect(props.onRemove).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(props.onRemove).toHaveBeenCalledTimes(1))
+    expect(props.onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes nothing more once it is closing', async () => {
+    const { user, props } = renderSheet()
+    await user.type(screen.getByLabelText('Item'), 'Milk')
+    await user.type(screen.getByLabelText('Price'), '2')
+    const add = screen.getByRole('button', { name: /^Add ·/ })
+    expect(add.closest('[inert]')).toBeNull()
+    await user.click(add)
+    expect(add.closest('[inert]')).not.toBeNull()
+    expect(props.onSave).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps Tab inside', async () => {
+    const { user } = renderSheet({ categories: [] })
+    screen.getByLabelText('Item').focus()
+    await user.tab({ shift: true })
+    // Add and Add another can't be pressed yet.
+    expect(screen.getByRole('button', { name: /^Luca/ })).toHaveFocus()
+    await user.tab()
+    expect(screen.getByLabelText('Item')).toHaveFocus()
   })
 })
