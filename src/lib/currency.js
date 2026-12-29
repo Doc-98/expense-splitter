@@ -38,8 +38,10 @@ export function currencyLabel(code) {
 }
 
 export function formatMoney(amount, currencyCode = DEFAULT_CURRENCY) {
-  const symbol = currencySymbol(currencyCode)
-  return `${symbol}${(Number(amount) || 0).toFixed(2)}`
+  const text = Math.abs(Number(amount) || 0).toFixed(2)
+  // A refund's minus goes before the symbol, as in the notifications.
+  const sign = Number(amount) < 0 && text !== '0.00' ? '-' : ''
+  return `${sign}${currencySymbol(currencyCode)}${text}`
 }
 
 // A balance in words, never with a plus or minus sign (a brand rule): the

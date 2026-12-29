@@ -2,7 +2,7 @@
 
 **Branch:** claude/motion-and-polish · **Implements:** Claude · **Black-box tests and review:** Antigravity
 **Areas:** frontend / lib, no migration · **Claimed shared files:** `src/styles/tokens.css`, `WHATS_NEW`, `docs/design-system/`
-**After #116:** points 30 and 31, with the migration `20261229050000_items_set_aside.sql`
+**After #116:** points 29 (live changes), 30 and 31, with the migration `20261229050000_items_set_aside.sql`, and refunds written "-€8.00"
 
 Covers everything on the branch since #115 (`b5afe5c`). Written after the build, from the owner's decisions and the approved mock-ups.
 It replaces `new-bill-page.md` where the two differ, and points 1 and 7 of "A bill" in `stats-and-bills.md` and
@@ -98,6 +98,7 @@ avatars and the link "Try sample items" are gone, since what they belonged to is
 28. What nobody shares is said: "€4.00 isn't shared by anyone yet.".
 29. **"Edit the bill"** turns the page into its form: the name can be typed over ("Bill name"), everyone active in the group is there to be tapped in or out, and the switch
     and the four tiles appear. Done, or leaving, goes back. Every change is saved at once, and put back with a message when that fails. What somebody else changed meanwhile shows after it.
+    While the bill is open, being edited or not, what others change on it shows by itself: name, category, date, note, who paid and items.
 30. Going from several items to "Split the total" doesn't ask: they become one amount shared equally by whoever had something, and are set aside with their prices,
     categories and people. The page says "One amount. Its 2 items are kept aside.", and while editing "One amount, 2 items kept aside". "Split by item" brings them back
     as they were, for anybody in the group, on any device and at any later time. If the amount was changed meanwhile, the end of the list says how far they are from it.
@@ -119,7 +120,7 @@ avatars and the link "Try sample items" are gone, since what they belonged to is
 - €10.00 paid by all three with nothing typed: €3.34, €3.33, €3.33.
 - €48.00 paid by three, you typed 30: €30, €9, €9. Two people, you typed 50: the other pays €0 and it's '€2.00 too much.'
 - Two payers and one typed the whole €48.00: saved as one payer.
-- Amounts take sums ("10+5" is 15), and a refund is a negative amount: -€10.00 paid by two is -€5.00 each.
+- Amounts take sums ("10+5" is 15), and a refund is a negative amount: -€10.00 paid by two is -€5.00 each. The minus goes before the symbol, everywhere in the app; what rounds to zero has none.
 - Two items, €10.00 shared by three and €4.00 by nobody, paid by you: parts €3.33 each, you lent €10.67, €4.00 not shared.
 - Somebody who left the group stays on a bill they're part of, and isn't offered on a new one.
 - A payer who no longer shares the bill is still shown, with "paid".
@@ -129,6 +130,12 @@ An amount choice is `{ ids, typed }`: who paid, in the group's order, and the am
 - `src/lib/payerSplit.js`: `onePayer(id)`, `choiceFromPayers([{ member_id, amount }])`, `payerAmounts(choice, total) → { id: amount }`, `payerGap(choice, total)`
   (positive: still to share out; negative: too much, also for a refund; 0 with one payer or no total), `payersAreValid(choice)`, `payerHint(choice, total, format)`,
   `payerNames(ids, nameOf)`, `payersToSave(choice, total) → { paidBy, payers: [{ member_id, amount }] }`.
+- Database (as the signed-in user; each is all or nothing, returns nothing, and does nothing when somebody else already did it):
+  - `set_items_aside(target_bill_id uuid, buyer_ids uuid[])`: two or more items become one, named like the bill, for their sum, shared equally by `buyer_ids` (only
+    people of that group). They stay on it in `items.set_aside`, a list of the items' own fields plus `shares: [{ member_id, shares }]`.
+  - `bring_items_back(target_item_id uuid)`: the items set aside on that item take its place, with new ids.
+  - `delete_guest_permanently` refuses a guest who is only on an item set aside.
+- `src/lib/currency.js`: `formatMoney(amount, code)`.
 - `src/lib/splitWords.js`: `countItems(n)`, `splitLine(ids, nameOf, myId)`, `totalReminder(typed, listed, hasItems, format)` (`typed` and `listed` are numbers; null when `typed` is 0),
   `sharersNote(ids, everyone, nameOf)` ('' for everyone), `sharersLine(ids, everyone, nameOf, myId)`, `facesPerRow(n)`.
 - `src/lib/dayWords.js`, days as `'YYYY-MM-DD'` in local time: `today()`, `addDays(day, n)`, `shortDay(day)` ("23 Dec", with the year when it isn't this one), `dayName(day)`,

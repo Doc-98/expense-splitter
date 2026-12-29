@@ -28,6 +28,9 @@ export function useBillItemActions({
   const [write] = useState(createOptimisticWrites)
   // Done once every change to an item so far is.
   const lastWritesRef = useRef(Promise.resolve())
+  // Who shares an item, as last shown, while its changes are being saved: the
+  // page may not have caught up with the last tap yet.
+  const sharesRef = useRef(new Map())
 
   // Resolves to the new item, or null (the error is on the page by then).
   async function insertItem({ buyerIds, ...fields }) {
@@ -129,15 +132,16 @@ export function useBillItemActions({
     if (!itemRows.length) return false
     if (!replacing && !(await makeWayForMore())) return false
 
-    const { data: inserted, error: insertError } = await supabase.from('items').insert(itemRows).select()
+    const { data, error: insertError } = await supabase.from('items').insert(itemRows).select()
     if (insertError) {
       setError(insertError.message)
       if (standIn) refreshItems()
       return false
     }
+    const inserted = data || []
 
     if (defaultBuyerIds.length) {
-      const shareRows = (inserted || []).flatMap((item) =>
+      const shareRows = inserted.flatMap((item) =>
         defaultBuyerIds.map((id) => ({ item_id: item.id, member_id: id, shares: 1 }))
       )
       // The items themselves exist either way — a failure here just leaves
@@ -180,6 +184,7 @@ export function useBillItemActions({
     if (left > 0) pending.set(item.id, left)
     else pending.delete(item.id)
     if (writeError) setError(problem(writeError))
+    if (idle || writeError) sharesRef.current.delete(item.id)
     if (idle) refreshItems()
   }
 
@@ -189,8 +194,12 @@ export function useBillItemActions({
     const gone = before.filter((id) => !ids.includes(id))
     const added = ids.filter((id) => !before.includes(id)).map((id) => ({ member_id: id, shares: 1 }))
     if (!gone.length && !added.length) return
+    const shown = sharesRef.current.get(item.id) ?? item.item_shares
+    const joining = added.filter((a) => !shown.some((s) => s.member_id === a.member_id))
+    const item_shares = [...shown.filter((s) => !gone.includes(s.member_id)), ...joining]
+    sharesRef.current.set(item.id, item_shares)
     writeItem(item, {
-      patch: { item_shares: [...item.item_shares.filter((s) => !gone.includes(s.member_id)), ...added] },
+      patch: { item_shares },
       send: async () => {
         if (gone.length) {
           const { error: deleteError } = await supabase.from('item_shares').delete().eq('item_id', item.id).in('member_id', gone)

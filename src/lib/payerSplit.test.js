@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { formatMoney } from './currency'
 import { choiceFromPayers, onePayer, payerAmounts, payerGap, payerHint, payerNames, payersAreValid, payersToSave } from './payerSplit'
 
-const format = (n) => `€${n.toFixed(2)}`
+const format = (n) => formatMoney(n)
 const both = (typed = {}) => ({ ids: ['a', 'b'], typed })
 const three = (typed = {}) => ({ ids: ['a', 'b', 'c'], typed })
 

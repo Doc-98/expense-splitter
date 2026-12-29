@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { formatMoney } from './currency'
 import { countItems, facesPerRow, sharersLine, sharersNote, splitLine, totalReminder } from './splitWords'
 
-const format = (n) => `€${n.toFixed(2)}`
+const format = (n) => formatMoney(n)
 const nameOf = (id) => ({ me: 'You', m: 'Marta', l: 'Luca', s: 'Sofia' })[id]
 const all = ['me', 'm', 'l', 's']
 
@@ -50,7 +51,7 @@ describe('the total typed before listing items', () => {
     [20, 20, true, 'Adds up to the €20.00 you typed.'],
     [20, 21.5, true, '€1.50 more than the €20.00 you typed.'],
     [0.3, 0.1 + 0.2, true, 'Adds up to the €0.30 you typed.'],
-    [-20, -5, true, '€15.00 of the €-20.00 you typed is still to add.'],
+    [-20, -5, true, '€15.00 of the -€20.00 you typed is still to add.'],
   ])('%s against %s listed', (typed, listed, hasItems, says) => {
     expect(totalReminder(typed, listed, hasItems, format)).toBe(says)
   })
