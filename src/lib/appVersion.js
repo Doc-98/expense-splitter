@@ -18,5 +18,5 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 export const WHATS_NEW = [
   'Turning a saved bill into one amount no longer loses its items: they’re kept aside, and “Split by item” brings them back as they were',
   'When somebody changes a bill you have open, you see it right away: its name, category, date, note and who paid',
-  'Refunds are written -€8.00 everywhere, with the minus first',
+  'Refunds are shown as -€8.00, with the minus first',
 ]

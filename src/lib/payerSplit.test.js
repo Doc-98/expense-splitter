@@ -55,6 +55,7 @@ describe('what it says about them', () => {
     expect(payerHint(both(), 50, format)).toBe('Adds up to €50.00.')
     expect(payerHint(both({ a: '10', b: '15' }), 50, format)).toBe('€25.00 still to share out.')
     expect(payerHint(both({ a: '40', b: '15' }), 50, format)).toBe('€5.00 too much.')
+    expect(payerHint(both(), -10, format)).toBe('Adds up to -€10.00.')
   })
 
   it('names two and counts more', () => {
@@ -75,6 +76,7 @@ describe('as it is saved', () => {
 
   it('is one person when the others paid nothing', () => {
     expect(payersToSave(both({ a: '50' }), 50)).toEqual({ paidBy: 'a', payers: [] })
+    expect(payersToSave(both({ a: '-10' }), -10)).toEqual({ paidBy: 'a', payers: [] })
     expect(payersToSave(both({ a: '0' }), 50)).toEqual({ paidBy: 'b', payers: [] })
     expect(payersToSave(three({ a: '30', b: '20', c: '0' }), 50).payers.map((p) => p.member_id)).toEqual(['a', 'b'])
   })

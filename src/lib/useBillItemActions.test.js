@@ -117,13 +117,31 @@ it('counts both of two taps made before the page catches up', async () => {
   expect(people()).toEqual(['m1', 'm4'])
 })
 
-it("doesn't trip over a scan that's saved without an answer, when what it replaces has to stay", async () => {
+it("removes nothing for a scan that's saved without an answer", async () => {
   others.insert.mockReturnValue({ select: () => Promise.resolve({ data: null, error: null }) })
-  others.delete.mockReturnValueOnce({ in: () => Promise.resolve({ error: { message: 'nope' } }) }).mockReturnValue({ in: () => Promise.resolve({ error: null }) })
+  others.delete.mockReturnValue({ in: () => Promise.resolve({ error: null }) })
   const { result } = renderHook(() => useActions())
   const scanned = [{ name: 'Milk', unit_price: 1, quantity: 1, total_price: 1 }]
   let added
   await act(async () => (added = await result.current.addScannedItems(scanned, { replacing: [ITEMS[0]] })))
   expect(added).toBe(false)
+  // Nothing may have taken their place, so they aren't even tried.
+  expect(others.delete).not.toHaveBeenCalled()
+  expect(setError).toHaveBeenCalledWith(expect.stringMatching(/nothing was removed/))
   expect(refreshItems).toHaveBeenCalled()
+})
+
+it('counts a tap made after an earlier one failed, while the next is still being saved', async () => {
+  const answers = []
+  const removed = { eq: () => removed, in: () => new Promise((resolve) => answers.push(resolve)) }
+  others.delete.mockReturnValue(removed)
+  const item = { id: 'a', name: 'Milk', item_shares: ['m1', 'm2', 'm3'].map((member_id) => ({ member_id, shares: 1 })) }
+  const { result } = renderHook(() => useActions('Lidl', [item]))
+  await act(async () => {
+    result.current.setBuyers(item, ['m1', 'm3'])
+    result.current.setBuyers(item, ['m1', 'm2'])
+  })
+  await act(async () => answers[0]({ error: { message: 'nope' } }))
+  await act(async () => result.current.setBuyers(item, ['m2', 'm3']))
+  expect(result.current.items[0].item_shares).toEqual([])
 })

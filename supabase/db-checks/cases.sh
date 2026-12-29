@@ -1361,8 +1361,8 @@ out=$(as_user $B "$SA_SETUP $SA_ASIDE" "$SA_LIST
 select 'aside=' || jsonb_array_length(set_aside) from items where bill_id = '$SA_BILL';")
 expect "several items become one amount, shared by the group's own people only" "$out" "items=Shop:10.60x1.00=10.60:-:-:false:a\*1.00\+9\*1.00$"
 expect "  ...with the items set aside on it" "$out" "aside=3"
-out=$(as_user $B "$SA_SETUP $SA_ASIDE select 'total=' || (public.get_group_bills('$G', null, null, 50)::text ~ 'set_aside');" "")
-reject "  ...and not in the group's list" "$out" "total=true"
+out=$(as_user $B "$SA_SETUP $SA_ASIDE select 'total=' || (bool_or(b::text ~ 'set_aside') || ' listed=' || bool_or(b::text ~ '10.6')) from public.get_group_bills('$G') b;" "")
+expect "  ...and not in the group's list, which has the amount" "$out" "total=false listed=true"
 
 out=$(as_user $B "$SA_SETUP $SA_ASIDE update items set total_price = 12, unit_price = 12 where bill_id = '$SA_BILL';
 delete from categories where id = '$SA_GONE'; $SA_BACK" "$SA_LIST")
@@ -1384,9 +1384,17 @@ for who in "$CU removed-member" "$D stranger" "$E other-group"; do
   out=$(as_user $1 "reset role; $SA_SETUP $SA_ASIDE create temp table sa as select id from items where bill_id = '$SA_BILL'; grant select on sa to authenticated; set local role authenticated;
 select public.bring_items_back((select id from sa));" "$SA_LIST")
   expect "  ...or bring them back" "$out" "items=Shop"
+  reject "  ...without an error" "$out" "ERROR"
 done
 out=$(as_postgres "set local role anon; $SA_ASIDE")
 expect "signed out can't call it" "$out" "permission denied"
+out=$(as_postgres "set local role anon; select public.bring_items_back('70000000-0000-0000-0000-000000000001');")
+expect "  ...nor the way back" "$out" "permission denied"
+# A new column of items has to go into bring_items_back() too, or it's lost there.
+out=$(as_postgres "select 'missing=' || coalesce(string_agg(column_name, ','), 'none') from information_schema.columns
+where table_schema = 'public' and table_name = 'items' and column_name not in ('id', 'bill_id')
+  and pg_get_functiondef('public.bring_items_back(uuid)'::regprocedure) !~ ('entry->>?''' || column_name || '''');")
+expect "every column of an item comes back" "$out" "missing=none"
 out=$(as_postgres "$SA_SETUP savepoint s; update items set set_aside = '{}' where bill_id = '$SA_BILL';")
 expect "set_aside only takes a list" "$out" "items_set_aside_is_list"
 

@@ -94,6 +94,7 @@ function Bill({ groupId, billId }) {
     categories,
     items,
     setItems,
+    failedLoads,
     itemsStatus,
     expected,
     error,
@@ -125,7 +126,8 @@ function Bill({ groupId, billId }) {
   const [fixingPayers, setFixingPayers] = useState(false)
   // Chosen on the switch while there's still one item or none.
   const [howChoice, setHowChoice] = useState(null)
-  // { to, items }: just switched, until the items that go with it are here.
+  // { to, items, failedLoads }: just switched, until the items that go with it
+  // are here, or couldn't be loaded.
   const [switched, setSwitched] = useState(null)
   // What the bill came to before its amount became items, for them to add up to.
   const [aim, setAim] = useState(0)
@@ -139,7 +141,7 @@ function Bill({ groupId, billId }) {
   // What the bill listed before it became this one amount.
   const aside = (known.length === 1 && known[0].set_aside) || []
   const how = known.length > 1 ? 'items' : aside.length ? 'total' : (howChoice ?? (oneAmount ? 'total' : 'items'))
-  const switching = switched?.items === items
+  const switching = switched?.items === items && switched.failedLoads === failedLoads
   const billTitle = bill?.title ?? ''
   // Offline, and never opened on this device: only the message about it.
   const missing = !bill && itemsStatus === 'error' && !isOnline
@@ -246,7 +248,7 @@ function Bill({ groupId, billId }) {
     const sharing = parts.filter((p) => p.items.length).map((p) => p.id)
     const swap = next === 'items' ? aside.length > 0 && bringItemsBack : items.length > 1 && (() => setItemsAside(sharing.length ? sharing : defaultBuyerIds))
     if (swap) {
-      setSwitched({ to: next, items })
+      setSwitched({ to: next, items, failedLoads })
       if (!(await swap())) return setSwitched(null)
     }
     setAim(next === 'total' ? 0 : aside.length ? aimOnReturn : total)
@@ -256,6 +258,7 @@ function Bill({ groupId, billId }) {
   // Tapped while editing: in or out of the amount, or of every item.
   function toggleSharing(id) {
     if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
+    if (switching) return
     const leaving = known.length ? parts.some((p) => p.id === id && p.items.length) : defaultBuyerIds.includes(id)
     const change = (ids) => (leaving ? ids.filter((x) => x !== id) : [...ids.filter((x) => x !== id), id])
     for (const item of items) setBuyers(item, change(item.item_shares.map((s) => s.member_id)))
@@ -288,7 +291,7 @@ function Bill({ groupId, billId }) {
   useEffect(() => {
     // Still one amount, though the switch may be on items already.
     const amount = oneAmount && (how === 'total' || aim === total)
-    latestRef.current = { items, total, amount, aside, asideTotal, addScannedItems, keepFirstBuyers }
+    latestRef.current = { items, total, amount, aside, asideTotal, aimOnReturn, addScannedItems, keepFirstBuyers }
   })
   const { reading, problem: scanProblem, setProblem: setScanProblem, scan } = useBillScan({
     groupId,
@@ -315,6 +318,7 @@ function Bill({ groupId, billId }) {
     const now = latestRef.current
     const [mismatch] = receiptMismatches([{ id: 'scan', total: receiptTotal }], listed)
     setReadAsPrinted(onDevice)
+    if (!instead && waiting) setAim(now.aimOnReturn)
     setScanCheck(mismatch ? { items: now.items, before: instead ? 0 : now.aside.length ? now.asideTotal : now.total, receipt: mismatch.receipt } : null)
     if (await now.addScannedItems(found, { replacing: instead ? now.items : null })) now.keepFirstBuyers()
     else setScanCheck(null)
@@ -449,7 +453,7 @@ function Bill({ groupId, billId }) {
             <SplitSwitch how={switching ? switched.to : how} onChange={changeHow} alone={!shared} disabled={!isOnline} />
           </div>
         </Fold>
-        <div className="split-figure" hidden={missing}>
+        <div className="split-figure" hidden={missing} inert={switching}>
           {editing && how === 'total' ? (
             <AmountField total={total} disabled={!isOnline} onSave={saveAmount} />
           ) : (
@@ -502,7 +506,7 @@ function Bill({ groupId, billId }) {
 
       {/* The items can be here before the bill is. While they aren't, what's
           shown instead (loading, or a way to try again) stays usable. */}
-      <div className="bill-items" inert={!confirmed && ready}>
+      <div className="bill-items" inert={(!confirmed && ready) || switching}>
         {ready && (how === 'items' || reading) && (
           <ItemNames items={items} offer={readAsPrinted} onKeep={keepNames} onPrinted={putPrintedBack} onSuggest={suggestNames} disabled={!isOnline} />
         )}

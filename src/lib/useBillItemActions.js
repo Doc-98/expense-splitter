@@ -57,9 +57,8 @@ export function useBillItemActions({
   // `item`: its own fields, and `buyerIds`, whoever new ones default to
   // when left out. Resolves to whether it was added.
   async function addItem(item) {
-    if (!(await makeWayForMore())) return false
-    const inserted = await insertItem({ buyerIds: defaultBuyerIds, ...item })
-    if (inserted || standIn) refreshItems()
+    const inserted = (await makeWayForMore()) && (await insertItem({ buyerIds: defaultBuyerIds, ...item }))
+    refreshItems()
     return Boolean(inserted)
   }
 
@@ -85,7 +84,16 @@ export function useBillItemActions({
     return done
   }
   // More items go with those set aside, not with the amount in their place.
-  const makeWayForMore = async () => !standIn || swap('bring_items_back', { target_item_id: standIn.id })
+  // Looked up rather than taken from the page: somebody else may have set
+  // them aside a moment ago.
+  async function makeWayForMore() {
+    const { data, error: lookupError } = await supabase.from('items').select('id, set_aside').eq('bill_id', billId)
+    if (lookupError) setError(loadErrorMessage(lookupError))
+    for (const it of data || []) {
+      if (it.set_aside?.length && !(await swap('bring_items_back', { target_item_id: it.id }))) return false
+    }
+    return !lookupError
+  }
 
   // What was just added, when what it was to replace has to stay.
   async function takeBack(added) {
@@ -130,15 +138,24 @@ export function useBillItemActions({
       return { bill_id: billId, ...fields, category_id: fields.category_id || billCategoryId || null }
     })
     if (!itemRows.length) return false
-    if (!replacing && !(await makeWayForMore())) return false
+    if (!replacing && !(await makeWayForMore())) {
+      refreshItems()
+      return false
+    }
 
     const { data, error: insertError } = await supabase.from('items').insert(itemRows).select()
     if (insertError) {
       setError(insertError.message)
-      if (standIn) refreshItems()
+      refreshItems()
       return false
     }
     const inserted = data || []
+    // Nothing goes for items that may not be there.
+    if (replacing && !inserted.length) {
+      setError("Couldn't tell whether the receipt's items were saved, so nothing was removed. Check the items and the total.")
+      refreshItems()
+      return false
+    }
 
     if (defaultBuyerIds.length) {
       const shareRows = inserted.flatMap((item) =>
@@ -175,7 +192,10 @@ export function useBillItemActions({
     const writing = write(item.id, {
       before: item,
       patch,
-      show: (fields) => setItems((current) => current.map((it) => (it.id === item.id ? { ...it, ...fields } : it))),
+      show: (fields) => {
+        if (fields.item_shares) sharesRef.current.set(item.id, fields.item_shares)
+        setItems((current) => current.map((it) => (it.id === item.id ? { ...it, ...fields } : it)))
+      },
       send,
     })
     lastWritesRef.current = Promise.all([lastWritesRef.current, writing])
@@ -184,8 +204,9 @@ export function useBillItemActions({
     if (left > 0) pending.set(item.id, left)
     else pending.delete(item.id)
     if (writeError) setError(problem(writeError))
-    if (idle || writeError) sharesRef.current.delete(item.id)
-    if (idle) refreshItems()
+    if (!idle) return
+    sharesRef.current.delete(item.id)
+    refreshItems()
   }
 
   // Whoever stays keeps their share count (imported bills have uneven ones).
@@ -197,7 +218,6 @@ export function useBillItemActions({
     const shown = sharesRef.current.get(item.id) ?? item.item_shares
     const joining = added.filter((a) => !shown.some((s) => s.member_id === a.member_id))
     const item_shares = [...shown.filter((s) => !gone.includes(s.member_id)), ...joining]
-    sharesRef.current.set(item.id, item_shares)
     writeItem(item, {
       patch: { item_shares },
       send: async () => {

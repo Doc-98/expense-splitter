@@ -50,6 +50,8 @@ export function useBillData({ groupId, billId }) {
     setConfirmedKey(key)
   }, [])
   const [error, setError] = useState(null)
+  // How often the items couldn't be loaded, for what waits for them.
+  const [failedLoads, setFailedLoads] = useState(0)
   // Ids removed optimistically; a deleted UUID never legitimately comes back.
   const deletingIdsRef = useRef(new Set())
   // How many writes are still pending per item — see useBillItemActions'
@@ -83,6 +85,7 @@ export function useBillData({ groupId, billId }) {
       // otherwise be an easy way to make a real receipt look empty.
       setError(loadErrorMessage(loadError))
       setItemsStatus((status) => (status === 'ready' ? 'ready' : 'error'))
+      setFailedLoads((n) => n + 1)
       return
     }
     // A load that started before an optimistic delete landed would otherwise
@@ -327,6 +330,7 @@ export function useBillData({ groupId, billId }) {
     categories,
     items,
     setItems,
+    failedLoads,
     itemsStatus,
     expected,
     error,

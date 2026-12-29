@@ -120,7 +120,8 @@ avatars and the link "Try sample items" are gone, since what they belonged to is
 - €10.00 paid by all three with nothing typed: €3.34, €3.33, €3.33.
 - €48.00 paid by three, you typed 30: €30, €9, €9. Two people, you typed 50: the other pays €0 and it's '€2.00 too much.'
 - Two payers and one typed the whole €48.00: saved as one payer.
-- Amounts take sums ("10+5" is 15), and a refund is a negative amount: -€10.00 paid by two is -€5.00 each. The minus goes before the symbol, everywhere in the app; what rounds to zero has none.
+- Amounts take sums ("10+5" is 15), and a refund is a negative amount: -€10.00 paid by two is -€5.00 each. The minus goes before the symbol wherever an amount is shown; what rounds to zero has none.
+  A box to type an amount in has the symbol in front of it, so a refund there is "€" and then "-5.00". Parts of a refund are rounded one by one, like any others.
 - Two items, €10.00 shared by three and €4.00 by nobody, paid by you: parts €3.33 each, you lent €10.67, €4.00 not shared.
 - Somebody who left the group stays on a bill they're part of, and isn't offered on a new one.
 - A payer who no longer shares the bill is still shown, with "paid".

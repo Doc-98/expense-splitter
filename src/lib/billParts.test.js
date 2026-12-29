@@ -85,9 +85,16 @@ describe('computeBillParts', () => {
     expect(people.find((p) => p.id === 'luca').share).toBe(6)
   })
 
+  it('counts nothing that is set aside on an amount', () => {
+    const amount = { ...item('amount', 30, even('you', 'luca')), set_aside: [{ total_price: 99, shares: even('sofia') }] }
+    expect(parts({ items: [amount] })).toEqual(parts({ items: [item('amount', 30, even('you', 'luca'))] }))
+  })
+
   it("rounds each share on its own when the amount doesn't divide", () => {
     const { people } = parts({ items: [item('taxi', 10, even('you', 'marta', 'luca'))] })
     expect(people.map((p) => p.share)).toEqual([3.33, 3.33, 3.33])
+    const refund = parts({ items: [item('taxi', -10, even('you', 'marta', 'luca'))] })
+    expect(refund.people.map((p) => p.share)).toEqual([-3.33, -3.33, -3.33])
   })
 
   it('leaves out someone ticked as a payer with €0', () => {
