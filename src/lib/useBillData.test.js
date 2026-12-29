@@ -387,6 +387,25 @@ describe('useBillData — stale ID & unmount async guards', () => {
     expect(result.current.billPayers).toEqual([])
   })
 
+  it('shows what somebody else changes on the bill, as it happens', async () => {
+    const channel = makeChannel()
+    mockChannel.mockImplementation(() => channel)
+    const { result } = renderHook(() => useBillData({ groupId: 'group-1', billId: 'bill-1' }), { wrapper })
+    await waitFor(() => expect(result.current.confirmed).toBe(true))
+    const [, options, billChanged] = channel.on.mock.calls.find(([, on]) => on.table === 'bills')
+    expect(options.filter).toBe('id=eq.bill-1')
+
+    const load = vi.fn(() => Promise.resolve({ data: { ...BILL_1, title: 'Renamed', category_id: 'c1' }, error: null }))
+    billHandlers['bill-1'] = load
+    // Deletes come for every bill, whatever the filter.
+    act(() => billChanged({ eventType: 'DELETE', old: { id: 'bill-2' } }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 350)))
+    expect(load).not.toHaveBeenCalled()
+
+    act(() => billChanged({ eventType: 'UPDATE', new: { id: 'bill-1' } }))
+    await waitFor(() => expect(result.current.bill).toMatchObject({ title: 'Renamed', category_id: 'c1' }))
+  })
+
   it('keeps the group data when only the bill changes', async () => {
     const { result, rerender } = renderHook(({ groupId, billId }) => useBillData({ groupId, billId }), {
       initialProps: { groupId: 'group-1', billId: 'bill-1' },

@@ -285,7 +285,7 @@ export function useBillData({ groupId, billId }) {
     // without it, any change to any bill in any group you're a member of
     // (RLS already limits it to those, but not to the one bill you're
     // actually looking at) triggers a refetch here. Only possible where
-    // the table has its own bill_id column: items/bill_payers both do.
+    // the table says which bill it is: bills, items and bill_payers all do.
     // item_shares doesn't (it only carries item_id, one join step further
     // from bill_id), and Realtime's filter can't express a join — that one
     // stays unfiltered at the source, and relevance.isRelevant() drops the
@@ -299,6 +299,10 @@ export function useBillData({ groupId, billId }) {
     const billFilter = `bill_id=eq.${billId}`
     const channel = supabase
       .channel(`bill-${billId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bills', filter: `id=eq.${billId}` }, (payload) => {
+        // The filter doesn't hold for deletes: those come for any bill.
+        if (payload.eventType !== 'DELETE' || payload.old?.id === billId) billRunner.schedule()
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'items', filter: billFilter }, onItemChange('items'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'item_shares' }, onItemChange('item_shares'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bill_payers', filter: billFilter }, () =>

@@ -46,7 +46,7 @@ describe('Your month', () => {
     open()
     expect(await screen.findByRole('heading', { name: 'Your November' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Previous page' })).not.toBeInTheDocument()
-    expect(lastStorySeen()).toBe('2026-11')
+    await waitFor(() => expect(lastStorySeen()).toBe('2026-11'))
     await next(user)
     expect(screen.getByRole('heading', { name: 'Your share came to' })).toBeInTheDocument()
     expect(screen.getByText('27% less than October')).toBeInTheDocument()
