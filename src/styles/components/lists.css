@@ -198,7 +198,7 @@
    turned back off — but NOT its background: this Link is the sliding
    foreground inside the shell, and its background is what visually
    covers .item-row-delete-action (same shell, positioned absolute
-   underneath) until swiped away — see .item-row-head's own identical
+   underneath) until swiped away — see .slip-item-row's own identical
    comment in the item list. Dropping the background here too would
    leave the delete strip showing through at rest instead of hidden.
    Scoped to .bill-row-shell specifically (not .bill-list-item
@@ -212,7 +212,7 @@
   /* The swipe-to-delete foreground (bills here, payments in History):
      vertical scrolling stays with the browser, horizontal drags are
      left to the swipe — without this the browser claims the drag part-way
-     and the row stops following the finger. Same as .item-row-head. */
+     and the row stops following the finger. Same as .slip-item-row. */
   touch-action: pan-y;
 }
 
@@ -333,9 +333,8 @@
 .guest-rename-form input { flex: 1; min-width: 0; }
 /* Active guest rows (GroupGuestsSection.jsx) — swipe-to-delete, same red
    strip/width as .item-row-delete-action (reused verbatim). This list
-   isn't expandable the way an item row is, so there's no equivalent of
-   .item-row-head being a <button> — but it does have something ItemRow
-   never had to deal with: a "⋮" menu whose popover needs to escape this
+   isn't tapped the way an item row is, so nothing here is a <button> —
+   but it does have something an item row never had to deal with: a "⋮" menu whose popover needs to escape this
    row's own bounds. That can't live inside the swipe shell — overflow:
    hidden, needed to clip the sliding name/delete-strip pair — or the
    popover would get clipped right along with them. So .guest-row-shell
@@ -343,8 +342,7 @@
    .guest-row-outer is the real card (background/border/radius) and the
    actual flex row, with the menu as a fixed sibling next to the shell,
    immune to its clipping and never itself sliding. The editing (rename)
-   state bypasses both entirely, same as ItemRow's own expanded body only
-   ever showing on the non-swiping state — needs its own border/padding
+   state bypasses both entirely — needs its own border/padding
    here since .member-list-item no longer styles these rows (only the
    *other* lists that don't swipe: Members, Categories, archived guests
    below). */

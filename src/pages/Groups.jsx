@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
-import { setCachedGroupCurrency } from '../lib/groupCurrencyCache'
 import FloatingBillButtons from '../components/FloatingBillButtons'
 import Pagination from '../components/Pagination'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
-import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { useOnlineStatus } from '../lib/onlineStatus'
 import { useListKeyboardNav } from '../lib/useListKeyboardNav'
 import { fetchMyGroups, openPersonalGroup } from '../lib/groupsList'
 import { getCachedPersonalGroupId } from '../lib/personalGroupCache'
@@ -17,12 +15,13 @@ import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 import { fetchHomeDetails, homeBalancesCache, HOME_BALANCES_KEY } from '../lib/homeBalances'
 import { pageArrived } from '../lib/pageGrowth'
 import { useResync } from '../lib/realtimeResync'
-import { PieChartIcon, ArrowRightIcon, GroupsNavIcon } from '../components/icons'
+import { PieChartIcon, GroupsNavIcon } from '../components/icons'
 import { LoadingState, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import GroupCard from '../components/GroupCard'
 import PageLink from '../components/PageLink'
 import HomeBalance from '../components/HomeBalance'
+import NewGroupSheet from '../components/NewGroupSheet'
 import MonthStoryInvite from '../components/MonthStoryInvite'
 
 const GROUPS_PAGE_SIZE = 10
@@ -46,7 +45,6 @@ export default function Groups() {
   // so nothing is on its way any more.
   const [details, setDetails] = useState(() => homeBalancesCache.get(HOME_BALANCES_KEY) ?? null)
   const [groupsPage, setGroupsPage] = useState(0)
-  const [newGroupName, setNewGroupName] = useState('')
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState(null)
   // Carried over router state from a page that just bounced back here
@@ -70,8 +68,6 @@ export default function Groups() {
   // re-renders before the initial load settles — see the comment on
   // loadGroups' use of it below.
   const startedWithNothingCachedRef = useRef(groups === null)
-  // The empty state's "Create a group" just moves you to this field.
-  const newGroupInputRef = useRef(null)
 
   const visibleGroups = groups
     ? groups.slice(groupsPage * GROUPS_PAGE_SIZE, (groupsPage + 1) * GROUPS_PAGE_SIZE)
@@ -182,31 +178,6 @@ export default function Groups() {
     }
   }
 
-  async function createGroup(e) {
-    e.preventDefault()
-    if (!isOnline) {
-      setError(OFFLINE_READ_ONLY_MESSAGE)
-      return
-    }
-    if (!newGroupName.trim()) return
-    setCreating(true)
-    setError(null)
-
-    const { data, error: rpcError } = await supabase.rpc('create_group', {
-      name: newGroupName.trim(),
-      currency_code: defaultCurrency,
-    })
-
-    if (rpcError) {
-      setError(rpcError.message)
-    } else {
-      if (data?.id && data?.currency_code) setCachedGroupCurrency(data.id, data.currency_code)
-      setNewGroupName('')
-      loadGroups()
-    }
-    setCreating(false)
-  }
-
   // Nothing cached and the real fetch hasn't resolved yet: the page's own
   // title over placeholder rows (see Skeleton.jsx). Once `groups` is set
   // it's never null again for the life of this component (see loadGroups
@@ -254,7 +225,7 @@ export default function Groups() {
           title="No groups yet"
           action={
             isOnline ? (
-              <button type="button" className="btn-primary" onClick={() => newGroupInputRef.current?.focus()}>
+              <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
                 Create a group
               </button>
             ) : null
@@ -282,28 +253,8 @@ export default function Groups() {
       </ul>
       <Pagination page={groupsPage} setPage={setGroupsPage} totalItems={groups?.length || 0} pageSize={GROUPS_PAGE_SIZE} />
 
-      <h2 className="settings-section-title section-always-divided">Create a new group</h2>
-      <form onSubmit={createGroup} className="inline-form">
-        <div className="input-with-submit">
-          <input
-            ref={newGroupInputRef}
-            value={newGroupName}
-            onChange={(e) => setNewGroupName(e.target.value)}
-            placeholder={isOnline ? 'New group name (e.g. Flat 3B)' : 'Reconnect to create a new group'}
-            aria-label="New group name"
-            disabled={!isOnline}
-          />
-          <button
-            type="submit"
-            className="input-submit-btn"
-            disabled={!isOnline || creating || !newGroupName.trim()}
-            aria-label="Create group"
-          >
-            <ArrowRightIcon size={16} />
-          </button>
-        </div>
-      </form>
-      <FloatingBillButtons />
+      <FloatingBillButtons onNewGroup={() => setCreating(true)} />
+      {creating && <NewGroupSheet onCreated={loadGroups} onClose={() => setCreating(false)} />}
     </div>
   )
 }

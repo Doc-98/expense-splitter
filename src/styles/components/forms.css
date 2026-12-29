@@ -1,17 +1,6 @@
 /* Inline editing (InlineEditable), field hints, stacked forms, switches, the dual-thumb range slider.
    Layer: components (see src/styles.css for the order). */
 
-/* The one deliberate exception to .item-editable's own dotted-underline
-   "this is editable" signal (every other InlineEditable in the app keeps
-   it) — a page's own title, set in the display serif at 22px, reads as
-   busy/decorated with a dotted rule sitting right under it; still exactly
-   as clickable/editable as before, just without the visual cue. Needs the
-   two classes combined as one selector (not just repeating
-   .bill-title-editable on its own) to out-specificity .item-editable's
-   own border-bottom below, which otherwise wins on source order alone —
-   this rule and .item-editable's own would each be a single class
-   selector, and .item-editable's comes later in this file. */
-.item-editable.bill-title-editable { border-bottom: none; }
 /* A short caption directly under one field, not a whole form — tighter
    than .auth-magic-link-hint (which sits under the whole magic-link
    form), pulled up close to the input it's describing rather than
@@ -199,8 +188,7 @@ input.item-editable-input, textarea.item-editable-input {
   cursor: pointer;
 }
 .range-slider-labels { display: flex; justify-content: space-between; margin-top: 4px; font-size: var(--text-sm); color: var(--ink-soft); }
-/* .item-editable (the dotted-underline click-to-edit look shared with
-   ItemRow's name/price/quantity) already handles the look — this just
+/* .item-editable (the dotted-underline click-to-edit look) already handles the look — this just
    gives the label a bit of hit-target padding, since a bare number is a
    small tap target otherwise. */
 .range-slider-label { padding: 2px 0; }

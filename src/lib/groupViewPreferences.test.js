@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect } from 'vitest'
-import { getGroupViewPreferences, setGroupViewPreferences, avatarSizeSpec } from './groupViewPreferences'
+import { getGroupViewPreferences, setGroupViewPreferences } from './groupViewPreferences'
 
 afterEach(() => {
   localStorage.clear()
@@ -10,7 +10,6 @@ const BASE_DEFAULTS = {
   showLentBorrowedStatus: true,
   uninvolvedBillDisplay: 'dash',
   stickyFilters: false,
-  avatarSize: 'small',
   highlightFullBalanceLine: true,
   netBalanceStyle: 'top',
   paymentFormLayout: 'dropdowns',
@@ -45,11 +44,6 @@ describe('getGroupViewPreferences', () => {
     expect(getGroupViewPreferences()).toEqual({ ...BASE_DEFAULTS, stickyFilters: true })
   })
 
-  it('persists the avatar size independently of the others', () => {
-    setGroupViewPreferences({ avatarSize: 'large' })
-    expect(getGroupViewPreferences()).toEqual({ ...BASE_DEFAULTS, avatarSize: 'large' })
-  })
-
   it('persists the balance-line highlighting toggle independently of the others', () => {
     setGroupViewPreferences({ highlightFullBalanceLine: false })
     expect(getGroupViewPreferences()).toEqual({ ...BASE_DEFAULTS, highlightFullBalanceLine: false })
@@ -63,20 +57,7 @@ describe('getGroupViewPreferences', () => {
 
 describe("bills you're not in", () => {
   it('show a dash on a device that saved other preferences before this one existed', () => {
-    localStorage.setItem('spesa-group-view-preferences', JSON.stringify({ avatarSize: 'large' }))
-    expect(getGroupViewPreferences()).toEqual({ ...BASE_DEFAULTS, avatarSize: 'large' })
-  })
-})
-
-describe('avatarSizeSpec', () => {
-  it('grows the icon px and adds a size class for medium and large', () => {
-    expect(avatarSizeSpec('small')).toEqual({ iconPx: 19, className: '' })
-    expect(avatarSizeSpec('medium')).toEqual({ iconPx: 22, className: 'avatar-md' })
-    expect(avatarSizeSpec('large')).toEqual({ iconPx: 25, className: 'avatar-lg' })
-  })
-
-  it('falls back to small for an unrecognized size', () => {
-    expect(avatarSizeSpec('huge')).toEqual({ iconPx: 19, className: '' })
-    expect(avatarSizeSpec(undefined)).toEqual({ iconPx: 19, className: '' })
+    localStorage.setItem('spesa-group-view-preferences', JSON.stringify({ stickyFilters: true }))
+    expect(getGroupViewPreferences()).toEqual({ ...BASE_DEFAULTS, stickyFilters: true })
   })
 })

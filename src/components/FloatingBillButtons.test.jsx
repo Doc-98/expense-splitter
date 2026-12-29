@@ -189,16 +189,25 @@ afterEach(async () => {
 })
 
 describe('the pages with floating buttons', () => {
-  it('shows both buttons on the main page and New bill opens /bills/new', async () => {
+  it('offers a new group or a new bill behind the + on the main page', async () => {
     const user = userEvent.setup({ delay: null })
     renderAt('/', '/', <Groups />)
 
-    const newBillBtn = await screen.findByRole('button', { name: 'New bill' })
-    const scanBtn = screen.getByRole('button', { name: 'Scan a receipt' })
-    expect(newBillBtn).toBeInTheDocument()
-    expect(scanBtn).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Scan a receipt' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^New/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    expect(screen.getByRole('button', { name: /^New group/ })).toBeInTheDocument()
+    // The camera makes room for the choices, and the + is now what closes them.
+    expect(screen.queryByRole('button', { name: 'Create' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.getByRole('button', { name: 'Create' })).toHaveAttribute('aria-expanded', 'false')
 
-    await user.click(newBillBtn)
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: /^New bill/ }))
     expect(screen.getByTestId('where')).toHaveTextContent('/bills/new')
   })
 
@@ -262,9 +271,11 @@ describe('the pages with floating buttons', () => {
     })
 
     const home = renderAt('/', '/', <Groups />)
-    const homeNewBill = screen.getByRole('button', { name: 'New bill' })
-    expect(homeNewBill).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Scan a receipt' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(screen.getByRole('button', { name: /^New bill/ })).toBeEnabled()
+    // A group is made on the server.
+    expect(screen.getByRole('button', { name: /^New group/ })).toBeDisabled()
     home.unmount()
 
     renderGroupRoute('/groups/group-1')

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { editItem, itemsFromScan, itemsTotal, makeItem, saveNewBill } from './newBill'
+import { itemsFromScan, itemsTotal, makeItem, saveNewBill } from './newBill'
 
 // Records every write; `fail` names the ones that should fail, e.g.
 // 'insert items' or 'delete bills'.
@@ -116,19 +116,6 @@ describe('items on the page', () => {
     const groups = [{ id: 'c1', name: 'Groceries' }]
     expect(itemsFromScan(parsed, groups, null)[0].category_id).toBe('c1')
     expect(itemsFromScan(parsed, groups, 'c2')[0].category_id).toBeNull()
-  })
-
-  it('keeps unit price, quantity and total agreeing', () => {
-    expect(editItem(milk, 'quantity', 3).total_price).toBe(3.87)
-    expect(editItem(milk, 'unit_price', 1.5).total_price).toBe(3)
-    expect(editItem(milk, 'total_price', 3)).toMatchObject({ unit_price: 1.5, quantity: 2 })
-    expect(editItem(milk, 'name', 'Oat milk')).toMatchObject({ name: 'Oat milk', total_price: 2.58 })
-  })
-
-  it('leaves the item it was given alone', () => {
-    const before = structuredClone(milk)
-    editItem(milk, 'unit_price', 3)
-    expect(milk).toEqual(before)
   })
 
   it('takes a scanned discount off the total', () => {

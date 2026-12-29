@@ -2,7 +2,7 @@ import { computeSpendingTotals } from './settlement'
 import { round2 } from './money'
 
 // Everyone's part of one bill, for the bill page's "Everyone's part"
-// (BillParts.jsx): per person, their share of the items, what they paid,
+// (BillSplit.jsx): per person, their share of the items, what they paid,
 // and the difference, plus the items that make up their share. Shares and
 // payments come from computeSpendingTotals, the same maths as the bill
 // row's "You lent/borrowed", so the two can never disagree.

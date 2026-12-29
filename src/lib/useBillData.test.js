@@ -389,13 +389,19 @@ describe('useBillData — a bill first opened from its group\'s list', () => {
   const LISTED = { ...BILL_1, items: [{ id: 'item-1', total_price: 30 }, { id: 'item-9', total_price: 12.5 }] }
   const open = () => renderHook(() => useBillData({ groupId: 'group-1', billId: 'bill-1' }), { wrapper })
 
-  it('starts from what the list knew: the bill itself, and how many items for how much', async () => {
+  it('starts from what the list knew: the bill itself, and what its items cost, for how much', async () => {
     groupViewCache.set('group-1', { group: GROUP_1, bills: [LISTED], allMembers: MEMBERS_1, categories: CATS_1 })
     const { result } = open()
     // Before any request resolves.
     expect(result.current.bill.title).toBe('First dinner')
     expect(result.current.group).toEqual(GROUP_1)
-    expect(result.current.expected).toEqual({ count: 2, total: 42.5 })
+    expect(result.current.expected).toEqual({
+      items: [
+        { id: 0, total_price: 30, item_shares: [] },
+        { id: 1, total_price: 12.5, item_shares: [] },
+      ],
+      total: 42.5,
+    })
     expect(result.current.itemsStatus).toBe('loading')
     await waitFor(() => expect(result.current.itemsStatus).toBe('ready'))
     expect(result.current.items.map((i) => i.name)).toEqual(['Pasta'])

@@ -1,5 +1,5 @@
 // Turning a chosen file into what the scan services read. Shared by the
-// bill page's scan buttons (ScanReceiptButton.jsx) and the new bill page.
+// bill page and the new bill page.
 
 // A receipt could plausibly be more than a fresh photo: a PDF emailed by a
 // store, or a text/HTML export of a confirmation email.

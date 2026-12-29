@@ -71,7 +71,8 @@
 
 /* ---------- One page turning into another (pageGrowth.js) ----------
    html[data-travel] is 'open' or 'close', and [data-travel-style] how: a
-   bill's row 'grow's into its page; the rest open the way chosen in
+   bill's row becomes the 'line' its receipt hangs from; a new bill's page
+   'bloom's out of the +; the rest open the way chosen in
    Settings > Secret, with what was tapped coming 'along', as a 'sheet', or
    from the 'side'. */
 ::view-transition { pointer-events: none; }
@@ -86,16 +87,28 @@ html[data-travel='close']::view-transition-old(root) { z-index: 1; }
 html[data-travel]::view-transition-old(*), html[data-travel]::view-transition-new(*) { height: 100%; width: auto; }
 html[data-travel]::view-transition-old(root), html[data-travel]::view-transition-new(root) { width: 100%; height: auto; }
 
-/* A bill: the script clips the page being opened (or left); here the page
-   under it just stays put. Beside the list, that leaves the list still
-   while the bill comes out of its row. */
-html[data-travel-style='grow']::view-transition-group(*) { animation-duration: 0.46s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
-html[data-travel-style='grow'][data-travel='close']::view-transition-group(*) { animation-duration: 0.33s; }
+/* A bill: the script moves the line. The other rows are gone at once, and
+   come back a moment before it's a row again. */
+html[data-travel-style='line']::view-transition { background: var(--bg); }
+html[data-travel-style='line']::view-transition-group(*) { animation-duration: 0.5s; animation-timing-function: cubic-bezier(0.35, 1.1, 0.4, 1); }
+html[data-travel-style='line'][data-travel='close']::view-transition-group(*) { animation-duration: 0.38s; animation-timing-function: cubic-bezier(0.4, 0, 0.15, 1); }
+html[data-travel-style='line']::view-transition-group(bill-title), html[data-travel-style='line']::view-transition-group(bill-total), html[data-travel-style='line']::view-transition-group(bill-dot) { z-index: 1; }
+html[data-travel-style='line']::view-transition-old(*), html[data-travel-style='line']::view-transition-new(*) { animation-duration: 0.16s; }
+html[data-travel-style='line']::view-transition-old(root) { z-index: 1; animation: fade-away 0.16s ease both; }
+html[data-travel-style='line']::view-transition-new(bill-line) { width: 100%; animation: appear 0.04s 0.46s backwards; }
+html[data-travel-style='line']::view-transition-old(bill-line) { width: 100%; animation: fade-away 0.06s both; }
+@media (max-width: 1023px) {
+  html[data-travel-style='line'][data-travel='close']::view-transition-new(root) { animation: appear 0.24s 0.14s ease backwards; }
+}
+
+/* A new bill: the script clips the page to a circle, and the + is the green
+   over it. */
+html[data-travel-style='bloom']::view-transition-old(bloom), html[data-travel-style='bloom']::view-transition-new(bloom) { opacity: 0; animation: none; }
 
 /* The header is on both pages, so it stays where it is, or moves with the
    edges of a wider page. */
-html:is([data-travel-style='along'], [data-travel-style='side']) .app-header-brand { view-transition-name: app-brand; }
-html:is([data-travel-style='along'], [data-travel-style='side']) .account-chip { view-transition-name: app-chip; }
+html:is([data-travel-style='along'], [data-travel-style='line'], [data-travel-style='side']) .app-header-brand { view-transition-name: app-brand; }
+html:is([data-travel-style='along'], [data-travel-style='line'], [data-travel-style='side']) .account-chip { view-transition-name: app-chip; }
 
 /* Along: what both pages have flies, the rest of the old page fades off the
    new one, and the new one's own content comes in ([data-arriving]). */
@@ -146,26 +159,30 @@ html[data-travel-style='side'][data-travel='close']::view-transition-new(root) {
 @keyframes from-the-right { from { transform: translateX(100%); } }
 @keyframes make-room { to { transform: translateX(-30%); filter: brightness(0.8); } }
 
-/* Around what can't be used until the bill itself has loaded (BillView). */
-.bill-held { display: contents; }
-
 @keyframes rise {
   from { opacity: 0; transform: translateY(16px); }
 }
-.is-opening .item-row { --rise-order: 9; }
-.is-opening .item-row:nth-child(1) { --rise-order: 0; }
-.is-opening .item-row:nth-child(2) { --rise-order: 1; }
-.is-opening .item-row:nth-child(3) { --rise-order: 2; }
-.is-opening .item-row:nth-child(4) { --rise-order: 3; }
-.is-opening .item-row:nth-child(5) { --rise-order: 4; }
-.is-opening .item-row:nth-child(6) { --rise-order: 5; }
-.is-opening .item-row:nth-child(7) { --rise-order: 6; }
-.is-opening .item-row:nth-child(8) { --rise-order: 7; }
-.is-opening .item-row:nth-child(9) { --rise-order: 8; }
+/* What a bill that opened from its row adds to the line. What holds something
+   flying only fades in around it. */
 @media (prefers-reduced-motion: no-preference) {
-  .is-opening :is(.bill-summary, .amount-card-split, .bill-parts) { animation: rise 0.42s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
-  .is-opening .item-row { animation: rise 0.42s calc(0.2s + var(--rise-order, 0) * 0.055s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .bill-page.is-opening {
+    .bill-header > :not(:first-child), .bill-meta, .split-figure > p { animation: appear 0.3s 0.3s ease backwards; }
+    .split-bar { animation: wipe-in 0.5s 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    .split-person { animation: person-in 0.4s calc(0.36s + var(--order, 0) * 0.04s) cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
+    .bill-note, .bill-one-amount { animation: appear 0.3s 0.44s ease backwards; }
+    .slip-window { animation: unroll 0.56s 0.46s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    /* Over at once. Without one, they'd each unfold when this ends. */
+    .slip-item { animation-duration: 0s; }
+    .bill-fabs { animation: person-in 0.4s 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
+  }
+  html[data-arriving='new-bill'] {
+    .new-bill-body { animation: rise 0.42s 0.1s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    .save-bar { animation: appear 0.3s 0.2s ease backwards; }
+  }
 }
+@keyframes wipe-in { from { clip-path: inset(0 100% 0 0 round 9px); } to { clip-path: inset(0 0 0 0 round 9px); } }
+@keyframes person-in { from { opacity: 0; transform: scale(0.7); } }
+@keyframes unroll { from { clip-path: inset(0 -2px 100%); } to { clip-path: inset(0 -2px -2px); } }
 
 /* What a page that opened 'along' adds to what flew there. What holds
    something flying only fades in: moving it would move the target. */

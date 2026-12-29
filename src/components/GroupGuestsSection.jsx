@@ -94,7 +94,7 @@ export default function GroupGuestsSection() {
 
   // One shared swipe-to-delete instance for the whole active-guest list —
   // see useSwipeToDelete.js for why this is called once here rather than
-  // once per row, same reasoning ItemRow's list already follows.
+  // once per row, same as a bill's items (ReceiptSlip.jsx).
   const { bind: bindSwipe } = useSwipeToDelete()
 
   // Same "derive from the roster this section already has" reasoning as

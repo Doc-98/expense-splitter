@@ -1,5 +1,5 @@
 // Groups a bill's items by their *effective* category (the item's own, or
-// the bill's when it has none — same rule ItemRow uses for its label), for
+// the bill's when it has none — same rule ReceiptSlip uses for its label), for
 // BillView's "Grouped by category" layout (Settings > Layout). Groups come
 // in the order their first item appears on the receipt, so the list still
 // reads top to bottom like the paper it came from; items keep their order

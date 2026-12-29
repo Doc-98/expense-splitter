@@ -1,5 +1,5 @@
 import { generateUuid } from './uuid'
-import { itemFieldPatch, scannedItemFields } from './itemMath'
+import { scannedItemFields } from './itemMath'
 import { loadErrorMessage } from './loadErrorMessage'
 
 // What the new bill page (pages/NewBill.jsx) works with before anything is
@@ -24,10 +24,6 @@ export function itemsFromScan(parsed, categories, billCategoryId) {
   })
 }
 
-export function editItem(item, field, value) {
-  return { ...item, ...itemFieldPatch(item, field, value), ...(field === 'name' && { named: true }) }
-}
-
 export function itemsTotal(items) {
   return Math.round(items.reduce((sum, it) => sum + Number(it.total_price), 0) * 100) / 100
 }
@@ -42,8 +38,9 @@ export function itemsTotal(items) {
 // as the page is open, so a retry never makes a second one. That also
 // covers a bill that was saved but whose answer got lost on the way.
 //
-// `bill`: { id, groupId, title, note, paidBy, categoryId, createdAt,
+// `bill`: { id, groupId, title, note, paidBy, payers, categoryId, createdAt,
 // createdBy, defaultBuyerIds, items } with buyerIds filled in on each item.
+// `payers` ([{ member_id, amount }]) when several people paid: paidBy is null then.
 // Resolves to { error }, null when saved.
 export async function saveNewBill(supabase, bill, { retry = false } = {}) {
   const removeBill = () => removeNewBill(supabase, bill.id)
@@ -63,6 +60,9 @@ export async function saveNewBill(supabase, bill, { retry = false } = {}) {
       created_by: bill.createdBy,
       created_at: bill.createdAt,
     })
+    if (bill.payers?.length) {
+      await insert(supabase, 'bill_payers', bill.payers.map((p) => ({ bill_id: bill.id, ...p })))
+    }
     if (bill.items.length) {
       const scanned = bill.items.some((it) => it.printed_name)
       await insert(

@@ -8,8 +8,8 @@ import ReceiptPhoto from './ReceiptPhoto'
 // Around a saved bill's page while the receipts it was added with are still
 // being worked through (lib/receiptQueue.js): all of them at the top, this
 // bill's photo to check it against, and the way back. `total` is null until
-// the bill has loaded.
-export default function QueuedBill({ queued, title, total, children }) {
+// the bill has loaded; `busy` while the bar at the bottom is the bill's own.
+export default function QueuedBill({ queued, title, total, busy = false, children }) {
   const { queue, receipt } = queued
   const navigate = useNavigate()
   const stayingRef = useQueueExit()
@@ -46,11 +46,13 @@ export default function QueuedBill({ queued, title, total, children }) {
           <div className="queued-bill-main">{children}</div>
         </div>
       </div>
-      <div className="save-bar">
-        <button type="button" className="btn-primary" onClick={back}>
-          {queue.currentId ? `Back to receipt ${number(queue.currentId)}` : 'Back to your receipts'}
-        </button>
-      </div>
+      {!busy && (
+        <div className="save-bar">
+          <button type="button" className="btn-primary" onClick={back}>
+            {queue.currentId ? `Back to receipt ${number(queue.currentId)}` : 'Back to your receipts'}
+          </button>
+        </div>
+      )}
     </>
   )
 }

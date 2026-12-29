@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
-import { canGrow, closePage, growIntoBill, isChangingPage, openPage, shrinkIntoRow } from './pageGrowth'
+import { canGrow, closeNewBill, closePage, growIntoBill, isChangingPage, openNewBill, openPage, shrinkIntoRow } from './pageGrowth'
 import { isReturningUnseen, rememberPage, shownPage } from './pageTrail'
 
 // The browser's own back and forward (the phone's back gesture, its back
@@ -18,11 +18,13 @@ const IN_A_GROUP = {
 // and the address it opens from. Settings opens from anywhere.
 function pageAt(path) {
   if (path === '/stats') return { page: 'your-stats', from: '/' }
+  if (path === '/bills/new') return { page: 'new-bill', from: '/' }
   if (path === '/settings') return { page: 'your-settings', from: null }
   const [, group, inside, bill] = path.match(/^\/groups\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?$/) ?? []
   if (!group) return null
   if (!inside) return { page: 'group', id: group, from: '/' }
-  if (inside === 'bills' && bill && bill !== 'new') return { page: 'bill', id: bill, from: `/groups/${group}` }
+  if (inside === 'bills' && bill === 'new') return { page: 'new-bill', from: `/groups/${group}` }
+  if (inside === 'bills' && bill) return { page: 'bill', id: bill, from: `/groups/${group}` }
   if (IN_A_GROUP[inside] && !bill) return { page: IN_A_GROUP[inside], from: `/groups/${group}` }
   return null
 }
@@ -38,12 +40,15 @@ export function movementBetween(before, after) {
   if (opensFrom(left, after)) return { direction: 'close', page: left.page, id: left.id }
   // From one bill to another, in the list beside them.
   const nextBill = left?.page === 'bill' && reached?.page === 'bill' && left.from === reached.from
+  // A new one was opened over the bill beside the list.
+  if (left?.page === 'new-bill' && reached?.page === 'bill' && left.from === reached.from) return { direction: 'close', page: 'new-bill', id: undefined }
   if (nextBill || opensFrom(reached, before)) return { direction: 'open', page: reached.page, id: reached.id }
   return null
 }
 
 const MOVES = { close: closePage, open: openPage }
 const BILL_MOVES = { close: shrinkIntoRow, open: growIntoBill }
+const NEW_BILL_MOVES = { close: closeNewBill, open: openNewBill }
 
 // Keeps track of the page on screen (pageTrail.js).
 export function useShownPage() {
@@ -77,6 +82,7 @@ function onPopState(event) {
     if (isChangingPage() && window.scrollY !== scrollY) window.scrollTo(0, scrollY)
   })
   if (move.page === 'bill') BILL_MOVES[move.direction](move.id, changePage)
+  else if (move.page === 'new-bill') NEW_BILL_MOVES[move.direction](changePage)
   else MOVES[move.direction](move.page, changePage, move.id)
 }
 

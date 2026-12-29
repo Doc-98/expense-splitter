@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { closePage, growIntoBill, growsOn, isGrowingInto, isTravelling, openPage, pageArrived, shrinkIntoRow, travelEnded } from './pageGrowth'
+import { closeNewBill, closePage, growIntoBill, growsOn, isGrowingInto, isTravelling, openNewBill, openPage, pageArrived, shrinkIntoRow, travelEnded } from './pageGrowth'
 import { setPageOpening } from './pageOpening'
 import { rememberPage } from './pageTrail'
 
@@ -259,18 +259,72 @@ describe('what comes along to a page', () => {
   })
 })
 
-describe('growing into a bill', () => {
-  it('lets go of its animation at the end, so that it never lands on the next trip', async () => {
-    document.body.innerHTML = row()
-    const motion = { cancel: vi.fn() }
-    document.documentElement.animate = vi.fn(() => motion)
-    ready = Promise.resolve()
-    growIntoBill('b1', vi.fn())
-    await vi.waitFor(() => expect(document.documentElement.animate).toHaveBeenCalledOnce())
-    expect(motion.cancel).not.toHaveBeenCalled()
+// What a browser that draws has: its pictures of the page, and moving them.
+function drawing() {
+  const motions = []
+  window.DOMMatrix = class {
+    m41 = 0
+    m42 = 0
+  }
+  document.documentElement.animate = vi.fn((frames, options) => {
+    const motion = { frames, options, cancel: vi.fn() }
+    motions.push(motion)
+    return motion
+  })
+  ready = Promise.resolve()
+  return motions
+}
+afterEach(() => {
+  delete document.documentElement.animate
+  delete window.DOMMatrix
+})
+
+describe('a new bill, out of the +', () => {
+  const PLUS = '<div class="fab-group"><button class="fab fab-small"></button><button class="fab"></button></div>'
+
+  it('spreads over the page and is taken back, letting go of its animations each time', async () => {
+    document.body.innerHTML = PLUS
+    const motions = drawing()
+    openNewBill(() => {
+      document.body.innerHTML = ''
+      pageArrived()
+    })
+    await vi.waitFor(() => expect(motions).toHaveLength(3))
+    expect(document.documentElement.dataset).toMatchObject({ travelStyle: 'bloom', travelOf: 'new-bill', arriving: 'new-bill' })
+    expect(motions[0].options).toMatchObject({ pseudoElement: '::view-transition-new(root)', fill: 'both' })
     trips[0].finish()
-    await vi.waitFor(() => expect(motion.cancel).toHaveBeenCalledOnce())
-    delete document.documentElement.animate
+    await vi.waitFor(() => motions.forEach((m) => expect(m.cancel).toHaveBeenCalledOnce()))
+
+    closeNewBill(() => {
+      document.body.innerHTML = PLUS
+      pageArrived()
+    })
+    await vi.waitFor(() => expect(motions).toHaveLength(6))
+    expect(motions[3].options.pseudoElement).toBe('::view-transition-old(root)')
+  })
+
+  it('only fades where there is no + to go back to', async () => {
+    document.body.innerHTML = ''
+    const motions = drawing()
+    closeNewBill(pageArrived)
+    await vi.waitFor(() => expect(motions).toHaveLength(1))
+    expect(motions[0].frames).toEqual([{ opacity: 1 }, { opacity: 0 }])
+  })
+})
+
+describe('growing into a bill', () => {
+  it('has the row become the line the receipt hangs from, and lets go of it at the end', async () => {
+    document.body.innerHTML = row()
+    const motions = drawing()
+    growIntoBill('b1', () => {
+      document.body.innerHTML = '<div class="bill-page"><div class="slip-slot"></div></div>'
+      pageArrived()
+    })
+    await vi.waitFor(() => expect(motions).toHaveLength(1))
+    expect(motions[0].options.pseudoElement).toBe('::view-transition-group(bill-line)')
+    expect(motions[0].cancel).not.toHaveBeenCalled()
+    trips[0].finish()
+    await vi.waitFor(() => expect(motions[0].cancel).toHaveBeenCalledOnce())
   })
 
   const row = (total = '') =>
@@ -299,7 +353,7 @@ describe('growing into a bill', () => {
     const names = setUp(row())
     setPageOpening(opening)
     growIntoBill('b1', vi.fn())
-    expect(document.documentElement.dataset.travelStyle).toBe('grow')
+    expect(document.documentElement.dataset.travelStyle).toBe('line')
     expect(names()).toEqual(['bill-title', 'bill-total'])
   })
 

@@ -6,7 +6,7 @@ import { DeviceIcon, CloudIcon, NetworkIcon, CheckIcon, ChevronIcon } from './ic
 // The actual "how should receipts be scanned" UI/logic, pulled out of what
 // used to be ScanSettings.jsx's whole page so it can be reused two ways:
 // standalone at /scan-settings (still there, for the existing deep links
-// from ScanReceiptButton.jsx and CategorizeBills.jsx), and collapsed inside
+// from NewBill.jsx and CategorizeBills.jsx), and collapsed inside
 // the Settings page for anyone browsing in from there instead.
 // ScanSettings.jsx itself is now just this plus a page header — see it for
 // that wrapper.

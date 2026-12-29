@@ -413,7 +413,7 @@ export default function SettingsLayoutSection() {
       </div>
       <p className="muted">
         Dropdowns pick "Who paid" and "Paid to" from a plain list; Avatars pick each by tapping their
-        own avatar circle instead, same as "Split with" on a bill.
+        own avatar circle instead, same as on a bill.
       </p>
 
       <div className={openPreview === 'itemCategories' ? 'is-open' : ''}>
@@ -456,36 +456,24 @@ export default function SettingsLayoutSection() {
   )
 }
 
-// A bill's item list in miniature — the same .item-row/.item-row-head/
-// .item-row-category/.item-group-head markup BillView and ItemRow render,
-// as plain (non-interactive) elements. Three made-up items across two
-// default categories, so grouping has something to group and each
-// category's subtotal shows.
+// A bill's receipt in miniature, with the bill page's own rows. Three made-up
+// items, one of them not in the bill's category (Groceries), so there's a
+// name to show under it, or a group of its own.
 function ItemCategoriesPreview({ display, format }) {
   const items = [
     { name: 'Milk', price: 1.29, category: PREVIEW_GROCERIES },
     { name: 'Dish soap', price: 2.15, category: PREVIEW_HOUSEHOLD },
     { name: 'Pasta', price: 2.58, category: PREVIEW_GROCERIES },
   ]
-  const row = (it, withCategory) => (
-    <div key={it.name} className="item-row">
-      <div className="item-row-head-shell">
-        <div className="item-row-head">
-          <span className="item-row-main">
-            <span className="item-row-name-line">
-              <span className="item-name">{it.name}</span>
-            </span>
-            {withCategory && (
-              <span className="item-row-category">
-                <span className="category-dot" style={{ background: categoryColor(it.category.color) }} />
-                {it.category.name}
-              </span>
-            )}
-          </span>
-          <span className="item-dots" aria-hidden="true" />
-          <span className="item-price mono">{format(it.price)}</span>
-        </div>
-      </div>
+  const row = (it, named) => (
+    <div key={it.name} className="slip-item-row">
+      <span className="category-dot" style={{ background: categoryColor(it.category.color) }} />
+      <span className="slip-item-words">
+        <span className="slip-item-name">{it.name}</span>
+        {named && it.category !== PREVIEW_GROCERIES && <span className="slip-item-note">{it.category.name}</span>}
+      </span>
+      <span className="slip-item-dots" aria-hidden="true" />
+      <span className="slip-item-price mono">{format(it.price)}</span>
     </div>
   )
   if (display === 'grouped') {

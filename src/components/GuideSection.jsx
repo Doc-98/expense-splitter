@@ -102,15 +102,14 @@ const GROUPS = [
       {
         id: 'groups',
         title: 'Groups: creating, joining, inviting',
-        keywords: 'group household trip create join invite qr code share link create a new group pagination',
+        keywords: 'group household trip create new join invite qr code share link pagination',
         defaultOpen: true,
         body: (
           <>
             <p>
               A <strong>group</strong> is a household, trip, or any set of people who share
-              expenses. The groups list comes first on that page — <strong>Create a new
-              group</strong> is its own section below it (10 groups per page). Or join an
-              existing one via an invite link.
+              expenses. To make one, tap the green <strong>+</strong> on the groups page and
+              choose <strong>New group</strong>. Or join an existing one via an invite link.
             </p>
             <p>
               <strong>Invite</strong> lives in Group Settings, next to Members — a QR code for
@@ -130,7 +129,7 @@ const GROUPS = [
             The <strong>Personal</strong> tab on the groups list opens a space that's just yours —
             created automatically the first time you open it. Categories, budgets, receipt
             scanning, subscriptions, stats, and CSV export all work exactly like a normal group;
-            the only thing missing is anything about other people (Invite, "paid by"/"split with",
+            the only thing missing is anything about other people (Invite, who paid, who shares it,
             Settle Up), since there's never anyone in it but you. It counts toward{' '}
             <strong>Your Stats</strong> automatically, right alongside your real groups.
           </p>
@@ -256,54 +255,59 @@ const GROUPS = [
     sections: [
       {
         id: 'adding-items',
-        title: 'Adding items to a bill',
+        title: 'Adding and editing a bill',
         keywords:
-          'bill item add scan type manual price quantity unit total edit rename math expression calculate',
+          'new bill item add type manual price quantity total edit rename math expression calculate split total by item switch remove swipe pencil',
         body: (
           <>
             <p>
-              Tap the green <strong>+</strong> in the corner of the groups page or of any group.
-              Pick the group (already filled in when you start from one), name the bill, and type
-              one amount or list the items. You can also scan the receipt (see{' '}
-              <strong>Scanning a receipt</strong> below). Nothing is added to the group until you
-              tap <strong>Save bill</strong>.
+              Tap the green <strong>+</strong> in any group, or on the groups page and then{' '}
+              <strong>New bill</strong>. Give the bill a name and choose how to split it:
+            </p>
+            <ul>
+              <li>
+                <strong>Split the total</strong> — one amount, shared equally by the people you pick.
+              </li>
+              <li>
+                <strong>Split by item</strong> — each item has its own price and its own people. Type
+                them in, or scan the receipt (see <strong>Scanning a receipt</strong> below).
+              </li>
+            </ul>
+            <p>
+              You can switch between the two at any time and what you entered stays. Nothing is
+              added to the group until you tap <strong>Save bill</strong>.
             </p>
             <p>
-              Each item sits on the receipt as one line — name and total, nothing else — until you
-              tap it open. Expanded, its name, unit price, quantity, and total are all tap-to-edit,
-              same dotted-underline convention as everywhere else in the app: Enter or tapping away
-              saves, Escape backs out, and clearing a box completely and confirming it always
-              reverts to what it said before rather than saving blank or zero.
+              To change a saved bill, open it and tap the <strong>pencil</strong>. Changes are saved as
+              you make them; <strong>Done</strong> closes the form. To change one item, just tap it.
+              To remove it, tap <strong>Remove</strong> there or swipe it to the left.
             </p>
             <p>
               <strong>The price fields also do quick math</strong> — type <code>2,30-1,25</code>{' '}
-              and it saves as <code>1,05</code>. Handy for splitting a shared line total or
-              subtracting a discount by hand without reaching for a calculator first.
-            </p>
-            <p>
-              To remove an item, either expand it and tap <strong>Remove item</strong>, or swipe it
-              left to reveal the same thing without opening it at all — whichever's faster in the
-              moment, both do exactly the same thing.
+              and it saves as <code>1,05</code>. Handy for subtracting a discount.
             </p>
           </>
         ),
       },
       {
         id: 'splitting-items',
-        title: 'Choosing who splits each item',
-        keywords: 'split with avatar chip include exclude default new items',
+        title: 'Choosing who shares it',
+        keywords: 'split with avatar face include exclude everyone just me default new items',
         body: (
           <>
             <p>
-              Expand an item and its <strong>Split with</strong> row shows everyone as a small
-              initialed circle — tap one to include or exclude that person from that specific
-              item's split:
+              Everyone starts in. Tap a face to leave that person out, and again to bring them back:
             </p>
             <AvatarDemo />
             <p>
-              New items default to splitting with everyone currently in the group, unless you've
-              changed <strong>Split with</strong> under the bill's own summary line near the top —
-              handy when only some of the group actually did that particular shop.
+              On a bill split by item, a tap on the main page takes someone off every item. For a
+              single item, tap the item and choose there: <strong>Everyone</strong> and{' '}
+              <strong>Just me</strong> are one tap away, and a double tap on a face leaves only that
+              person.
+            </p>
+            <p>
+              New items start with the people who share the bill. <strong>Add another</strong> keeps
+              the people and category you just picked.
             </p>
           </>
         ),
@@ -311,44 +315,38 @@ const GROUPS = [
       {
         id: 'everyones-part',
         title: "Everyone's part of a bill",
-        keywords: 'share recap summary who owes what lent borrowed paid seesaw person items breakdown',
+        keywords: 'share recap summary who owes what lent borrowed paid person items breakdown',
         body: (
           <>
             <p>
-              Under the receipt of any group bill with two items or more, tap{' '}
-              <strong>Everyone's part</strong> to see each person's share of it. The bar beneath
-              tips right for what they <span className="balance-positive">lent</span> and left for
-              what they <span className="balance-negative">borrowed</span>, with what they paid
-              written under it.
+              A bill shows each person's part under their face, and who paid. Your own line under the
+              total says what you <span className="balance-positive">lent</span> or{' '}
+              <span className="balance-negative">borrowed</span>.
             </p>
             <p>
-              Tap a person to see the items that make up their share. Anything nobody is
-              splitting shows as <strong>Not assigned to anyone</strong>, so it all adds up to
-              the bill's total, give or take a little rounding.
+              Tap a face to see that person's part, item by item. Tap more than one to see what they
+              come to together, and tap again to go back.
             </p>
           </>
         ),
       },
       {
         id: 'paid-by-and-date',
-        title: "Paid by & the bill's date",
-        keywords: 'paid by front money date backdate postdate calendar picker summary details',
+        title: 'Category, who paid, date and note',
+        keywords: 'paid by front money date backdate postdate calendar picker details tile category note several',
         body: (
           <>
             <p>
-              A bill's details — note, paid by, category, default split, and date — collapse into
-              one line under the title ("Paid by You · Groceries · Sep 10") rather than sitting
-              open on every visit; tap it to expand all five.
+              Four tiles hold the rest of a bill. They're there when you add it, and when you tap the
+              pencil on a saved one.
             </p>
             <p>
-              <strong>Paid by</strong> controls who fronted the money — usually one person, but
-              see <strong>Multiple payers</strong> below if more than one person chipped in.
+              <strong>Paid by</strong> is you to begin with: tap whoever paid. If more than one person
+              did, see <strong>Multiple payers</strong> below.
             </p>
             <p>
-              <strong>Date</strong> is tap-to-edit too, opening your device's own date picker. Most
-              bills happen the same day they're added and never need this; it's there for adding
-              one a few days late without it landing in the wrong week's report, or fixing up a
-              bill by hand after an import missed it.
+              <strong>Date</strong> goes back day by day, and <strong>Open calendar</strong> reaches any
+              other one. It decides which week and month the bill counts in.
             </p>
           </>
         ),
@@ -496,23 +494,21 @@ const GROUPS = [
       {
         id: 'multiple-payers',
         title: 'Multiple payers',
-        keywords: 'multiple payers split front money paid by several people confirm cancel',
+        keywords: 'multiple payers split front money paid by several people more than one',
         body: (
           <>
             <p>
-              If more than one person fronted a bill, choose <strong>Multiple payers…</strong>{' '}
-              from the "Paid by" list — check off who contributed and type exactly how much each
-              paid.
+              If more than one person paid, tap <strong>Paid by</strong> on the bill, then{' '}
+              <strong>More than one person paid</strong>. Tap everyone who did and type how much each
+              put in. Whoever has no amount typed shares what's left.
             </p>
             <p>
-              Nothing saves until the amounts add up to <em>exactly</em> the bill's total — a red
-              message explains the gap until they do, and Confirm stays disabled. Closing without
-              confirming discards whatever you were typing.
+              The amounts have to add up to <em>exactly</em> the bill's total; a line under them says
+              what's missing until they do.
             </p>
             <p>
-              Adding another item after confirming a split, and changing the total, shows a red
-              warning right on the bill until the split is fixed to match again — it still works
-              normally in the meantime.
+              If the total changes later, the bill says that the amounts no longer match, with{' '}
+              <strong>Fix it</strong> to put them right.
             </p>
           </>
         ),

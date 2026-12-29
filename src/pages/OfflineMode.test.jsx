@@ -139,8 +139,11 @@ describe('Read-only offline mode across pages', () => {
     expect(screen.getByText('Flat 3B')).toBeInTheDocument()
     expect(screen.queryByText(/failed to fetch/i)).toBeNull()
     expect(mockFrom).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('New group name')).toBeDisabled()
-    expect(screen.getByLabelText('Create group')).toBeDisabled()
+    // A bill can still be made here, a group can't.
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(screen.getByRole('button', { name: /^New group Needs a connection/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^New bill/ })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
     // Clicking Personal when uncached shows a friendly offline message instead of hitting RPC
     fireEvent.click(screen.getByRole('button', { name: 'Personal' }))
@@ -193,8 +196,9 @@ describe('Read-only offline mode across pages', () => {
     expect(screen.getByText('Pizza')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'New bill' }))
 
-    fireEvent.change(screen.getByLabelText('Bill name'), { target: { value: 'Train tickets' } })
-    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '18.50' } })
+    fireEvent.change(screen.getByLabelText(/^Bill name/), { target: { value: 'Train tickets' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Split the total/ }))
+    fireEvent.change(await screen.findByLabelText('Amount'), { target: { value: '18.50' } })
     fireEvent.click(screen.getByRole('button', { name: /^Save bill/ }))
 
     await waitFor(() => expect(screen.getByText('Train tickets')).toBeInTheDocument())
@@ -219,7 +223,7 @@ describe('Read-only offline mode across pages', () => {
     cleanup()
 
     renderAt('/groups/g-unvisited/bills/new', '/groups/:groupId/bills/new', <NewBill />)
-    fireEvent.change(screen.getByLabelText('Bill name'), { target: { value: 'Train' } })
+    fireEvent.change(screen.getByLabelText(/^Bill name/), { target: { value: 'Train' } })
     expect(screen.getByRole('button', { name: /^Save bill/ })).toBeDisabled()
     expect(screen.getByText(/isn't saved on this device. Reconnect/i)).toBeInTheDocument()
     expect(mockFrom).not.toHaveBeenCalled()
@@ -246,10 +250,10 @@ describe('Read-only offline mode across pages', () => {
     expect(container.textContent).toContain('Gelato')
     expect(container.textContent).toContain('Cone')
     expect(container.textContent).toContain('Cup')
-    expect(screen.getByLabelText('Rename Gelato')).toBeDisabled()
-    expect(screen.getByLabelText('Add item')).toBeDisabled()
-    expect(screen.getByRole('button', { name: /Take photo/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /Try sample items/i })).toBeDisabled()
+    expect(container.textContent).toContain('Pistachio')
+    // Everything else about it is behind this one, or its own sheet.
+    expect(screen.getByRole('button', { name: 'Edit the bill' })).toBeDisabled()
+    for (const name of [/^Cone/, /^Cup/]) expect(screen.getByRole('button', { name })).toBeDisabled()
     expect(mockFrom).not.toHaveBeenCalled()
   })
 

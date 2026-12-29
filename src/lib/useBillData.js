@@ -154,8 +154,8 @@ export function useBillData({ groupId, billId }) {
   }, [groupId, billId, navigate, isCurrent, confirm])
 
   const loadBill = useCallback(async () => {
-    // Used for realtime updates only. A note being typed lives in
-    // BillDetails, which never lets a reload of the bill clobber it.
+    // Used for realtime updates only. What's being typed lives in
+    // its own field (BillView, BillTiles), so a reload never clobbers it.
     const key = `${groupId}:${billId}`
     // Nothing whole to update yet: the first load is still on its way, or
     // failed. The bill alone, without its group and members, isn't enough
@@ -263,7 +263,7 @@ export function useBillData({ groupId, billId }) {
       setCategories(list.categories || [])
       setError(null)
     }
-    setExpected(listed ? { count: listed.items?.length ?? 0, total: billTotal(listed) } : null)
+    setExpected(listed ? { items: (listed.items ?? []).map((it, i) => ({ item_shares: [], ...it, id: i })), total: billTotal(listed) } : null)
 
     if (!isOnline) {
       if (!cached) {

@@ -9,6 +9,8 @@ const moves = vi.hoisted(() => ({
   openPage: vi.fn(),
   shrinkIntoRow: vi.fn(),
   growIntoBill: vi.fn(),
+  openNewBill: vi.fn(),
+  closeNewBill: vi.fn(),
   growsOn: () => false,
 }))
 vi.mock('./pageGrowth', () => moves)
@@ -40,11 +42,19 @@ describe('movementBetween', () => {
     expect(movementBetween('/groups/g1/bills/b2', '/groups/g1/bills/b1')).toEqual({ direction: 'open', page: 'bill', id: 'b1' })
     expect(movementBetween('/groups/g1/bills/b2', '/groups/g2/bills/b1')).toBeNull()
   })
+  it('takes a new bill back to where its + is', () => {
+    expect(movementBetween('/groups/g1/bills/new', '/groups/g1')).toMatchObject({ direction: 'close', page: 'new-bill' })
+    expect(movementBetween('/bills/new', '/')).toMatchObject({ direction: 'close', page: 'new-bill' })
+    expect(movementBetween('/groups/g1', '/groups/g1/bills/new')).toMatchObject({ direction: 'open', page: 'new-bill' })
+    expect(movementBetween('/bills/new', '/groups/g1')).toBeNull()
+  })
+  it('takes a new bill away when a bill shows in its place, beside the list', () => {
+    expect(movementBetween('/groups/g1/bills/new', '/groups/g1/bills/b1')).toMatchObject({ direction: 'close', page: 'new-bill' })
+  })
   it('leaves everything else alone', () => {
     expect(movementBetween('/groups/g1', '/groups/g1')).toBeNull()
     expect(movementBetween('/groups/g1/settle-up', '/groups/g2')).toBeNull()
     expect(movementBetween('/groups/g1/settle-up', '/')).toBeNull()
-    expect(movementBetween('/groups/g1/bills/new', '/groups/g1')).toBeNull()
     expect(movementBetween('/groups/g1/import', '/groups/g1')).toBeNull()
     expect(movementBetween('/about', '/')).toBeNull()
   })
@@ -102,6 +112,16 @@ describe("the browser's own back", () => {
     await vi.waitFor(() => expect(moves.growIntoBill).toHaveBeenCalledExactlyOnceWith('b1', expect.any(Function)))
     act(() => moves.growIntoBill.mock.calls[0][1]())
     expect(await screen.findByText('/groups/g1/bills/b1')).toBeInTheDocument()
+  })
+
+  it('has a new bill go back into the +', async () => {
+    await visit('/groups/g1/bills/new')
+    await back()
+    await vi.waitFor(() => expect(moves.closeNewBill).toHaveBeenCalledExactlyOnceWith(expect.any(Function)))
+    act(() => moves.closeNewBill.mock.calls[0][0]())
+    expect(await screen.findByText('/groups/g1')).toBeInTheDocument()
+    await act(async () => window.history.forward())
+    await vi.waitFor(() => expect(moves.openNewBill).toHaveBeenCalledOnce())
   })
 
   it.each([

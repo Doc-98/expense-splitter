@@ -64,12 +64,11 @@ export async function parseReceipt(imageBase64, mediaType, onProgress, categoryN
   return { items: withPastCategories(named, await live.past), total, strategyLabel: strategy.label }
 }
 
-// Just the bits ScanReceiptButton.jsx's compact scan-method chip needs —
-// not the whole strategy object, which also carries `parse`/`isConfigured`
-// the caller has no use for.
+// The service chosen in Scan settings, which reads a receipt added to a bill
+// that's already saved (useBillScan.js).
 export function currentStrategySummary() {
-  const { shortLabel, badge } = resolveStrategy()
-  return { shortLabel, badge }
+  const { id, badge } = resolveStrategy()
+  return { id, badge }
 }
 
 // Every service, for the new bill page's "Read it with" list. `ready` is
