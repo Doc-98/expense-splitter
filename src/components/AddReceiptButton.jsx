@@ -7,7 +7,7 @@ import { PhotoButtons } from './PhotoSources'
 // Adds more receipts to the ones already there: the file picker on a
 // computer, a sheet with Camera, Gallery and File on a phone. `room` is how
 // many more fit.
-export default function AddReceiptButton({ className, label, room, onFiles, onProblem, children }) {
+export default function AddReceiptButton({ className, label, room, disabled = false, onFiles, onProblem, children }) {
   const computer = useMediaQuery(COMPUTER_QUERY)
   const inputRef = useRef(null)
   const [choosing, setChoosing] = useState(false)
@@ -28,12 +28,13 @@ export default function AddReceiptButton({ className, label, room, onFiles, onPr
         className={className}
         aria-label={label}
         aria-haspopup={computer ? undefined : 'dialog'}
+        disabled={disabled}
         onClick={() => (computer ? inputRef.current.click() : setChoosing(true))}
       >
         {children}
       </button>
       {computer && (
-        <input ref={inputRef} type="file" multiple accept={RECEIPT_FILE_ACCEPT} onChange={handleChange} aria-label="More receipt files" hidden />
+        <input ref={inputRef} type="file" multiple={room > 1} accept={RECEIPT_FILE_ACCEPT} onChange={handleChange} aria-label="More receipt files" hidden />
       )}
       {choosing && (
         <AddReceiptsSheet
@@ -62,7 +63,7 @@ function AddReceiptsSheet({ room, onFiles, onProblem, onClose }) {
     <div className="sheet-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet-panel add-receipts" role="dialog" aria-modal="true" aria-labelledby="add-receipts-title" tabIndex={-1} ref={panelRef}>
         <div className="sheet-grabber" aria-hidden="true" />
-        <h2 id="add-receipts-title">Add receipts</h2>
+        <h2 id="add-receipts-title">{room > 1 ? 'Add receipts' : 'Add a receipt'}</h2>
         <PhotoButtons room={room} onFiles={onFiles} onProblem={onProblem} />
         <div className="sheet-actions">
           <button type="button" className="btn-secondary" onClick={onClose}>

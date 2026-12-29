@@ -2,8 +2,9 @@ import { getPageOpening } from './pageOpening'
 import { shownPage } from './pageTrail'
 import { prefersReducedMotion } from './reducedMotion'
 
-// How one page turns into another. A bill's row grows into the bill's page
-// and the page shrinks back into it. A group, and the pages inside it, open
+// How one page turns into another. A bill's row flattens into the line its
+// receipt hangs from, and back. A new bill spreads out of the + and is taken
+// back into it. A group, and the pages inside it, open
 // the way chosen in Settings > Secret (pageOpening.js):
 //   'along'  what was tapped comes along: the parts both pages have (a name,
 //            an amount, a face, the button's own words) fly to their place
@@ -19,8 +20,8 @@ import { prefersReducedMotion } from './reducedMotion'
 // themselves are in motion.css, by html[data-travel] ('open' or 'close'),
 // [data-travel-style], [data-arriving] and [data-returning].
 
-const OPEN_MS = 460
-const CLOSE_MS = 330
+const LINE_MS = { open: 500, close: 400 }
+const BLOOM_MS = { open: 500, close: 300 }
 // The new page usually paints from what's saved on this device. When it
 // isn't there yet, open on its placeholder rather than leave the tap
 // unanswered.
@@ -39,12 +40,20 @@ const findCard = (id) => [...document.querySelectorAll('[data-group-card]')].fin
 // has the names at a time: from 1024px the list stays beside the open bill,
 // so both are on the screen. A bill you're not in may show a dash in its row
 // instead of its total.
-const ROW_PARTS = { 'bill-title': '.card-list-item-title', 'bill-total': '.bill-amount-total:not(.is-uninvolved)' }
-const BILL_PAGE_PARTS = { 'bill-title': '.bill-title-text', 'bill-total': '.bill-total-figure' }
+const ROW_PARTS = { 'bill-title': '.card-list-item-title', 'bill-total': '.bill-amount-total:not(.is-uninvolved)', 'bill-dot': '.category-dot' }
+const BILL_PAGE_PARTS = { 'bill-title': '.bill-title-text', 'bill-total': '.bill-total-figure', 'bill-dot': '.bill-meta .category-dot' }
 
 function findParts(within, selectors) {
   const parts = Object.entries(selectors).map(([name, selector]) => [name, within?.querySelector(selector)])
   return new Map(parts.filter(([, element]) => element))
+}
+
+// What the line becomes: the bar the receipt hangs from, or without one the
+// people's own.
+function findBillParts() {
+  const parts = findParts(document, BILL_PAGE_PARTS)
+  const line = document.querySelector('.bill-page .slip-slot') ?? document.querySelector('.bill-page .split-bar, .bill-one-amount')
+  return line ? parts.set('bill-line', line) : parts
 }
 
 // The bill's row, unless it's scrolled out of the list beside the bill: the
@@ -89,12 +98,20 @@ function nameParts(parts) {
   }
 }
 
-function insetOf(element) {
-  const box = element?.getBoundingClientRect()
-  if (!box) return null
-  const { innerWidth: width, innerHeight: height } = window
-  return `inset(${box.top}px ${width - box.right}px ${height - box.bottom}px ${box.left}px round 12px)`
+// Where something that's flying is, or lands. Read off the browser's own
+// picture of it: where the address bar slides away, that one starts higher up
+// than the page does. Null without one: a page that took too long came in
+// after the names were given.
+function pictureOf(name) {
+  const style = getComputedStyle(document.documentElement, `::view-transition-group(${name})`)
+  const { m41: left, m42: top } = new DOMMatrix(style.transform)
+  const width = parseFloat(style.width)
+  const height = parseFloat(style.height)
+  return Number.isFinite(width) && Number.isFinite(height) ? { left, top, width, height } : null
 }
+
+const movePicture = (picture, frames, duration) =>
+  document.documentElement.animate(frames, { duration, fill: 'both', pseudoElement: `::view-transition-${picture}` })
 
 // Whether this browser, on this device, moves between pages at all.
 export const canGrow = () => typeof document.startViewTransition === 'function' && !prefersReducedMotion()
@@ -140,36 +157,72 @@ function clearTravel() {
 
 // Each kind of movement: what to name before and after the page changes,
 // and what to move by hand once the browser is ready.
-const growing = {
+const line = {
   before: ({ direction, id }) => {
-    if (direction === 'close') return { parts: findParts(document, BILL_PAGE_PARTS) }
+    if (direction === 'close') return { parts: findBillParts() }
     const row = findBillRow(id)
-    return { from: insetOf(row), parts: findParts(row, ROW_PARTS) }
+    return { from: row?.getBoundingClientRect(), parts: findParts(row, ROW_PARTS) }
   },
   after: ({ direction, id }) => {
-    if (direction === 'open') return findParts(document, BILL_PAGE_PARTS)
+    if (direction === 'open') return findBillParts()
     const row = findBillRow(id)
     if (!row?.closest('.group-split-list')) bringIntoView(row)
     return findParts(row, ROW_PARTS)
   },
+  // The row flattens into a line, which goes to where the receipt hangs from.
+  // Without a row (it's on another page of the list), the line only fades.
   move: ({ direction, id }, start) => {
     const opening = direction === 'open'
-    const small = opening ? start.from : insetOf(findBillRow(id))
-    if (!small && opening) return []
-    const full = 'inset(0px 0px 0px 0px round 0px)'
-    // Without a row to go back to (it's on another page of the list), the
-    // bill only fades.
-    const frames = !small ? [{ opacity: 1 }, { opacity: 0 }] : opening
-      ? [{ clipPath: small }, { clipPath: full }]
-      : // Fading as well, so the name lands on its row and not on the page's text.
-        [{ clipPath: full, opacity: 1 }, { opacity: 0.4, offset: 0.35 }, { clipPath: small, opacity: 0 }]
+    const hanging = opening ? document.querySelector('.bill-page') && findBillParts().get('bill-line') : start.parts.get('bill-line')
+    if (!hanging) return []
+    const row = opening ? start.from : findBillRow(id)?.getBoundingClientRect()
+    if (!row) return opening ? [] : [movePicture('group(bill-line)', [{ opacity: 1 }, { opacity: 0 }], LINE_MS.close / 2)]
+    const end = pictureOf('bill-line')
+    if (!end) return []
+    // How far the pictures are from the page.
+    const lift = opening ? end.top - hanging.getBoundingClientRect().top : 0
+    const color = hanging.matches('.slip-slot') ? 'var(--slip-slot)' : hanging.matches('.split-bar') ? 'var(--slice)' : 'var(--surface)'
+    const place = (left, top, width, height) => ({ transform: `translate(${left}px, ${top + lift}px)`, width: `${width}px`, height: `${height}px` })
+    const asRow = { ...place(row.left, row.top, row.width, row.height), borderRadius: '12px', background: 'var(--surface-tint)' }
+    const flat = { ...place(end.left, row.top + row.height / 2 - 3.5, end.width, 7), borderRadius: '9px', background: color }
+    const hung = { ...place(end.left, end.top - lift, end.width, end.height), borderRadius: '9px', background: color }
+    const easing = 'cubic-bezier(.4,0,.2,1)'
+    const frames = opening
+      ? [{ ...asRow, easing }, { ...flat, easing, offset: 0.42 }, { ...hung, offset: 0.96 }, hung]
+      : [hung, { ...hung, easing, offset: 0.2 }, { ...flat, easing, offset: 0.64 }, { ...asRow, opacity: 1, offset: 0.92 }, { ...asRow, opacity: 0 }]
+    return [movePicture('group(bill-line)', frames, LINE_MS[direction])]
+  },
+}
+
+// The new bill page, in a circle around the + with a green wash over it.
+const findPlus = () => findParts(document, { bloom: '.fab-group > .fab:not(.fab-small)' })
+const bloom = {
+  before: () => ({ parts: findPlus() }),
+  after: ({ direction, page }) => {
+    // Back in a group, its list knows where it was (GroupSplit.jsx).
+    if (direction === 'open' || leftAt.has(window.location.pathname)) placeOnArrival(direction, page)
+    setArriving(direction, page)
+    return direction === 'open' ? null : findPlus()
+  },
+  move: ({ direction }, start) => {
+    const opening = direction === 'open'
+    const page = opening ? 'new(root)' : 'old(root)'
+    const duration = BLOOM_MS[direction]
+    const plus = (opening ? start.parts : findPlus()).size ? pictureOf('bloom') : null
+    if (!plus)
+      return [movePicture(page, opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], duration)]
+    const x = plus.left + plus.width / 2
+    const y = plus.top + plus.height / 2
+    const far = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + Math.abs(plus.top)
+    const small = { clipPath: `circle(28px at ${x}px ${y}px)` }
+    const full = { clipPath: `circle(${far}px at ${x}px ${y}px)` }
+    const wash = { transform: 'none', width: '100%', height: '100%', background: 'var(--accent)' }
+    const easing = opening ? 'cubic-bezier(.3,.7,.2,1)' : 'cubic-bezier(.5,0,.6,1)'
+    const path = opening ? [small, full] : [full, small]
     return [
-      document.documentElement.animate(frames, {
-        duration: opening ? OPEN_MS : CLOSE_MS,
-        easing: 'cubic-bezier(.2,.8,.2,1)',
-        fill: 'both',
-        pseudoElement: opening ? '::view-transition-new(root)' : '::view-transition-old(root)',
-      }),
+      movePicture(page, path.map((frame) => ({ ...frame, easing })), duration),
+      movePicture('group(bloom)', path.map((frame) => ({ ...frame, ...wash, easing })), duration),
+      movePicture('group(bloom)', opening ? [{ opacity: 1 }, { opacity: 0, offset: 0.68 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 1, offset: 0.7 }, { opacity: 1 }], duration),
     ]
   },
 }
@@ -214,7 +267,7 @@ const along = {
   },
 }
 
-const STYLES = { grow: growing, along, sheet: wholePage, side: wholePage }
+const STYLES = { line, bloom, along, sheet: wholePage, side: wholePage }
 
 // A page opens at its top, and closing it finds the one under it where you
 // left it, with the right card in sight on the list of groups. By address:
@@ -238,7 +291,7 @@ function travel({ direction, style, page, id = '', changePage }) {
   // two names on the page at once would cancel the new one's animation.
   current?.end()
   setArriving()
-  if (direction === 'open' && style !== 'grow') rememberPlace()
+  if (direction === 'open' && style !== 'line') rememberPlace()
   const start = STYLES[style].before(what)
   let unname = start?.parts && nameParts(start.parts)
   root.dataset.travel = direction
@@ -256,7 +309,7 @@ function travel({ direction, style, page, id = '', changePage }) {
       trip.arrived?.()
       // Held at its end until here. Left on, it would go on to hide the
       // page being left on the next trip.
-      if (style === 'grow') trip.motions.forEach((motion) => motion.cancel())
+      if (style === 'line' || style === 'bloom') trip.motions.forEach((motion) => motion.cancel())
       // Once only: by the second time (taken over, then finished) the names
       // may belong to the next trip from the same row.
       unname?.()
@@ -313,8 +366,10 @@ export const openPage = (page, changePage, id) =>
   travel({ direction: 'open', style: getPageOpening(), page, id, changePage })
 export const closePage = (page, changePage, id) =>
   travel({ direction: 'close', style: getPageOpening(), page, id, changePage })
-export const growIntoBill = (id, changePage) => travel({ direction: 'open', style: 'grow', page: 'bill', id, changePage })
-export const shrinkIntoRow = (id, changePage) => travel({ direction: 'close', style: 'grow', page: 'bill', id, changePage })
+export const growIntoBill = (id, changePage) => travel({ direction: 'open', style: 'line', page: 'bill', id, changePage })
+export const shrinkIntoRow = (id, changePage) => travel({ direction: 'close', style: 'line', page: 'bill', id, changePage })
+export const openNewBill = (changePage) => travel({ direction: 'open', style: 'bloom', page: 'new-bill', changePage })
+export const closeNewBill = (changePage) => travel({ direction: 'close', style: 'bloom', page: 'new-bill', changePage })
 
 // Called by the page being opened once it has something real to show.
 export function pageArrived() {
@@ -332,6 +387,6 @@ export const isChangingPage = () => current !== null && !current.settled
 export const isTravelling = () => current !== null
 export const travelEnded = () => current?.over ?? Promise.resolve()
 
-// Whether this bill's page is being grown into right now, for its rows to
-// rise as it opens.
+// Whether this bill's page is opening from its row right now, for what's on
+// it to come in.
 export const isGrowingInto = (id) => current?.direction === 'open' && current.id === id

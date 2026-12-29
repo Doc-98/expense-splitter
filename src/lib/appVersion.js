@@ -16,9 +16,11 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'What you tap now comes along: open a group and its name and balance travel to their place on the page, and the same goes for Settle up, Record payment, History, stats and settings. Going back does the same in reverse, with the phone’s back gesture too',
-  'The back arrow really goes back now: swiping back after it no longer reopens the page you just left',
-  'Recording a payment now gets the same green finish as saving a bill',
-  'On a computer, bills open out of their row too, beside the list',
-  'The amount in the middle of the stats ring is a little smaller, so long amounts have more room',
+  'Adding a bill starts with one question: split the total, or split by item. You can switch at any time without losing what you entered',
+  'Everyone’s face and part are right on the bill. Tap someone to leave them out or bring them back in',
+  'Category, who paid, date and note are four tiles, each a tap away',
+  'Several people paid? You can now say so while adding the bill, with how much each of them put in',
+  'An open bill shows each person’s part and its items on a receipt. Tap a face to see their part of everything',
+  'The pencil turns a bill into its own form. Tap an item to change its name, price, category or people in one place',
+  'The + on the main page now makes a new group or a new bill, and grows into the page it opens',
 ]

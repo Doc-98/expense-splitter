@@ -271,8 +271,8 @@ related changes are hooks too: `useBillFilters.js` (search and filters on
 the group page) and `useBillItemActions.js` (everything done to a bill's
 items). Each part of the screen is its own component: on the group page
 `BillSearchPanel`, `GroupBalanceSummary`, `BulkSelectBar`
-and `GroupBillList`; on the bill page `BillDetails`, `SimpleBillAmount`,
-`BillParts` and `AddItemForm`. The new bill page (`NewBill.jsx`) works the same way, see
+and `GroupBillList`; on the bill page `BillSplit`, `BillTiles`, `ReceiptSlip`
+and `ItemSheet`, which the new bill page (`NewBill.jsx`) uses too, see
 [Adding a bill](#adding-a-bill). The page file itself (`GroupView.jsx`, `BillView.jsx`)
 puts those together and keeps only what ties them to each other, such as
 paging and selecting bills, or the bill's own payers and date. Start
@@ -585,7 +585,9 @@ This complements `src/lib/schemaContract.test.js`, which only reads the SQL text
 
 Two floating buttons (`FloatingBillButtons.jsx`) sit bottom right on the
 groups page and on every group page: the green **+** opens the new bill page,
-the grey camera above it opens the camera first and brings the photo along.
+the grey camera above it opens the camera first and brings the photo along. On
+the groups page the + asks first, **New group** or **New bill**
+(`CreateMenu.jsx`), and a new bill then asks which group it's for.
 The page is `src/pages/NewBill.jsx`, at `/groups/:id/bills/new` (group already
 filled in) or `/bills/new` (you pick the group).
 
@@ -604,6 +606,23 @@ anything else; none takes one offline. `useIgnoreStrayDrops()`, mounted in
 `App.jsx`, makes a file dropped anywhere else do nothing, where the browser
 would otherwise open it in place of the app.
 
+- **One question decides the rest: "How do you want to split it?"** Split the
+  total (one amount, shared equally) or split by item (each item has its own
+  people). It becomes a two-part switch once answered (`SplitChoice.jsx`).
+  Switching never loses anything: the items wait while the total is shown, and
+  the other way round a line under the receipt says how far the items are from
+  the total typed before (`totalReminder()` in `splitWords.js`). With nobody to
+  split with (the Personal space, a group of one) there's no question, only
+  "One amount" and "List the items".
+- **Four tiles** (`BillTiles.jsx`) hold category, who paid, date and note, each
+  opening a drawer (`Drawer.jsx`). What's chosen there counts when the drawer
+  closes, however it's closed. The date's wheel goes back 60 days and its
+  calendar further. Neither goes past today; a bill already dated ahead keeps
+  its day until it's changed.
+- **Who paid** (`PayerDrawer.jsx`, maths in `payerSplit.js`): a tap on a face
+  picks that person. "More than one person paid" gives each an amount; whoever
+  has none typed shares what's left, and it can't be closed with Done, or saved,
+  until it adds up to the total.
 - **Nothing is created until Save.** Name, group and an amount or items live
   on the page; `saveNewBill()` in `src/lib/newBill.js` then writes the bill,
   its items and their shares with ids made on the device. If a step fails, it
@@ -629,9 +648,10 @@ would otherwise open it in place of the app.
   opens its normal bill page, which `QueuedBill.jsx` wraps with the same
   pictures, the photo and the way back. Closing the app loses the receipts not
   saved yet.
-- **One amount or a list of items.** An amount alone is saved as a bill with
-  one item of the same name (the simple bill view); listed or scanned items
-  are saved as they are.
+- **What's saved.** There's no stored "total" or "by item": one amount is saved
+  as a bill with one item of the same name, and a bill with exactly one item is
+  shown as one amount. Listed or scanned items are saved as they are. A bill
+  needs an amount and somebody to share it.
 - **The photo stays on the page** while a service reads it and while you check
   the items (tap it for full screen). What's found so far is listed as it reads
   (`FoundSoFar.jsx`) under a sweeping light, with a running total, only to look at: the real items replace it at the end. It goes only to the service you pick, and it
@@ -641,9 +661,9 @@ would otherwise open it in place of the app.
 - **The camera has to open inside the tap itself**, so the file input lives in
   the button, not on the page. `src/lib/newBillHandoff.js` passes the photo to
   the page in memory; cancelling the camera still opens the page, without one.
-- **Offline**, the page saves a draft with one amount (see
-  [Offline mode](#offline-mode)); listing items and scanning
-  need a connection.
+- **Offline**, the page saves a draft with one amount, paid by one person (see
+  [Offline mode](#offline-mode)). Items can be listed, but saving them, several
+  payers and scanning need a connection.
 
 ## Receipt scanning
 
@@ -655,8 +675,9 @@ There are two places to scan from. On the **new bill page** you add a photo or
 file, then pick the service that reads it (`ScanServicePicker.jsx`); the last
 one used is preselected and remembered as `lastScanStrategyId`, apart from the
 Settings choice, which also drives bank import and automatic categories. On an
-**existing bill**, `ScanReceiptButton.jsx` scans with the Settings choice
-straight away.
+**existing bill**, the camera shown while it's edited scans with the Settings
+choice straight away (`useBillScan.js`). On a bill that's one amount it then asks
+whether the receipt replaces that amount, as it's usually the same purchase.
 
 A receipt comes from **Camera** (`accept="image/*" capture="environment"`),
 **Gallery** (photos only) or **File**, whose wider `accept` also admits a PDF
@@ -785,20 +806,24 @@ by title alone, no image involved.
 
 ## Editing items
 
-Every value on an item's row — name, unit price, quantity, total — is
-click/tap-to-edit directly in place (`src/components/InlineEditable.jsx`):
-click it, it becomes a text input; Enter or clicking away saves, Escape
-reverts. Clearing a field and confirming always reverts rather than saving a
-literal `0`.
+A saved bill is only to look at until **Edit** (the pencil) is tapped. The same
+page then turns into its form (`BillView.jsx`): its name and amount become
+fields, the switch and the four tiles of the new bill page open up, and the
+pencil becomes a + for items, with the camera beside it. Everything is saved as
+it's changed, so **Done** only closes the form. A change that can't be saved is
+put back, with the reason.
 
-The row shows **unit price × quantity** next to the total (e.g. "$1.29 x 2
-$2.58"). Editing unit price or quantity recalculates the total; editing the
-**total** instead back-solves the unit price with quantity held fixed — so a
-corrected total (say, a receipt line manually fixed from $1.29 to $1.50 a
-unit) never leaves a stale unit price disagreeing with it in a CSV or recap
-export.
+Tapping an item opens its sheet (`ItemSheet.jsx`) at any time, the same one that
+adds a new item: name, unit price, quantity, category and who shares it. It
+saves only what was changed, on **Done**; closing it any other way changes
+nothing. So a line like "3 for €1.00" keeps its exact total while only its name
+is edited. **Add another** keeps the people and the category for the next item.
 
-The price fields (adding an item, or editing one in place) accept a small
+Going from items back to one total removes the items, after asking; the total
+is then shared by everyone who had something. If what several people paid no
+longer adds up to the bill, the page says so, with **Fix it**.
+
+The amount and price fields accept a small
 arithmetic expression, not just a plain number — `2,30-1,25` saves as `1,05`.
 `src/lib/parseNumber.js`'s `parseAmount()` is a hand-rolled recursive-descent
 evaluator (`+ - * /`, unary minus, parentheses; deliberately never
@@ -821,36 +846,37 @@ syntax errors inside `[...]` and an invalid pattern is silently ignored
 
 ## Who splits a bill
 
-Every "split with" row is the same avatar picker
-(`src/components/BuyerPicker.jsx`): tap someone to add or remove them,
-double-tap to make them the only one. It shows every current member, plus
-anyone who has left but is still on that particular item.
+Everyone's face is on the bill, with their part under it and "paid" on whoever
+paid (`BillSplit.jsx`), up to six in a row, then in even rows. The bar above has
+a slice per person, as wide as their part.
 
-- **A one-item bill** (most bills) shows just its amount, with its own
-  "Split with" row right under it — that edits the one item directly.
-- **Each item** of an itemized bill has the same row inside its details.
-- **"Next item split with"**, in the bill's details, is who a newly added
-  or scanned item starts out split with (`bills.default_buyer_ids`;
-  everyone, if never set). It's hidden on a one-item bill, where nothing
-  can be added without tapping **Add another item** first — which copies
-  the first item's people into it, so the second item starts out split the
-  same way.
+- **On a new bill, or one being edited,** a tap puts someone in or out: of the
+  total, or of every item at once. On a new bill of more than four people, "Leave
+  everyone out" starts from nobody.
+- **On one item,** its sheet has the same faces, with **Everyone** and **Just
+  me**. A double tap leaves only that person. An item says who shares it only
+  when that isn't everyone.
+- **New items** start with whoever shares the bill (`bills.default_buyer_ids`;
+  everyone, if never set). The second item of a bill that was one amount starts
+  with the first one's people.
+- **Looking at a saved bill,** a tap on a face shows that person's part: the
+  figure becomes theirs, and each item shows how much of it is. Several can be
+  tapped, to see what they come to together.
 
-**Everyone's part** (`src/components/BillParts.jsx`, maths in
-`src/lib/billParts.js`) sums that up under the receipt, folded until tapped:
-per person their share, what they paid, and what they lent or borrowed, with
-the items behind a share one tap further. It's there from two items up, and
-never in the Personal space. The figures come from `computeSpendingTotals()`,
-the same maths as the bill row's "You lent/borrowed", so the two always
-agree; items nobody splits get their own "Not assigned to anyone" line.
-Nothing is stored or fetched for it, so it works offline too.
+Shares from an import can be uneven. They stay so until that item's people are
+changed. Elsewhere (drafts, subscriptions, imports) people are picked with
+`BuyerPicker.jsx`.
+
+The figures come from `computeBillParts()` in `src/lib/billParts.js`, on top of
+`computeSpendingTotals()`: the same maths as the bill row's "You lent/borrowed",
+so the two always agree. What nobody shares is said under the faces. Nothing is
+stored or fetched for it, so it works offline too.
 
 ## Backdating (or postdating) a bill
 
 There's no separate date column — `created_at` already doubles as a bill's
-date everywhere (sorting, grouping, stats). Click-to-edit it right on the
-bill's own page — same `InlineEditable` component as item editing, just with
-the browser's native date picker. Keeps the bill's original time-of-day,
+date everywhere (sorting, grouping, stats). Change it with the bill's Date
+tile, while editing it. Keeps the bill's original time-of-day,
 only swapping the calendar day, so it doesn't silently reorder relative to
 same-day bills by landing on midnight.
 
@@ -1060,7 +1086,7 @@ bills and payments:
 - **Offline drafts & atomic sync** (`NewBill`, `RecordPayment`,
   `SyncQueueSheet`, `DraftBillSheet`, `create_bill_draft`,
   `create_payment_draft`): in any locally cached group, new bills (title,
-  optional amount, payer, category, date, note, split) and recorded payments
+  amount, payer, category, date, note, split) and recorded payments
   save to the IndexedDB outbox with client-generated UUIDs and client creation
   timestamps. When connectivity returns with a live session, an app-level FIFO
   sync engine (coordinated across tabs via Web Locks and `BroadcastChannel`)
@@ -1565,8 +1591,8 @@ Each group's card (`GroupCard.jsx`) says where you stand there and who's in it.
 `src/lib/homeBalances.js` fetches all of it in the background and keeps the last
 copy on the device; without it the cards show just their names.
 
-Your groups come paginated at 10 per page,
-with "Create a new group" below them. **Invite**, in Group
+Your groups come paginated at 10 per page. The green + makes a new one
+(`NewGroupSheet.jsx`). **Invite**, in Group
 Settings' **Members** tab, gives a QR code (for someone standing next to
 you) plus a shareable link — both generated client-side, no third-party
 image service involved.
@@ -1629,14 +1655,17 @@ book (**Motion**). There's no animation library.
   a notification, say) gives its place to the one the arrow leads to. A payment,
   or a bill saved offline, steps back to its group the same way and takes its
   notice along (`useReturnWithNotice()`), so the group isn't there twice.
-- **A bill's row growing into its page** (same file), whatever the
+- **A bill opening from its row** (same file), whatever the
   choice above, also from 1024px, where it opens beside the list and the list
-  stays still: its name and total fly to their place, and the page shrinks
-  back into the row on the way out. The bill page starts
+  stays still: its name and total fly to their place while a line becomes the
+  top edge of the receipt, which unrolls from it. Going back does the reverse. The bill page starts
   from what the list already knew (`expected` in `useBillData.js`), so it opens
   at its real size on a first visit; that's only to look at until the bill
   itself has loaded (`confirmed`), and the list comes back on the page and at
   the scroll you left (`place` in `GroupSplit.jsx`).
+- **The + growing into a new bill** (`openNewBill()`, same file): a green circle opens from the button
+  until it covers the page, then clears to show the form. **Cancel** closes it
+  back into the button.
 - **The stats ring** draws itself from the top as the page opens, while its amount
   counts up and the rest rises under it, about 1.2s in all (`.is-opening` in
   `pages/stats.css`, `useOpening()`). Another period moves the arcs in place.

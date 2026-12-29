@@ -7,8 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 // so a caller can show a formatted/prefixed version (currency symbol, "x "
 // prefix, etc.) while editing works with the plain number underneath.
 //
-// Generic on purpose: ItemRow uses this four times per row (name, unit
-// price, quantity, total price), each with its own validation living in
+// Generic on purpose: each caller's own validation lives in
 // its own onSave — this component doesn't know or care what a "valid"
 // value looks like beyond one universal rule it enforces itself:
 // confirming an empty (or whitespace-only) box always reverts rather than
@@ -21,17 +20,15 @@ import { useEffect, useRef, useState } from 'react'
 // then just falls back to showing the unchanged `value` prop.
 //
 // `inputType` (default "text") is passed straight through to the input
-// while editing — e.g. "date" for a bill's date (see the Date row
-// in BillDetails.jsx), which gets the browser's native date picker instead
+// while editing — e.g. "date", which gets the browser's native date picker instead
 // of a plain text box, with `value`/`onSave` working in the input's own
 // "YYYY-MM-DD" format either way; the empty-reverts-always rule above
 // applies to that the same as any other value.
 //
 // `pattern` (optional) is passed straight through too — its only real use
 // here is the iOS-specific quirk where a decimal-pad <input> only gets a
-// minus key if its `pattern` attribute itself contains a "-" (see
-// ItemRow.jsx's unit/total price fields, where a negative value is a
-// legitimate discount line, not a mistake to block).
+// minus key if its `pattern` attribute itself contains a "-" (for a
+// field where a negative value is legitimate).
 //
 // `multiline` (default false) swaps the single-line <input> for a
 // <textarea> while editing — for a value that can run long enough to

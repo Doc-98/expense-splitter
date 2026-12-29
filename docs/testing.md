@@ -40,7 +40,7 @@ elsewhere:
   which sets the value through the input's own native setter and fires
   the event React's `onChange` actually listens for. Its two numeric
   labels are `InlineEditable`s with an `aria-label` *and* a separately
-  formatted `display` — same split as `ItemRow`'s money fields — so
+  formatted `display`, so
   `getByRole('button', { name: 'Minimum amount' })` (the aria-label) is
   what finds the element, and asserting the formatted text needs
   `toHaveTextContent('€20.00')` against that, not a `name` match, since
@@ -162,18 +162,17 @@ either — see `RecordPayment.test.jsx`'s "disables a person on the
 opposite row" test for how that one landed once the unreachable half was
 dropped.
 
-`ItemRow.test.jsx` and `MultiPayerModal.test.jsx` are the first tests
+`MultiPayerModal.test.jsx` is one of the first tests
 against `CurrencyContext` — and the first context in this suite worth
 wrapping for real (`<CurrencyProvider>{children}</CurrencyProvider>`
 around the component under test) instead of mocking `useCurrency()`.
 Unlike `AuthContext`, `CurrencyProvider` never touches Supabase or any
 browser API beyond `localStorage` on mount, so there's nothing to mock
 and no risk in using the real thing — real coverage of `format()` itself
-is a bonus, not a cost. Both files also turned up real, fixable
-accessible-name bugs rather than test-only workarounds, worth knowing
-before you hit the same shape elsewhere:
+is a bonus, not a cost. Two accessible-name bugs turned up that way, worth
+knowing before you hit the same shape elsewhere:
 
-- `ItemRow`'s "Split with" avatar buttons had a `title` (e.g. "Carol
+- An avatar button had a `title` (e.g. "Carol
   (left)") but no `aria-label`. That's not equivalent: a button's
   accessible name comes from its own visible content first (here,
   `AvatarGlyph`'s rendered initial letter, "C") — `title` is only a
@@ -410,7 +409,7 @@ lib functions at once, like `RecordPayment.test.jsx`/
 `SettingsGroupsSection.test.jsx`/`SettleUp.test.jsx`, the last of those
 also adding a realtime subscription — see `makeChannel()` there for the
 mock shape). If it's coupled to `CurrencyContext` instead of (or
-alongside) Supabase, follow `ItemRow`/`MultiPayerModal` — wrap it in a
+alongside) Supabase, follow `MultiPayerModal` — wrap it in a
 real `<CurrencyProvider>` rather than mocking `useCurrency()`. If it
 touches `navigator.share`/`navigator.clipboard` (or another real browser
 API jsdom doesn't stub by default), follow `InviteMenu`/`ShareButton` —

@@ -5,7 +5,7 @@ import { useEscapeKey } from '../lib/useEscapeKey'
 import { SuggestedIcon } from './icons'
 
 // Above a bill's items: the names an AI suggested, to check together (each
-// row also does its own, see ItemRow). After Free OCR (`offer`), which reads
+// item's own sheet does it too, see ItemSheet). After Free OCR (`offer`), which reads
 // names as printed, a button asks an AI service for clearer ones first.
 //
 // `onKeep(items)` and `onPrinted(items)` decide on names; `onSuggest([{ item,
@@ -92,7 +92,7 @@ function NamesSheet({ items, onKeep, onPrinted, onClose, disabled }) {
   useEffect(() => {
     const before = document.activeElement
     return () => {
-      const back = before?.isConnected && before !== document.body ? before : document.querySelector('.receipt-tape .item-row-head')
+      const back = before?.isConnected && before !== document.body ? before : document.querySelector('.slip-item-row')
       back?.focus({ preventScroll: true, focusVisible: false })
     }
   }, [])

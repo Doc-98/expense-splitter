@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useBillItemActions } from './useBillItemActions'
@@ -36,7 +36,7 @@ const refreshItems = vi.fn()
 
 function useActions(billTitle = 'Lidl') {
   const [items, setItems] = useState(ITEMS)
-  const actions = useBillItemActions({ groupId: 'g1', billId: 'b1', billTitle, items, setItems, setError, refreshItems, categories: [], defaultBuyerIds: [] })
+  const actions = useBillItemActions({ groupId: 'g1', billId: 'b1', billTitle, items, setItems, setError, refreshItems, itemWritesPendingRef: useRef(new Map()), categories: [], defaultBuyerIds: [] })
   return { items, ...actions }
 }
 
@@ -68,7 +68,7 @@ it('remembers a name typed over a suggestion, but not a suggestion itself or one
   await act(() => result.current.suggestNames([{ item: ITEMS[0], name: 'Pomodorini' }]))
   expect(updates[0].patch).toEqual({ name: 'Pomodorini', name_suggested: true })
   expect(save).not.toHaveBeenCalled()
-  await act(() => result.current.updateItemField(ITEMS[1], 'name', 'Sapone piatti'))
+  await act(() => result.current.updateItem(ITEMS[1], { name: 'Sapone piatti', name_suggested: false }))
   expect(updates[1].patch).toEqual({ name: 'Sapone piatti', name_suggested: false })
   expect(save.mock.calls[0][2][0].name).toBe('Sapone piatti')
   save.mockClear()
@@ -77,7 +77,7 @@ it('remembers a name typed over a suggestion, but not a suggestion itself or one
   await act(() => result.current.keepNames([ITEMS[1]]))
   expect(save).not.toHaveBeenCalled()
   // Or removed it while this one was typing.
-  await act(() => result.current.updateItemField(ITEMS[1], 'name', 'Sapone'))
+  await act(() => result.current.updateItem(ITEMS[1], { name: 'Sapone', name_suggested: false }))
   expect(save).not.toHaveBeenCalled()
   answer.data = null
   answer.error = { message: 'nope' }

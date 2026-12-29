@@ -33,6 +33,9 @@
   --accent: #2A6253;
   --accent-dark: #225448;
   --accent-light: #DCEDE6;
+  /* Other people's slices of a bill's bar, beside yours in --accent. Each
+     carries a letter in --ink. */
+  --slice: #BBD9CD;
   /* Money going out — "You owe", "You borrowed", over budget, spending
      up. A true red, the partner of --accent-dark's green for money coming
      in. Deliberately not --warn: debts are normal, errors aren't. */
@@ -125,6 +128,7 @@
   --accent: #4BB093;
   --accent-dark: #8FDCC4;
   --accent-light: #1B3129;
+  --slice: #264B3F;
   --negative: #FFA093;
   --warn: #EBAB87;
   --warn-light: #2F2019;

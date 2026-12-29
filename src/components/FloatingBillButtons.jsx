@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useOnlineStatus } from '../lib/onlineStatus'
+import { growsOn, openNewBill } from '../lib/pageGrowth'
 import { RECEIPT_FILE_ACCEPT, pickReceiptFiles } from '../lib/receiptFile'
 import { COMPUTER_QUERY, SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { newBillPath, useStartBillFromReceipts } from '../lib/useStartBillFromReceipt'
+import CreateMenu from './CreateMenu'
 import { PlusIcon, ScanIcon, UploadIcon } from './icons'
 
 // The two buttons floating over the main page and every group page: the
-// green one starts a bill, the grey one above it starts a bill from the
+// green one starts a bill (on the main page it first asks: a bill or a new
+// group, `onNewGroup`), the grey one above it starts a bill from the
 // receipt, or several. Both lead to pages/NewBill.jsx, with the group already filled in
 // when there is one.
 //
@@ -21,7 +24,7 @@ import { PlusIcon, ScanIcon, UploadIcon } from './icons'
 //
 // A wide screen has room for words on them, except beside an open bill,
 // where they'd cover its prices (`billOpen`).
-export default function FloatingBillButtons({ groupId = null, billOpen = false }) {
+export default function FloatingBillButtons({ groupId = null, billOpen = false, onNewGroup }) {
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
   const startFromReceipts = useStartBillFromReceipts(groupId)
@@ -29,6 +32,7 @@ export default function FloatingBillButtons({ groupId = null, billOpen = false }
   const words = useMediaQuery(SPLIT_MEDIA_QUERY) && !billOpen
   const inputRef = useRef(null)
   const [problem, setProblem] = useState(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const path = newBillPath(groupId)
 
   useEffect(() => {
@@ -54,11 +58,18 @@ export default function FloatingBillButtons({ groupId = null, billOpen = false }
     if (picked.files.length) startFromReceipts(picked.files, picked.problem)
   }
 
+  // The page spreads out of the button.
+  function startBill(event) {
+    const go = () => navigate(path)
+    if (growsOn(event)) openNewBill(go)
+    else go()
+  }
+
   const receiptLabel = computer ? 'Upload a receipt' : 'Scan a receipt'
   const ReceiptButtonIcon = computer ? UploadIcon : ScanIcon
 
   return (
-    <div className={`fab-group ${words ? 'has-words' : ''}`} data-fly="fabs">
+    <div className={`fab-group ${words ? 'has-words' : ''} ${menuOpen ? 'has-menu' : ''}`} data-fly="fabs">
       {problem && (
         <p className="status-error" role="alert">
           {problem}
@@ -75,10 +86,14 @@ export default function FloatingBillButtons({ groupId = null, billOpen = false }
         <ReceiptButtonIcon size={words ? 20 : 22} />
         {words && receiptLabel}
       </button>
-      <button type="button" className="fab" aria-label="New bill" title="New bill" onClick={() => navigate(path)}>
-        <PlusIcon size={words ? 20 : 28} />
-        {words && 'New bill'}
-      </button>
+      {onNewGroup ? (
+        <CreateMenu open={menuOpen} setOpen={setMenuOpen} words={words} onNewGroup={onNewGroup} onNewBill={startBill} />
+      ) : (
+        <button type="button" className="fab" aria-label="New bill" title="New bill" onClick={startBill}>
+          <PlusIcon size={words ? 20 : 28} />
+          {words && 'New bill'}
+        </button>
+      )}
       <input
         ref={inputRef}
         type="file"

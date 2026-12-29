@@ -291,6 +291,7 @@ export default function DraftBillSheet({ entry, group, members = [], categories 
               <input
                 type="date"
                 value={dateValue}
+                max={toDateInputValue(new Date())}
                 onChange={(e) => setDateValue(e.target.value)}
                 disabled={inputsDisabled}
               />

@@ -4,12 +4,16 @@ import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { CurrencyOverride } from '../context/CurrencyProvider'
-import { parseAmount, AMOUNT_INPUT_PATTERN } from '../lib/parseNumber'
+import { parseAmount } from '../lib/parseNumber'
 import { applyDateInputValue, toDateInputValue } from '../lib/billDate'
+import { bringIntoView } from '../lib/bringIntoView'
+import { computeBillParts } from '../lib/billParts'
 import { categoryFromLastTime } from '../lib/categoryFromLastTime'
+import { categoryColor } from '../lib/categoryPalette'
 import { keptName, printedNameBack, renamesFor, withGroupNames } from '../lib/itemNames'
 import { saveRenames } from '../lib/itemRenames'
-import { editItem, itemsFromScan, itemsTotal, makeItem, removeNewBill, saveNewBill } from '../lib/newBill'
+import { round2 } from '../lib/money'
+import { itemsFromScan, itemsTotal, makeItem, removeNewBill, saveNewBill } from '../lib/newBill'
 import {
   clearHandoff,
   clearUnfinished,
@@ -21,9 +25,9 @@ import {
 import { useFileDrop } from '../lib/fileDrop'
 import { enqueueBillDraft } from '../lib/offlineOutbox'
 import { getCachedGroupCurrency } from '../lib/groupCurrencyCache'
-import { getGroupViewPreferences } from '../lib/groupViewPreferences'
 import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 import { recordGroupVisit } from '../lib/recentGroups'
+import { onePayer, payerGap, payersToSave } from '../lib/payerSplit'
 import { MAX_RECEIPTS, joinProblems, pickReceiptFiles } from '../lib/receiptFile'
 import {
   addToQueue,
@@ -39,6 +43,7 @@ import {
   startSaving,
   useReceiptQueue,
 } from '../lib/receiptQueue'
+import { countItems, sharersNote, splitLine, totalReminder } from '../lib/splitWords'
 import { generateUuid } from '../lib/uuid'
 import { useConfirm } from '../lib/useConfirm'
 import { useGroupRenames } from '../lib/useGroupRenames'
@@ -49,32 +54,38 @@ import { useQueuedReceipt } from '../lib/useQueuedReceipt'
 import { makeReceipt, useReceiptScan } from '../lib/useReceiptScan'
 import { useSafeBack } from '../lib/useSafeBack'
 import { announceAddedBill, cameFromList } from '../lib/addedBill'
-import { useReturnWithNotice } from '../lib/pageTrail'
+import { stepBackUnseen, useReturnWithNotice } from '../lib/pageTrail'
 import { usePageArrived } from '../lib/usePageArrived'
 import { centreOf, useInk } from '../context/InkContext'
 import { receiptMismatches } from '../lib/receiptTotal'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
-import AddItemForm from '../components/AddItemForm'
 import AddReceiptButton from '../components/AddReceiptButton'
+import AmountInput from '../components/AmountInput'
+import BillSplit from '../components/BillSplit'
+import BillTiles from '../components/BillTiles'
 import ConfirmSheet from '../components/ConfirmSheet'
 import FoundSoFar from '../components/FoundSoFar'
 import GroupPickerSheet from '../components/GroupPickerSheet'
 import ItemNames from '../components/ItemNames'
-import ItemRow from '../components/ItemRow'
-import NewBillDetails from '../components/NewBillDetails'
+import ItemSheet from '../components/ItemSheet'
 import PhotoSources from '../components/PhotoSources'
 import QueueDone from '../components/QueueDone'
 import QueueStrip from '../components/QueueStrip'
 import ReceiptModeChoice from '../components/ReceiptModeChoice'
 import ReceiptPhoto from '../components/ReceiptPhoto'
+import ReceiptSlip, { SlipItem } from '../components/ReceiptSlip'
 import ReceiptStrip from '../components/ReceiptStrip'
 import ReceiptTotalCheck from '../components/ReceiptTotalCheck'
 import ReceiptSwap from '../components/ReceiptSwap'
+import RollingAmount from '../components/RollingAmount'
 import ScanServicePicker from '../components/ScanServicePicker'
-import { CheckIcon, ChevronIcon, CloseIcon, GroupsNavIcon, PlusIcon } from '../components/icons'
+import { SplitQuestion, SplitSwitch } from '../components/SplitChoice'
+import { CheckIcon, ChevronIcon, CloseIcon, GroupsNavIcon, PlusIcon, ScanIcon } from '../components/icons'
 
-// Adding a bill, on one page: group, receipt, name, amount or items, and
-// details. Opened by the floating buttons (FloatingBillButtons.jsx), at
+const ASK_GROUP_MS = 450
+
+// Adding a bill, on one page: its name, how it's split (one total, or item by
+// item), who shares it, and four tiles for the rest. Opened by the floating buttons (FloatingBillButtons.jsx), at
 // /bills/new from the main page and /groups/:groupId/bills/new from a
 // group, where that group is already chosen but can still be changed.
 //
@@ -198,15 +209,21 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   const saveRef = useRef(null)
   const { confirm, sheetProps: confirmSheet } = useConfirm()
   const { bind: bindSwipe } = useSwipeToDelete()
-  const { avatarSize } = getGroupViewPreferences()
 
   const [name, setName] = useState(start.name || '')
   const [amountText, setAmountText] = useState(start.amountText || '')
   const [ownItems, setItems] = useState(start.items || [])
-  const [itemizing, setItemizing] = useState(start.itemizing || false)
-  const [itemPending, setItemPending] = useState(false)
+  // 'total' or 'items', null until chosen. A receipt is always items, also one
+  // still to come (they backed out of the camera).
+  const [howChoice, setHow] = useState(
+    start.how ?? (queued || start.items?.length || location.state?.scan ? 'items' : null)
+  )
+  // The total typed before switching to items, for them to add up to.
+  const [aim, setAim] = useState(start.aim || 0)
+  // The item whose sheet is open: its id, or 'new'.
+  const [openItem, setOpenItem] = useState(null)
   // null for these means "the usual": paid by you, split with everyone.
-  const [paidByChoice, setPaidByChoice] = useState(start.paidByChoice || null)
+  const [payersChoice, setPayersChoice] = useState(start.payersChoice || null)
   const [buyersChoice, setBuyersChoice] = useState(start.buyersChoice || null)
   // undefined until picked: then it's the one the last bill of this name had.
   const [categoryChoice, setCategoryChoice] = useState(start.categoryChoice)
@@ -229,8 +246,14 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   const categoryId = categoryChoice === undefined ? suggestedCategoryId : categoryChoice
   const activeMembers = members.filter((m) => m.active)
   const me = activeMembers.find((m) => m.userId === user.id)
-  const paidBy = paidByChoice || me?.id || null
-  const buyerIds = buyersChoice || activeMembers.map((m) => m.id)
+  const payers = payersChoice || onePayer(me?.id ?? null)
+  const everyone = activeMembers.map((m) => m.id)
+  const buyerIds = buyersChoice || everyone
+  // Nobody to split with in the Personal space, or in a group of one.
+  const shared = Boolean(group) && !group.is_personal && everyone.length > 1
+  const alone = Boolean(group) && !shared
+  const how = howChoice ?? (alone ? 'total' : null)
+  const nameOf = (id) => (id === me?.id ? 'You' : members.find((m) => m.id === id)?.name || 'Someone')
 
   // Scanning again replaces what the last scan of that receipt found, and
   // anything from a receipt no longer here, but not items typed in.
@@ -271,17 +294,60 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   const pickingService = isOnline && (receipt.phase === 'choose' || receipt.phase === 'failed')
 
   const hasItems = items.length > 0
-  const showItems = hasItems || itemizing
   const amount = amountText.trim() ? parseAmount(amountText) : 0
   const amountValid = Number.isFinite(amount)
-  const total = showItems ? itemsTotal(items) : amountValid ? Math.round(amount * 100) / 100 : 0
+  const typedTotal = amountValid ? round2(amount) : 0
+  const listed = itemsTotal(items)
+  const total = how === 'items' ? listed : typedTotal
 
-  // Straight to the name when there's nothing else to do first.
+  // What's saved: the items, or the total as the one item of the bill.
+  const rows =
+    how === 'items'
+      ? items
+      : total
+        ? [makeItem({ name: name.trim() || 'Item', unit_price: total, quantity: 1, total_price: total })]
+        : []
+  const peopleOf = (item) => item.buyerIds || buyerIds
+  const saved = payersToSave(payers, total)
+  const { people: parts } = computeBillParts({
+    bill: { id: 'new', paid_by: saved.paidBy },
+    billPayers: saved.payers,
+    items: rows.map((it) => ({ ...it, item_shares: peopleOf(it).map((id) => ({ member_id: id, shares: 1 })) })),
+    members: activeMembers,
+    myParticipantId: me?.id,
+  })
+  const byItem = how === 'items' && hasItems
+  const people = activeMembers.map((member) => {
+    const on = byItem ? items.some((it) => peopleOf(it).includes(member.id)) : buyerIds.includes(member.id)
+    const part = parts.find((p) => p.id === member.id)?.share ?? 0
+    const paid = payers.ids.includes(member.id)
+    return {
+      id: member.id,
+      member,
+      isYou: member.id === me?.id,
+      name: nameOf(member.id),
+      amount: part,
+      on,
+      paid,
+      label: `${nameOf(member.id)}, ${on ? (total ? format(part) : 'shares it') : 'not sharing it'}${paid ? ', paid' : ''}`,
+    }
+  })
+
+  // Straight to the name when there's nothing else to do first. Not on a
+  // phone, where the keyboard would cover the question.
+  const computer = useMediaQuery(COMPUTER_QUERY)
   const nameRef = useRef(null)
-  const itemNameRef = useRef(null)
-  const focusNameRef = useRef(Boolean(groupId) && !queued && !start.receipts?.length && !location.state?.scan)
+  const amountRef = useRef(null)
+  const focusNameRef = useRef(computer && Boolean(groupId) && !queued && !start.receipts?.length && !location.state?.scan)
   useEffect(() => {
     if (focusNameRef.current) nameRef.current?.focus()
+  }, [])
+  // From the main page: the group first, once the page has opened.
+  const askGroupRef = useRef(!groupId && !queued && !start.receipts?.length && !start.resumed)
+  useEffect(() => {
+    if (!askGroupRef.current) return
+    const timer = setTimeout(() => setPickingGroup(true), ASK_GROUP_MS)
+    return () => clearTimeout(timer)
   }, [])
   // The next receipt starts at its top, not where Save was pressed.
   const headingRef = useRef(null)
@@ -310,7 +376,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
     if (id === groupId) return
     // Payer, split, categories and names belong to the group they came from.
     setGroupId(id)
-    setPaidByChoice(null)
+    setPayersChoice(null)
     setBuyersChoice(null)
     setCategoryChoice(undefined)
     setItems((current) => withGroupNames(current, new Map()).map((it) => ({ ...it, category_id: null, buyerIds: null })))
@@ -321,8 +387,9 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
     name,
     amountText,
     items,
-    itemizing,
-    paidByChoice,
+    how: howChoice,
+    aim,
+    payersChoice,
     buyersChoice,
     categoryChoice,
     date,
@@ -342,7 +409,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   const started = Boolean(name.trim() || amountText.trim() || note.trim() || hasItems || receipt.receipts.length)
 
   // What the next receipts start with, unless they have their own already.
-  const carry = { groupId, paidByChoice, buyersChoice }
+  const carry = { groupId, payersChoice: payersChoice && { ids: payersChoice.ids, typed: {} }, buyersChoice }
 
   async function startOneByOne() {
     // Those of another group's new bill page, say.
@@ -371,17 +438,13 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       receipts: receipt.receipts,
       serviceId: receipt.service.id,
       carry,
-      draft: { ...filledIn, receipts: undefined, phase: undefined },
+      draft: { ...filledIn, how: 'items', receipts: undefined, phase: undefined },
     })
   }
 
   // Another receipt of the queue, with this one kept as it is.
   function openOther(other) {
     if (saving) return
-    if (itemPending) {
-      setError("Add the item you're typing, or clear it, before opening another receipt.")
-      return
-    }
     settledRef.current = true
     keepDraft(queued.id, filledIn)
     setCarry(carry)
@@ -394,10 +457,6 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
 
   function skipReceipt() {
     if (saving) return
-    if (itemPending) {
-      setError("Add the item you're typing, or clear it, before skipping this receipt.")
-      return
-    }
     if (tried && !isOnline) {
       setError("You're offline and part of this bill may already be saved. Reconnect to skip it.")
       return
@@ -469,9 +528,6 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
     }
   }, [])
 
-  function updateItem(id, update) {
-    setItems((current) => current.map((it) => (it.id === id ? update(it) : it)))
-  }
   // Names a person kept or put back (see ItemNames), for some of the items.
   function decideNames(chosen, patchFor) {
     const ids = new Set(chosen.map((it) => it.id))
@@ -483,24 +539,47 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
     const names = new Map(suggestions.map(({ item, name: better }) => [item.id, better]))
     setItems((current) => current.map((it) => (names.has(it.id) ? { ...it, name: names.get(it.id), name_suggested: true } : it)))
   }
-  function toggle(ids, id) {
-    return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
+  // One amount and a list of items each wait for the other: switching never
+  // loses what was entered.
+  function changeHow(next) {
+    if (next === how) return
+    if (next === 'items') setAim(typedTotal === listed ? 0 : typedTotal)
+    else if (listed) setAmountText(listed.toFixed(2))
+    setHow(next)
+  }
+  // Chosen from the two cards: on to the amount.
+  const focusAmountRef = useRef(false)
+  function choose(next) {
+    focusAmountRef.current = next === 'total'
+    changeHow(next)
+  }
+  useEffect(() => {
+    if (how === 'total' && focusAmountRef.current) amountRef.current?.focus()
+    focusAmountRef.current = false
+  }, [how])
+
+  // In the group's order, whoever was tapped first.
+  const inOrder = (ids) => everyone.filter((id) => ids.includes(id))
+  // With items listed, leaving somebody out takes them off every one.
+  function tapPerson(id) {
+    const leaving = people.find((p) => p.id === id).on
+    const change = (ids) => (leaving ? ids.filter((x) => x !== id) : inOrder([...ids, id]))
+    setBuyersChoice(change(buyerIds))
+    if (byItem) setItems((current) => current.map((it) => (it.buyerIds ? { ...it, buyerIds: change(it.buyerIds) } : it)))
   }
 
-  // Going from one amount to items keeps the amount, as the first item.
-  function startItems() {
-    if (amountValid && amount) {
-      setItems([makeItem({ name: name.trim() || 'Item', unit_price: total, quantity: 1, total_price: total })])
-      setAmountText('')
+  // From the item's sheet. One shared by the page's own people follows them.
+  function saveItem(id, { buyerIds: chosen, ...patch }) {
+    const own = chosen && {
+      buyerIds: chosen.length === buyerIds.length && chosen.every((x) => buyerIds.includes(x)) ? null : inOrder(chosen),
     }
-    setItemizing(true)
+    if (id === 'new') setItems((current) => [...current, makeItem({ ...patch, ...own })])
+    else {
+      const named = ('name' in patch || 'name_suggested' in patch) && { named: true }
+      setItems((current) => current.map((it) => (it.id === id ? { ...it, ...patch, ...own, ...named } : it)))
+    }
   }
-
-  function addItem(itemName, unitPrice, quantity) {
-    const item = makeItem({ name: itemName, unit_price: unitPrice, quantity, total_price: 0 })
-    setItems((current) => [...current, editItem(item, 'unit_price', unitPrice)])
-    return true
-  }
+  const removeItem = (id) => setItems((current) => current.filter((it) => it.id !== id))
 
   async function close() {
     if (saving) return
@@ -516,7 +595,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       : isOnline
         ? 'Anything already saved of it is removed too.'
         : "You're offline and part of it may already be saved. If it shows up in the group later, delete it there."
-    if ((started || itemPending) && !(await confirm({ title: 'Discard this bill?', body, confirmLabel: 'Discard' }))) return
+    if (started && !(await confirm({ title: 'Discard this bill?', body, confirmLabel: 'Discard' }))) return
     discard()
     leave()
   }
@@ -536,11 +615,16 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
     }
     // Offline nothing is being read, and an amount can still be saved.
     if (reading && !(queued && !isOnline)) return several ? 'You can save once the receipts are read.' : 'You can save once the receipt is read.'
+    if (!how) return 'Choose how to split it.'
+    if (how === 'items' && !hasItems) return isOnline ? 'Add an item, or scan the receipt.' : 'Add an item.'
+    if (how === 'total' && !amountValid) return "That amount isn't a number."
+    if (how === 'total' && !total) return 'Type how much it was.'
+    if (shared && rows.some((it) => !peopleOf(it).length)) return 'Choose who shares it.'
+    if (payerGap(payers, total) !== 0) return "What each one paid doesn't add up to the total."
     if (!name.trim()) return 'Give the bill a name to save it.'
-    if (!showItems && !amountValid) return "That amount isn't a number."
-    if (showItems && itemPending) return "Add the item you're typing, or clear it, to save."
     if (!isOnline && tried) return "You're offline. Reconnect to finish saving this bill."
-    if (!isOnline && hasItems) return "You're offline. A bill with separate items can be saved once you're back."
+    if (!isOnline && how === 'items') return "You're offline. A bill with separate items can be saved once you're back."
+    if (!isOnline && saved.payers.length) return "You're offline. A bill several people paid can be saved once you're back."
     return null
   }
   const blocked = blockedReason()
@@ -564,7 +648,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
         title,
         amount: total,
         note,
-        paidBy,
+        paidBy: saved.paidBy,
         categoryId,
         buyerIds,
         createdAt,
@@ -573,11 +657,6 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
       return
     }
 
-    const rows = showItems
-      ? items
-      : total
-        ? [makeItem({ name: title, unit_price: total, quantity: 1, total_price: total })]
-        : []
     const splitWithEveryone = buyerIds.length === activeMembers.length
     const result = await saveNewBill(
       supabase,
@@ -586,12 +665,13 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
         groupId,
         title,
         note: note.trim(),
-        paidBy,
+        paidBy: saved.paidBy,
+        payers: saved.payers,
         categoryId,
         createdAt,
         createdBy: user.id,
         defaultBuyerIds: buyerIds.length && !splitWithEveryone ? buyerIds : null,
-        items: rows.map((it) => ({ ...it, buyerIds: it.buyerIds || buyerIds })),
+        items: rows.map((it) => ({ ...it, buyerIds: peopleOf(it) })),
       },
       { retry: tried }
     )
@@ -647,7 +727,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   function showSaved(bill) {
     announceAddedBill(bill)
     if (beside) navigate(`/groups/${groupId}/bills/${bill.id}`, { replace: true })
-    else if (cameFromList(groupId)) navigate(-1)
+    else if (cameFromList(groupId)) stepBackUnseen(() => navigate(-1))
     else navigate(`/groups/${groupId}`, { replace: true })
   }
 
@@ -671,7 +751,10 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
   function startScan() {
     setFileProblem(null)
     if (eachItsOwn) startOneByOne()
-    else receipt.scan()
+    else {
+      changeHow('items')
+      receipt.scan()
+    }
   }
 
   const saveLabel = !queued ? 'Save bill' : leftToDo > 1 ? 'Save and next' : 'Save and finish'
@@ -731,7 +814,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
                 onFiles={swapFiles}
                 onProblem={setFileProblem}
               />
-              {canAdd && (
+              {canAdd && pickingService && (
                 <AddReceiptButton className="btn-link" room={room} onFiles={receipt.add} onProblem={setFileProblem}>
                   Add another receipt
                 </AddReceiptButton>
@@ -739,7 +822,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
             </>
           )}
           {reading && (
-            <div className="scan-progress">
+            <div className="scan-progress" ref={inQueue ? undefined : bringIntoView}>
               <div className="scan-line">
                 <span role="status">
                   {!isOnline
@@ -807,25 +890,21 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
     </section>
   )
 
-  const itemRow = (item) => (
-    <ItemRow
-      key={item.id}
-      item={{ ...item, item_shares: (item.buyerIds || buyerIds).map((id) => ({ member_id: id, shares: 1 })) }}
-      members={activeMembers}
-      categories={categories}
-      billCategoryId={categoryId}
-      hideBuyers={!group || group.is_personal}
-      onToggleBuyer={(id) => updateItem(item.id, (it) => ({ ...it, buyerIds: toggle(it.buyerIds || buyerIds, id) }))}
-      onOnlyBuyer={(id) => updateItem(item.id, (it) => ({ ...it, buyerIds: [id] }))}
-      onDelete={() => setItems((current) => current.filter((it) => it.id !== item.id))}
-      onCategoryChange={(id) => updateItem(item.id, (it) => ({ ...it, category_id: id || null }))}
-      onUpdate={(field, value) => updateItem(item.id, (it) => editItem(it, field, value))}
-      onKeepName={() => keepNames([item])}
-      onPrintedName={() => putPrintedBack([item])}
-      bindSwipe={bindSwipe}
-      avatarSize={avatarSize}
-    />
-  )
+  const billCategory = categories.find((c) => c.id === categoryId)
+  function slipItem(item) {
+    const own = item.category_id && item.category_id !== categoryId && categories.find((c) => c.id === item.category_id)
+    const category = own || billCategory
+    return (
+      <SlipItem
+        key={item.id}
+        item={item}
+        color={category ? categoryColor(category.color) : 'var(--border-strong)'}
+        note={[own && own.name, shared && sharersNote(peopleOf(item), everyone, nameOf)].filter(Boolean).join(' · ')}
+        onOpen={() => setOpenItem(item.id)}
+        swipe={bindSwipe(item.id, () => removeItem(item.id))}
+      />
+    )
+  }
   // Several receipts on one bill: their items under each one's photo.
   const itemGroups = several
     ? receipt.receipts
@@ -833,16 +912,33 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
         .filter((g) => g.items.length)
     : []
   const mismatches = receipt.phase === 'done' ? receiptMismatches(receipt.receipts, items) : []
+  const reminder = totalReminder(aim, listed, hasItems, format)
+  const loadingGroup = Boolean(groupId) && !group && !groupData.error
+  // On a computer there's a place to drop one, too.
+  const withReceipt = Boolean(only) || (computer && how === 'items')
+  const opened = openItem === 'new' ? null : items.find((it) => it.id === openItem)
   const otherItems = items.filter((it) => !itemGroups.some((g) => g.receipt.id === it.receiptId))
 
   return (
     <>
       <div className="page new-bill">
-        <header className="page-header">
+        <header className="page-header new-bill-header">
           <button type="button" className="icon-btn" aria-label="Cancel" title="Cancel" disabled={saving} onClick={close}>
             <CloseIcon />
           </button>
-          <h1 ref={headingRef} tabIndex={inQueue ? -1 : undefined}>
+          <button
+            type="button"
+            className={`group-pill ${groupId ? '' : 'is-empty'}`}
+            aria-haspopup="dialog"
+            aria-label={groupId ? `Group, ${groupName}` : 'Choose a group'}
+            disabled={saving}
+            onClick={() => setPickingGroup(true)}
+          >
+            <GroupsNavIcon size={18} />
+            <span>{groupName}</span>
+            <ChevronIcon size={16} />
+          </button>
+          <h1 className="visually-hidden" ref={headingRef} tabIndex={inQueue ? -1 : undefined}>
             New bill
           </h1>
         </header>
@@ -858,21 +954,8 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
 
         {/* What's typed during a save wouldn't be in the bill it's writing. */}
         <div className="new-bill-body" inert={saving}>
-          <div className="new-bill-cols">
+          {(start.resumed || groupData.error) && (
             <div className="new-bill-group">
-              <button
-                type="button"
-                className={`group-field ${groupId ? '' : 'is-empty'}`}
-                aria-haspopup="dialog"
-                disabled={saving}
-                onClick={() => setPickingGroup(true)}
-              >
-                <GroupsNavIcon size={20} className="group-field-icon" />
-                <span className="group-field-text">
-                  <span className="group-field-label">Group</span> <span className="group-field-value">{groupName}</span>
-                </span>
-                <ChevronIcon size={18} className="group-field-chev" />
-              </button>
               {start.resumed && !saving && (
                 <div className="new-bill-resumed">
                   <span>{queued ? "You didn't finish these receipts last time." : "You didn't finish this bill last time."}</span>
@@ -901,8 +984,87 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
                 </p>
               )}
             </div>
+          )}
 
-            {only && receiptSection}
+          <div className={`new-bill-cols ${withReceipt ? 'has-receipt' : ''}`}>
+            {!pickingService && (
+              <div className="new-bill-main">
+                <label className="name-card">
+                  <span>Bill name, as shown in the list</span>
+                  <input
+                    ref={nameRef}
+                    type="text"
+                    value={name}
+                    placeholder="e.g. Pizza night"
+                    onChange={(e) => setName(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && save()}
+                  />
+                </label>
+                {!how ? (
+                  !loadingGroup && <SplitQuestion onChoose={choose} />
+                ) : (
+                  <>
+                    <SplitSwitch how={how} onChange={changeHow} alone={alone} />
+                    <div className="split-figure">
+                      {shared && <p>{how === 'items' ? 'Split by who had what' : splitLine(buyerIds, nameOf, me?.id)}</p>}
+                      {how === 'total' ? (
+                        <AmountInput
+                          ref={amountRef}
+                          value={amountText}
+                          onChange={(text) => {
+                            setAmountText(text)
+                            setAim(0)
+                          }}
+                          onKeyDown={(e) => e.key === 'Enter' && save()}
+                        />
+                      ) : (
+                        <div className="split-total mono">
+                          <RollingAmount text={format(total)} />
+                        </div>
+                      )}
+                    </div>
+                    {shared && (
+                      <div>
+                        <BillSplit people={people} total={total} onPerson={tapPerson} />
+                        {how === 'total' && everyone.length > 4 && (
+                          <div className="split-everyone">
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => setBuyersChoice(buyerIds.length === everyone.length ? [] : null)}
+                            >
+                              {buyerIds.length === everyone.length ? 'Leave everyone out' : 'Bring everyone in'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+                <BillTiles
+                  members={activeMembers}
+                  nameOf={nameOf}
+                  categories={groupId ? categories : null}
+                  categoryId={categoryId}
+                  onCategory={setCategoryChoice}
+                  payers={shared || loadingGroup ? payers : null}
+                  total={total}
+                  onPayers={setPayersChoice}
+                  date={date}
+                  onDate={setDate}
+                  note={note}
+                  onNote={setNote}
+                  loading={loadingGroup}
+                />
+                {how === 'total' && hasItems && (
+                  <p className="muted">
+                    Your {countItems(items.length)} will be back if you switch to {alone ? 'List the items' : 'Split by item'}.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {withReceipt && receiptSection}
 
             {pickingService && (
               <div className="new-bill-main">
@@ -920,104 +1082,40 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
                 </button>
               </div>
             )}
-            {/* Hidden, not removed: an item half typed is still there after. */}
-            <div className="new-bill-main" hidden={pickingService}>
-              <label className="new-bill-field">
-                Bill name
-                <input
-                  ref={nameRef}
-                  type="text"
-                  value={name}
-                  placeholder="What was it for?"
-                  onChange={(e) => setName(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && save()}
+            {!pickingService && how === 'items' && (
+              <div className="new-bill-main new-bill-items">
+                <ItemNames
+                  items={items}
+                  offer={isOnline && (queued ? queued.found?.serviceId : receipt.foundBy) === 'spatial'}
+                  onKeep={keepNames}
+                  onPrinted={putPrintedBack}
+                  onSuggest={suggestNames}
+                  disabled={saving}
                 />
-              </label>
-              {!showItems ? (
-                <>
-                  <label className="new-bill-field">
-                    Amount
-                    <input
-                      type="text"
-                      className="mono new-bill-amount"
-                      inputMode="decimal"
-                      pattern={AMOUNT_INPUT_PATTERN}
-                      value={amountText}
-                      placeholder={format(0)}
-                      onChange={(e) => setAmountText(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && save()}
-                    />
-                  </label>
-                  {!reading && (
-                    <button type="button" className="ghost-row" onClick={startItems}>
-                      <PlusIcon size={16} />
-                      List the items instead
-                    </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  <ItemNames
-                    items={items}
-                    offer={isOnline && (queued ? queued.found?.serviceId : receipt.foundBy) === 'spatial'}
-                    onKeep={keepNames}
-                    onPrinted={putPrintedBack}
-                    onSuggest={suggestNames}
-                    disabled={saving}
-                  />
-                  {hasItems && (
-                    <div className="receipt-tape">
-                      {itemGroups.map((g) => (
-                        <Fragment key={g.receipt.id}>
-                          <ReceiptPhoto file={g.receipt.file} label={`Photo ${numberOf(g.receipt.id)}`} />
-                          {g.items.map(itemRow)}
-                        </Fragment>
-                      ))}
-                      {itemGroups.length > 0 && otherItems.length > 0 && <p className="photo-row-other">Added by hand</p>}
-                      {otherItems.map(itemRow)}
-                      <div className="receipt-total-row">
-                        <span>Total</span>
-                        <span className="mono">{format(total)}</span>
-                      </div>
-                      {mismatches.map((m) => (
-                        <ReceiptTotalCheck key={m.id} items={m.items} receipt={m.receipt} label={several ? `Photo ${numberOf(m.id)}` : null} />
-                      ))}
-                    </div>
-                  )}
-                  <AddItemForm nameRef={itemNameRef} onAdd={addItem} onPendingChange={setItemPending} />
-                  {!hasItems && (
-                    <button type="button" className="btn-link" onClick={() => setItemizing(false)}>
-                      Enter one amount instead
-                    </button>
-                  )}
-                </>
-              )}
-              {reading && receipt.soFar.length > 0 && (
-                <FoundSoFar items={receipt.soFar} label={several ? `Photo ${numberOf(receipt.readingId)}` : null} />
-              )}
-            </div>
-
-            {!only && receiptSection}
-
-            {!pickingService && (
-              <div className="new-bill-details">
-                <NewBillDetails
-                  group={group}
-                  members={activeMembers}
-                  categories={categories}
-                  paidBy={paidBy}
-                  onPaidBy={setPaidByChoice}
-                  buyerIds={buyerIds}
-                  onToggleBuyer={(id) => setBuyersChoice(toggle(buyerIds, id))}
-                  onOnlyBuyer={(id) => setBuyersChoice([id])}
-                  categoryId={categoryId}
-                  onCategory={setCategoryChoice}
-                  date={date}
-                  onDate={setDate}
-                  note={note}
-                  onNote={setNote}
-                  avatarSize={avatarSize}
-                />
+                {reading && receipt.soFar.length > 0 && (
+                  <FoundSoFar items={receipt.soFar} label={several ? `Photo ${numberOf(receipt.readingId)}` : null} />
+                )}
+                {!(reading && !hasItems && receipt.soFar.length > 0) && (
+                  <ReceiptSlip>
+                    {!hasItems && <p className="slip-empty">{reading ? 'Reading the receipt…' : 'No items yet'}</p>}
+                    {itemGroups.map((g) => (
+                      <Fragment key={g.receipt.id}>
+                        <ReceiptPhoto file={g.receipt.file} label={`Photo ${numberOf(g.receipt.id)}`} />
+                        {g.items.map(slipItem)}
+                      </Fragment>
+                    ))}
+                    {itemGroups.length > 0 && otherItems.length > 0 && <p className="photo-row-other">Added by hand</p>}
+                    {otherItems.map(slipItem)}
+                    {reminder && (
+                      <p className="slip-reminder" role="status">
+                        {reminder}
+                      </p>
+                    )}
+                    {mismatches.map((m) => (
+                      <ReceiptTotalCheck key={m.id} items={m.items} receipt={m.receipt} label={several ? `Photo ${numberOf(m.id)}` : null} />
+                    ))}
+                  </ReceiptSlip>
+                )}
               </div>
             )}
           </div>
@@ -1025,10 +1123,30 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
 
         <div className="save-bar">
           {error && <p className="status-error">{error}</p>}
-          {!pickingService && blocked && (
-            <p className="save-note" id="save-note">
-              {blocked}
-            </p>
+          {!pickingService && (blocked || how === 'items') && (
+            <div className={`save-hint ${how === 'items' ? 'has-buttons' : ''}`}>
+              <p className="save-note" id="save-note">
+                {blocked || `${countItems(items.length)} listed`}
+              </p>
+              {how === 'items' && (
+                <>
+                  {canAdd && (
+                    <AddReceiptButton
+                      className="fab fab-small"
+                      label="Scan a receipt"
+                      room={room}
+                      onFiles={only ? receipt.add : receipt.replaceWith}
+                      onProblem={setFileProblem}
+                    >
+                      <ScanIcon size={20} />
+                    </AddReceiptButton>
+                  )}
+                  <button type="button" className="fab" aria-label="Add an item" aria-haspopup="dialog" disabled={saving} onClick={() => setOpenItem('new')}>
+                    <PlusIcon size={24} />
+                  </button>
+                </>
+              )}
+            </div>
           )}
           <div className="save-actions">
             {queued && (
@@ -1060,6 +1178,22 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
         </div>
       </div>
 
+      {(openItem === 'new' || opened) && (
+        <ItemSheet
+          key={openItem}
+          item={opened && { ...opened, item_shares: peopleOf(opened).map((id) => ({ member_id: id, shares: 1 })) }}
+          people={shared ? activeMembers : []}
+          startWith={buyerIds.length ? buyerIds : everyone}
+          myId={me?.id}
+          nameOf={nameOf}
+          categories={categories}
+          billCategoryId={categoryId}
+          tally={hasItems ? `${items.length} listed · ${format(listed)}` : null}
+          onSave={(patch) => saveItem(openItem, patch)}
+          onRemove={() => removeItem(openItem)}
+          onClose={() => setOpenItem(null)}
+        />
+      )}
       {pickingGroup && <GroupPickerSheet onPick={pickGroup} onClose={() => setPickingGroup(false)} />}
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}
     </>

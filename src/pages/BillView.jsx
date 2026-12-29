@@ -1,58 +1,84 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
-import { parseAmount } from '../lib/parseNumber'
-import { applyDateInputValue } from '../lib/billDate'
-import InlineEditable from '../components/InlineEditable'
-import { formatBillRecap } from '../lib/recapText'
-import { buildBillCsvRows, toCsv, downloadCsv } from '../lib/csv'
-import ItemNames from '../components/ItemNames'
-import ItemRow from '../components/ItemRow'
-import ScanReceiptButton from '../components/ScanReceiptButton'
-import ReceiptTotalCheck from '../components/ReceiptTotalCheck'
-import { scannedItemFields } from '../lib/itemMath'
-import { receiptMismatches } from '../lib/receiptTotal'
-import ShareButton from '../components/ShareButton'
-import MultiPayerModal from '../components/MultiPayerModal'
-import BillDetails from '../components/BillDetails'
-import SimpleBillAmount from '../components/SimpleBillAmount'
-import QueuedBill from '../components/QueuedBill'
-import BillParts from '../components/BillParts'
-import AddItemForm from '../components/AddItemForm'
-import { PrintableBillRecap } from '../components/PrintableRecap'
+import AmountInput from '../components/AmountInput'
 import BackButton from '../components/BackButton'
-import { ReceiptIcon } from '../components/icons'
+import BillSplit from '../components/BillSplit'
+import BillTiles from '../components/BillTiles'
+import BillTools from '../components/BillTools'
+import ConfirmSheet from '../components/ConfirmSheet'
+import ItemNames from '../components/ItemNames'
+import ItemSheet from '../components/ItemSheet'
+import PayerDrawer from '../components/PayerDrawer'
+import { PrintableBillRecap } from '../components/PrintableRecap'
+import QueuedBill from '../components/QueuedBill'
+import ReceiptSlip, { SlipItem } from '../components/ReceiptSlip'
+import ReceiptTotalCheck from '../components/ReceiptTotalCheck'
+import RollingAmount from '../components/RollingAmount'
+import ShareButton from '../components/ShareButton'
+import { LoadingState, SkeletonLines } from '../components/Skeleton'
+import { SplitSwitch } from '../components/SplitChoice'
+import { PencilIcon } from '../components/icons'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
-import { useSwipeToDelete } from '../lib/useSwipeToDelete'
-import { useOpening } from '../lib/useOpening'
-import { growsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
-import { useStepBack } from '../lib/pageTrail'
+import { applyDateInputValue, toDateInputValue } from '../lib/billDate'
+import { computeBillParts } from '../lib/billParts'
+import { bringIntoView } from '../lib/bringIntoView'
+import { categoryColor } from '../lib/categoryPalette'
+import { buildBillCsvRows, downloadCsv, toCsv } from '../lib/csv'
+import { shortDay, today } from '../lib/dayWords'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
+import { groupItemsByCategory } from '../lib/itemGroups'
+import { scannedItemFields } from '../lib/itemMath'
+import { round2 } from '../lib/money'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { growsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
+import { createOptimisticWrites } from '../lib/optimisticWrites'
+import { useStepBack } from '../lib/pageTrail'
+import { parseAmount } from '../lib/parseNumber'
+import { choiceFromPayers, onePayer, payerNames, payersToSave } from '../lib/payerSplit'
 import { useQueuedBill } from '../lib/receiptQueue'
+import { receiptMismatches } from '../lib/receiptTotal'
+import { formatBillRecap } from '../lib/recapText'
+import { countItems, sharersNote, totalReminder } from '../lib/splitWords'
 import { useBillData } from '../lib/useBillData'
 import { useBillItemActions } from '../lib/useBillItemActions'
-import { LoadingState, SkeletonLines } from '../components/Skeleton'
-import EmptyState from '../components/EmptyState'
-import { groupItemsByCategory } from '../lib/itemGroups'
-import { categoryColor } from '../lib/categoryPalette'
-import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { useBillScan } from '../lib/useBillScan'
+import { useConfirm } from '../lib/useConfirm'
+import { SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
+import { useOpening } from '../lib/useOpening'
+import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 
 // The entrance, last row included (.is-opening in motion.css).
 const OPENING_MS = 1200
 
-// The bill page. What it shows from the database, and keeping that
-// current, is useBillData's job; changes to items are useBillItemActions';
-// the details panel, the one-item amount card and the add-item form are
-// their own components. What's left here is the bill's own fields (title,
-// payers, category, date, who new items are split with), the receipt
-// itself, and scanning.
+// A saved bill: what it came to, who shares it and how much each one's part
+// is, and its items on a receipt. Tapping somebody shows their part of
+// everything. The pencil turns the same page into its own form, with the
+// switch, tiles and item sheet of the new bill page (NewBill.jsx); every
+// change is saved as it's made.
+//
+// What it shows from the database, and keeping that current, is
+// useBillData's job; changes to items are useBillItemActions'.
+//
+// There's no stored "one amount" or "by item": a bill with exactly one item
+// is one amount, until more are added.
 export default function BillView() {
   const { groupId, billId } = useParams()
+  // Another bill can take this one's place, from the list beside it or the
+  // row of receipts: it starts afresh, and a scan still being read stays with
+  // the bill it was for.
+  return <Bill key={billId} groupId={groupId} billId={billId} />
+}
+
+function Bill({ groupId, billId }) {
   const stepBack = useStepBack()
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
+  const beside = useMediaQuery(SPLIT_MEDIA_QUERY)
+  const { confirm, sheetProps: confirmSheet } = useConfirm()
+  const { bind: bindSwipe } = useSwipeToDelete()
   // Saved just now from several receipts, with more of them to go through.
   const queued = useQueuedBill(billId)
 
@@ -73,10 +99,10 @@ export default function BillView() {
     setError,
     refreshItems,
     deletingIdsRef,
-    buyerWritesPendingRef,
+    itemWritesPendingRef,
   } = useBillData({ groupId, billId })
-  // Opened from its row in the list: the page grows out of it, and its
-  // items rise as it does.
+
+  // Opened from its row in the list: the page grows out of it...
   const [opening] = useOpening(() => isGrowingInto(billId), OPENING_MS)
   useLayoutEffect(() => {
     if (bill) pageArrived()
@@ -87,508 +113,450 @@ export default function BillView() {
     event.preventDefault()
     shrinkIntoRow(billId, () => stepBack(`/groups/${groupId}`))
   }
-  const [payerModalOpen, setPayerModalOpen] = useState(false)
-  // Default "split with" saves, one after another — see saveDefaultBuyers.
-  const defaultBuyersWriteRef = useRef(Promise.resolve())
-  const [scanning, setScanning] = useState(false)
-  const [scanError, setScanError] = useState(null)
-  // After a scan that doesn't add up: { items, total } as the bill was before
-  // it, and the total printed on the receipt.
+
+  const [editing, setEditing] = useState(false)
+  // Whose parts are being looked at: tapped, one or several.
+  const [focus, setFocus] = useState([])
+  // The item whose sheet is open: its id, or 'new'.
+  const [openItem, setOpenItem] = useState(null)
+  const [fixingPayers, setFixingPayers] = useState(false)
+  // Chosen on the switch while there's still one item or none.
+  const [howChoice, setHowChoice] = useState(null)
+  // What the bill came to before its amount became items, for them to add up to.
+  const [aim, setAim] = useState(0)
+
+  const ready = itemsStatus === 'ready'
+  // Until the items are here, the parts come from what the list knew of them.
+  const known = ready ? items : (expected?.items ?? [])
+  const total = ready ? round2(items.reduce((sum, it) => sum + Number(it.total_price), 0)) : (expected?.total ?? 0)
+  // A name an AI suggested is checked on the receipt.
+  const oneAmount = known.length === 1 && !known[0].name_suggested
+  const how = known.length > 1 ? 'items' : (howChoice ?? (oneAmount ? 'total' : 'items'))
+  const billTitle = bill?.title ?? ''
+  // Offline, and never opened on this device: only the message about it.
+  const missing = !bill && itemsStatus === 'error' && !isOnline
+
+  const activeMembers = allMembers.filter((m) => m.active)
+  const me = allMembers.find((m) => m.userId === user?.id)
+  const nameOf = (id) => (id === me?.id ? 'You' : allMembers.find((m) => m.id === id)?.name || 'Someone')
+  const { people: parts, unassigned } = computeBillParts({
+    bill: { id: billId, paid_by: bill?.paid_by },
+    billPayers,
+    items: known,
+    members: allMembers,
+    myParticipantId: me?.id,
+  })
+  // Nobody to split with in the Personal space, or in a group of one.
+  const shared = Boolean(group) && !group.is_personal && (activeMembers.length > 1 || parts.length > 1)
+
+  // Who a new item is split with: the bill's own choice if there is one,
+  // otherwise everyone. Never somebody who has left since.
+  const activeIds = activeMembers.map((m) => m.id)
+  const chosenBuyers = (bill?.default_buyer_ids ?? []).filter((id) => activeIds.includes(id))
+  // Until a second item is added, whoever shares the first.
+  const firstBuyers = items.length === 1 ? items[0].item_shares.map((s) => s.member_id).filter((id) => activeIds.includes(id)) : []
+  const defaultBuyerIds = firstBuyers.length ? firstBuyers : chosenBuyers.length ? chosenBuyers : activeIds
+
+  const { addItem, addScannedItems, replaceWithOne, setBuyers, deleteItem, updateItem, setAmount, keepNames, putPrintedBack, suggestNames } =
+    useBillItemActions({
+      groupId,
+      billId,
+      billTitle: bill?.title,
+      items,
+      setItems,
+      refreshItems,
+      setError,
+      deletingIdsRef,
+      itemWritesPendingRef,
+      defaultBuyerIds,
+      billCategoryId: bill?.category_id,
+      categories,
+    })
+
+  // ---------- The bill's own fields ----------
+
+  // Shown at once, and put back if it can't be saved. One after another, who
+  // paid included, so quick changes land in the order they were made.
+  const [writeBill] = useState(createOptimisticWrites)
+  async function changeBill(patch, send) {
+    if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
+    setError(null)
+    const { error: writeError } = await writeBill('bill', {
+      before: { ...bill, payers: billPayers },
+      patch,
+      show: ({ payers: shownPayers, ...fields }) => {
+        setBill((b) => b && { ...b, ...fields })
+        if (shownPayers) setBillPayers(shownPayers)
+      },
+      send: async () => {
+        const { error: sendError } = await send()
+        if (sendError) throw sendError
+      },
+    })
+    if (writeError) setError(writeError.message)
+  }
+  const saveBill = (patch) => changeBill(patch, () => supabase.from('bills').update(patch).eq('id', billId))
+
+  // set_bill_payers() does it all or nothing, so a bill is never left with
+  // nobody who paid.
+  function savePayers(choice) {
+    const { paidBy, payers } = payersToSave(choice, total)
+    changeBill({ paid_by: paidBy, payers }, () =>
+      supabase.rpc('set_bill_payers', { target_bill_id: billId, single_paid_by: paidBy, payers })
+    )
+  }
+
+  const payers = billPayers.length ? choiceFromPayers(billPayers) : onePayer(bill?.paid_by ?? null)
+  const payerSum = round2(billPayers.reduce((sum, p) => sum + Number(p.amount), 0))
+  const payerMismatch = confirmed && ready && billPayers.length > 0 && payerSum !== total
+
+  // ---------- Its items ----------
+
+  function saveAmount(text) {
+    const amount = parseAmount(text)
+    if (!Number.isFinite(amount) || !text.trim() || round2(amount) === total) return
+    if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
+    if (items.length) setAmount(items[0], round2(amount))
+    else addItem({ name: billTitle, unit_price: round2(amount), quantity: 1, total_price: round2(amount) })
+  }
+
+  async function changeHow(next) {
+    if (next === 'items') {
+      setAim(total)
+      setHowChoice('items')
+      return
+    }
+    if (items.length > 1) {
+      const sharing = parts.filter((p) => p.items.length).map((p) => p.id)
+      const ok = await confirm({
+        title: 'Split the total instead?',
+        body: shared
+          ? `The ${countItems(items.length)} are removed, and ${format(total)} is shared equally by everyone who had something. This can't be undone.`
+          : `The ${countItems(items.length)} are removed, and only ${format(total)} is kept. This can't be undone.`,
+        confirmLabel: 'Remove the items',
+      })
+      if (!ok) return
+      if (!(await replaceWithOne({ name: billTitle, amount: total, buyerIds: sharing.length ? sharing : defaultBuyerIds }))) return
+    }
+    setAim(0)
+    setHowChoice('total')
+  }
+
+  // Tapped while editing: in or out of the amount, or of every item.
+  function toggleSharing(id) {
+    if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
+    const leaving = known.length ? parts.some((p) => p.id === id && p.items.length) : defaultBuyerIds.includes(id)
+    const change = (ids) => (leaving ? ids.filter((x) => x !== id) : [...ids.filter((x) => x !== id), id])
+    for (const item of items) setBuyers(item, change(item.item_shares.map((s) => s.member_id)))
+    if (items.length !== 1) saveBill({ default_buyer_ids: change(defaultBuyerIds) })
+  }
+
+  // The first item's people go on to the next ones.
+  const keepFirstBuyers = () => {
+    const usual = chosenBuyers.length ? chosenBuyers : activeIds
+    if (!firstBuyers.length || (firstBuyers.length === usual.length && firstBuyers.every((id) => usual.includes(id)))) return
+    saveBill({ default_buyer_ids: firstBuyers.length < activeIds.length ? firstBuyers : null })
+  }
+
+  function saveItem(id, changes) {
+    if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
+    if (id !== 'new') return updateItem(items.find((it) => it.id === id), changes)
+    keepFirstBuyers()
+    if (how === 'total' && oneAmount) setAim(total)
+    addItem(changes)
+  }
+
+  // ---------- Scanning onto it ----------
+
+  // After a scan that doesn't add up: the bill as it was before it (items,
+  // and what they came to), and the total printed on the receipt.
   const [scanCheck, setScanCheck] = useState(null)
   // The last scan was Free OCR, which reads names just as printed.
   const [readAsPrinted, setReadAsPrinted] = useState(false)
-  // Both are about one bill, and the page stays from one bill to the next.
-  const [scannedBillId, setScannedBillId] = useState(billId)
-  if (scannedBillId !== billId) {
-    setScannedBillId(billId)
-    setScanCheck(null)
-    setReadAsPrinted(false)
-  }
-  // No stored "mode" — a bill with exactly one item shows the simple
-  // amount-card view below instead of the itemized receipt, purely
-  // because items.length === 1 (see the "+ Add another item" ghost row
-  // further down). `itemizing` is the one bit of real UI state this
-  // needs on top of that: whether the ghost row has been tapped, so the
-  // itemized view (with its own add-item form) can be shown to add a
-  // second item *before* that second item exists yet. It's reset back to
-  // false the moment items.length leaves 1 in either direction, so a
-  // bill that itemizes and is later swipe-deleted back down to one item
-  // lands back on the plain amount-card view rather than staying stuck
-  // showing the add-item form — no special-case code for that direction,
-  // just this one guard.
-  const [itemizing, setItemizing] = useState(false)
-  useEffect(() => {
-    if (items.length !== 1) setItemizing(false)
-  }, [items.length])
-  // A name an AI suggested is checked in the item's row.
-  const isSimpleView = items.length === 1 && !itemizing && !items[0].name_suggested
-
-  // The add-item form's name field — the empty state's "Add an item"
-  // moves you there.
-  const nameRef = useRef(null)
-
-  // One shared swipe-to-delete instance for the whole item list (see
-  // useSwipeToDelete.js for why this is called once here rather than once
-  // per row) — bindSwipe is handed down to each ItemRow.
-  const { bind: bindSwipe } = useSwipeToDelete()
-
-  const activeMembers = allMembers.filter((m) => m.active)
-
-  const { avatarSize, itemCategoryDisplay } = getGroupViewPreferences()
-  // Settings > Layout's "Item categories": under each item (the default,
-  // see ItemRow) or grouped under a header per category with its
-  // subtotal. Grouping needs categories to group by.
-
-  // Who a brand-new item defaults to being split with: the bill's own
-  // "default split" setting if one's been chosen, otherwise everyone
-  // currently active. Filtered against active members so a default that
-  // included someone who has since left (or an archived guest) doesn't
-  // silently reattach them.
-  const defaultBuyerIds = (
-    bill?.default_buyer_ids?.length ? bill.default_buyer_ids : activeMembers.map((m) => m.id)
-  ).filter((id) => activeMembers.some((m) => m.id === id))
-
-  const {
-    addItem,
-    addScannedItems,
-    toggleBuyer,
-    setOnlyBuyer,
-    deleteItem,
-    updateItemField,
-    setItemCategory,
-    keepNames,
-    putPrintedBack,
-    suggestNames,
-  } = useBillItemActions({
-    groupId,
-    billId,
-    billTitle: bill?.title,
-    items,
-    setItems,
-    refreshItems,
-    setError,
-    deletingIdsRef,
-    buyerWritesPendingRef,
-    defaultBuyerIds,
-    billCategoryId: bill?.category_id,
-    categories,
-  })
-
-  const total = items.reduce((sum, it) => sum + Number(it.total_price), 0)
-  // Follows the items as they're corrected, once the scanned ones are there.
-  const scannedTotal = scanCheck && items !== scanCheck.before.items ? total - scanCheck.before.total : null
   // As the bill is when the scan ends, not as it was when it started.
-  const beforeScanRef = useRef(null)
+  const latestRef = useRef(null)
   useEffect(() => {
-    beforeScanRef.current = { items, total }
+    // Still one amount, though the switch may be on items already.
+    const amount = oneAmount && (how === 'total' || aim === total)
+    latestRef.current = { items, total, amount, addScannedItems, keepFirstBuyers }
   })
-  const scanIsOff = scannedTotal !== null && Math.abs(scannedTotal - scanCheck.receipt) >= 0.005
-  const isMultiPayer = billPayers.length > 0
-  const payerSum = billPayers.reduce((sum, p) => sum + Number(p.amount), 0)
-  const payerMismatch = confirmed && itemsStatus === 'ready' && isMultiPayer && Math.abs(payerSum - total) > 0.01
-
-  // The simple view's own amount field — same total_price back-solve as
-  // updateItemField's 'total_price' branch (useBillItemActions.js; quantity stays fixed at
-  // 1, unit_price follows), just reached directly since the simple view
-  // never shows quantity/unit price at all.
-  function saveSimpleAmount(value) {
-    const amount = parseAmount(value)
-    if (!Number.isNaN(amount)) updateItemField(items[0], 'total_price', amount)
-  }
-
-  // Choosing a specific person switches (or stays) on the simple
-  // single-payer path — any existing multi-payer split gets cleared
-  // atomically inside set_bill_payers(), since bill_payers having rows is
-  // what signals "this bill uses multiple payers" everywhere else.
-  async function handlePaidBySelect(value) {
-    if (!isOnline) {
-      setError(OFFLINE_READ_ONLY_MESSAGE)
-      return
-    }
-    if (value === '__multiple__') {
-      setPayerModalOpen(true)
-      return
-    }
-    setError(null)
-    const { error: rpcError } = await supabase.rpc('set_bill_payers', {
-      target_bill_id: billId,
-      single_paid_by: value || null,
-      payers: [],
-    })
-    if (rpcError) return setError(rpcError.message)
-    setBill((b) => ({ ...b, paid_by: value || null }))
-    setBillPayers([])
-  }
-
-  // Called only once the modal's own validation has already confirmed the
-  // amounts sum exactly to the bill total. Handled atomically in
-  // set_bill_payers() so a failure can never leave bill_payers cleared
-  // without the replacement rows.
-  async function handleConfirmPayers(payers) {
-    if (!isOnline) {
-      setError(OFFLINE_READ_ONLY_MESSAGE)
-      return
-    }
-    setError(null)
-    const normalized = payers.map((p) => ({ member_id: p.member_id, amount: p.amount }))
-    const { error: rpcError } = await supabase.rpc('set_bill_payers', {
-      target_bill_id: billId,
-      single_paid_by: null,
-      payers: normalized,
-    })
-    if (rpcError) return setError(rpcError.message)
-    setBill((b) => ({ ...b, paid_by: null }))
-    setBillPayers(normalized)
-    setPayerModalOpen(false)
-  }
-
-  function toggleDefaultBuyer(memberId) {
-    const current = defaultBuyerIds
-    saveDefaultBuyers(current.includes(memberId) ? current.filter((id) => id !== memberId) : [...current, memberId])
-  }
-
-  // Double tap: new items default to just this member.
-  function setOnlyDefaultBuyer(memberId) {
-    saveDefaultBuyers([memberId])
-  }
-
-  // "Add another item" on a one-item bill: the next item starts out split
-  // the same way as the first — usually right (the same people are sharing
-  // the rest of the receipt), and it's what "Next item split with", now
-  // shown, picks up from. Skipped when it already matches, or when the
-  // first item has no one current on it (nothing sensible to copy).
-  function startItemizing() {
-    const firstItemIds = items[0].item_shares
-      .map((s) => s.member_id)
-      .filter((id) => activeMembers.some((m) => m.id === id))
-    const same =
-      firstItemIds.length === defaultBuyerIds.length && firstItemIds.every((id) => defaultBuyerIds.includes(id))
-    if (group && !group.is_personal && firstItemIds.length && !same) saveDefaultBuyers(firstItemIds)
-    setItemizing(true)
-  }
-
-  // Optimistic, same reasoning as GroupGeneralSection's saveAvatarIcon —
-  // and chained, so a toggle and the double tap right behind it are saved
-  // in the order they happened. A failure puts back what was there before
-  // this change.
-  function saveDefaultBuyers(next) {
-    if (!isOnline) {
-      setError(OFFLINE_READ_ONLY_MESSAGE)
-      return
-    }
-    const previous = defaultBuyerIds
-    setBill((b) => ({ ...b, default_buyer_ids: next }))
-    defaultBuyersWriteRef.current = defaultBuyersWriteRef.current.then(async () => {
-      const { error: updateError } = await supabase.from('bills').update({ default_buyer_ids: next }).eq('id', billId)
-      if (updateError) {
-        setBill((b) => ({ ...b, default_buyer_ids: previous }))
-        setError(updateError.message)
-      }
-    })
-  }
-
-  // Backdates or postdates the bill — its own click-to-edit date, next to
-  // "Next item split with," rather than a dedicated form field, since most
-  // bills are added the same day they happened and don't need one; this
-  // is for the rest: adding one late without it landing in the wrong
-  // week's stats, or fixing up an imported bill by hand. Just an UPDATE on
-  // created_at, the column already doing the "bill's date" job everywhere
-  // else in the app (see src/lib/billDate.js) — no new column needed.
-  async function updateBillDate(dateInputValue) {
-    if (!isOnline) {
-      setError(OFFLINE_READ_ONLY_MESSAGE)
-      return
-    }
-    const next = applyDateInputValue(bill.created_at, dateInputValue)
-    const { error: updateError } = await supabase.from('bills').update({ created_at: next }).eq('id', billId)
-    if (updateError) return setError(updateError.message)
-    setBill((b) => ({ ...b, created_at: next }))
-  }
-
-  // The header title, click-to-edit like everything else InlineEditable
-  // covers on this page (the date just above, the simple-view amount
-  // below) — the *other* way to rename a bill, the group page's ⋮ menu (GroupBillList.jsx),
-  // is a full replace-the-row form instead since it's picking one bill out
-  // of a list rather than already looking straight at it. Trimming (and
-  // the empty-stays-unrenamed guard) happens here rather than in
-  // InlineEditable itself, same division of labor as ItemRow's saveName —
-  // InlineEditable only ever guarantees a *non-empty* draft made it this
-  // far, not a validly trimmed one.
-  async function updateBillTitle(value) {
-    if (!isOnline) {
-      setError(OFFLINE_READ_ONLY_MESSAGE)
-      return
-    }
-    const trimmed = value.trim()
-    if (!trimmed || trimmed === bill.title) return
-    const { error: updateError } = await supabase.from('bills').update({ title: trimmed }).eq('id', billId)
-    if (updateError) return setError(updateError.message)
-    setBill((b) => ({ ...b, title: trimmed }))
-  }
-
-  async function setBillCategory(categoryId) {
-    if (!isOnline) {
-      setError(OFFLINE_READ_ONLY_MESSAGE)
-      return
-    }
-    const previous = bill?.category_id ?? null
-    setBill((b) => ({ ...b, category_id: categoryId || null })) // optimistic, same reasoning as toggleDefaultBuyer above
-    const { error: updateError } = await supabase
-      .from('bills')
-      .update({ category_id: categoryId || null })
-      .eq('id', billId)
-    if (updateError) {
-      setBill((b) => ({ ...b, category_id: previous }))
-      setError(updateError.message)
-    }
-  }
-
-  async function handleScanned(parsedItems, receiptTotal = null, onDevice = false) {
-    setScanning(false)
+  const { reading, problem: scanProblem, setProblem: setScanProblem, scan } = useBillScan({
+    groupId,
+    title: bill?.title,
+    categories,
+    onScanned: addScan,
+  })
+  async function addScan(found, receiptTotal, onDevice) {
+    const listed = found.map((p) => scannedItemFields(p, []))
+    const comesTo = round2(listed.reduce((sum, it) => sum + it.total_price, 0))
+    // Usually the receipt of the very amount that's there.
+    const instead =
+      latestRef.current.amount &&
+      (await confirm({
+        title: `Use the receipt instead of ${format(latestRef.current.total)}?`,
+        body: `It lists ${countItems(found.length)}, ${format(comesTo)} in all. Keep both if they're for different things.`,
+        confirmLabel: 'Use the receipt',
+        cancelLabel: 'Keep both',
+        tone: 'primary',
+      }))
+    const now = latestRef.current
+    const [mismatch] = receiptMismatches([{ id: 'scan', total: receiptTotal }], listed)
     setReadAsPrinted(onDevice)
-    const [mismatch] = receiptMismatches([{ id: 'scan', total: receiptTotal }], parsedItems.map((p) => scannedItemFields(p, [])))
-    setScanCheck(mismatch ? { before: beforeScanRef.current, receipt: mismatch.receipt } : null)
-    await addScannedItems(parsedItems)
+    setScanCheck(mismatch ? { items: now.items, before: instead ? 0 : now.total, receipt: mismatch.receipt } : null)
+    now.keepFirstBuyers()
+    if (!(await now.addScannedItems(found, { replacing: instead ? now.items : null }))) setScanCheck(null)
   }
+  // Follows the items as they're corrected, once the scanned ones are there.
+  const scannedTotal = scanCheck && items !== scanCheck.items ? round2(total - scanCheck.before) : null
+  const scanIsOff = !reading && scannedTotal !== null && scannedTotal !== scanCheck.receipt
 
-  // Lets you try the whole scan → review → assign-buyers flow without
-  // scanning a real receipt at all — handy for a quick demo, or for
-  // checking the rest of the flow while you're still deciding on a
-  // scanning strategy in Scan settings.
-  function trySampleReceipt() {
-    if (!isOnline) {
-      setError(OFFLINE_READ_ONLY_MESSAGE)
-      return
+  // ---------- What it says ----------
+
+  const canEdit = isOnline && confirmed && ready
+  // Everyone while it's edited, to bring them in; otherwise who's part of it.
+  const shownPeople = (
+    editing
+      ? [...parts, ...activeMembers.filter((m) => !parts.some((p) => p.id === m.id)).map((member) => ({ id: member.id, member, isYou: member.id === me?.id, share: 0, paid: 0, items: [] }))].sort(
+          (a, b) => (b.id === me?.id) - (a.id === me?.id) || allMembers.findIndex((m) => m.id === a.id) - allMembers.findIndex((m) => m.id === b.id)
+        )
+      : parts
+  ).map((p) => ({ ...p, sharing: known.length ? p.items.length > 0 : editing && defaultBuyerIds.includes(p.id) }))
+  const focused = editing ? [] : focus.filter((id) => parts.some((p) => p.id === id))
+  const looking = focused.length > 0
+  const people = shownPeople.map((p) => {
+    const name = nameOf(p.id)
+    const paid = payers.ids.includes(p.id)
+    return {
+      id: p.id,
+      member: p.member,
+      isYou: p.isYou,
+      name,
+      amount: p.share,
+      on: p.sharing,
+      paid,
+      pressed: editing ? p.sharing : focused.includes(p.id),
+      lit: focused.includes(p.id),
+      dim: looking && !focused.includes(p.id),
+      label: `${name}, ${p.sharing ? format(p.share) : 'not sharing it'}${paid ? ', paid' : ''}`,
     }
-    handleScanned([
-      { name: 'Whole milk 1L', unit_price: 1.29, quantity: 2 },
-      { name: 'Sourdough bread', unit_price: 3.5, quantity: 1 },
-      { name: 'Free-range eggs (6)', unit_price: 2.8, quantity: 1 },
-      { name: 'Cherry tomatoes', unit_price: 2.1, quantity: 1 },
-      { name: 'Parmesan 200g', unit_price: 4.6, quantity: 1 },
-    ])
-  }
+  })
+  const partOf = (item) =>
+    round2(parts.filter((p) => focused.includes(p.id)).reduce((sum, p) => sum + (p.items.find((it) => it.id === item.id)?.amount ?? 0), 0))
+  const focusedTotal = round2(parts.filter((p) => focused.includes(p.id)).reduce((sum, p) => sum + p.share, 0))
+
+  const mine = parts.find((p) => p.isYou)
+  const [standing, standingClass] = looking
+    ? [`${focused.length > 1 ? 'Together' : focused[0] === me?.id ? 'Your part' : `${nameOf(focused[0])}'s part`}, of ${format(total)}`]
+    : !shared || !known.length
+      ? ['']
+      : !mine
+        ? ['You are not involved']
+        : mine.net === 0
+          ? ['Even']
+          : mine.net > 0
+            ? [`You lent ${format(mine.net)}`, 'is-lent']
+            : [`You borrowed ${format(-mine.net)}`, 'is-borrowed']
+
+  const category = categories.find((c) => c.id === bill?.category_id)
+  const date = bill ? toDateInputValue(bill.created_at) : today()
+  const meta = [
+    category?.name,
+    group && !group.is_personal && payers.ids[0] && `${payerNames(payers.ids, nameOf)} paid`,
+    bill && shortDay(date),
+  ].filter(Boolean)
+  const reminder = editing && aim !== total && how === 'items' ? totalReminder(aim, total, items.length > 0, format) : null
 
   function exportCsv() {
     const { header, rows } = buildBillCsvRows(items, allMembers, categories, bill?.category_id)
-    const filename = `${(bill?.title || 'bill').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`
-    downloadCsv(filename, toCsv(header, rows))
+    downloadCsv(`${(billTitle || 'bill').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`, toCsv(header, rows))
   }
 
-  const groupedByCategory = itemCategoryDisplay === 'grouped' && categories.length > 0
-
-  function renderItemRow(item) {
+  const grouped = getGroupViewPreferences().itemCategoryDisplay === 'grouped' && categories.length > 0
+  function slipItem(item) {
+    const own = item.category_id && item.category_id !== bill?.category_id && categories.find((c) => c.id === item.category_id)
+    const shownCategory = own || category
+    const ids = item.item_shares.map((s) => s.member_id)
+    const inIt = focused.some((id) => ids.includes(id))
+    const amount = looking && inIt ? partOf(item) : Number(item.total_price)
+    const uneven = item.item_shares.some((s) => Number(s.shares) !== Number(item.item_shares[0].shares))
+    const note = looking
+      ? inIt && amount !== Number(item.total_price) && `of ${format(item.total_price)}`
+      : [own && !grouped && own.name, shared && sharersNote(ids, activeIds, nameOf), shared && uneven && 'split unevenly'].filter(Boolean).join(' · ')
     return (
-      <ItemRow
+      <SlipItem
         key={item.id}
-        bindSwipe={bindSwipe}
         item={item}
-        members={allMembers}
-        categories={categories}
-        billCategoryId={bill?.category_id}
-        hideBuyers={!group || group.is_personal}
-        avatarSize={avatarSize}
-        showCategory={!groupedByCategory}
-        onToggleBuyer={(memberId) => toggleBuyer(item, memberId)}
-        onOnlyBuyer={(memberId) => setOnlyBuyer(item, memberId)}
-        onDelete={() => deleteItem(item.id)}
-        onCategoryChange={(categoryId) => setItemCategory(item.id, categoryId)}
-        onUpdate={(field, value) => updateItemField(item, field, value)}
-        onKeepName={() => keepNames([item])}
-        onPrintedName={() => putPrintedBack([item])}
-        disabled={!isOnline}
+        color={shownCategory ? categoryColor(shownCategory.color) : 'var(--border-strong)'}
+        note={note}
+        amount={amount}
+        dim={looking && !inIt}
+        disabled={!canEdit}
+        onOpen={() => setOpenItem(item.id)}
+        swipe={canEdit ? bindSwipe(item.id, () => deleteItem(item.id)) : undefined}
       />
     )
   }
 
+  function startEditing() {
+    setFocus([])
+    setEditing(true)
+  }
+  function stopEditing() {
+    setEditing(false)
+    setHowChoice(null)
+    setAim(0)
+  }
+
+  // The pencil floats over the page, except where something else does already.
+  const inHeader = beside || Boolean(queued)
+  const opened = openItem === 'new' ? null : items.find((it) => it.id === openItem)
+  const flip = (id) => setFocus((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))
+
   // Until the bill itself is here, what the list knew of it is only to look
   // at. `inert` rather than disabled, so nothing fades as the page opens.
   const content = (
-    <>
-      <div className="bill-held" inert={!confirmed}>
-        <BillDetails
-          billId={billId}
-          bill={bill}
-          group={group}
-          billPayers={billPayers}
-          members={allMembers}
-          activeMembers={activeMembers}
-          categories={categories}
-          defaultBuyerIds={defaultBuyerIds}
-          showNextItemSplit={!isSimpleView}
-          avatarSize={avatarSize}
-          onPaidBySelect={handlePaidBySelect}
-          onOpenPayers={() => setPayerModalOpen(true)}
-          onCategoryChange={setBillCategory}
-          onToggleDefaultBuyer={toggleDefaultBuyer}
-          onOnlyDefaultBuyer={setOnlyDefaultBuyer}
-          onDateSave={updateBillDate}
-          onNoteSaved={(id, note) => setBill((b) => (b?.id === id ? { ...b, note } : b))}
-          setError={setError}
-          disabled={!isOnline}
-        />
-      </div>
-
-      {payerMismatch && (
-        <p className="status-error">
-          Payer amounts ({format(payerSum)}) don't match the bill total ({format(total)}) — the
-          bill's items changed since this split was set.{' '}
-          <button type="button" className="btn-link" disabled={!isOnline} onClick={() => setPayerModalOpen(true)}>
-            Fix it
-          </button>
-        </p>
-      )}
-      {error && <p className="status-error">{error}</p>}
-
-      {isSimpleView ? (
-        <div className="bill-held" inert={!confirmed}>
-          <SimpleBillAmount
-            item={items[0]}
-            members={allMembers}
-            showSplit={Boolean(group && !group.is_personal)}
-            avatarSize={avatarSize}
-            onSaveAmount={saveSimpleAmount}
-            onToggleBuyer={(memberId) => toggleBuyer(items[0], memberId)}
-            onOnlyBuyer={(memberId) => setOnlyBuyer(items[0], memberId)}
-            onAddAnother={startItemizing}
-            disabled={!isOnline}
-          />
-        </div>
-      ) : itemsStatus === 'loading' && expected?.count === 1 ? (
-        <div className="amount-card">
-          <span className="amount-card-label">Amount</span>
-          <span className="amount-card-value mono">
-            <span className="bill-total-figure">{format(expected.total)}</span>
+    <div className="bill-content">
+      <div className="bill-top" inert={!confirmed}>
+        <h1 className="bill-title">
+          {editing ? (
+            <TitleInput title={billTitle} onSave={(title) => saveBill({ title })} />
+          ) : (
+            <span className="bill-title-text">{billTitle}</span>
+          )}
+        </h1>
+        <p className="bill-meta">
+          <span>
+            {category && <span className="category-dot" style={{ background: categoryColor(category.color) }} />}
+            {meta.join(' · ')}
           </span>
-          <LoadingState label="Loading items…">
-            <SkeletonLines count={1} />
-          </LoadingState>
+        </p>
+        <Fold open={editing}>
+          <div className="bill-switch">
+            <SplitSwitch how={how} onChange={changeHow} alone={!shared} disabled={!isOnline} />
+          </div>
+        </Fold>
+        <div className="split-figure" hidden={missing}>
+          {editing && how === 'total' ? (
+            <AmountField total={total} disabled={!isOnline} onSave={saveAmount} />
+          ) : (
+            <div className="split-total mono">
+              <span className="bill-total-figure">
+                <RollingAmount text={ready || expected ? format(looking ? focusedTotal : total) : '—'} />
+              </span>
+            </div>
+          )}
+          <p className={standingClass} role="status">
+            {standing}
+          </p>
         </div>
-      ) : (
-        <>
-          {/* The items can be here before the bill is. While they aren't, what's
-              shown instead (loading, or a way to try again) stays usable. */}
-          <div className="bill-held" inert={!confirmed && itemsStatus === 'ready'}>
-            <ItemNames
-              key={billId}
-              items={items}
-              offer={readAsPrinted}
-              onKeep={keepNames}
-              onPrinted={putPrintedBack}
-              onSuggest={suggestNames}
+        {shared && (editing || known.length > 0) && (
+          <BillSplit people={people} total={total} slices={!editing} disabled={editing && !isOnline} onPerson={editing ? toggleSharing : flip} />
+        )}
+        {shared && ready && unassigned !== 0 && (
+          <p className="split-unassigned">{format(unassigned)} isn't shared by anyone yet.</p>
+        )}
+        <Fold open={editing}>
+          <div className="bill-tiles">
+            <BillTiles
+              members={allMembers.filter((m) => m.active || payers.ids.includes(m.id))}
+              nameOf={nameOf}
+              categories={categories}
+              categoryId={bill?.category_id ?? null}
+              onCategory={(id) => saveBill({ category_id: id })}
+              payers={shared ? payers : null}
+              total={total}
+              onPayers={savePayers}
+              date={date}
+              onDate={(day) => saveBill({ created_at: applyDateInputValue(bill.created_at, day) })}
+              note={bill?.note ?? ''}
+              onNote={(note) => saveBill({ note: note || null })}
               disabled={!isOnline}
             />
-            <div className="receipt-tape">
-              {groupedByCategory
+          </div>
+        </Fold>
+        {payerMismatch && (
+          <p className="status-error">
+            {payerNames(payers.ids, nameOf)} paid {format(payerSum)}, but the bill is {format(total)} now.{' '}
+            <button type="button" className="btn-link" disabled={!isOnline} onClick={() => setFixingPayers(true)}>
+              Fix it
+            </button>
+          </p>
+        )}
+        {error && <p className="status-error">{error}</p>}
+        {bill?.note?.trim() && !editing && <p className="bill-note">{bill.note}</p>}
+      </div>
+
+      {/* The items can be here before the bill is. While they aren't, what's
+          shown instead (loading, or a way to try again) stays usable. */}
+      <div className="bill-items" inert={!confirmed && ready}>
+        {ready && (how === 'items' || reading) && (
+          <ItemNames items={items} offer={readAsPrinted} onKeep={keepNames} onPrinted={putPrintedBack} onSuggest={suggestNames} disabled={!isOnline} />
+        )}
+        {missing ? null : how === 'total' && !reading ? (
+          !editing && <p className="bill-one-amount">One amount, no items.</p>
+        ) : (
+          <ReceiptSlip>
+            {how === 'items' &&
+              (grouped
                 ? groupItemsByCategory(items, categories, bill?.category_id).map((g) => (
                     <Fragment key={g.key}>
                       <div className="item-group-head">
-                        {g.category ? (
-                          <>
-                            <span className="category-dot" style={{ background: categoryColor(g.category.color) }} />
-                            {g.category.name}
-                          </>
-                        ) : (
-                          'No category'
-                        )}
+                        {g.category && <span className="category-dot" style={{ background: categoryColor(g.category.color) }} />}
+                        {g.category?.name ?? 'No category'}
                         <span className="item-group-total mono">{format(g.total)}</span>
                       </div>
-                      {g.items.map(renderItemRow)}
+                      {g.items.map(slipItem)}
                     </Fragment>
                   ))
-                : items.map(renderItemRow)}
-              {items.length === 0 && itemsStatus === 'loading' && (
-                <LoadingState label="Loading items…">
-                  <SkeletonLines count={Math.min(expected?.count || 3, 8)} />
-                </LoadingState>
-              )}
-              {items.length === 0 && itemsStatus === 'error' && isOnline && (
-                <p className="status-error" role="alert">
-                  Couldn't load this bill's items.{' '}
-                  <button type="button" className="btn-link" onClick={refreshItems}>
-                    Try again
-                  </button>
-                </p>
-              )}
-              {items.length === 0 && itemsStatus === 'ready' && (
-                <EmptyState
-                  icon={ReceiptIcon}
-                  title="No items yet"
-                  action={
-                    isOnline ? (
-                      <button type="button" className="btn-primary" onClick={() => nameRef.current?.focus()}>
-                        Add an item
-                      </button>
-                    ) : null
-                  }
-                >
-                  {isOnline ? 'Scan the receipt, or type the items in one by one.' : "You're offline — reconnect to add items."}
-                </EmptyState>
-              )}
-              <div className="receipt-total-row">
-                <span>Total</span>
-                <span className="mono bill-total-figure">
-                  {itemsStatus === 'ready' ? format(total) : itemsStatus === 'loading' && expected ? format(expected.total) : '—'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* A single item's split is already plain from the item itself,
-              and in the Personal space everything is yours. */}
-          {bill && group && !group.is_personal && items.length > 1 && (
-            <BillParts
-              bill={bill}
-              billPayers={billPayers}
-              items={items}
-              members={allMembers}
-              myParticipantId={allMembers.find((m) => m.userId === user?.id)?.id}
-            />
-          )}
-
-          <div className="bill-held" inert={!confirmed}>
-            <AddItemForm nameRef={nameRef} onAdd={addItem} disabled={!isOnline} />
-
-            <ScanReceiptButton
-              scanning={scanning}
-              setScanning={setScanning}
-              onScanned={handleScanned}
-              onError={setScanError}
-              groupId={groupId}
-              categories={categories}
-              title={bill?.title}
-              disabled={!isOnline}
-            />
-            <button type="button" className="btn-link sample-link" disabled={!isOnline} onClick={trySampleReceipt}>
-              Try sample items instead (no API key needed)
-            </button>
-          </div>
-          {scanError && <p className="status-error">{scanError}</p>}
-          {scanIsOff && !scanning && !scanError && <ReceiptTotalCheck items={scannedTotal} receipt={scanCheck.receipt} />}
-        </>
-      )}
-    </>
+                : items.map(slipItem))}
+            {reading ? (
+              <p className="slip-empty is-reading" role="status" ref={bringIntoView}>
+                Reading the receipt with {reading.service}…{reading.progress !== null && ` ${reading.progress}%`}
+                {reading.found > 0 && ` · ${countItems(reading.found)} so far`}
+              </p>
+            ) : (
+              ready && items.length === 0 && <p className="slip-empty">No items yet</p>
+            )}
+            {itemsStatus === 'loading' && (
+              <LoadingState label="Loading items…">
+                <SkeletonLines count={Math.min(expected?.items.length || 3, 8)} />
+              </LoadingState>
+            )}
+            {itemsStatus === 'error' && items.length === 0 && isOnline && (
+              <p className="status-error" role="alert">
+                Couldn't load this bill's items.{' '}
+                <button type="button" className="btn-link" onClick={refreshItems}>
+                  Try again
+                </button>
+              </p>
+            )}
+            {reminder && (
+              <p className="slip-reminder" role="status">
+                {reminder}
+              </p>
+            )}
+            {scanIsOff && <ReceiptTotalCheck items={scannedTotal} receipt={scanCheck.receipt} />}
+          </ReceiptSlip>
+        )}
+        {scanProblem && (
+          <p className="status-error" role="alert">
+            {scanProblem}
+          </p>
+        )}
+      </div>
+    </div>
   )
 
   return (
-    <div className={`page receipt-page ${queued ? 'has-queue' : ''} ${opening ? 'is-opening' : ''}`}>
-      <header className="page-header">
+    <div className={`page bill-page ${queued ? 'has-queue' : ''} ${opening ? 'is-opening' : ''} ${editing ? 'is-editing' : ''}`}>
+      <header className="page-header bill-header">
         <BackButton to={`/groups/${groupId}`} onClick={closeBill} />
-        <h1>
-          <InlineEditable
-            className="item-editable bill-title-editable"
-            inputClassName="item-editable-input bill-title-editable-input"
-            value={bill?.title ?? ''}
-            display={bill && <span className="bill-title-text">{bill.title}</span>}
-            onSave={updateBillTitle}
-            ariaLabel={bill?.title ? `Rename ${bill.title}` : 'Bill title'}
-            disabled={!isOnline || !confirmed}
-          />
-        </h1>
-        {/* Icon mode, same position/pattern as Group View/Group Stats/Your
-            Stats' own header Share button — was a centered text button
-            further down the page, next to the scan section, which put it
-            nowhere near where every other Share control on the app lives. */}
+        {inHeader && !editing && (
+          <button type="button" className="btn-secondary btn-with-icon" disabled={!canEdit} onClick={startEditing}>
+            <PencilIcon size={18} />
+            Edit the bill
+          </button>
+        )}
         <ShareButton
           icon
           menuAlign="right"
@@ -600,37 +568,92 @@ export default function BillView() {
       </header>
 
       {queued ? (
-        <QueuedBill queued={queued} title={bill?.title} total={itemsStatus === 'ready' ? total : null}>
+        <QueuedBill queued={queued} title={bill?.title} total={ready ? total : null} busy={editing}>
           {content}
         </QueuedBill>
       ) : (
         content
       )}
 
+      <BillTools
+        editing={editing}
+        pencil={!inHeader}
+        disabled={!canEdit}
+        hint={reading ? 'Reading the receipt…' : how === 'total' ? 'One amount, no items' : countItems(items.length)}
+        onEdit={startEditing}
+        onDone={stopEditing}
+        onAdd={() => setOpenItem('new')}
+        onReceipt={scan}
+        onProblem={setScanProblem}
+      />
+
       <PrintableBillRecap bill={{ ...bill, payers: billPayers }} items={items} members={allMembers} categories={categories} />
 
-      {!queued && (
-        <button
-          type="button"
-          className="btn-secondary confirm-btn"
-          onClick={(e) => {
-            closeBill(e)
-            if (!e.defaultPrevented) stepBack(`/groups/${groupId}`)
-          }}
-        >
-          Done
-        </button>
-      )}
-
-      {payerModalOpen && (
-        <MultiPayerModal
-          members={activeMembers}
-          billTotal={total}
-          currentPayers={billPayers}
-          onConfirm={handleConfirmPayers}
-          onCancel={() => setPayerModalOpen(false)}
+      {(openItem === 'new' || opened) && (
+        <ItemSheet
+          key={openItem}
+          item={opened}
+          people={shared ? allMembers.filter((m) => m.active || opened?.item_shares.some((s) => s.member_id === m.id)) : []}
+          startWith={defaultBuyerIds}
+          myId={me?.id}
+          nameOf={nameOf}
+          categories={categories}
+          billCategoryId={bill?.category_id}
+          tally={items.length ? `${items.length} listed · ${format(total)}` : null}
+          onSave={(changes) => saveItem(openItem, changes)}
+          onRemove={() => deleteItem(openItem)}
+          onClose={() => setOpenItem(null)}
         />
       )}
+      {fixingPayers && (
+        <PayerDrawer members={allMembers} nameOf={nameOf} choice={payers} total={total} onChange={savePayers} onClose={() => setFixingPayers(false)} />
+      )}
+      {confirmSheet && <ConfirmSheet {...confirmSheet} />}
     </div>
+  )
+}
+
+function Fold({ open, children }) {
+  return (
+    <div className={`bill-fold ${open ? 'is-open' : ''}`} inert={!open}>
+      <div>{children}</div>
+    </div>
+  )
+}
+
+// Both save when you're done with them, and go back to what was there when
+// left empty. `text` is null while they aren't being typed in.
+function TitleInput({ title, onSave }) {
+  const [text, setText] = useState(null)
+  function finish() {
+    if (text?.trim() && text.trim() !== title) onSave(text.trim())
+    setText(null)
+  }
+  return (
+    <input
+      type="text"
+      className="bill-title-input"
+      aria-label="Bill name"
+      value={text ?? title}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={finish}
+      onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+    />
+  )
+}
+
+function AmountField({ total, disabled, onSave }) {
+  const [text, setText] = useState(null)
+  return (
+    <AmountInput
+      value={text ?? (total ? total.toFixed(2) : '')}
+      disabled={disabled}
+      onChange={setText}
+      onBlur={() => {
+        if (text !== null) onSave(text)
+        setText(null)
+      }}
+      onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+    />
   )
 }

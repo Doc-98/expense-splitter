@@ -36,15 +36,17 @@ const { mockBills, mockWrite, mockSave, mockRemove, mockParse, mockPast, mockSav
 const GROUPS = {
   g1: { id: 'g1', name: 'Flat 3B', is_personal: false, currency_code: 'EUR' },
   g2: { id: 'g2', name: 'Lisbon trip', is_personal: false, currency_code: 'GBP' },
+  g5: { id: 'g5', name: 'Five', is_personal: false, currency_code: 'EUR' },
   p1: { id: 'p1', name: 'Personal', is_personal: true, currency_code: 'EUR' },
 }
 const person = (id, name, more = {}) => ({ id, name, userId: `user-${id}`, active: true, isGuest: false, ...more })
 const MEMBERS = {
   g1: [person('m1', 'Anna', { userId: 'me' }), person('m2', 'Luca'), person('m3', 'Marta', { active: false })],
   g2: [person('n1', 'Anna', { userId: 'me' }), person('n2', 'Sofia')],
+  g5: ['Anna', 'Luca', 'Marta', 'Sam', 'Sofia'].map((name, i) => person(`f${i}`, name, i ? {} : { userId: 'me' })),
   p1: [person('p-me', 'Anna', { userId: 'me' })],
 }
-const CATEGORIES = { g1: [{ id: 'c1', name: 'Groceries', color: '#534195' }], g2: [], p1: [] }
+const CATEGORIES = { g1: [{ id: 'c1', name: 'Groceries', color: '#534195' }], g2: [], g5: [], p1: [] }
 
 vi.mock('../supabaseClient', () => ({
   supabase: {
@@ -108,18 +110,72 @@ function renderAt(entries, extra = null, options) {
 }
 
 const photo = (name = 'receipt.jpg', type = 'image/jpeg') => new File(['x'], name, { type })
+// The group is there, with its people and categories.
+const ready = () => screen.findByRole('button', { name: /^Category [^…]/ })
+const tile = (label) => screen.getByRole('button', { name: new RegExp(`^${label} `) })
+const drawerGone = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+// Who pays is one tap; a category is on a wheel, and Done.
+const choosePayer = async (user, name) => {
+  await user.click(tile('Paid by'))
+  await user.click(within(screen.getByRole('dialog', { name: 'Who paid?' })).getByRole('button', { name }))
+  await drawerGone()
+}
+const chooseCategory = async (user, name) => {
+  await user.click(tile('Category'))
+  await user.click(screen.getByRole('option', { name }))
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+  await drawerGone()
+}
+const writeNote = async (user, note) => {
+  await user.click(tile('Note'))
+  await user.type(screen.getByRole('textbox', { name: 'Note' }), note)
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+  await drawerGone()
+}
+const splitTotal = async (user, amount) => {
+  if (!screen.queryByLabelText('Amount')) await user.click(screen.getByRole('button', { name: /^(Split the total|One amount)/ }))
+  await user.type(await screen.findByLabelText('Amount'), amount)
+}
+const fillIn = async (user, name, amount = '10') => {
+  await user.type(screen.getByLabelText(/^Bill name/), name)
+  await splitTotal(user, amount)
+}
+const listItems = async (user) => {
+  if (screen.queryByRole('button', { name: 'Add an item' })) return
+  await user.click(screen.getByRole('button', { name: /^(Split by item|List the items)/ }))
+  await screen.findByRole('button', { name: 'Add an item' })
+}
+const addItem = async (user, name, price) => {
+  await listItems(user)
+  await user.click(screen.getByRole('button', { name: 'Add an item' }))
+  await user.type(screen.getByLabelText('Item'), name)
+  await user.type(screen.getByLabelText('Price'), price)
+  await user.click(screen.getByRole('button', { name: /^Add · / }))
+  await drawerGone()
+}
+const pickGroup = async (user, name) => {
+  await user.click(await screen.findByRole('button', { name }))
+  await drawerGone()
+  await ready()
+}
+// Through the camera button by the items, then Gallery.
+const addPhotos = async (user, files, source = 'gallery') => {
+  await listItems(user)
+  await user.click(screen.getByRole('button', { name: 'Scan a receipt' }))
+  await user.upload(screen.getByLabelText(`Receipt from ${source}`), files)
+}
 const saveButton = () => screen.getByRole('button', { name: /^Save bill/ })
 const savedBill = () => mockSave.mock.calls.at(-1)[1]
 const openGroup = async (id = 'g1') => {
   renderAt([`/groups/${id}`, `/groups/${id}/bills/new`])
-  await screen.findByLabelText('Category')
+  await ready()
 }
 const SCANNED = [
   { name: 'Milk', unit_price: 1.29, quantity: 2, category: 'Groceries' },
   { name: 'Soap', unit_price: 1.95, quantity: 1 },
 ]
 const scan = async (user, file = photo()) => {
-  await user.upload(screen.getByLabelText('Receipt from gallery'), file)
+  await addPhotos(user, file)
   await user.click(screen.getByRole('button', { name: /^Scan with/ }))
 }
 
@@ -150,10 +206,10 @@ describe('New bill: typing it in', () => {
   it('saves a bill with an amount, paid by you and split with everyone active', async () => {
     const user = userEvent.setup()
     await openGroup()
-    expect(screen.getByLabelText('Bill name')).toHaveFocus()
     expect(saveButton()).toBeDisabled()
-    await user.type(screen.getByLabelText('Bill name'), ' Pizza night ')
-    await user.type(screen.getByLabelText('Amount'), '30+8,50')
+    await fillIn(user, ' Pizza night ', '30+8,50')
+    expect(screen.getByRole('button', { name: 'You, €19.25, paid' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Luca, €19.25' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save bill · €38.50' }))
 
     // On a phone it lands on the group, where the bill drops into the list.
@@ -173,7 +229,7 @@ describe('New bill: typing it in', () => {
     try {
       const user = userEvent.setup()
       await openGroup()
-      await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+      await fillIn(user, 'Pizza')
       await user.click(saveButton())
       await screen.findByText(/^At \/groups\/g1\/bills\//)
       expect(screen.getByText(`At /groups/g1/bills/${savedBill().id}`)).toBeInTheDocument()
@@ -185,37 +241,75 @@ describe('New bill: typing it in', () => {
   it('saves the payer, split, category, date and note chosen', async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Rent')
-    await user.type(screen.getByLabelText('Amount'), '100')
-    await user.selectOptions(screen.getByLabelText('Paid by'), 'm2')
-    await user.selectOptions(screen.getByLabelText('Category'), 'c1')
-    await user.click(within(screen.getByRole('group', { name: 'Split with' })).getByRole('button', { name: 'Anna' }))
-    await user.type(screen.getByLabelText('Note'), 'December')
-    await user.click(screen.getByRole('button', { name: 'Bill date' }))
-    fireEvent.change(screen.getByLabelText('Bill date'), { target: { value: '2026-12-01' } })
-    fireEvent.blur(screen.getByLabelText('Bill date'))
-    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Split with' })).getByRole('button', { name: 'Anna' })).toHaveAttribute('aria-pressed', 'false'))
+    await fillIn(user, 'Rent', '100')
+    await choosePayer(user, 'Luca')
+    await chooseCategory(user, 'Groceries')
+    await user.click(screen.getByRole('button', { name: 'You, €50.00' }))
+    expect(screen.getByText('All for Luca')).toBeInTheDocument()
+    await writeNote(user, 'December')
+    await user.click(tile('Date'))
+    await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+    await user.click(screen.getByRole('button', { name: 'Previous month' }))
+    await user.click(screen.getByRole('button', { name: /^12 / }))
+    await drawerGone()
     await user.click(saveButton())
 
     await waitFor(() => expect(mockSave).toHaveBeenCalled())
-    expect(savedBill()).toMatchObject({ paidBy: 'm2', categoryId: 'c1', note: 'December', defaultBuyerIds: ['m2'] })
+    expect(savedBill()).toMatchObject({ paidBy: 'm2', payers: [], categoryId: 'c1', note: 'December', defaultBuyerIds: ['m2'] })
     expect(savedBill().items[0].buyerIds).toEqual(['m2'])
-    expect(toDateInputValue(savedBill().createdAt)).toBe('2026-12-01')
+    const now = new Date()
+    expect(toDateInputValue(savedBill().createdAt)).toBe(toDateInputValue(new Date(now.getFullYear(), now.getMonth() - 1, 12)))
   })
 
-  it('saves a bill with no amount as one with no items', async () => {
+  it('saves what each one paid when several did, once it adds up', async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Later{Enter}')
+    await fillIn(user, 'Dinner', '50')
+    await user.click(tile('Paid by'))
+    await user.click(screen.getByRole('button', { name: 'More than one person paid' }))
+    await user.click(screen.getByRole('button', { name: 'Luca' }))
+    const yours = screen.getByLabelText('What You paid')
+    expect(yours).toHaveValue('25.00')
+    await user.clear(yours)
+    await user.type(yours, '40')
+    expect(screen.getByLabelText('What Luca paid')).toHaveValue('10.00')
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    await drawerGone()
+    expect(tile('Paid by')).toHaveTextContent('You and Luca')
+    // One typed amount follows the total, the other doesn't.
+    await user.clear(screen.getByLabelText('Amount'))
+    await user.type(screen.getByLabelText('Amount'), '30')
+    expect(screen.getByText("What each one paid doesn't add up to the total.")).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+    await user.clear(screen.getByLabelText('Amount'))
+    await user.type(screen.getByLabelText('Amount'), '60')
+    await user.click(saveButton())
+    expect(savedBill()).toMatchObject({ paidBy: null, payers: [{ member_id: 'm1', amount: 40 }, { member_id: 'm2', amount: 20 }] })
+  })
+
+  it('says what is still missing, one thing at a time', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    expect(screen.getByText('Choose how to split it.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^Split the total/ }))
+    await waitFor(() => expect(screen.getByLabelText('Amount')).toHaveFocus())
+    expect(screen.getByText('Type how much it was.')).toBeInTheDocument()
+    await user.keyboard('9')
+    expect(screen.getByText('Give the bill a name to save it.')).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/^Bill name/), 'Tram')
+    expect(screen.queryByText('Give the bill a name to save it.')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Split by item' }))
+    expect(screen.getByText('Add an item, or scan the receipt.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Split the total' }))
+    await user.type(screen.getByLabelText('Amount'), '{Enter}')
     await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1))
-    expect(savedBill().items).toEqual([])
+    expect(savedBill().items.map((i) => i.total_price)).toEqual([9])
   })
 
   it("won't save an amount it can't read", async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
-    await user.type(screen.getByLabelText('Amount'), '12,,')
+    await fillIn(user, 'Pizza', '12,,')
     expect(saveButton()).toBeDisabled()
     expect(screen.getByText("That amount isn't a number.")).toBeInTheDocument()
   })
@@ -225,14 +319,14 @@ describe('New bill: typing it in', () => {
     mockSave.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await fillIn(user, 'Pizza')
     const button = saveButton()
     fireEvent.click(button)
     fireEvent.click(button)
     expect(mockSave).toHaveBeenCalledTimes(1)
     await act(async () => answer({ error: "Couldn't save this bill: busy" }))
     expect(screen.getByText("Couldn't save this bill: busy")).toBeInTheDocument()
-    expect(screen.getByLabelText('Bill name')).toHaveValue('Pizza')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('Pizza')
 
     await user.click(saveButton())
     expect(mockSave).toHaveBeenCalledTimes(2)
@@ -257,8 +351,7 @@ describe('New bill: typing it in', () => {
     })
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Hardware')
-    await user.type(screen.getByLabelText('Amount'), '25')
+    await fillIn(user, 'Hardware', '25')
     await user.click(saveButton())
     expect(await screen.findByText(/items insert failed/)).toBeInTheDocument()
     expect(screen.getByLabelText('Amount')).toHaveValue('25')
@@ -271,46 +364,97 @@ describe('New bill: typing it in', () => {
     expect(saved.item_shares.map((s) => s.member_id)).toEqual(['m1', 'm2'])
   })
 
-  it('warns when nobody is left in the split, but still saves', async () => {
+  it("won't save an amount nobody shares", async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Unassigned')
-    await user.type(screen.getByLabelText('Amount'), '10')
-    const split = within(screen.getByRole('group', { name: 'Split with' }))
-    await user.click(split.getByRole('button', { name: 'Anna' }))
-    await user.click(split.getByRole('button', { name: 'Luca' }))
-    expect(screen.getByText(/nobody|no one/i)).toBeInTheDocument()
-    await user.click(saveButton())
-    expect(savedBill().items[0].buyerIds).toEqual([])
+    await fillIn(user, 'Unassigned')
+    await user.click(screen.getByRole('button', { name: /^You, / }))
+    await user.click(screen.getByRole('button', { name: /^Luca, / }))
+    expect(screen.getByText('Nobody shares it yet')).toBeInTheDocument()
+    expect(screen.getByText('Choose who shares it.')).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+  })
+
+  it('takes everyone out, or brings them back, with one tap from five people', async () => {
+    const user = userEvent.setup()
+    await openGroup('g5')
+    await splitTotal(user, '48')
+    expect(screen.getByText('Split 5 ways')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Leave everyone out' }))
+    expect(screen.getByText('Nobody shares it yet')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Bring everyone in' }))
+    expect(screen.getByText('Split 5 ways')).toBeInTheDocument()
   })
 
   it('starts on the category the last bill of that name had, until you pick one', async () => {
     mockBills.mockResolvedValue([{ id: 'b1', title: 'Caffè Roma', category_id: 'c1', created_at: '2026-12-01', items: [] }])
     const user = userEvent.setup()
     await openGroup()
-    const category = screen.getByLabelText('Category')
-    expect(category).toHaveValue('')
-    await user.type(screen.getByLabelText('Bill name'), 'caffe roma')
-    await waitFor(() => expect(category).toHaveValue('c1'))
-    await user.selectOptions(category, '')
-    await user.type(screen.getByLabelText('Bill name'), ' ')
-    expect(category).toHaveValue('')
+    expect(tile('Category')).toHaveTextContent('No category')
+    await fillIn(user, 'caffe roma')
+    await waitFor(() => expect(tile('Category')).toHaveTextContent('Groceries'))
+    await chooseCategory(user, 'No category')
+    await user.type(screen.getByLabelText(/^Bill name/), ' ')
+    expect(tile('Category')).toHaveTextContent('No category')
     await user.click(saveButton())
     expect(savedBill().categoryId).toBeNull()
   })
 
-  it('turns the amount into the first item when listing items, and never drops a half-typed one', async () => {
+  it('keeps both ways of entering it while you switch between them', async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Shop')
-    await user.type(screen.getByLabelText('Amount'), '5')
-    await user.click(screen.getByRole('button', { name: 'List the items instead' }))
-    await user.type(screen.getByPlaceholderText('Item'), 'Bread')
-    await user.type(screen.getByPlaceholderText('Price'), '2.5')
-    expect(saveButton()).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: 'Add item' }))
-    await user.click(screen.getByRole('button', { name: 'Save bill · €7.50' }))
-    expect(savedBill().items.map((i) => [i.name, i.total_price])).toEqual([['Shop', 5], ['Bread', 2.5]])
+    await fillIn(user, 'Shop', '5')
+    await user.click(screen.getByRole('button', { name: 'Split by item' }))
+    expect(screen.getByText('The items should add up to the €5.00 you typed.')).toBeInTheDocument()
+    await addItem(user, 'Bread', '2.5')
+    expect(screen.getByText('€2.50 of the €5.00 you typed is still to add.')).toBeInTheDocument()
+    // One amount again: what the items come to, with the items still there.
+    await user.click(screen.getByRole('button', { name: 'Split the total' }))
+    expect(screen.getByLabelText('Amount')).toHaveValue('2.50')
+    expect(screen.getByText('Your 1 item will be back if you switch to Split by item.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Split by item' }))
+    await addItem(user, 'Milk', '1')
+    await press(user, 'Save bill · €3.50')
+    expect(savedBill().items.map((i) => [i.name, i.total_price])).toEqual([['Bread', 2.5], ['Milk', 1]])
+  })
+
+  it('keeps the people and the category for another item', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText(/^Bill name/), 'Shop')
+    await listItems(user)
+    await press(user, 'Add an item')
+    const sheet = within(screen.getByRole('dialog', { name: 'New item' }))
+    await user.type(sheet.getByLabelText('Item'), 'Beer')
+    await user.type(sheet.getByLabelText('Price'), '2')
+    await user.click(sheet.getByRole('button', { name: 'One more' }))
+    await user.click(sheet.getByRole('button', { name: 'Just me' }))
+    await user.click(sheet.getByRole('button', { name: 'Groceries' }))
+    await user.click(sheet.getByRole('button', { name: 'Add another' }))
+    expect(sheet.getByLabelText('Item')).toHaveFocus()
+    await user.keyboard('Wine')
+    await user.type(sheet.getByLabelText('Price'), '7{Enter}')
+    await user.keyboard('{Escape}')
+    await drawerGone()
+    await user.click(saveButton())
+    expect(savedBill().items).toMatchObject([
+      { name: 'Beer', quantity: 2, total_price: 4, category_id: 'c1', buyerIds: ['m1'] },
+      { name: 'Wine', quantity: 1, total_price: 7, category_id: 'c1', buyerIds: ['m1'] },
+    ])
+  })
+
+  it('takes somebody off every item with one tap, and puts them back on all', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await user.type(screen.getByLabelText(/^Bill name/), 'Shop')
+    await addItem(user, 'Bread', '2')
+    await addItem(user, 'Milk', '1')
+    await user.click(screen.getByRole('button', { name: 'Luca, €1.50' }))
+    expect(screen.getByRole('button', { name: 'You, €3.00, paid' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Luca, not sharing it' })).toHaveAttribute('aria-pressed', 'false')
+    await user.click(screen.getByRole('button', { name: 'Luca, not sharing it' }))
+    await user.click(saveButton())
+    expect(savedBill().items.map((i) => i.buyerIds)).toEqual([['m1', 'm2'], ['m1', 'm2']])
   })
 })
 
@@ -320,19 +464,17 @@ describe('New bill: choosing the group', () => {
     const user = userEvent.setup()
     renderAt(['/', '/bills/new'])
     expect(screen.getByText('Choose a group to save this bill.')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Paid by')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Group Choose a group' }))
-    const sheet = screen.getByRole('dialog', { name: 'Which group?' })
+    expect(screen.queryByRole('button', { name: /^Paid by/ })).toBeNull()
+    // By itself, once the page is there.
+    const sheet = await screen.findByRole('dialog', { name: 'Which group?' })
     await within(sheet).findByText('Flat 3B')
     expect(within(sheet).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       'Lisbon trip Last used',
       'Flat 3B ',
       'Personal Just you',
     ])
-    await user.click(within(sheet).getByRole('button', { name: /Lisbon trip/ }))
-    await screen.findByLabelText('Paid by')
-    await user.type(screen.getByLabelText('Bill name'), 'Tram')
-    await user.type(screen.getByLabelText('Amount'), '3')
+    await pickGroup(user, /^Lisbon trip/)
+    await fillIn(user, 'Tram', '3')
     await user.click(screen.getByRole('button', { name: 'Save bill · £3.00' }))
     expect(savedBill()).toMatchObject({ groupId: 'g2', paidBy: 'n1' })
   })
@@ -340,12 +482,11 @@ describe('New bill: choosing the group', () => {
   it('opens Personal with no payer or split to pick', async () => {
     const user = userEvent.setup()
     renderAt('/bills/new')
-    await user.click(screen.getByRole('button', { name: /^Group/ }))
-    await user.click(screen.getByRole('button', { name: /^Personal/ }))
-    await screen.findByLabelText('Category')
-    expect(screen.queryByLabelText('Paid by')).toBeNull()
-    await user.type(screen.getByLabelText('Bill name'), 'Book')
-    await user.type(screen.getByLabelText('Amount'), '9')
+    await pickGroup(user, /^Personal/)
+    expect(screen.queryByRole('button', { name: /^Paid by/ })).toBeNull()
+    expect(screen.queryByText('How do you want to split it?')).toBeNull()
+    expect(screen.getByRole('group', { name: 'How to enter it' })).toHaveTextContent('One amountList the items')
+    await fillIn(user, 'Book', '9')
     await user.click(saveButton())
     expect(savedBill()).toMatchObject({ groupId: 'p1', paidBy: 'p-me' })
     expect(savedBill().items[0].buyerIds).toEqual(['p-me'])
@@ -354,14 +495,14 @@ describe('New bill: choosing the group', () => {
   it("drops the old group's payer, split and categories when it changes", async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.selectOptions(screen.getByLabelText('Paid by'), 'm2')
-    await user.selectOptions(screen.getByLabelText('Category'), 'c1')
+    await choosePayer(user, 'Luca')
+    await chooseCategory(user, 'Groceries')
     await scan(user)
     await screen.findByText('2 items found with Free OCR')
     await user.click(screen.getByRole('button', { name: /^Group/ }))
     await user.click(await screen.findByRole('button', { name: /^Lisbon trip/ }))
-    await screen.findByRole('option', { name: 'Sofia' })
-    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await screen.findByRole('button', { name: /^Sofia, / })
+    await user.type(screen.getByLabelText(/^Bill name/), 'Shop')
     await user.click(saveButton())
     expect(savedBill()).toMatchObject({ groupId: 'g2', paidBy: 'n1', categoryId: null })
     expect(savedBill().items.map((i) => [i.category_id, i.buyerIds])).toEqual([
@@ -380,9 +521,9 @@ describe('New bill: scanning', () => {
     expect(mockParse.mock.calls[0].slice(3, 5)).toEqual([['Groceries'], 'spatial'])
     expect(mockPast).toHaveBeenLastCalledWith('g1', CATEGORIES.g1)
     expect(screen.getByRole('button', { name: 'View full photo' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Bill name')).toHaveValue('')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Save bill · €4.53' })).toBeDisabled()
-    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.type(screen.getByLabelText(/^Bill name/), 'Shop')
     await user.click(saveButton())
     expect(savedBill().items.map((i) => [i.name, i.total_price, i.category_id])).toEqual([['Milk', 2.58, 'c1'], ['Soap', 1.95, null]])
   })
@@ -393,21 +534,27 @@ describe('New bill: scanning', () => {
       { name: 'Detersivo piatti', printed: 'DET PIATTI', suggested: true, unit_price: 2, quantity: 1 },
       { name: 'Frutti rossi', printed: 'FR ROSSA', suggested: false, unit_price: 3, quantity: 1 },
     ]
-    const rowOf = (name) => screen.getByRole('button', { name }).closest('.item-row')
     const remembered = () => mockSaveRenames.mock.calls.at(-1)[2].map((it) => [it.printed_name, it.name])
 
-    it('checks suggested names one by one in their rows, and saves what was decided', async () => {
+    it('checks suggested names one by one, and saves what was decided', async () => {
       mockParse.mockResolvedValueOnce({ items: NAMED })
       const user = userEvent.setup()
       await openGroup()
       await scan(user)
       expect(await screen.findByText('2 names suggested')).toBeInTheDocument()
-      await user.click(within(rowOf(/^Pomodori/)).getByRole('button', { name: 'Use printed: POMOD. CILIEG.' }))
+      // From the item's own sheet...
+      await user.click(screen.getByRole('button', { name: /^Pomodori/ }))
+      expect(screen.getByText('POMOD. CILIEG.')).toBeInTheDocument()
+      await press(user, 'Use the printed name')
+      await press(user, 'Done')
+      await drawerGone()
       expect(screen.getByText('1 name suggested')).toBeInTheDocument()
-      await user.click(within(rowOf(/^Detersivo/)).getByRole('button', { name: 'Keep name: Detersivo piatti' }))
-      expect(screen.queryByText(/suggested/)).toBeNull()
-      expect(within(rowOf(/^Frutti/)).getByText('FR ROSSA')).toBeInTheDocument()
-      await user.type(screen.getByLabelText('Bill name'), 'Lidl')
+      // ...where Done also says a suggestion is fine as it is...
+      await user.click(screen.getByRole('button', { name: /^Detersivo/ }))
+      await press(user, 'Done')
+      await drawerGone()
+      expect(screen.queryByText(/suggested/i)).toBeNull()
+      await user.type(screen.getByLabelText(/^Bill name/), 'Lidl')
       expect(mockSaveRenames).not.toHaveBeenCalled()
       await user.click(saveButton())
       expect(savedBill().items.map((i) => [i.name, i.printed_name, i.name_suggested])).toEqual([
@@ -433,7 +580,7 @@ describe('New bill: scanning', () => {
       expect(within(sheet).queryByText('Frutti rossi')).toBeNull()
       await user.click(within(sheet).getByRole('button', { name: button }))
       expect(screen.queryByRole('dialog')).toBeNull()
-      await user.type(screen.getByLabelText('Bill name'), 'Lidl')
+      await user.type(screen.getByLabelText(/^Bill name/), 'Lidl')
       await user.click(saveButton())
       expect(savedBill().items.map((i) => i.name)).toEqual(names)
       expect(savedBill().items.some((i) => i.name_suggested)).toBe(false)
@@ -444,7 +591,7 @@ describe('New bill: scanning', () => {
       const user = userEvent.setup()
       await openGroup()
       await scan(user)
-      await user.type(await screen.findByLabelText('Bill name'), 'Lidl')
+      await user.type(await screen.findByLabelText(/^Bill name/), 'Lidl')
       await user.click(saveButton())
       expect(savedBill().items.map((i) => i.name_suggested)).toEqual([true, true, false])
       await waitFor(() => expect(mockSaveRenames).toHaveBeenCalled())
@@ -460,9 +607,11 @@ describe('New bill: scanning', () => {
       await scan(user)
       expect(await screen.findByRole('button', { name: /^Coop soap/ })).toBeInTheDocument()
       expect(screen.getByText('1 name suggested')).toBeInTheDocument()
-      await user.type(screen.getByLabelText('Bill name'), 'Lidl 3/4')
+      await user.type(screen.getByLabelText(/^Bill name/), 'Lidl 3/4')
       expect(screen.getByRole('button', { name: /^Lidl soap/ })).toBeInTheDocument()
-      await user.click(within(rowOf(/^Pomodori/)).getByRole('button', { name: 'Keep name: Pomodori ciliegini' }))
+      await user.click(screen.getByRole('button', { name: /^Pomodori/ }))
+      await press(user, 'Done')
+      await drawerGone()
       await user.click(screen.getByRole('button', { name: /^Group/ }))
       await user.click(await screen.findByRole('button', { name: /Lisbon trip/ }))
       expect(await screen.findByRole('button', { name: /^Detersivo piatti/ })).toBeInTheDocument()
@@ -485,7 +634,8 @@ describe('New bill: scanning', () => {
       expect(await screen.findByText('1 name suggested')).toBeInTheDocument()
       expect(mockSuggest).toHaveBeenLastCalledWith(['FR ROSSA'])
       expect(screen.getByRole('button', { name: /^Frutti rossi/ })).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'Use printed: FR ROSSA' }))
+      await press(user, 'Check')
+      await press(user, 'Use printed: FR ROSSA')
       expect(screen.queryByRole('button', { name: 'Make names readable' })).toBeNull()
     })
   })
@@ -494,11 +644,15 @@ describe('New bill: scanning', () => {
     const user = userEvent.setup()
     await openGroup()
     await scan(user)
-    await user.type(await screen.findByLabelText('Bill name'), 'Shop')
+    await user.type(await screen.findByLabelText(/^Bill name/), 'Shop')
     await user.click(screen.getByRole('button', { name: /^Soap/ }))
-    const row = screen.getByRole('button', { name: /^Soap/ }).closest('.item-row')
-    await user.click(within(row).getByRole('button', { name: 'Luca' }))
-    await waitFor(() => expect(within(row).getByRole('button', { name: 'Luca' })).toHaveAttribute('aria-pressed', 'false'))
+    const sheet = within(screen.getByRole('dialog', { name: 'Edit item' }))
+    await user.click(sheet.getByRole('button', { name: /^Luca, / }))
+    await user.click(sheet.getByRole('button', { name: 'Done' }))
+    await drawerGone()
+    // Said under its name, and only there.
+    expect(screen.getByRole('button', { name: /^Soap/ })).toHaveTextContent('You')
+    expect(screen.getByRole('button', { name: /^Milk/ })).not.toHaveTextContent('You')
     await user.click(saveButton())
     expect(savedBill().items.map((i) => i.buyerIds)).toEqual([['m1', 'm2'], ['m1']])
   })
@@ -509,9 +663,7 @@ describe('New bill: scanning', () => {
     await openGroup()
     await scan(user)
     expect(await screen.findByText(/items add up to/)).toHaveTextContent('The items add up to €4.53, but the receipt says €5.53.')
-    await user.type(screen.getByPlaceholderText('Item'), 'Bag')
-    await user.type(screen.getByPlaceholderText('Price'), '1')
-    await user.click(screen.getByRole('button', { name: 'Add item' }))
+    await addItem(user, 'Bag', '1')
     expect(screen.queryByText(/items add up to/)).toBeNull()
   })
 
@@ -533,21 +685,22 @@ describe('New bill: scanning', () => {
     expect(screen.getByRole('radiogroup', { name: 'Try again with' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'View full photo' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Type it in instead' }))
-    expect(screen.getByLabelText('Amount')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add an item' })).toBeInTheDocument()
+    await splitTotal(user, '7')
+    expect(screen.getByRole('button', { name: 'Save bill · €7.00' })).toBeInTheDocument()
   })
 
   it('scanning again replaces the scanned items but not the ones typed in', async () => {
     const user = userEvent.setup()
     await openGroup()
     await scan(user)
-    await user.type(await screen.findByPlaceholderText('Item'), 'Bag')
-    await user.type(screen.getByPlaceholderText('Price'), '1')
-    await user.click(screen.getByRole('button', { name: 'Add item' }))
+    await screen.findByRole('button', { name: /^Milk/ })
+    await addItem(user, 'Bag', '1')
     await user.click(screen.getByRole('button', { name: 'Scan again' }))
     mockParse.mockResolvedValueOnce({ items: [{ name: 'Eggs', unit_price: 3, quantity: 1 }] })
     await user.click(screen.getByRole('button', { name: /^Scan with/ }))
     await screen.findByText('1 item found with Free OCR')
-    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.type(screen.getByLabelText(/^Bill name/), 'Shop')
     await user.click(saveButton())
     expect(savedBill().items.map((i) => i.name)).toEqual(['Bag', 'Eggs'])
   })
@@ -563,21 +716,11 @@ describe('New bill: scanning', () => {
     await user.click(await screen.findByRole('button', { name: /^Lisbon trip/ }))
     await screen.findByText('Lisbon trip')
     await act(async () => answer({ items: SCANNED }))
-    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.type(screen.getByLabelText(/^Bill name/), 'Shop')
     await waitFor(() => expect(saveButton()).toBeEnabled())
     await user.click(saveButton())
     expect(savedBill().groupId).toBe('g2')
     expect(savedBill().items.map((i) => i.category_id)).toEqual([null, null])
-  })
-
-  it('keeps a half-typed item through Scan again', async () => {
-    const user = userEvent.setup()
-    await openGroup()
-    await scan(user)
-    await user.type(await screen.findByPlaceholderText('Item'), 'Bag')
-    await user.click(screen.getByRole('button', { name: 'Scan again' }))
-    await user.click(screen.getByRole('button', { name: 'Keep the items as they are' }))
-    expect(screen.getByPlaceholderText('Item')).toHaveValue('Bag')
   })
 
   it('shows what is found while it reads, then the items themselves', async () => {
@@ -633,7 +776,7 @@ describe('New bill: scanning', () => {
     setReceiptSettings({ strategyId: 'spatial' })
     const user = userEvent.setup()
     await openGroup()
-    await user.upload(screen.getByLabelText('Receipt from gallery'), photo())
+    await addPhotos(user, photo())
     await user.click(screen.getByRole('radio', { name: /Local Ollama/ }))
     await user.click(screen.getByRole('button', { name: 'Scan with Local Ollama' }))
     await screen.findByText('2 items found with Local Ollama')
@@ -643,7 +786,7 @@ describe('New bill: scanning', () => {
   it('offers no service for a text file until one that can read it is set up', async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.upload(screen.getByLabelText('Receipt from file'), photo('receipt.txt', 'text/plain'))
+    await addPhotos(user, photo('receipt.txt', 'text/plain'), 'file')
     expect(screen.getByText('receipt.txt')).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /Free OCR/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'No service can read this file' })).toBeDisabled()
@@ -652,15 +795,15 @@ describe('New bill: scanning', () => {
   it('keeps everything while you set up a service', async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Shop')
-    await user.upload(screen.getByLabelText('Receipt from gallery'), photo())
+    await user.type(screen.getByLabelText(/^Bill name/), 'Shop')
+    await addPhotos(user, photo())
     await user.click(screen.getByRole('button', { name: 'Set up Google Gemini' }))
     expect(screen.getByText('At /scan-settings')).toBeInTheDocument()
     setReceiptSettings({ geminiApiKey: 'test-key' })
     await user.click(screen.getByRole('button', { name: 'Go back' }))
     await user.click(await screen.findByRole('button', { name: 'Scan with Google Gemini' }))
     await screen.findByText('2 items found with Google Gemini')
-    expect(screen.getByLabelText('Bill name')).toHaveValue('Shop')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('Shop')
   })
 })
 
@@ -668,12 +811,12 @@ describe('New bill: leaving', () => {
   it('closes at once when nothing was filled in, and asks first when something was', async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await user.type(screen.getByLabelText(/^Bill name/), 'Pizza')
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     const sheet = await screen.findByRole('dialog', { name: 'Discard this bill?' })
     await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
-    expect(screen.getByLabelText('Bill name')).toHaveValue('Pizza')
-    await user.clear(screen.getByLabelText('Bill name'))
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('Pizza')
+    await user.clear(screen.getByLabelText(/^Bill name/))
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(await screen.findByText('At /groups/g1')).toBeInTheDocument()
     expect(mockSave).not.toHaveBeenCalled()
@@ -689,21 +832,21 @@ describe('New bill: leaving', () => {
   }
   const openWithBack = async () => {
     renderAt(['/groups/g1', '/groups/g1/bills/new'], <BackButton />)
-    await screen.findByLabelText('Category')
+    await ready()
   }
 
   it("keeps what was typed after the phone's Back, until Start over", async () => {
     const user = userEvent.setup()
     await openWithBack()
-    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await user.type(screen.getByLabelText(/^Bill name/), 'Pizza')
     await user.click(screen.getByRole('button', { name: 'Phone back' }))
     await user.click(await screen.findByRole('button', { name: 'New bill' }))
-    expect(screen.getByLabelText('Bill name')).toHaveValue('Pizza')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('Pizza')
     await user.click(screen.getByRole('button', { name: 'Start over' }))
-    expect(screen.getByLabelText('Bill name')).toHaveValue('')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('')
     await user.click(screen.getByRole('button', { name: 'Phone back' }))
     await user.click(await screen.findByRole('button', { name: 'New bill' }))
-    expect(screen.getByLabelText('Bill name')).toHaveValue('')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('')
     expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull()
   })
 
@@ -712,14 +855,14 @@ describe('New bill: leaving', () => {
     mockSave.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
     const user = userEvent.setup()
     await openWithBack()
-    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await fillIn(user, 'Pizza')
     await user.click(saveButton())
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Phone back' }))
     await act(async () => answer({ error: null }))
     expect(screen.getByText('At /groups/g1')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'New bill' }))
-    expect(screen.getByLabelText('Bill name')).toHaveValue('')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('')
   })
 
   it("stays where you went when you go back while the ink is spreading", async () => {
@@ -738,8 +881,8 @@ describe('New bill: leaving', () => {
         </InkContext.Provider>
       </CurrencyProvider>
     )
-    await screen.findByLabelText('Category')
-    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await ready()
+    await fillIn(user, 'Pizza')
     await user.click(saveButton())
     expect(spill).toHaveBeenCalledOnce()
     await user.click(screen.getByRole('button', { name: 'Phone back' }))
@@ -763,9 +906,8 @@ describe('New bill: leaving', () => {
         </InkContext.Provider>
       </CurrencyProvider>
     )
-    await screen.findByLabelText('Category')
-    await user.type(screen.getByLabelText('Bill name'), 'Train')
-    await user.type(screen.getByLabelText('Amount'), '18.50')
+    await ready()
+    await fillIn(user, 'Train', '18.50')
     await user.click(saveButton())
     await waitFor(() => expect(spill).toHaveBeenCalledWith(expect.objectContaining({ title: 'Train', caption: 'Saved offline' })))
   })
@@ -777,8 +919,8 @@ describe('New bill: leaving', () => {
     try {
       const user = userEvent.setup()
       renderAt(['/', '/groups/g1', '/groups/g1/bills/new'])
-      await screen.findByLabelText('Category')
-      await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+      await ready()
+      await fillIn(user, 'Pizza')
       await user.click(saveButton())
       expect(await screen.findByText('At /groups/g1')).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Go back' }))
@@ -792,7 +934,7 @@ describe('New bill: leaving', () => {
     mockSave.mockResolvedValueOnce({ error: "Couldn't save this bill: busy" })
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await fillIn(user, 'Pizza')
     await user.click(saveButton())
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     const sheet = await screen.findByRole('dialog', { name: 'Discard this bill?' })
@@ -808,10 +950,10 @@ describe('New bill: leaving', () => {
     })
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Pizza')
+    await fillIn(user, 'Pizza')
     await user.click(saveButton())
     expect(await screen.findByText("You're offline. Reconnect to finish saving this bill.")).toBeInTheDocument()
-    expect(screen.getByLabelText('Category')).toBeInTheDocument()
+    expect(tile('Category')).toBeInTheDocument()
     expect(saveButton()).toBeDisabled()
     expect(mockEnqueue).not.toHaveBeenCalled()
   })
@@ -827,10 +969,8 @@ describe('New bill: offline', () => {
   it('saves a draft with every detail and returns to the group', async () => {
     const user = userEvent.setup()
     await openGroup()
-    expect(screen.getByText(/Scanning a receipt needs a connection/)).toBeInTheDocument()
-    await user.type(screen.getByLabelText('Bill name'), 'Train')
-    await user.type(screen.getByLabelText('Amount'), '18.50')
-    await user.selectOptions(screen.getByLabelText('Category'), 'c1')
+    await fillIn(user, 'Train', '18.50')
+    await chooseCategory(user, 'Groceries')
     await user.click(saveButton())
     expect(await screen.findByText('Saved offline — will sync when you reconnect.')).toBeInTheDocument()
     expect(screen.getByText('At /groups/g1')).toBeInTheDocument()
@@ -845,7 +985,7 @@ describe('New bill: offline', () => {
     groupViewCache.set('g1', { group: GROUPS.g1, allMembers: MEMBERS.g1, categories: CATEGORIES.g1, bills })
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Train')
+    await fillIn(user, 'Train')
     await user.click(saveButton())
     await screen.findByText('At /groups/g1')
     expect(mockEnqueue).toHaveBeenCalledWith(expect.objectContaining({ categoryId: 'c1' }))
@@ -855,17 +995,40 @@ describe('New bill: offline', () => {
   it('says why separate items have to wait', async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Shop')
-    await user.type(screen.getByLabelText('Amount'), '5')
-    await user.click(screen.getByRole('button', { name: 'List the items instead' }))
+    await user.type(screen.getByLabelText(/^Bill name/), 'Shop')
+    await listItems(user)
+    // Nor can one be read here.
+    expect(screen.queryByRole('button', { name: 'Scan a receipt' })).toBeNull()
+    await addItem(user, 'Bread', '5')
     expect(saveButton()).toBeDisabled()
     expect(screen.getByText(/A bill with separate items can be saved once you're back/)).toBeInTheDocument()
   })
 
+  it('says why a bill several people paid has to wait', async () => {
+    const user = userEvent.setup()
+    await openGroup()
+    await fillIn(user, 'Dinner', '50')
+    await user.click(tile('Paid by'))
+    await user.click(screen.getByRole('button', { name: 'More than one person paid' }))
+    await user.click(screen.getByRole('button', { name: 'Luca' }))
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    await drawerGone()
+    expect(screen.getByText("You're offline. A bill several people paid can be saved once you're back.")).toBeInTheDocument()
+    await choosePayerAgain(user)
+    await user.click(saveButton())
+    await waitFor(() => expect(mockEnqueue).toHaveBeenCalledOnce())
+  })
+  const choosePayerAgain = async (user) => {
+    await user.click(tile('Paid by'))
+    await user.click(screen.getByRole('button', { name: 'Only one person paid' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'You' }))
+    await drawerGone()
+  }
+
   it('only offers groups saved on this device', async () => {
     const user = userEvent.setup()
     renderAt('/bills/new')
-    await user.click(screen.getByRole('button', { name: /^Group/ }))
+    await user.click(screen.getByRole('button', { name: 'Choose a group' }))
     expect(screen.getByRole('button', { name: /^Flat 3B/ })).toBeEnabled()
     expect(screen.getByRole('button', { name: /^Lisbon trip/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: /^Personal/ })).toBeDisabled()
@@ -877,7 +1040,7 @@ describe('the floating buttons', () => {
     const user = userEvent.setup()
     renderAt('/groups/g1')
     await user.click(screen.getByRole('button', { name: 'New bill' }))
-    expect(await screen.findByRole('button', { name: 'Group Flat 3B' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Group, Flat 3B' })).toBeInTheDocument()
   })
 
   it('carry a photo over from the camera', async () => {
@@ -892,8 +1055,9 @@ describe('the floating buttons', () => {
   it('open the page without a photo when the camera is cancelled', async () => {
     renderAt('/groups/g1')
     fireEvent(screen.getByLabelText('Receipt photo'), new Event('cancel', { bubbles: true }))
-    expect(await screen.findByRole('button', { name: 'Gallery' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Bill name')).not.toHaveFocus()
+    // Among the items already: a photo from the gallery is a tap away.
+    fireEvent.click(await screen.findByRole('button', { name: 'Scan a receipt' }))
+    expect(screen.getByRole('button', { name: 'Gallery' })).toBeInTheDocument()
   })
 
   it('turn the camera off without a connection', () => {
@@ -917,8 +1081,19 @@ describe('New bill on a computer', () => {
     delete window.matchMedia
   })
 
-  it('takes a dropped receipt, in place of the camera, gallery and file buttons', async () => {
+  // The place for a receipt is beside the items.
+  const openItems = async () => {
     await openGroup()
+    await listItems(userEvent.setup())
+  }
+
+  it('goes straight to the name', async () => {
+    await openGroup()
+    expect(screen.getByLabelText(/^Bill name/)).toHaveFocus()
+  })
+
+  it('takes a dropped receipt, in place of the camera, gallery and file buttons', async () => {
+    await openItems()
     expect(screen.queryByRole('button', { name: 'Camera' })).toBeNull()
     const area = screen.getByText(/Drop it here/).parentElement
     fireEvent.dragOver(area, holding())
@@ -930,7 +1105,7 @@ describe('New bill on a computer', () => {
 
   it('says so when the file is not a receipt it can read, then takes a chosen one', async () => {
     const user = userEvent.setup()
-    await openGroup()
+    await openItems()
     fireEvent.drop(screen.getByText(/Drop it here/).parentElement, holding(photo('plan.docx', 'application/msword')))
     expect(screen.getByRole('alert')).toHaveTextContent('“plan.docx”')
     await user.upload(screen.getByLabelText('Receipt file'), photo('receipt.pdf', 'application/pdf'))
@@ -958,7 +1133,7 @@ describe('New bill on a computer', () => {
     expect(screen.getByText('At /groups/g1')).toBeInTheDocument()
     corner.unmount()
 
-    await openGroup()
+    await openItems()
     await user.upload(screen.getByLabelText('Receipt file'), photo('good.jpg'))
     await user.upload(await screen.findByLabelText('Receipt file'), wrong)
     expect(screen.getByRole('alert')).toHaveTextContent('“plan.docx”')
@@ -968,19 +1143,19 @@ describe('New bill on a computer', () => {
   it('adds a receipt to the bill left unfinished instead of wiping it', async () => {
     const user = userEvent.setup()
     const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
-    await user.type(await screen.findByLabelText('Bill name'), 'Pizza night')
+    await user.type(await screen.findByLabelText(/^Bill name/), 'Pizza night')
     page.unmount()
 
     renderAt('/groups/g1')
     await user.upload(screen.getByLabelText('Receipt file'), photo())
     expect(await screen.findByText('Read it with')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Type it in instead' }))
-    expect(screen.getByLabelText('Bill name')).toHaveValue('Pizza night')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('Pizza night')
     expect(screen.getByRole('button', { name: 'Start over' })).toBeInTheDocument()
   })
 
   it('replaces a receipt by dropping another on it, and keeps it when the drop is wrong', async () => {
-    await openGroup()
+    await openItems()
     fireEvent.drop(screen.getByText(/Drop it here/).parentElement, holding(photo('good.txt', 'text/plain')))
     const receipt = await screen.findByText('good.txt')
     for (const [files, message] of [
@@ -1000,7 +1175,7 @@ describe('New bill on a computer', () => {
   })
 
   it('adds several dropped at once, naming what it cannot read, ten at most', async () => {
-    await openGroup()
+    await openItems()
     fireEvent.drop(screen.getByText(/Drop it here/).parentElement, holding(photo('one.pdf', 'application/pdf')))
     fireEvent.drop(await screen.findByText('one.pdf'), holding(photo('two.jpg'), photo('three.jpg')))
     expect(await screen.findByRole('button', { name: 'Scan 3 receipts' })).toBeInTheDocument()
@@ -1024,7 +1199,8 @@ describe('New bill on a computer', () => {
   it('names what it cannot read and counts what is too many, when both happen on the way in', async () => {
     const user = userEvent.setup({ applyAccept: false })
     const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
-    await screen.findByLabelText('Category')
+    await ready()
+    await listItems(user)
     await user.upload(screen.getByLabelText('Receipt file'), [photo('a.jpg'), photo('b.jpg')])
     page.unmount()
     const many = [photo('bad.svg', 'image/svg+xml'), ...Array.from({ length: 11 }, (_, i) => photo(`${i}.jpg`))]
@@ -1047,7 +1223,7 @@ describe('New bill on a computer', () => {
   it('with a bill for each, a dropped file replaces the photo on screen and adds none', async () => {
     readByName()
     const user = userEvent.setup()
-    await openGroup()
+    await openItems()
     await user.upload(screen.getByLabelText('Receipt file'), [photo('milk.jpg'), photo('bread.jpg')])
     await press(user, 'Scan 2 receipts')
     await screen.findByRole('button', { name: /^Milk/ })
@@ -1065,7 +1241,7 @@ describe('New bill on a computer', () => {
   it('takes no replacement while the receipt is being read', async () => {
     const user = userEvent.setup()
     mockParse.mockReturnValue(new Promise(() => {}))
-    await openGroup()
+    await openItems()
     await user.upload(screen.getByLabelText('Receipt file'), photo())
     await user.click(screen.getByRole('button', { name: /^Scan with/ }))
     const receipt = screen.getByRole('button', { name: 'View full photo' })
@@ -1080,9 +1256,11 @@ describe('New bill on a computer', () => {
     delete window.matchMedia
     const user = userEvent.setup()
     const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
-    fireEvent.drop((await screen.findByRole('button', { name: 'Camera' })).parentElement, holding(photo()))
+    await ready()
+    await listItems(user)
+    fireEvent.drop(screen.getByText('No items yet'), holding(photo()))
     expect(screen.queryByText('Read it with')).toBeNull()
-    await user.type(screen.getByLabelText('Bill name'), 'Coffee')
+    await user.type(screen.getByLabelText(/^Bill name/), 'Coffee')
     page.unmount()
 
     renderAt('/groups/g1')
@@ -1102,7 +1280,7 @@ function readByName() {
   })
 }
 const addSeveral = async (user, ...names) => {
-  await user.upload(screen.getByLabelText('Receipt from gallery'), names.map((name) => photo(`${name}.jpg`)))
+  await addPhotos(user, names.map((name) => photo(`${name}.jpg`)))
 }
 const press = (user, name) => user.click(screen.getByRole('button', { name }))
 
@@ -1122,7 +1300,7 @@ describe('New bill: several receipts on one bill', () => {
     const headings = screen.getAllByRole('button', { name: /^View photo/ })
     expect(headings.map((h) => h.getAttribute('aria-label'))).toEqual(['View photo 1', 'View photo 2'])
     expect(headings[1].compareDocumentPosition(screen.getByRole('button', { name: /^Milk/ })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
-    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.type(screen.getByLabelText(/^Bill name/), 'Shop')
     await press(user, 'Save bill · €5.00')
     expect(mockSave).toHaveBeenCalledTimes(1)
     expect(savedBill().items.map((i) => i.name)).toEqual(['Milk', 'Bread'])
@@ -1132,15 +1310,13 @@ describe('New bill: several receipts on one bill', () => {
     const user = userEvent.setup()
     await oneBill(user, 'milk', 'blur', 'bread')
     expect(await screen.findByText(/Photo 2 couldn't be read/)).toHaveTextContent('Too blurry')
-    await user.type(screen.getByPlaceholderText('Item'), 'Bag')
-    await user.type(screen.getByPlaceholderText('Price'), '1')
-    await press(user, 'Add item')
+    await addItem(user, 'Bag', '1')
     mockParse.mockClear()
     mockParse.mockResolvedValueOnce({ items: SCANNED })
     await press(user, 'Try again, photo 2')
     await screen.findByText('4 items found with Free OCR')
     expect(mockParse).toHaveBeenCalledTimes(1)
-    await user.type(screen.getByLabelText('Bill name'), 'Shop')
+    await user.type(screen.getByLabelText(/^Bill name/), 'Shop')
     await user.click(saveButton())
     expect(savedBill().items.map((i) => i.name).sort()).toEqual(['Bag', 'Bread', 'Milk', 'Milk', 'Soap'])
   })
@@ -1184,7 +1360,10 @@ describe('New bill: several receipts on one bill', () => {
   })
 
   it('takes several from Gallery and File, one from Camera', async () => {
+    const user = userEvent.setup()
     await openGroup()
+    await listItems(user)
+    await press(user, 'Scan a receipt')
     expect(screen.getByLabelText('Receipt from camera')).not.toHaveAttribute('multiple')
     expect(screen.getByLabelText('Receipt from gallery')).toHaveAttribute('multiple')
     expect(screen.getByLabelText('Receipt from file')).toHaveAttribute('multiple')
@@ -1193,7 +1372,7 @@ describe('New bill: several receipts on one bill', () => {
   it('offers only services that can read every file', async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.upload(screen.getByLabelText('Receipt from file'), [photo('milk.jpg'), photo('mail.txt', 'text/plain')])
+    await addPhotos(user, [photo('milk.jpg'), photo('mail.txt', 'text/plain')], 'file')
     expect(await screen.findByRole('radio', { name: /Free OCR/ })).toBeDisabled()
   })
 
@@ -1233,27 +1412,27 @@ describe('New bill: a bill for each receipt', () => {
   const picture = (name) => screen.getByRole('button', { name })
   const start = async (user, names = ['milk', 'bread', 'soap']) => {
     renderAt(['/groups/g1', '/groups/g1/bills/new'])
-    await screen.findByLabelText('Category')
+    await ready()
     await addSeveral(user, ...names)
     await press(user, `Scan ${names.length} receipts`)
   }
-  const nameIt = async (user, name) => user.type(await screen.findByLabelText('Bill name'), name)
+  const nameIt = async (user, name) => user.type(await screen.findByLabelText(/^Bill name/), name)
 
   it('saves them one by one, carrying over the payer and split but not the name or note', async () => {
     const user = userEvent.setup()
     await start(user)
     await screen.findByRole('button', { name: /^Milk/ })
-    await user.selectOptions(screen.getByLabelText('Paid by'), 'm2')
-    await user.type(screen.getByLabelText('Note'), 'Only here')
+    await choosePayer(user, 'Luca')
+    await writeNote(user, 'Only here')
     await nameIt(user, 'Groceries')
     await press(user, 'Save and next · €2.00')
     expect(await screen.findByRole('button', { name: /^Bread/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Milk/ })).toBeNull()
     expect(picture('Receipt 1, Groceries, saved, €2.00')).toBeEnabled()
     expect(picture('Receipt 2, now')).toHaveAttribute('aria-current', 'step')
-    expect(screen.getByLabelText('Bill name')).toHaveValue('')
-    expect(screen.getByLabelText('Note')).toHaveValue('')
-    expect(screen.getByLabelText('Paid by')).toHaveValue('m2')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('')
+    expect(tile('Note')).toHaveTextContent('Add a note')
+    expect(tile('Paid by')).toHaveTextContent('Luca')
     await press(user, 'Skip')
     await nameIt(user, 'Pharmacy')
     await press(user, 'Save and finish · €4.00')
@@ -1270,14 +1449,14 @@ describe('New bill: a bill for each receipt', () => {
     await press(user, 'Save and finish · €3.00')
     await user.click(await screen.findByRole('button', { name: 'Done' }))
     await user.click(await screen.findByRole('button', { name: 'New bill' }))
-    expect(screen.getByRole('button', { name: 'Camera' })).toBeInTheDocument()
+    expect(screen.getByText('How do you want to split it?')).toBeInTheDocument()
   })
 
   // Development mode opens every page twice; the list has to survive that.
   it('still shows what was saved at the end in development mode', async () => {
     const user = userEvent.setup()
     renderAt(['/groups/g1', '/groups/g1/bills/new'], null, { wrapper: StrictMode })
-    await screen.findByLabelText('Category')
+    await ready()
     await addSeveral(user, 'milk', 'bread')
     await press(user, 'Scan 2 receipts')
     await press(user, 'Skip')
@@ -1295,20 +1474,10 @@ describe('New bill: a bill for each receipt', () => {
     expect(await screen.findByRole('button', { name: /^Soap/ })).toBeInTheDocument()
     await nameIt(user, 'Third')
     await user.click(picture('Receipt 1'))
-    expect(screen.getByLabelText('Bill name')).toHaveValue('First')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('First')
     expect(screen.getAllByRole('button', { name: /^Milk/ })).toHaveLength(1)
     await user.click(picture('Receipt 3'))
-    expect(screen.getByLabelText('Bill name')).toHaveValue('Third')
-  })
-
-  it("won't drop a half-typed item when another receipt is tapped", async () => {
-    const user = userEvent.setup()
-    await start(user)
-    await screen.findByRole('button', { name: /^Milk/ })
-    await user.type(screen.getByPlaceholderText('Item'), 'Bag')
-    await user.click(picture('Receipt 2'))
-    expect(screen.getByText(/Add the item you're typing/)).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('Item')).toHaveValue('Bag')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('Third')
   })
 
   it('opens a saved bill at once', async () => {
@@ -1376,14 +1545,14 @@ describe('New bill: a bill for each receipt', () => {
     await press(user, 'Cancel')
     await press(user, 'Stop')
     await user.click(await screen.findByRole('button', { name: 'New bill' }))
-    expect(screen.getByRole('button', { name: 'Camera' })).toBeInTheDocument()
+    expect(screen.getByText('How do you want to split it?')).toBeInTheDocument()
     expect(mockRemove).not.toHaveBeenCalled()
   })
 
   it('is still there after leaving, and a new receipt joins the end', async () => {
     const user = userEvent.setup()
     const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
-    await screen.findByLabelText('Category')
+    await ready()
     await addSeveral(user, 'milk', 'bread')
     await press(user, 'Scan 2 receipts')
     await screen.findByRole('button', { name: /^Milk/ })
@@ -1393,7 +1562,7 @@ describe('New bill: a bill for each receipt', () => {
     renderAt('/groups/g1')
     await user.upload(screen.getByLabelText('Receipt photo'), photo('soap.jpg'))
     expect(await screen.findByRole('button', { name: 'Receipt 3' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Bill name')).toHaveValue('Groceries')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('Groceries')
     expect(screen.getByText("You didn't finish these receipts last time.")).toBeInTheDocument()
     await press(user, 'Skip')
     expect(screen.queryByText("You didn't finish these receipts last time.")).toBeNull()
@@ -1404,7 +1573,7 @@ describe('New bill: a bill for each receipt', () => {
     mockSave.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
     const user = userEvent.setup()
     const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
-    await screen.findByLabelText('Category')
+    await ready()
     await addSeveral(user, 'milk', 'bread')
     await press(user, 'Scan 2 receipts')
     await screen.findByRole('button', { name: /^Milk/ })
@@ -1422,7 +1591,7 @@ describe('New bill: a bill for each receipt', () => {
     mockSave.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
     const user = userEvent.setup()
     const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
-    await screen.findByLabelText('Category')
+    await ready()
     await addSeveral(user, 'milk', 'bread')
     await press(user, 'Scan 2 receipts')
     await screen.findByRole('button', { name: /^Milk/ })
@@ -1433,12 +1602,12 @@ describe('New bill: a bill for each receipt', () => {
     renderAt('/groups/g1/bills/new')
     expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled()
-    expect(screen.getByLabelText('Bill name')).toHaveValue('Groceries')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('Groceries')
     // Nothing typed now would be in the bill on its way.
-    expect(screen.getByLabelText('Bill name').closest('[inert]')).not.toBeNull()
-    expect(screen.getByLabelText('Note').closest('[inert]')).not.toBeNull()
+    expect(screen.getByLabelText(/^Bill name/).closest('[inert]')).not.toBeNull()
+    expect(tile('Note').closest('[inert]')).not.toBeNull()
     await act(async () => answer({ error: "Couldn't save this bill: busy" }))
-    expect(screen.getByLabelText('Bill name').closest('[inert]')).toBeNull()
+    expect(screen.getByLabelText(/^Bill name/).closest('[inert]')).toBeNull()
     expect(screen.getByText("Couldn't save this bill: busy")).toBeInTheDocument()
     await press(user, /^Save and next/)
     await screen.findByRole('button', { name: /^Bread/ })
@@ -1450,13 +1619,14 @@ describe('New bill: a bill for each receipt', () => {
   it('asks before dropping receipts still waiting at another address', async () => {
     const user = userEvent.setup()
     const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
-    await screen.findByLabelText('Category')
+    await ready()
     await addSeveral(user, 'milk', 'bread')
     await press(user, 'Scan 2 receipts')
     page.unmount()
     const before = getQueue().id
 
     renderAt('/bills/new')
+    await pickGroup(user, /^Lisbon trip/)
     await addSeveral(user, 'soap', 'milk')
     await press(user, 'Scan 2 receipts')
     const sheet = screen.getByRole('dialog', { name: 'Stop the earlier receipts?' })
@@ -1473,7 +1643,7 @@ describe('New bill: a bill for each receipt', () => {
     mockSave.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
     const user = userEvent.setup()
     const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
-    await screen.findByLabelText('Category')
+    await ready()
     await addSeveral(user, 'milk', 'bread')
     await press(user, 'Scan 2 receipts')
     await screen.findByRole('button', { name: /^Milk/ })
@@ -1483,6 +1653,7 @@ describe('New bill: a bill for each receipt', () => {
     const before = getQueue().id
 
     renderAt('/bills/new')
+    await pickGroup(user, /^Lisbon trip/)
     await addSeveral(user, 'soap', 'milk')
     await press(user, 'Scan 2 receipts')
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -1521,7 +1692,7 @@ describe('New bill: a bill for each receipt', () => {
     online.value = false
     await press(user, 'Skip')
     await nameIt(user, 'Bakery')
-    await user.type(screen.getByLabelText('Amount'), '3')
+    await splitTotal(user, '3')
     await press(user, 'Save and finish · €3.00')
     expect(await screen.findByText('Saved offline, will sync later')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Bakery/ })).toBeNull()
@@ -1549,7 +1720,7 @@ describe('New bill: a bill for each receipt', () => {
   it('keeps to ten when more join from the corner button', async () => {
     const user = userEvent.setup()
     const page = renderAt(['/groups/g1', '/groups/g1/bills/new'])
-    await screen.findByLabelText('Category')
+    await ready()
     await addSeveral(user, ...Array(10).fill('milk'))
     await press(user, 'Scan 10 receipts')
     page.unmount()
@@ -1562,10 +1733,10 @@ describe('New bill: a bill for each receipt', () => {
   it('takes what was typed before scanning to the first receipt', async () => {
     const user = userEvent.setup()
     await openGroup()
-    await user.type(screen.getByLabelText('Bill name'), 'Groceries')
+    await user.type(screen.getByLabelText(/^Bill name/), 'Groceries')
     await addSeveral(user, 'milk', 'bread')
     await press(user, 'Scan 2 receipts')
     await screen.findByRole('button', { name: /^Milk/ })
-    expect(screen.getByLabelText('Bill name')).toHaveValue('Groceries')
+    expect(screen.getByLabelText(/^Bill name/)).toHaveValue('Groceries')
   })
 })

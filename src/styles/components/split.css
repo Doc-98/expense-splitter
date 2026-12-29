@@ -1,0 +1,162 @@
+/* How a bill is split: the people and their bar, the four tiles, the
+   question and its switch, the receipt slip. On the new bill page and the
+   bill page alike.
+   Layer: components (see src/styles.css for the order). */
+
+/* ---------- A person's circle ---------- */
+.face {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+.face.is-on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.face.is-former { border-style: dashed; border-color: var(--border-strong); }
+.face.is-former.is-on { border-color: var(--bg); }
+
+/* ---------- The amount ---------- */
+.split-figure { text-align: center; }
+.split-figure > p { margin: 0; min-height: 21px; font-size: var(--text-md); color: var(--ink-soft); }
+.split-figure > p.is-lent { color: var(--accent-dark); }
+.split-figure > p.is-borrowed { color: var(--negative); }
+.split-total { font-size: var(--text-6xl); font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.split-total.is-long { font-size: var(--text-5xl); }
+.split-total > .rolling { vertical-align: top; }
+.split-total .rolling-digits { line-height: 1.2; }
+.split-total :is(.rolling-digits > span, .rolling-column > span) { height: 1.2em; line-height: 1.2; }
+.split-total .rolling-column > span { line-height: 1.2; }
+label.split-total { display: inline-flex; flex-direction: row; align-items: baseline; gap: 0; max-width: 100%; margin: 0; border-bottom: 2px solid var(--accent); color: var(--ink); }
+label.split-total > input { box-sizing: content-box; min-width: 0; max-width: 100%; padding: 0; border: none; border-radius: 0; background: none; color: inherit; font: inherit; outline: none; }
+label.split-total > input::placeholder { color: var(--ink-soft); opacity: 1; }
+label.split-total:has(> input:placeholder-shown) { color: var(--ink-soft); }
+label.split-total:has(> input:focus-visible) { box-shadow: 0 2px 0 var(--accent); }
+
+/* ---------- The bar ---------- */
+.split-bar { display: flex; gap: 2px; height: 32px; margin: 18px 0 20px; overflow: hidden; border-radius: 9px; background: var(--surface-tint); }
+.split-slice {
+  flex: 0 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--slice);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.split-slice.is-you { background: var(--accent); color: var(--on-accent); }
+
+/* ---------- The people ---------- */
+.split-people { display: grid; grid-template-columns: repeat(var(--per-row), minmax(0, 1fr)); row-gap: 14px; }
+.split-person { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; min-height: 44px; padding: 0; border: none; border-radius: var(--radius); background: none; color: var(--ink); font-family: inherit; cursor: pointer; touch-action: manipulation; }
+.split-person:disabled { cursor: default; }
+.split-person .face { width: 58px; height: 58px; font-size: var(--text-2xl); }
+.is-medium > .split-person .face { width: 52px; height: 52px; }
+.is-small > .split-person .face { width: 44px; height: 44px; font-size: var(--text-lg); }
+.split-person .face:not(.is-on) { transform: scale(0.86); }
+.split-person .face.is-lit { transform: scale(1.1); }
+.paid-tag { position: absolute; bottom: -7px; padding: 1px 7px; border: 2px solid var(--bg); border-radius: var(--radius-pill); background: var(--ink); color: var(--bg); font-size: var(--text-2xs); font-weight: 600; line-height: 1.3; }
+.is-small .paid-tag { bottom: -12px; padding: 0 6px; }
+.split-person-name { max-width: 100%; margin-top: 5px; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--ink-soft); }
+.split-person-part { font-size: var(--text-base); font-weight: 600; }
+.split-person-part.is-hidden { opacity: 0; }
+.is-small .split-person-name { margin-top: 9px; font-size: var(--text-xs); }
+.is-small .split-person-part { font-size: var(--text-sm); }
+.split-slice.is-dim { opacity: 0.35; }
+.split-person.is-dim, .slip-item.is-dim { opacity: 0.4; }
+.split-everyone { display: flex; justify-content: center; margin-top: 8px; }
+.split-everyone > .btn-secondary { padding: 0 14px; font-size: var(--text-md); }
+.split-unassigned { margin: 14px 0 0; text-align: center; font-size: var(--text-md); color: var(--ink-soft); }
+
+/* ---------- The four tiles (BillTiles.jsx) ---------- */
+.detail-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.detail-tile { display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 64px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); font-family: inherit; text-align: left; cursor: pointer; }
+.detail-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.detail-tile:disabled { cursor: default; }
+.detail-tile-picture { flex: none; display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: var(--radius-md); background: var(--accent-light); color: var(--accent-dark); font-size: var(--text-base); font-weight: 600; }
+.detail-tile-picture .category-dot { width: 16px; height: 16px; margin: 0; }
+.detail-tile-words { min-width: 0; }
+.detail-tile-label { display: block; font-size: var(--text-xs); color: var(--ink-soft); }
+.detail-tile-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-md); font-weight: 600; }
+
+/* ---------- The question, and the switch it becomes (SplitChoice.jsx) ---------- */
+.split-question { display: flex; flex-direction: column; gap: 10px; }
+.split-question > h2 { margin: 0 0 2px; font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 600; }
+.split-card { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 108px; padding: 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); font-family: inherit; text-align: left; cursor: pointer; }
+.split-card.is-chosen { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-light); }
+.split-card.is-leaving { opacity: 0; transform: scale(0.96); }
+.split-card-picture { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; width: 84px; height: 78px; border-radius: var(--radius-md); background: var(--surface-tint); font-size: var(--text-base); }
+.split-card-words { flex: 1; min-width: 0; font-size: var(--text-sm); line-height: 1.4; color: var(--ink-soft); }
+.split-card-words > span { display: block; }
+.split-card-words > .split-card-title { margin-bottom: 3px; font-family: var(--font-display); font-size: 1.0625rem; font-weight: 600; color: var(--ink); }
+.mini-bar { display: flex; gap: 2px; width: 64px; }
+.mini-bar > i { flex: 1; display: flex; align-items: center; justify-content: center; height: 16px; border-radius: var(--radius-xs); }
+.mini-item { display: flex; align-items: center; gap: 1px; width: 60px; height: 14px; }
+.mini-item > i { width: 16px; height: 3px; margin-right: auto; border-radius: var(--radius-pill); background: var(--border-strong); }
+.mini-item:nth-child(2) > i { width: 24px; }
+.mini-item:nth-child(3) > i { width: 10px; }
+.mini-item > b { display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; }
+.mini-bar > i, .mini-item > b { background: var(--slice); color: var(--ink); font-size: 0.5625rem; font-style: normal; font-weight: 600; }
+.mini-bar > .is-you, .mini-item > .is-you { background: var(--accent); color: var(--on-accent); }
+
+.split-switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-tint); }
+.split-switch > button { position: relative; min-height: 44px; padding: 0; border: none; border-radius: 9px; background: none; color: var(--ink-soft); font-family: inherit; font-size: var(--text-md); font-weight: 600; cursor: pointer; }
+.split-switch > button[aria-pressed='true'] { color: var(--accent-dark); }
+.split-switch > button:disabled { cursor: default; }
+.split-switch-thumb { position: absolute; left: 3px; top: 3px; bottom: 3px; width: calc(50% - 3px); border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); }
+.split-switch-thumb.is-second { transform: translateX(100%); }
+
+/* ---------- The receipt slip (ReceiptSlip.jsx) ----------
+   Its bar's colour is on the page: a bill opens as a line of it (pageGrowth.js). */
+:root { --slip-slot: var(--ink); }
+:root[data-theme='dark'] { --slip-slot: var(--border); }
+.slip { margin: 0 8px; }
+.slip-slot { position: relative; z-index: 1; height: 7px; margin: 0 -8px -3px; border-radius: 9px; background: var(--slip-slot); }
+/* An outline that follows the torn edge, which a border can't. */
+.slip-paper { filter: drop-shadow(1px 0 0 var(--border)) drop-shadow(-1px 0 0 var(--border)) drop-shadow(0 1px 0 var(--border)); }
+.slip-sheet {
+  --tooth: 12px;
+  padding: 12px 18px 24px;
+  background: var(--surface);
+  mask:
+    conic-gradient(from -45deg at 50% 7px, #000 90deg, transparent 0) left bottom / var(--tooth) 7px repeat-x,
+    linear-gradient(#000 0 0) top / 100% calc(100% - 6.5px) no-repeat;
+}
+.slip-empty.is-reading { scroll-margin-bottom: 170px; } /* the bar and buttons over a bill being edited */
+.slip-empty { margin: 0; padding: 14px 0 8px; text-align: center; font-size: var(--text-md); color: var(--ink-soft); }
+.slip-reminder { margin: 6px 0 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: var(--text-sm); color: var(--ink-soft); }
+.slip-item { display: grid; grid-template-rows: 1fr; }
+.slip-item-fold { position: relative; min-height: 0; overflow: hidden; }
+.slip-item-row { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 5px 0; border: none; background: var(--surface); color: var(--ink); font-family: inherit; font-size: var(--text-base); text-align: left; cursor: pointer; touch-action: pan-y; }
+.slip-item-row:disabled { cursor: default; }
+.slip-item-row > .category-dot { flex: none; width: 11px; height: 11px; margin: 0; }
+.slip-item-words { min-width: 0; }
+.slip-item-name { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.slip-item-note { display: block; font-size: var(--text-xs); color: var(--ink-soft); }
+.slip-item-dots { flex: 1; min-width: 12px; border-bottom: 1px dotted var(--border); }
+.slip-item-price { flex: none; font-weight: 500; }
+.slip .item-row-delete-action { border-radius: var(--radius-sm); }
+.slip .photo-row { background: var(--surface); }
+.slip .item-group-head { margin-top: 6px; }
+
+/* ---------- How they change ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .face { transition: background 0.25s, color 0.25s, border-color 0.25s, transform 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
+  .split-slice { transition: flex-grow 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s; }
+  .split-person, .split-person-part, .slip-item { transition: opacity 0.25s; }
+  .detail-tile, .split-card { transition: transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s, border-color 0.2s, background 0.2s; }
+  .detail-tile:active { transform: scale(0.97); }
+  .split-card:active { transform: scale(0.985); }
+  .split-switch > button { transition: color 0.2s; }
+  .split-switch-thumb { transition: transform 0.34s cubic-bezier(0.3, 1.25, 0.4, 1); }
+  .slip-item { animation: slip-open 0.46s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+}
+@keyframes slip-open { from { grid-template-rows: 0fr; opacity: 0; } }

@@ -29,11 +29,6 @@ const DEFAULTS = {
   // groupFilterState.js) instead of resetting them the moment the page
   // remounts.
   stickyFilters: false,
-  // The "Split with" avatar circles — BillDetails.jsx's own default-split row
-  // plus each item's in ItemRow.jsx. 'small' is the size these launched
-  // at (see AVATAR_SIZE_SPECS below); global rather than per-bill/per-item,
-  // same reasoning as the toggles above.
-  avatarSize: 'small',
   // GroupBalanceSummary.jsx's "You owe X" / "X owes You" balance lines, right
   // under the group title — true colors the whole line red/green (You
   // owe/You're owed), false leaves the line in the ordinary text color
@@ -51,14 +46,13 @@ const DEFAULTS = {
   netBalanceStyle: 'top',
   // RecordPayment.jsx's own "Who paid"/"Paid to" fields — 'dropdowns'
   // (today's plain <select> pickers) or 'avatars' (tap one of each
-  // member's own avatar circle, same component BillView's "Split with"
-  // row already uses). Both layouts do the exact same thing; this is
+  // member's own avatar circle). Both layouts do the exact same thing; this is
   // purely "which one do you personally find faster," same reasoning as
   // every other toggle here.
   paymentFormLayout: 'dropdowns',
-  // How a bill's items show their category (BillView.jsx/ItemRow.jsx):
-  // 'label' puts the category's name (and dot) on a small line under each
-  // item, in receipt order; 'grouped' lists the items under one header
+  // How a bill's items show their category (BillView.jsx):
+  // 'label' names an item's category under it when it isn't the bill's own,
+  // in receipt order; 'grouped' lists the items under one header
   // per category, with that category's subtotal. Either way a category
   // colour is never shown without its name.
   itemCategoryDisplay: 'label',
@@ -71,23 +65,6 @@ export const PAYMENT_FORM_LAYOUT_OPTIONS = ['dropdowns', 'avatars']
 export const UNINVOLVED_BILL_DISPLAY_OPTIONS = ['dash', 'amount']
 
 export const ITEM_CATEGORY_DISPLAY_OPTIONS = ['label', 'grouped']
-
-export const AVATAR_SIZE_OPTIONS = ['small', 'medium', 'large']
-
-// What each size actually renders as — the icon's own px (handed straight
-// to AvatarGlyph's `size` prop) and the CSS modifier class layered onto
-// the base .avatar circle (see styles.css). One lookup table so BillView,
-// ItemRow, and the Settings size picker can't drift out of sync on what
-// "medium" or "large" means.
-const AVATAR_SIZE_SPECS = {
-  small: { iconPx: 19, className: '' },
-  medium: { iconPx: 22, className: 'avatar-md' },
-  large: { iconPx: 25, className: 'avatar-lg' },
-}
-
-export function avatarSizeSpec(size) {
-  return AVATAR_SIZE_SPECS[size] || AVATAR_SIZE_SPECS.small
-}
 
 export function getGroupViewPreferences() {
   try {

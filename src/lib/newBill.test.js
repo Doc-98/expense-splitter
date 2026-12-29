@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { editItem, itemsFromScan, itemsTotal, makeItem, saveNewBill } from './newBill'
+import { itemsFromScan, itemsTotal, makeItem, saveNewBill } from './newBill'
 
 // Records every write; `fail` names the ones that should fail, e.g.
 // 'insert items' or 'delete bills'.
@@ -68,9 +68,21 @@ describe('saveNewBill', () => {
     expect(unassigned.ops()).toEqual(['insert bills', 'insert items'])
   })
 
-  it.each(['insert bills', 'insert items', 'insert item_shares'])('removes the bill again when "%s" fails', async (step) => {
+  const paidByTwo = { ...bill, paidBy: null, payers: [{ member_id: 'a', amount: 3 }, { member_id: 'b', amount: 1.53 }] }
+
+  it('writes what each one paid when several did', async () => {
+    const db = fakeSupabase()
+    expect(await saveNewBill(db, paidByTwo)).toEqual({ error: null })
+    expect(db.log[0].payload).toMatchObject({ paid_by: null })
+    expect(db.log.find((l) => l.op === 'insert bill_payers').payload).toEqual([
+      { bill_id: 'bill-1', member_id: 'a', amount: 3 },
+      { bill_id: 'bill-1', member_id: 'b', amount: 1.53 },
+    ])
+  })
+
+  it.each(['insert bills', 'insert bill_payers', 'insert items', 'insert item_shares'])('removes the bill again when "%s" fails', async (step) => {
     const db = fakeSupabase([step])
-    const { error } = await saveNewBill(db, bill)
+    const { error } = await saveNewBill(db, paidByTwo)
     expect(error).toBe(`Couldn't save this bill: ${step} failed`)
     expect(db.log.at(-1)).toEqual({ op: 'delete bills', payload: 'bill-1' })
   })
@@ -116,19 +128,6 @@ describe('items on the page', () => {
     const groups = [{ id: 'c1', name: 'Groceries' }]
     expect(itemsFromScan(parsed, groups, null)[0].category_id).toBe('c1')
     expect(itemsFromScan(parsed, groups, 'c2')[0].category_id).toBeNull()
-  })
-
-  it('keeps unit price, quantity and total agreeing', () => {
-    expect(editItem(milk, 'quantity', 3).total_price).toBe(3.87)
-    expect(editItem(milk, 'unit_price', 1.5).total_price).toBe(3)
-    expect(editItem(milk, 'total_price', 3)).toMatchObject({ unit_price: 1.5, quantity: 2 })
-    expect(editItem(milk, 'name', 'Oat milk')).toMatchObject({ name: 'Oat milk', total_price: 2.58 })
-  })
-
-  it('leaves the item it was given alone', () => {
-    const before = structuredClone(milk)
-    editItem(milk, 'unit_price', 3)
-    expect(milk).toEqual(before)
   })
 
   it('takes a scanned discount off the total', () => {

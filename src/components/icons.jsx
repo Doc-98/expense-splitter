@@ -414,7 +414,7 @@ export function CheckIcon({ size = 20, ...props }) {
   )
 }
 
-// A classic trash can — an item's own remove button (see ItemRow.jsx).
+// A classic trash can: removing an item (ItemSheet.jsx).
 export function TrashIcon({ size = 20, ...props }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
@@ -430,8 +430,7 @@ export function TrashIcon({ size = 20, ...props }) {
   )
 }
 
-// The "+ Add another item" ghost row on a bill's simple one-item view —
-// see SimpleBillAmount.jsx.
+// Adding something: an item on a bill, a new bill, a new group.
 export function PlusIcon({ size = 20, ...props }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
@@ -523,7 +522,7 @@ export function CloseIcon({ size = 20, ...props }) {
   )
 }
 
-// A name an AI suggested, not yet kept or refused (ItemRow, ItemNames).
+// A name an AI suggested, not yet kept or refused (ReceiptSlip, ItemNames).
 export function SuggestedIcon({ size = 20, ...props }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
@@ -534,6 +533,41 @@ export function SuggestedIcon({ size = 20, ...props }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  )
+}
+
+export function MinusIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// Edit a bill (BillView).
+export function PencilIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M4 20l1-4L16.5 4.5l3 3L8 19z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// A bill's date and note (BillTiles).
+export function CalendarIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <rect x="4" y="5.5" width="16" height="15" rx="2.5" stroke="currentColor" strokeWidth="2" />
+      <path d="M4 10.5h16M8.5 3v4M15.5 3v4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function NoteIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M5 4h14v11l-5 5H5zM19 15h-5v5M8.5 9h7M8.5 13h3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

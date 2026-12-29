@@ -7,20 +7,20 @@ import { billViewCache } from '../lib/billViewCache'
 import { clearAllLruCaches } from '../lib/lruCache'
 import { clearQueue, settleReceipt, startQueue } from '../lib/receiptQueue'
 
-// Who splits a one-item bill: set right on the amount card, no detour
-// through "Add another item" — and that item's split carries over as the
-// next item's default once the bill is itemized.
-const { writes, rpcCalls, db, mockFetchAllGroupMembers } = vi.hoisted(() => ({
+// The bill page to look at, and the form it turns into behind the pencil:
+// one amount or items, who shares it, who paid, and scanning onto it.
+const { writes, rpcCalls, db, mockFetchAllGroupMembers, mockRead } = vi.hoisted(() => ({
   writes: [],
   rpcCalls: [],
   db: {},
   mockFetchAllGroupMembers: vi.fn(),
+  mockRead: vi.fn(),
 }))
 
 // Writes land in `db`, so the reload that follows a write sees them.
 function apply({ table, op, payload, filters }) {
   const matches = (row) =>
-    filters.every(([kind, col, val]) => (kind === 'eq' ? row[col] === val : row[col] !== val))
+    filters.every(([kind, col, val]) => (kind === 'in' ? val.includes(row[col]) : row[col] === val))
   if (table === 'bills' && op === 'update') Object.assign(db.bill, payload)
   if (table === 'items' && op === 'insert') {
     const added = [payload].flat().map((row, i) => ({ id: `new-${db.items.length + i}`, item_shares: [], ...row }))
@@ -47,6 +47,12 @@ function query(table) {
   const q = { table, op: 'select', payload: null, filters: [] }
   const result = () => {
     if (q.op !== 'select') {
+      // Those named in `db.fail` don't go through, once each.
+      const failing = db.fail.indexOf(`${q.op} ${q.table}`)
+      if (failing >= 0) {
+        db.fail.splice(failing, 1)
+        return { data: null, error: { message: 'Not saved' } }
+      }
       writes.push({ table: q.table, op: q.op, payload: q.payload, filters: q.filters })
       const added = structuredClone(apply(q) ?? null)
       return { data: q.single ? (added?.[0] ?? null) : added, error: null }
@@ -60,7 +66,7 @@ function query(table) {
     select: () => chain,
     order: () => chain,
     eq: (col, val) => (q.filters.push(['eq', col, val]), chain),
-    neq: (col, val) => (q.filters.push(['neq', col, val]), chain),
+    in: (col, val) => (q.filters.push(['in', col, val]), chain),
     single: () => ((q.single = true), chain),
     insert: (payload) => ((q.op = 'insert'), (q.payload = payload), chain),
     update: (payload) => ((q.op = 'update'), (q.payload = payload), chain),
@@ -78,7 +84,9 @@ vi.mock('../supabaseClient', () => {
       from: (table) => query(table),
       rpc: (fn, args) => {
         rpcCalls.push({ fn, args })
-        return Promise.resolve({ data: null, error: null })
+        const error = db.fail.includes(fn) ? { message: 'Not saved' } : null
+        db.fail = db.fail.filter((name) => name !== fn)
+        return Promise.resolve({ data: null, error })
       },
       channel: () => channel,
       removeChannel: () => {},
@@ -87,15 +95,8 @@ vi.mock('../supabaseClient', () => {
 })
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-alice' } }) }))
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
-vi.mock('../lib/readReceipt', () => ({ readReceipt: () => new Promise(() => {}) }))
-vi.mock('../lib/categories', () => ({ fetchCategories: async () => [] }))
-vi.mock('../components/ScanReceiptButton', () => ({
-  default: ({ onScanned }) => (
-    <button type="button" onClick={() => onScanned([{ name: 'Milk', unit_price: 4, quantity: 1, total_price: 4 }], db.scanTotal)}>
-      Fake scan
-    </button>
-  ),
-}))
+vi.mock('../lib/readReceipt', () => ({ readReceipt: mockRead, serviceName: () => 'Free OCR' }))
+vi.mock('../lib/categories', () => ({ fetchCategories: async () => [{ id: 'c1', name: 'Groceries', color: 'green' }] }))
 vi.mock('../components/PrintableRecap', () => ({ PrintableBillRecap: () => null }))
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() })) // the same one on every render, as the real one is
 vi.mock('react-router-dom', () => ({
@@ -116,11 +117,14 @@ const MEMBERS = [
 const shares = (...ids) => ids.map((member_id) => ({ member_id, shares: 1 }))
 
 beforeEach(() => {
+  clearAllLruCaches()
   writes.length = 0
   rpcCalls.length = 0
   window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
   mockFetchAllGroupMembers.mockResolvedValue(MEMBERS)
+  mockRead.mockReset().mockReturnValue(new Promise(() => {}))
   db.isPersonal = false
+  db.fail = []
   db.bill = {
     id: 'bill-1',
     title: 'Dinner',
@@ -144,22 +148,46 @@ beforeEach(() => {
   ]
 })
 
+const item = (id, name, price, ...ids) => ({ ...db.items[0], id, name, unit_price: price, total_price: price, item_shares: shares(...ids) })
+const everyone = ['m-alice', 'm-bob', 'm-carl']
+
+const page = () => (
+  <CurrencyProvider>
+    <BillView />
+  </CurrencyProvider>
+)
 async function renderBill() {
   const user = userEvent.setup({ delay: null })
-  render(
-    <CurrencyProvider>
-      <BillView />
-    </CurrencyProvider>
-  )
-  const card = await waitFor(() => {
-    const el = document.querySelector('.amount-card')
-    if (!el || !within(el).queryByRole('button', { name: 'Bob' })) throw new Error('not loaded')
-    return el
-  })
-  return { user, card: within(card) }
+  const view = render(page())
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit the bill' })).toBeEnabled())
+  return { user, rerender: () => view.rerender(page()) }
 }
-
+async function editBill() {
+  const bill = await renderBill()
+  await bill.user.click(screen.getByRole('button', { name: 'Edit the bill' }))
+  return bill
+}
+// The pencil is the + now, but not for a second tap right after the first.
+const openAdd = async (user) => {
+  await new Promise((resolve) => setTimeout(resolve, 420))
+  await user.click(screen.getByRole('button', { name: 'Add an item' }))
+  return within(screen.getByRole('dialog', { name: 'New item' }))
+}
+const addItem = async (user, name, price) => {
+  const sheet = await openAdd(user)
+  await user.type(sheet.getByLabelText('Item'), name)
+  await user.type(sheet.getByLabelText('Price'), price)
+  await user.click(sheet.getByRole('button', { name: /^Add · / }))
+  await drawerGone()
+}
+const scanOnto = async (user) => {
+  await user.click(screen.getByRole('button', { name: 'Scan a receipt' }))
+  await user.upload(screen.getByLabelText('Receipt from gallery'), new File(['x'], 'a.jpg', { type: 'image/jpeg' }))
+}
+const drawerGone = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+const person = (name) => screen.getByRole('button', { name: new RegExp(`^${name}, `) })
 const pressed = (button) => button.getAttribute('aria-pressed') === 'true'
+const itemsLeft = () => db.items.map((it) => [it.name, Number(it.total_price), it.item_shares.map((sh) => sh.member_id)])
 
 describe('a bill saved from several receipts', () => {
   afterEach(clearQueue)
@@ -181,58 +209,166 @@ describe('a bill saved from several receipts', () => {
   })
 })
 
-describe("scanning onto a bill, against the receipt's own total", () => {
-  let rerender
-  const scanOnto = async (receiptTotal) => {
-    db.scanTotal = receiptTotal
-    db.items.push({ ...db.items[0], id: 'item-2', name: 'Wine', total_price: '8.00', item_shares: [] })
-    const user = userEvent.setup({ delay: null })
-    const page = () => (
-      <CurrencyProvider>
-        <BillView />
-      </CurrencyProvider>
-    )
-    const view = render(page())
-    rerender = () => view.rerender(page())
-    // Not before the bill is there as it is now: a saved copy of it shows first.
-    await screen.findByRole('button', { name: /^Wine/ })
-    await user.click(await screen.findByRole('button', { name: 'Fake scan' }))
+describe('looking at a bill', () => {
+  beforeEach(() => {
+    db.items = [item('item-1', 'Pasta', '30.00', ...everyone), item('item-2', 'Wine', '12.00', 'm-bob')]
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    clearAllLruCaches()
+  })
+
+  it('says who shares it, what each part comes to, and where you stand', async () => {
+    await renderBill()
+    expect(screen.getByRole('heading', { name: 'Dinner' })).toBeInTheDocument()
+    expect(person('You')).toHaveAccessibleName('You, €10.00, paid')
+    expect(person('Bob')).toHaveAccessibleName('Bob, €22.00')
+    expect(person('Carl')).toHaveAccessibleName('Carl, €10.00')
+    expect(screen.getByText('You lent €32.00')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Wine/ })).toHaveTextContent('Bob')
+    expect(screen.getByRole('button', { name: /^Pasta/ })).not.toHaveTextContent('Bob')
+  })
+
+  it("shows somebody's part of everything when they're tapped, and several together", async () => {
+    const { user } = await renderBill()
+    await user.click(person('Bob'))
+    expect(pressed(person('Bob'))).toBe(true)
+    expect(screen.getByText("Bob's part, of €42.00")).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Pasta/ })).toHaveTextContent('of €30.00')
+    await user.click(person('Carl'))
+    expect(screen.getByText('Together, of €42.00')).toBeInTheDocument()
+    await user.click(person('Bob'))
+    await user.click(person('Carl'))
+    expect(screen.getByText('You lent €32.00')).toBeInTheDocument()
+    expect(writes).toEqual([])
+  })
+
+  it('says when you are not in it, or when you owe', async () => {
+    db.items = [item('item-1', 'Wine', '12.00', 'm-bob')]
+    db.bill.paid_by = 'm-carl'
+    const { rerender } = await renderBill()
+    expect(screen.getByText('You are not involved')).toBeInTheDocument()
+    db.bill = { ...db.bill, id: 'bill-2' }
+    db.items = [item('item-9', 'Wine', '12.00', 'm-bob', 'm-alice')]
+    rerender()
+    expect(await screen.findByText('You borrowed €6.00')).toBeInTheDocument()
+  })
+
+  it('has nobody to split with in the Personal space', async () => {
+    db.isPersonal = true
+    const { user } = await renderBill()
+    expect(screen.queryByRole('button', { name: /^You, / })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Edit the bill' }))
+    expect(screen.getByRole('group', { name: 'How to enter it' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Paid by/ })).toBeNull()
+  })
+
+  it('can be read offline, not edited', async () => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    billViewCache.set('group-1:bill-1', { group: { is_personal: false }, bill: db.bill, billPayers: [], allMembers: MEMBERS, categories: [], items: db.items })
+    render(page())
+    expect(await screen.findByRole('button', { name: 'Bob, €22.00' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Edit the bill' })).toBeDisabled()
+  })
+})
+
+describe('scanning onto a bill', () => {
+  const MILK = { name: 'Milk', unit_price: 4, quantity: 1, total_price: 4 }
+  const scanned = async (receiptTotal) => {
+    mockRead.mockResolvedValue({ items: [MILK], total: receiptTotal })
+    db.items.push(item('item-2', 'Wine', '8.00'))
+    const bill = await editBill()
+    await scanOnto(bill.user)
     await screen.findByRole('button', { name: /^Milk/ })
-    return user
+    return bill
   }
 
   it("says what's missing, leaving out what was on the bill before, until it's added", async () => {
-    const user = await scanOnto(6)
+    const { user } = await scanned(6)
     expect(await screen.findByText(/items add up to/)).toHaveTextContent('The items add up to €4.00, but the receipt says €6.00.')
-    await user.type(screen.getByPlaceholderText('Item'), 'Eggs')
-    await user.type(screen.getByPlaceholderText('Price'), '2')
-    await user.click(screen.getByRole('button', { name: 'Add item' }))
+    await addItem(user, 'Eggs', '2')
     await waitFor(() => expect(screen.queryByText(/items add up to/)).toBeNull())
   })
 
   it("doesn't say it about the next bill, opened from the row of receipts", async () => {
-    await scanOnto(6)
+    const { rerender } = await scanned(6)
     expect(await screen.findByText(/items add up to/)).toBeInTheDocument()
     db.bill = { ...db.bill, id: 'bill-2', title: 'Shop' }
-    db.items = ['Bread', 'Eggs'].map((name) => ({ ...db.items[0], id: name, name }))
+    db.items = [item('b', 'Bread', '1.00', ...everyone), item('e', 'Eggs', '2.00', ...everyone)]
     rerender()
     expect(await screen.findByRole('button', { name: /^Eggs/ })).toBeInTheDocument()
     expect(screen.queryByText(/items add up to/)).toBeNull()
   })
 
+  it('stays with the bill it was for when another takes its place', async () => {
+    let read
+    mockRead.mockReturnValue(new Promise((resolve) => (read = resolve)))
+    db.items.push(item('item-2', 'Wine', '8.00'))
+    const { user, rerender } = await editBill()
+    await scanOnto(user)
+    expect(await screen.findByText(/^Reading the receipt with Free OCR/)).toBeInTheDocument()
+    db.bill = { ...db.bill, id: 'bill-2', title: 'Shop' }
+    rerender()
+    expect(await screen.findByRole('heading', { name: 'Shop' })).toBeInTheDocument()
+    expect(screen.queryByText(/^Reading the receipt/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Edit the bill' })).toBeInTheDocument()
+    read({ items: [MILK], total: 4 })
+    await waitFor(() => expect(db.items.at(-1)).toMatchObject({ name: 'Milk', bill_id: 'bill-1' }))
+  })
+
   it('says nothing when it adds up', async () => {
-    await scanOnto(4)
+    await scanned(4)
     expect(screen.queryByText(/items add up to/)).toBeNull()
+  })
+
+  it.each([
+    ['Use the receipt', ['Milk']],
+    ['Keep both', ['Dinner', 'Milk']],
+  ])('asks what to do with a single amount: %s', async (answer, names) => {
+    db.items[0].item_shares = shares('m-alice', 'm-bob')
+    mockRead.mockResolvedValue({ items: [MILK], total: 4 })
+    const { user } = await editBill()
+    await scanOnto(user)
+    const sheet = await screen.findByRole('dialog', { name: 'Use the receipt instead of €30.00?' })
+    expect(sheet).toHaveTextContent('It lists 1 item, €4.00 in all.')
+    await user.click(within(sheet).getByRole('button', { name: answer }))
+    await waitFor(() => expect(db.items.map((it) => it.name)).toEqual(names))
+    // With the people the amount had.
+    expect(db.items.at(-1).item_shares.map((sh) => sh.member_id)).toEqual(['m-alice', 'm-bob'])
+  })
+
+  it('asks also after going to items first, while the amount is all there is', async () => {
+    mockRead.mockResolvedValue({ items: [MILK], total: 4 })
+    const { user } = await editBill()
+    await user.click(screen.getByRole('button', { name: 'Split by item' }))
+    await scanOnto(user)
+    await user.click(await screen.findByRole('button', { name: 'Use the receipt' }))
+    await waitFor(() => expect(db.items.map((it) => it.name)).toEqual(['Milk']))
+  })
+
+  it.each([['insert item_shares'], ['delete items']])('leaves the amount as it was when "%s" fails', async (step) => {
+    mockRead.mockResolvedValue({ items: [MILK], total: 9 })
+    const { user } = await editBill()
+    await scanOnto(user)
+    db.fail = [step]
+    await user.click(await screen.findByRole('button', { name: 'Use the receipt' }))
+    expect(await screen.findByText(/Not saved|Couldn't remove the items/)).toBeInTheDocument()
+    await waitFor(() => expect(itemsLeft()).toEqual([['Dinner', 30, everyone]]))
+    expect(screen.queryByText(/items add up to/)).toBeNull()
+  })
+
+  it('says why it could not be read, leaving the bill alone', async () => {
+    mockRead.mockRejectedValue(new Error('Too blurry'))
+    const { user } = await editBill()
+    await scanOnto(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too blurry')
+    expect(writes).toEqual([])
   })
 })
 
 describe('names an AI suggested', () => {
   const show = () => {
-    render(
-      <CurrencyProvider>
-        <BillView />
-      </CurrencyProvider>
-    )
+    render(page())
     return userEvent.setup({ delay: null })
   }
   beforeEach(() => {
@@ -243,25 +379,31 @@ describe('names an AI suggested', () => {
     clearAllLruCaches()
   })
 
-  it('shows the only item as a row until its name is checked', async () => {
+  it('shows the only item on the receipt until its name is checked', async () => {
     const user = show()
-    expect(await screen.findByText('1 name suggested')).toBeInTheDocument()
-    expect(screen.getByText('Suggested name')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Check' }))
+    expect(screen.getByRole('button', { name: /^Pomodori ciliegini/ })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Keep name: Pomodori ciliegini' }))
-    expect(await screen.findByRole('button', { name: 'Bill amount' })).toBeInTheDocument()
+    expect(await screen.findByText('One amount, no items.')).toBeInTheDocument()
     expect(db.items[0]).toMatchObject({ name: 'Pomodori ciliegini', name_suggested: false })
   })
 
   it('takes a typed name as decided, and offers the printed one back', async () => {
     db.items.push({ ...db.items[0], id: 'item-2', name: 'Wine', printed_name: null, name_suggested: false })
     const user = show()
-    await user.click(await screen.findByRole('button', { name: 'Rename Pomodori ciliegini' }))
-    await user.clear(screen.getByRole('textbox', { name: /Pomodori/ }))
-    await user.keyboard('Pomodorini{Enter}')
+    await user.click(await screen.findByRole('button', { name: /^Pomodori/ }))
+    await user.clear(screen.getByLabelText('Item'))
+    await user.type(screen.getByLabelText('Item'), 'Pomodorini{Enter}')
     await waitFor(() => expect(db.items[0]).toMatchObject({ name: 'Pomodorini', name_suggested: false }))
-    expect(await screen.findByRole('button', { name: 'Use the printed name' })).toBeInTheDocument()
+    await drawerGone()
+    await user.click(await screen.findByRole('button', { name: /^Pomodorini/ }))
+    const sheet = within(screen.getByRole('dialog', { name: 'Edit item' }))
+    expect(sheet.getByRole('button', { name: 'Use the printed name' })).toBeInTheDocument()
+    await user.click(sheet.getByRole('button', { name: 'Done' }))
+    await drawerGone()
     // Nothing of the kind for the one typed in.
-    expect(screen.getAllByText('On the receipt')).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: /^Wine/ }))
+    expect(screen.queryByRole('button', { name: 'Use the printed name' })).toBeNull()
   })
 
   it("can't be checked offline", async () => {
@@ -272,158 +414,215 @@ describe('names an AI suggested', () => {
   })
 })
 
-describe('a one-item bill', () => {
-  it('shows who splits it on the amount card, and no "Next item split with" row', async () => {
-    const { card } = await renderBill()
-    expect(card.getByText('Split with')).toBeInTheDocument()
-    expect(['Alice', 'Bob', 'Carl'].map((n) => pressed(card.getByRole('button', { name: n })))).toEqual([true, true, true])
-    expect(screen.queryByText(/Next item/)).not.toBeInTheDocument()
+describe('editing one amount', () => {
+  it('turns into the form and back, with the pencil as the +', async () => {
+    const { user } = await editBill()
+    expect(screen.getByLabelText('Bill name')).toHaveValue('Dinner')
+    expect(screen.getByLabelText('Amount')).toHaveValue('30.00')
+    expect(screen.getByRole('button', { name: 'Add an item' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.getByRole('button', { name: 'Edit the bill' })).toHaveFocus()
+    expect(screen.queryByLabelText('Amount')).toBeNull()
+    expect(writes).toEqual([])
   })
 
-  it('takes someone off the item with one tap', async () => {
-    const { user, card } = await renderBill()
-    await user.click(card.getByRole('button', { name: 'Bob' }))
-
-    expect(pressed(card.getByRole('button', { name: 'Bob' }))).toBe(false)
-    await waitFor(() =>
-      expect(writes).toContainEqual({
-        table: 'item_shares',
-        op: 'delete',
-        payload: null,
-        filters: [
-          ['eq', 'item_id', 'item-1'],
-          ['eq', 'member_id', 'm-bob'],
-        ],
-      })
-    )
+  it('saves the name, the amount, the category and the note as each is done', async () => {
+    const { user } = await editBill()
+    await user.clear(screen.getByLabelText('Bill name'))
+    await user.type(screen.getByLabelText('Bill name'), 'Supper{Enter}')
+    await user.clear(screen.getByLabelText('Amount'))
+    await user.type(screen.getByLabelText('Amount'), '45{Enter}')
+    await user.click(screen.getByRole('button', { name: /^Category / }))
+    await user.click(screen.getByRole('option', { name: 'Groceries' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }))
+    await drawerGone()
+    await user.click(screen.getByRole('button', { name: /^Note / }))
+    await user.type(screen.getByRole('textbox', { name: 'Note' }), 'Table 5')
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }))
+    await drawerGone()
+    await waitFor(() => expect(db.bill).toMatchObject({ title: 'Supper', category_id: 'c1', note: 'Table 5' }))
+    expect(db.items[0]).toMatchObject({ total_price: 45, unit_price: 45 })
+    expect(person('Bob')).toHaveAccessibleName('Bob, €15.00')
   })
 
-  it('makes someone the only one splitting it with a double tap', async () => {
-    const { user, card } = await renderBill()
-    await user.dblClick(card.getByRole('button', { name: 'Carl' }))
-
-    expect(['Alice', 'Bob', 'Carl'].map((n) => pressed(card.getByRole('button', { name: n })))).toEqual([false, false, true])
-    await waitFor(() =>
-      expect(writes).toContainEqual(
-        expect.objectContaining({ table: 'item_shares', op: 'upsert', payload: { item_id: 'item-1', member_id: 'm-carl', shares: 1 } })
-      )
-    )
+  it('puts back a name or an amount left empty', async () => {
+    const { user } = await editBill()
+    await user.clear(screen.getByLabelText('Bill name'))
+    await user.tab()
+    await user.clear(screen.getByLabelText('Amount'))
+    await user.tab()
+    expect(screen.getByLabelText('Bill name')).toHaveValue('Dinner')
+    expect(screen.getByLabelText('Amount')).toHaveValue('30.00')
+    expect(writes).toEqual([])
   })
 
-  it('warns when no one is left splitting it', async () => {
+  it('puts back what could not be saved, also in the field', async () => {
+    const { user } = await editBill()
+    db.fail = ['update bills', 'update items', 'set_bill_payers']
+    await user.clear(screen.getByLabelText('Bill name'))
+    await user.type(screen.getByLabelText('Bill name'), 'Supper{Enter}')
+    expect(await screen.findByText('Not saved')).toBeInTheDocument()
+    expect(screen.getByLabelText('Bill name')).toHaveValue('Dinner')
+    await user.clear(screen.getByLabelText('Amount'))
+    await user.type(screen.getByLabelText('Amount'), '45{Enter}')
+    await waitFor(() => expect(screen.getByLabelText('Amount')).toHaveValue('30.00'))
+    await user.click(screen.getByRole('button', { name: /^Paid by / }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bob' }))
+    await drawerGone()
+    await waitFor(() => expect(person('You')).toHaveAccessibleName('You, €10.00, paid'))
+  })
+
+  it('keeps the last of two quick changes when only the first one fails', async () => {
+    const { user } = await editBill()
+    db.fail = ['update bills']
+    const field = screen.getByLabelText('Bill name')
+    await user.clear(field)
+    await user.type(field, 'Supper{Enter}')
+    await user.clear(field)
+    await user.type(field, 'Lunch{Enter}')
+    await waitFor(() => expect(db.bill.title).toBe('Lunch'))
+    expect(field).toHaveValue('Lunch')
+  })
+
+  it('takes someone off with one tap, and brings them back with another', async () => {
+    const { user } = await editBill()
+    await user.click(person('Bob'))
+    expect(person('Bob')).toHaveAccessibleName('Bob, not sharing it')
+    expect(person('Carl')).toHaveAccessibleName('Carl, €15.00')
+    await waitFor(() => expect(itemsLeft()).toEqual([['Dinner', 30, ['m-alice', 'm-carl']]]))
+    await user.click(person('Bob'))
+    await waitFor(() => expect(itemsLeft()[0][2]).toContain('m-bob'))
+    expect(writes.filter((w) => w.table === 'bills')).toEqual([])
+  })
+
+  it("says so when no one's left sharing it", async () => {
     db.items[0].item_shares = []
-    render(
-      <CurrencyProvider>
-        <BillView />
-      </CurrencyProvider>
-    )
-    expect(await screen.findByText(/No one's assigned yet/)).toBeInTheDocument()
+    await renderBill()
+    expect(screen.getByText("€30.00 isn't shared by anyone yet.")).toBeInTheDocument()
   })
 })
 
-describe('"Add another item"', () => {
-  it("starts the next item's default from whoever splits the first", async () => {
+describe('one amount into items, and back', () => {
+  it('keeps the amount as the first item, and its people for the next', async () => {
     db.items[0].item_shares = shares('m-alice', 'm-carl')
-    const { user } = await renderBill()
-    await user.click(screen.getByRole('button', { name: /Add another item/ }))
-
-    expect(writes).toContainEqual({
-      table: 'bills',
-      op: 'update',
-      payload: { default_buyer_ids: ['m-alice', 'm-carl'] },
-      filters: [['eq', 'id', 'bill-1']],
-    })
-    const row = within(screen.getByText(/Next item/).closest('.detail-row'))
-    expect(['Alice', 'Bob', 'Carl'].map((n) => pressed(row.getByRole('button', { name: n })))).toEqual([true, false, true])
+    const { user } = await editBill()
+    await user.click(screen.getByRole('button', { name: 'Split by item' }))
+    expect(screen.getByRole('button', { name: /^Dinner/ })).toBeInTheDocument()
+    const sheet = await openAdd(user)
+    expect(['You', 'Bob', 'Carl'].map((n) => pressed(sheet.getByRole('button', { name: new RegExp(`^${n}\\b`) })))).toEqual([true, false, true])
+    await user.type(sheet.getByLabelText('Item'), 'Wine')
+    await user.type(sheet.getByLabelText('Price'), '8{Enter}')
+    await waitFor(() =>
+      expect(itemsLeft()).toEqual([
+        ['Dinner', 30, ['m-alice', 'm-carl']],
+        ['Wine', 8, ['m-alice', 'm-carl']],
+      ])
+    )
+    expect(db.bill.default_buyer_ids).toEqual(['m-alice', 'm-carl'])
   })
 
-  it("doesn't save anything when the default already matches", async () => {
-    const { user } = await renderBill()
-    await user.click(screen.getByRole('button', { name: /Add another item/ }))
-
-    expect(screen.getByText(/Next item/)).toBeInTheDocument()
+  it('leaves the bill\'s own choice alone when everyone shares the first', async () => {
+    const { user } = await editBill()
+    await addItem(user, 'Wine', '8')
+    await waitFor(() => expect(db.items).toHaveLength(2))
     expect(writes.filter((w) => w.table === 'bills')).toEqual([])
   })
 
-  it("keeps the default when the first item has no one on it", async () => {
-    db.items[0].item_shares = []
-    db.bill.default_buyer_ids = ['m-bob']
-    const { user } = await renderBill()
-    await user.click(screen.getByRole('button', { name: /Add another item/ }))
+  it("doesn't go back to an earlier choice of people once everyone shares the first", async () => {
+    db.bill.default_buyer_ids = ['m-alice']
+    const { user } = await editBill()
+    await addItem(user, 'Wine', '8')
+    await waitFor(() => expect(itemsLeft()[1]).toEqual(['Wine', 8, everyone]))
+    expect(db.bill.default_buyer_ids).toBeNull()
+  })
 
-    expect(writes.filter((w) => w.table === 'bills')).toEqual([])
-    const row = within(screen.getByText(/Next item/).closest('.detail-row'))
-    expect(pressed(row.getByRole('button', { name: 'Bob' }))).toBe(true)
+  it.each([['insert items'], ['insert item_shares'], ['delete items']])('keeps the items when "%s" fails', async (step) => {
+    db.items = [item('item-1', 'Pasta', '30.00', 'm-alice'), item('item-2', 'Wine', '12.00', 'm-bob')]
+    const { user } = await editBill()
+    db.fail = [step]
+    await user.click(screen.getByRole('button', { name: 'Split the total' }))
+    await user.click(screen.getByRole('button', { name: 'Remove the items' }))
+    expect(await screen.findByText(/Not saved|Couldn't remove the items/)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(itemsLeft()).toEqual([
+        ['Pasta', 30, ['m-alice']],
+        ['Wine', 12, ['m-bob']],
+      ])
+    )
+    expect(screen.getByRole('button', { name: 'Split by item' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('asks before several items become one amount', async () => {
+    db.items = [item('item-1', 'Pasta', '30.00', 'm-alice'), item('item-2', 'Wine', '12.00', 'm-bob')]
+    const { user } = await editBill()
+    await user.click(screen.getByRole('button', { name: 'Split the total' }))
+    const sheet = screen.getByRole('dialog', { name: 'Split the total instead?' })
+    expect(sheet).toHaveTextContent('The 2 items are removed, and €42.00 is shared equally by everyone who had something.')
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    expect(writes).toEqual([])
+    await user.click(screen.getByRole('button', { name: 'Split the total' }))
+    await user.click(screen.getByRole('button', { name: 'Remove the items' }))
+    await waitFor(() => expect(itemsLeft()).toEqual([['Dinner', 42, ['m-alice', 'm-bob']]]))
+    expect(await screen.findByLabelText('Amount')).toHaveValue('42.00')
+  })
+
+  it('puts somebody on every item, or takes them off all', async () => {
+    db.items = [item('item-1', 'Pasta', '30.00', 'm-alice'), item('item-2', 'Wine', '12.00', 'm-alice', 'm-bob')]
+    const { user } = await editBill()
+    await user.click(person('Carl'))
+    await waitFor(() => expect(itemsLeft().map((it) => it[2])).toEqual([['m-alice', 'm-carl'], ['m-alice', 'm-bob', 'm-carl']]))
+    await user.click(person('You'))
+    await waitFor(() => expect(itemsLeft().map((it) => it[2])).toEqual([['m-carl'], ['m-bob', 'm-carl']]))
+  })
+
+  it('changes an item in its sheet, saving only what changed', async () => {
+    db.items = [item('item-1', 'Pasta', '30.00', ...everyone), item('item-2', 'Wine', '12.00', ...everyone)]
+    const { user } = await renderBill()
+    await user.click(screen.getByRole('button', { name: /^Wine/ }))
+    const sheet = within(screen.getByRole('dialog', { name: 'Edit item' }))
+    await user.click(sheet.getByRole('button', { name: 'One more' }))
+    await user.click(sheet.getByRole('button', { name: 'Just me' }))
+    await user.click(sheet.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(itemsLeft()[1]).toEqual(['Wine', 24, ['m-alice']]))
+    expect(writes.find((w) => w.table === 'items').payload).toEqual({ unit_price: 12, quantity: 2, total_price: 24 })
+    await drawerGone()
+    await user.click(screen.getByRole('button', { name: /^Pasta/ }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(db.items.map((it) => it.name)).toEqual(['Wine']))
   })
 })
 
-describe('changing payers', () => {
-  it('switches single payer atomically via set_bill_payers RPC', async () => {
-    const { user } = await renderBill()
-    const paidByRow = screen.getByText('Paid by').closest('.detail-row')
-    const select = within(paidByRow).getByRole('combobox')
-    await user.selectOptions(select, 'm-bob')
+describe('changing who paid', () => {
+  const drawer = () => within(screen.getByRole('dialog', { name: 'Who paid?' }))
 
-    await waitFor(() =>
-      expect(rpcCalls).toContainEqual({
-        fn: 'set_bill_payers',
-        args: { target_bill_id: 'bill-1', single_paid_by: 'm-bob', payers: [] },
-      })
-    )
+  it('is one tap for one person, all or nothing', async () => {
+    const { user } = await editBill()
+    await user.click(screen.getByRole('button', { name: /^Paid by / }))
+    await user.click(drawer().getByRole('button', { name: 'Bob' }))
+    await drawerGone()
+    expect(rpcCalls).toEqual([{ fn: 'set_bill_payers', args: { target_bill_id: 'bill-1', single_paid_by: 'm-bob', payers: [] } }])
+    expect(person('Bob')).toHaveAccessibleName('Bob, €10.00, paid')
     expect(writes.filter((w) => w.table === 'bill_payers')).toEqual([])
   })
-})
 
-describe('"Everyone\'s part"', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    clearAllLruCaches()
-  })
-
-  const secondItem = () => ({ ...db.items[0], id: 'item-2', name: 'Wine', total_price: '12.00', item_shares: shares('m-bob') })
-  const renderPage = () =>
-    render(
-      <CurrencyProvider>
-        <BillView />
-      </CurrencyProvider>
-    )
-  const part = () => screen.queryByRole('button', { name: "Everyone's part" })
-
-  it('is there from two items up, with you as "You"', async () => {
-    db.items.push(secondItem())
-    renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: "Everyone's part" }))
-    expect(screen.getByRole('button', { name: /^You Share €10.00 lent €32.00 paid €42.00$/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^Bob Share €22.00 borrowed €22.00 paid nothing$/ })).toBeInTheDocument()
-  })
-
-  it("isn't there for a one-item bill, even while adding a second item", async () => {
+  it('asks for the amounts to be put right once the total has changed', async () => {
+    db.bill.paid_by = null
+    db.bill.bill_payers = [{ member_id: 'm-alice', amount: '20.00' }, { member_id: 'm-bob', amount: '5.00' }]
     const { user } = await renderBill()
-    expect(part()).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Add another item' }))
-    expect(part()).not.toBeInTheDocument()
-  })
-
-  it("isn't there in the Personal space", async () => {
-    db.isPersonal = true
-    db.items.push(secondItem())
-    renderPage()
-    await screen.findAllByText('Wine')
-    expect(part()).not.toBeInTheDocument()
-  })
-
-  it('is there offline, for a bill saved on this device', async () => {
-    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
-    billViewCache.set('group-1:bill-1', {
-      group: { is_personal: false },
-      bill: db.bill,
-      billPayers: [],
-      allMembers: MEMBERS,
-      categories: [],
-      items: [...db.items, secondItem()],
-    })
-    renderPage()
-    expect(await screen.findByRole('button', { name: "Everyone's part" })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText(/You and Bob paid €25.00, but the bill is €30.00 now/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Fix it' }))
+    expect(drawer().getByText('€5.00 still to share out.')).toBeInTheDocument()
+    await user.clear(drawer().getByLabelText('What Bob paid'))
+    await user.type(drawer().getByLabelText('What Bob paid'), '10')
+    await user.click(drawer().getByRole('button', { name: 'Done' }))
+    await waitFor(() =>
+      expect(rpcCalls.at(-1)?.args).toEqual({
+        target_bill_id: 'bill-1',
+        single_paid_by: null,
+        payers: [{ member_id: 'm-alice', amount: 20 }, { member_id: 'm-bob', amount: 10 }],
+      })
+    )
+    await waitFor(() => expect(screen.queryByText(/but the bill is/)).toBeNull())
   })
 })
 
@@ -432,18 +631,14 @@ describe('items that arrive before the bill', () => {
     let membersArrive
     mockFetchAllGroupMembers.mockReturnValue(new Promise((resolve) => (membersArrive = () => resolve(MEMBERS))))
     db.items.push({ ...db.items[0], id: 'item-2', name: 'Wine', name_suggested: true, printed_name: 'WN RD' })
-    render(
-      <CurrencyProvider>
-        <BillView />
-      </CurrencyProvider>
-    )
+    render(page())
     const check = await screen.findByText('Check') // the names an AI suggested
-    expect(check.closest('.bill-held[inert]')).not.toBeNull()
-    const rows = [...document.querySelectorAll('.item-row')]
+    expect(check.closest('[inert]')).not.toBeNull()
+    const rows = [...document.querySelectorAll('.slip-item-row')]
     expect(rows).toHaveLength(2)
-    for (const row of rows) expect(row.closest('.bill-held[inert]')).not.toBeNull()
+    for (const row of rows) expect(row.closest('[inert]')).not.toBeNull()
     membersArrive()
-    await waitFor(() => expect(document.querySelector('.bill-held[inert]')).toBeNull())
-    expect(document.querySelectorAll('.item-row')).toHaveLength(2)
+    await waitFor(() => expect(check.closest('[inert]')).toBeNull())
+    expect(document.querySelectorAll('.slip-item-row')).toHaveLength(2)
   })
 })

@@ -26,6 +26,8 @@
 @import './styles/components/feedback.css' layer(components);
 @import './styles/components/overlays.css' layer(components);
 @import './styles/components/categories.css' layer(components);
+@import './styles/components/drawers.css' layer(components);
+@import './styles/components/split.css' layer(components);
 @import './styles/components/motion.css' layer(components);
 @import './styles/pages/auth.css' layer(pages);
 @import './styles/pages/home.css' layer(pages);

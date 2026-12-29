@@ -30,24 +30,8 @@
    here, the same "can't pick the same person twice" rule the dropdown
    layout already gets for free from each <option disabled>. */
 .avatar:disabled { opacity: 0.3; cursor: default; pointer-events: none; }
-/* The two bigger options on top of the 36px default above — see the
-   "Split-with avatar size" picker in Settings > Profile (avatarSizeSpec()
-   in groupViewPreferences.js is the one place that decides both this
-   class and the icon's own px, so they can't drift). */
-.avatar.avatar-md { width: 42px; height: 42px; font-size: var(--text-xl); }
+/* Record a payment's two rows of people. */
 .avatar.avatar-lg { width: 48px; height: 48px; font-size: var(--text-2xl); }
-
-/* The size picker itself — three buttons, each previewing its size with a
-   real (non-interactive) .avatar circle rather than just a text label. */
-.size-picker { display: flex; gap: 8px; margin: var(--space-sm) 0 4px; }
-.size-picker-option {
-  display: flex; flex-direction: column; align-items: center; gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md);
-  border: 1px solid var(--border); color: var(--ink-soft); background: var(--surface);
-  font-size: var(--text-xs); cursor: pointer;
-}
-.size-picker-option .avatar { pointer-events: none; }
-.size-picker-option.is-selected { border-color: var(--accent); color: var(--ink); background: var(--surface-tint); }
 
 /* The 16-icon grid itself — Settings > Profile (account default) and
    Group settings' Members and Guests rows (someone's avatar in one group,

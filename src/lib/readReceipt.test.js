@@ -1,9 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { fireEvent, render, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
-import { createElement } from 'react'
-import ScanReceiptButton from '../components/ScanReceiptButton'
+import { act, renderHook } from '@testing-library/react'
 import { readReceipt } from './readReceipt'
+import { useBillScan } from './useBillScan'
 
 const { parse, fetchPast, fetchNames } = vi.hoisted(() => ({ parse: vi.fn(), fetchPast: vi.fn(), fetchNames: vi.fn() }))
 vi.mock('./receipt-parsing', async (original) => ({ ...(await original()), parseReceipt: parse }))
@@ -39,9 +37,18 @@ it("reads with what the group's items were filed under before", async () => {
 
 it('does so on a bill that exists too', async () => {
   const onScanned = vi.fn()
-  const props = { scanning: false, setScanning: () => {}, onScanned, onError: () => {}, groupId: 'g1', categories: CATEGORIES, title: 'Lidl' }
-  const { container } = render(createElement(MemoryRouter, null, createElement(ScanReceiptButton, props)))
-  fireEvent.change(container.querySelector('input[type=file]'), { target: { files: [file] } })
-  await waitFor(() => expect(onScanned).toHaveBeenCalled())
+  const { result } = renderHook(() => useBillScan({ groupId: 'g1', title: 'Lidl', categories: CATEGORIES, onScanned }))
+  await act(() => result.current.scan(file))
+  expect(onScanned).toHaveBeenCalledWith([{ name: 'Milk' }], 1, true)
+  expect(result.current).toMatchObject({ reading: null, problem: null })
   await expectPastGiven()
+})
+
+it('says why a receipt could not be read onto it', async () => {
+  parse.mockRejectedValue(new Error('Too blurry'))
+  const onScanned = vi.fn()
+  const { result } = renderHook(() => useBillScan({ groupId: 'g1', title: 'Lidl', categories: CATEGORIES, onScanned }))
+  await act(() => result.current.scan(file))
+  expect(result.current).toMatchObject({ reading: null, problem: 'Too blurry' })
+  expect(onScanned).not.toHaveBeenCalled()
 })

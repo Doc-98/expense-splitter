@@ -39,11 +39,12 @@ export default function RollingAmount({ text, name = null, hold = false, fromZer
           // amount grows a digit.
           const place = characters.length - i
           if (!DIGITS.includes(character)) return <span key={`s${place}`}>{character}</span>
+          // The column holds ten digits: a tenth of it for each.
           return (
             <span key={`d${place}`} className="rolling-digit">
               <span
                 className="rolling-column"
-                style={{ transform: `translateY(-${character}em)`, transitionDelay: `${place * 0.03}s` }}
+                style={{ transform: `translateY(-${character}0%)`, transitionDelay: `${place * 0.03}s` }}
               >
                 {Array.from(DIGITS, (digit) => (
                   <span key={digit}>{digit}</span>

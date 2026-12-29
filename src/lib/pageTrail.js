@@ -58,10 +58,26 @@ export function useStepBack() {
   )
 }
 
+// A step back under something that covers the page (the ink), so it has no
+// movement of its own.
+let unseen = false
+export const isReturningUnseen = () => unseen
+export function stepBackUnseen(stepBack, arrived) {
+  unseen = true
+  window.addEventListener(
+    'popstate',
+    () => {
+      unseen = false
+      arrived?.()
+    },
+    { once: true }
+  )
+  stepBack()
+}
+
 // Once something is saved: to the group's page, with a notice, where the form
 // was. Steps back like the arrow, so the group isn't in the history twice, and
 // back never returns to the form.
-let unseen = false
 export function useReturnWithNotice() {
   const navigate = useNavigate()
   return useCallback(
@@ -69,20 +85,15 @@ export function useReturnWithNotice() {
       const arrive = () => navigate(path, { replace: true, state: { notice, confirmed: true } })
       const steps = stepsBackTo(path)
       if (!steps) return arrive()
-      unseen = true
       // Going back can't carry the notice, so it's added on arrival: after the
       // router, which has been listening for longer.
       const arrived = () => {
-        unseen = false
         arrive()
         // The browser puts the page where it was scrolled. The notice is at its top.
         requestAnimationFrame(() => window.scrollTo(0, 0))
       }
-      window.addEventListener('popstate', arrived, { once: true })
-      navigate(-steps)
+      stepBackUnseen(() => navigate(-steps), arrived)
     },
     [navigate]
   )
 }
-// The ink covers that step, so it has no movement of its own.
-export const isReturningUnseen = () => unseen

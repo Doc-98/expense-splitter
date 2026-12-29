@@ -69,11 +69,11 @@ a {
    every surface in both themes. Text inputs keep their own :focus rule
    below (a ring on every focus, tap included, is what a field wants). */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Inside a container that clips its overflow (swipe-to-delete rows, the
-   collapsible bill summary, scrolling modals and lists), a ring drawn
+/* Inside a container that clips its overflow (swipe-to-delete rows, scrolling
+   modals and lists), a ring drawn
    outside the element would be cut off — draw it just inside instead. */
 .bill-row-shell :focus-visible, .guest-row-shell :focus-visible,
-.item-row-head-shell :focus-visible, .bill-summary :focus-visible, .bill-parts-body :focus-visible,
+.slip-item-fold :focus-visible,
 .provider-item :focus-visible, .modal-panel :focus-visible,
 .stats-table :focus-visible { outline-offset: -2px; }
 

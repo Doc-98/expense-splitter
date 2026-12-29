@@ -58,7 +58,7 @@ export default function GroupBillList({
   // mode alongside the existing "⋮ → Select" entry point — see
   // useLongPress.js for the gesture itself.
   const bindLongPress = useLongPress()
-  // Swipe-left-to-reveal-delete, same gesture/hook as ItemRow's item list
+  // Swipe-left-to-reveal-delete, same gesture/hook as a bill's items
   // and GroupGuestsSection's guest list — see useSwipeToDelete.js.
   const { bind: bindSwipe } = useSwipeToDelete()
 
@@ -269,7 +269,7 @@ export default function GroupBillList({
               className={`card-list-item ${String(bill.id) === activeBillId ? 'is-current' : ''}`}
               aria-current={String(bill.id) === activeBillId ? 'page' : undefined}
               {...billBind.row}
-              // The row grows into the bill's page, unless the press was
+              // The bill opens out of its row, unless the press was
               // held (into select mode) and not a tap, or it's open already.
               onClick={(e) => {
                 billBind.row.onClick?.(e)

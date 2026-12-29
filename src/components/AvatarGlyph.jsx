@@ -5,7 +5,7 @@ import { memberInitial } from '../lib/memberInitial'
 // icons if this person has one set (their own per-group pick, or their
 // account default — see members.js's avatarIcon resolution), otherwise the
 // plain initial this app has always shown. One place for that fallback so
-// ItemRow and BillView's two avatar-row pickers can't drift out of sync.
+// the places that show a person can't drift out of sync.
 export default function AvatarGlyph({ iconId, name, size = 14 }) {
   const avatar = iconId ? getAvatarIcon(iconId) : null
   if (avatar) {
