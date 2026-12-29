@@ -488,6 +488,8 @@ drop function if exists public.get_group_balances cascade;
 drop function if exists public.process_due_recurring_bills cascade;
 drop function if exists public.delete_recurring_bill cascade;
 drop function if exists public.set_bill_payers cascade;
+drop function if exists public.set_items_aside cascade;
+drop function if exists public.bring_items_back cascade;
 drop function if exists public.get_or_create_guest_claim_token cascade;
 drop function if exists public.set_group_budgets_enabled cascade;
 drop function if exists public.is_group_admin cascade;
@@ -819,8 +821,13 @@ saves only what was changed, on **Done**; closing it any other way changes
 nothing. So a line like "3 for €1.00" keeps its exact total while only its name
 is edited. **Add another** keeps the people and the category for the next item.
 
-Going from items back to one total removes the items, after asking; the total
-is then shared by everyone who had something. If what several people paid no
+Going from items back to one total sets the items aside; the total is then
+shared equally by everyone who had something. Going to items again, for anybody
+in the group and at any later time, brings them back as they were, and so does
+adding an item or keeping both when scanning a receipt. They wait on the amount
+itself (`items.set_aside`), so nothing that adds up items counts them, and they
+go with it if a scanned receipt takes its place. `set_items_aside()` and
+`bring_items_back()` do each switch in one step, all or nothing. If what several people paid no
 longer adds up to the bill, the page says so, with **Fix it**.
 
 The amount and price fields accept a small
@@ -1647,7 +1654,8 @@ book (**Motion**). There's no animation library.
   arrow, bills included. It holds the browser's `popstate` until the movement has
   its picture of the old page, then passes it on to the router, so it has to
   listen before the router does (`main.jsx`). Where the phone already slides the
-  page itself (`hasUAVisualTransition`, iPhones for one), it stays out of the way.
+  page itself (`hasUAVisualTransition`: iPhones, and Chrome on newer Androids), it
+  stays out of the way. A site can't turn the phone's own off.
 - **The back arrow** (`BackButton.jsx`) takes a real step back when the page it
   names is behind this one, however many pages back, so the phone's own back
   never reopens what was just left. `src/lib/pageTrail.js` remembers which page is
@@ -2021,7 +2029,7 @@ future run rather than retyped per group.
 | `group_members` | Every participant — a real account (`user_id` set) or a guest (`user_id` null, `display_name` set directly). `active=false` = left/removed, kept not deleted |
 | `bills` | One receipt/expense. `paid_by`, `default_buyer_ids`, `category_id` |
 | `bill_payers` | Rows only once a bill's switched to multiple payers — the source of truth for who fronted it when present, `paid_by` cleared |
-| `items` | One line item; `category_id` can override the bill's. A scanned one keeps the receipt's text in `printed_name`, and `name_suggested` while nobody has checked an AI's name for it |
+| `items` | One line item; `category_id` can override the bill's. A scanned one keeps the receipt's text in `printed_name`, and `name_suggested` while nobody has checked an AI's name for it. `set_aside` holds the items that became this one amount (see "Editing items") |
 | `item_shares` | Who owes how much of each item (`member_id`, weighted `shares`) |
 | `item_renames` | What a group calls a text printed on receipts, per shop (the bill's name), for the next scan |
 | `payments` | A recorded cash transfer between two participants |

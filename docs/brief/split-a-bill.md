@@ -2,6 +2,7 @@
 
 **Branch:** claude/motion-and-polish · **Implements:** Claude · **Black-box tests and review:** Antigravity
 **Areas:** frontend / lib, no migration · **Claimed shared files:** `src/styles/tokens.css`, `WHATS_NEW`, `docs/design-system/`
+**After #116:** points 30 and 31, with the migration `20261229050000_items_set_aside.sql`
 
 Covers everything on the branch since #115 (`b5afe5c`). Written after the build, from the owner's decisions and the approved mock-ups.
 It replaces `new-bill-page.md` where the two differ, and points 1 and 7 of "A bill" in `stats-and-bills.md` and
@@ -24,6 +25,7 @@ Owner, 2026-12-28 and 2026-12-29:
 - A new bill grows out of the green +. A saved one opens as a line its receipt hangs from.
 
 - 2026-12-29, after the tests: no days ahead of today, on the wheel or in the calendar.
+- 2026-12-29, after #116: a saved bill keeps its items too when it becomes one amount, so there's nothing to warn about.
 
 Chosen by Claude while building, open to change: the wheel goes back 60 days; a new bill needs an amount and at least
 one person sharing it; removing somebody from "Split the total" on a saved bill is saved at once, like every other change there; the setting for the size of the
@@ -96,10 +98,14 @@ avatars and the link "Try sample items" are gone, since what they belonged to is
 28. What nobody shares is said: "€4.00 isn't shared by anyone yet.".
 29. **"Edit the bill"** turns the page into its form: the name can be typed over ("Bill name"), everyone active in the group is there to be tapped in or out, and the switch
     and the four tiles appear. Done, or leaving, goes back. Every change is saved at once, and put back with a message when that fails. What somebody else changed meanwhile shows after it.
-30. Going from several items to "Split the total" asks "Split the total instead?" ("Remove the items"): they become one amount shared equally by whoever
-    had something. Cancelling changes nothing, and neither does a failure: the items stay, with a message. With one item or none it doesn't ask.
+30. Going from several items to "Split the total" doesn't ask: they become one amount shared equally by whoever had something, and are set aside with their prices,
+    categories and people. The page says "One amount. Its 2 items are kept aside.", and while editing "One amount, 2 items kept aside". "Split by item" brings them back
+    as they were, for anybody in the group, on any device and at any later time. If the amount was changed meanwhile, the end of the list says how far they are from it.
+    An item added meanwhile brings them back too, and joins them. A failure changes nothing, with a message. A category deleted meanwhile is left out.
+    What's set aside counts nowhere, and a guest who is on it can't be deleted for good.
 31. A receipt scanned onto a bill of one amount asks "Use the receipt instead of €48.00?": "Use the receipt" replaces the amount (or, when that fails,
     leaves the bill as it was), "Keep both" adds the items to it. It also asks after switching to "Split by item", while the amount is still all there is.
+    With items set aside, "Use the receipt" removes those too, and "Keep both" brings them back beside the receipt's; the question says so.
 32. When what several people paid no longer adds up to the total, the page says so, with "Fix it", which opens "Who paid?".
 33. Offline a bill can only be looked at. One never opened on this device shows only the message about it.
 34. Opening another bill never keeps anything of the one before: editing, the people being looked at, an open drawer.

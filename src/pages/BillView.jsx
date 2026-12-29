@@ -62,7 +62,8 @@ const OPENING_MS = 1200
 // useBillData's job; changes to items are useBillItemActions'.
 //
 // There's no stored "one amount" or "by item": a bill with exactly one item
-// is one amount, until more are added.
+// is one amount, until more are added. One that used to list items keeps them
+// on that amount (items.set_aside), for when it goes back to them.
 export default function BillView() {
   const { groupId, billId } = useParams()
   // Another bill can take this one's place, from the list beside it or the
@@ -124,6 +125,8 @@ function Bill({ groupId, billId }) {
   const [fixingPayers, setFixingPayers] = useState(false)
   // Chosen on the switch while there's still one item or none.
   const [howChoice, setHowChoice] = useState(null)
+  // { to, items }: just switched, until the items that go with it are here.
+  const [switched, setSwitched] = useState(null)
   // What the bill came to before its amount became items, for them to add up to.
   const [aim, setAim] = useState(0)
 
@@ -133,7 +136,10 @@ function Bill({ groupId, billId }) {
   const total = ready ? round2(items.reduce((sum, it) => sum + Number(it.total_price), 0)) : (expected?.total ?? 0)
   // A name an AI suggested is checked on the receipt.
   const oneAmount = known.length === 1 && !known[0].name_suggested
-  const how = known.length > 1 ? 'items' : (howChoice ?? (oneAmount ? 'total' : 'items'))
+  // What the bill listed before it became this one amount.
+  const aside = (known.length === 1 && known[0].set_aside) || []
+  const how = known.length > 1 ? 'items' : aside.length ? 'total' : (howChoice ?? (oneAmount ? 'total' : 'items'))
+  const switching = switched?.items === items
   const billTitle = bill?.title ?? ''
   // Offline, and never opened on this device: only the message about it.
   const missing = !bill && itemsStatus === 'error' && !isOnline
@@ -155,11 +161,12 @@ function Bill({ groupId, billId }) {
   // otherwise everyone. Never somebody who has left since.
   const activeIds = activeMembers.map((m) => m.id)
   const chosenBuyers = (bill?.default_buyer_ids ?? []).filter((id) => activeIds.includes(id))
-  // Until a second item is added, whoever shares the first.
-  const firstBuyers = items.length === 1 ? items[0].item_shares.map((s) => s.member_id).filter((id) => activeIds.includes(id)) : []
+  // Until a second item is added, whoever shares the first. Not of an amount
+  // that has others waiting.
+  const firstBuyers = items.length === 1 && !aside.length ? items[0].item_shares.map((s) => s.member_id).filter((id) => activeIds.includes(id)) : []
   const defaultBuyerIds = firstBuyers.length ? firstBuyers : chosenBuyers.length ? chosenBuyers : activeIds
 
-  const { addItem, addScannedItems, replaceWithOne, setBuyers, deleteItem, updateItem, setAmount, keepNames, putPrintedBack, suggestNames } =
+  const { addItem, addScannedItems, setItemsAside, bringItemsBack, setBuyers, deleteItem, updateItem, setAmount, keepNames, putPrintedBack, suggestNames } =
     useBillItemActions({
       groupId,
       billId,
@@ -226,26 +233,24 @@ function Bill({ groupId, billId }) {
     else addItem({ name: billTitle, unit_price: round2(amount), quantity: 1, total_price: round2(amount) })
   }
 
+  // What the items set aside add up to, and what they should: the amount, if
+  // it was changed since.
+  const asideTotal = round2(aside.reduce((sum, it) => sum + Number(it.total_price), 0))
+  const aimOnReturn = asideTotal === total ? 0 : total
+
+  // Nothing is lost either way: the items wait on the amount that takes their
+  // place, and come back as they were.
   async function changeHow(next) {
-    if (next === 'items') {
-      setAim(total)
-      setHowChoice('items')
-      return
+    if (switching) return
+    setError(null)
+    const sharing = parts.filter((p) => p.items.length).map((p) => p.id)
+    const swap = next === 'items' ? aside.length > 0 && bringItemsBack : items.length > 1 && (() => setItemsAside(sharing.length ? sharing : defaultBuyerIds))
+    if (swap) {
+      setSwitched({ to: next, items })
+      if (!(await swap())) return setSwitched(null)
     }
-    if (items.length > 1) {
-      const sharing = parts.filter((p) => p.items.length).map((p) => p.id)
-      const ok = await confirm({
-        title: 'Split the total instead?',
-        body: shared
-          ? `The ${countItems(items.length)} are removed, and ${format(total)} is shared equally by everyone who had something. This can't be undone.`
-          : `The ${countItems(items.length)} are removed, and only ${format(total)} is kept. This can't be undone.`,
-        confirmLabel: 'Remove the items',
-      })
-      if (!ok) return
-      if (!(await replaceWithOne({ name: billTitle, amount: total, buyerIds: sharing.length ? sharing : defaultBuyerIds }))) return
-    }
-    setAim(0)
-    setHowChoice('total')
+    setAim(next === 'total' ? 0 : aside.length ? aimOnReturn : total)
+    setHowChoice(next)
   }
 
   // Tapped while editing: in or out of the amount, or of every item.
@@ -267,7 +272,7 @@ function Bill({ groupId, billId }) {
   async function saveItem(id, changes) {
     if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
     if (id !== 'new') return updateItem(items.find((it) => it.id === id), changes)
-    if (how === 'total' && oneAmount) setAim(total)
+    if (how === 'total' && oneAmount) setAim(aside.length ? aimOnReturn : total)
     if (await addItem(changes)) keepFirstBuyers()
   }
 
@@ -283,7 +288,7 @@ function Bill({ groupId, billId }) {
   useEffect(() => {
     // Still one amount, though the switch may be on items already.
     const amount = oneAmount && (how === 'total' || aim === total)
-    latestRef.current = { items, total, amount, addScannedItems, keepFirstBuyers }
+    latestRef.current = { items, total, amount, aside, asideTotal, addScannedItems, keepFirstBuyers }
   })
   const { reading, problem: scanProblem, setProblem: setScanProblem, scan } = useBillScan({
     groupId,
@@ -295,11 +300,14 @@ function Bill({ groupId, billId }) {
     const listed = found.map((p) => scannedItemFields(p, []))
     const comesTo = round2(listed.reduce((sum, it) => sum + it.total_price, 0))
     // Usually the receipt of the very amount that's there.
+    const waiting = latestRef.current.aside.length
     const instead =
       latestRef.current.amount &&
       (await confirm({
         title: `Use the receipt instead of ${format(latestRef.current.total)}?`,
-        body: `It lists ${countItems(found.length)}, ${format(comesTo)} in all. Keep both if they're for different things.`,
+        body: `It lists ${countItems(found.length)}, ${format(comesTo)} in all. ${
+          waiting ? `The ${countItems(waiting)} kept aside go with the amount: keep both to have them back.` : "Keep both if they're for different things."
+        }`,
         confirmLabel: 'Use the receipt',
         cancelLabel: 'Keep both',
         tone: 'primary',
@@ -307,7 +315,7 @@ function Bill({ groupId, billId }) {
     const now = latestRef.current
     const [mismatch] = receiptMismatches([{ id: 'scan', total: receiptTotal }], listed)
     setReadAsPrinted(onDevice)
-    setScanCheck(mismatch ? { items: now.items, before: instead ? 0 : now.total, receipt: mismatch.receipt } : null)
+    setScanCheck(mismatch ? { items: now.items, before: instead ? 0 : now.aside.length ? now.asideTotal : now.total, receipt: mismatch.receipt } : null)
     if (await now.addScannedItems(found, { replacing: instead ? now.items : null })) now.keepFirstBuyers()
     else setScanCheck(null)
   }
@@ -409,6 +417,7 @@ function Bill({ groupId, billId }) {
   function stopEditing() {
     setEditing(false)
     setHowChoice(null)
+    setSwitched(null)
     setAim(0)
   }
 
@@ -437,7 +446,7 @@ function Bill({ groupId, billId }) {
         </p>
         <Fold open={editing}>
           <div className="bill-switch">
-            <SplitSwitch how={how} onChange={changeHow} alone={!shared} disabled={!isOnline} />
+            <SplitSwitch how={switching ? switched.to : how} onChange={changeHow} alone={!shared} disabled={!isOnline} />
           </div>
         </Fold>
         <div className="split-figure" hidden={missing}>
@@ -498,7 +507,9 @@ function Bill({ groupId, billId }) {
           <ItemNames items={items} offer={readAsPrinted} onKeep={keepNames} onPrinted={putPrintedBack} onSuggest={suggestNames} disabled={!isOnline} />
         )}
         {missing ? null : how === 'total' && !reading ? (
-          !editing && <p className="bill-one-amount">One amount, no items.</p>
+          !editing && (
+            <p className="bill-one-amount">{aside.length ? `One amount. Its ${countItems(aside.length)} are kept aside.` : 'One amount, no items.'}</p>
+          )
         ) : (
           <ReceiptSlip>
             {how === 'items' &&
@@ -584,7 +595,7 @@ function Bill({ groupId, billId }) {
         editing={editing}
         pencil={!inHeader}
         disabled={!canEdit}
-        hint={reading ? 'Reading the receipt…' : how === 'total' ? 'One amount, no items' : countItems(items.length)}
+        hint={reading ? 'Reading the receipt…' : how === 'items' ? countItems(items.length) : aside.length ? `One amount, ${countItems(aside.length)} kept aside` : 'One amount, no items'}
         onEdit={startEditing}
         onDone={stopEditing}
         onAdd={() => setOpenItem('new')}
