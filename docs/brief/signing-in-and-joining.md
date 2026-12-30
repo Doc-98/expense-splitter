@@ -22,13 +22,13 @@ Chosen by Claude while building, open to change: somebody returning to a group t
 5. **"Sign in by email"**: an email without an account says so and creates none. **"A new password"**: never says whether the email has an account. Both keep the email already typed, and can go back.
 6. Where an email was sent, the dialog is "Check your email", says to which address, and has "Done".
 7. An error shows in the dialog as an `alert`, and the button can be pressed again. While a request is under way the button says "Please wait…" and is disabled. An answer to a form that was left in the meantime changes nothing.
-8. Once in, the circle flies to the header and becomes the button with your name. The real button is hidden until then, and always comes back: also when the name is slow or never comes. With reduced motion there's no flight.
+8. Once in, the circle flies to the header and becomes the button with your name. The real button is hidden until then, and always comes back: also when the name is slow or never comes. With reduced motion there's no flight. What's left of the page for a moment never holds the typed password.
 9. `/reset-password` has the same look: "Choose a new password", two fields, "Set new password"; an invalid link says so.
 
 ### An invite link (`/join/<code>`)
 10. Already in the group: the group opens, with no scene and no welcome, and nothing is written.
 11. Otherwise it joins once, without asking. The scene: "There's a place for you", the group's name, how many people, their faces; then "You're in", you in the empty place, one more in the count. After about 3.1 seconds the group opens. A tap, Enter, Space or Escape goes straight in.
-12. The scene waits for the launch animation to be gone. With reduced motion, or a browser that can't animate, the group opens at once.
+12. The scene waits for what's over it to be gone, the launch animation or the sign-in page on its way out; until then a tap or a key doesn't skip it. With reduced motion, or a browser that can't animate, the group opens at once.
 13. The group opens with a dialog, once: "Welcome to Household", "With Marta and Luca." (six names at most, then "and 2 others"), three things to know, "Look around", and "Not my group, take me out". A refresh, or coming back to the group, doesn't bring it again.
 14. **"Not my group, take me out"** leaves the group the way Group settings does, then goes home with "You're out of Household.". While that's under way the dialog can't be closed. If it fails, it says why and stays.
 15. **Somebody who had left and comes back**: "Welcome back to Household", without the three things and without the way out, because old debts may be open. If it can't tell, it counts as coming back.

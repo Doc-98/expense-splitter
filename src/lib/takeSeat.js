@@ -40,6 +40,8 @@ export function takeSeat() {
   const seat = door?.querySelector('[data-seat]')
   if (!seat?.animate || prefersReducedMotion() || document.hidden || document.querySelector('.launch')) return
   const root = document.documentElement
+  // On its way already: a second one would show the button half way.
+  if (root.dataset.entering) return
   const from = seat.getBoundingClientRect()
   const picture = pictureOf(door)
   picture.classList.replace('is-leaving', 'is-staying')

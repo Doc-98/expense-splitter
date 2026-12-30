@@ -56,8 +56,13 @@ async function join(code, userId) {
   }
 }
 
+// Another link starts from nothing.
 export default function JoinGroup() {
   const { code } = useParams()
+  return <Join key={code} code={code} />
+}
+
+function Join({ code }) {
   const { user, displayName } = useAuth()
   const { isOnline } = useOnlineStatus()
   const navigate = useNavigate()
@@ -65,8 +70,8 @@ export default function JoinGroup() {
   const [failed, setFailed] = useState(null)
   const [joined, setJoined] = useState(null)
   const [step, setStep] = useState('empty') // empty | sitting | sat
-  // One request per link, however often the effect runs.
-  const asking = useRef({})
+  // One request, however often the effect runs.
+  const asking = useRef(null)
 
   const enter = useCallback(
     ({ group, people, back }) => {
@@ -84,8 +89,8 @@ export default function JoinGroup() {
   useEffect(() => {
     if (!isOnline) return undefined
     let gone = false
-    if (asking.current.code !== code) asking.current = { code, answer: join(code, userId) }
-    asking.current.answer.then(
+    asking.current ??= join(code, userId)
+    asking.current.then(
       (result) => {
         if (gone) return
         // Without the movement there's nothing to wait for.
@@ -93,7 +98,7 @@ export default function JoinGroup() {
         else enter(result)
       },
       (err) => {
-        asking.current = {}
+        asking.current = null
         if (!gone) setFailed(err.message === 'not-found' ? 'not-found' : 'error')
       }
     )
@@ -111,20 +116,21 @@ export default function JoinGroup() {
       entered = true
       enter(joined)
     }
+    const press = (e) => {
+      if (['Enter', ' ', 'Escape'].includes(e.key) && !e.target.closest?.('a, button')) go()
+    }
+    const tap = (e) => !e.target.closest('a, button') && go()
     const timers = []
+    // Nobody can skip, or miss, what they can't see yet.
     const callOff = onceUncovered(() => {
+      window.addEventListener('keydown', press)
+      window.addEventListener('click', tap)
       timers.push(
         setTimeout(() => setStep('sitting'), SIT_MS),
         setTimeout(() => setStep('sat'), SAT_MS),
         setTimeout(go, ENTER_MS)
       )
     })
-    const press = (e) => {
-      if (['Enter', ' ', 'Escape'].includes(e.key) && !e.target.closest?.('a, button')) go()
-    }
-    const tap = (e) => !e.target.closest('a, button') && go()
-    window.addEventListener('keydown', press)
-    window.addEventListener('click', tap)
     return () => {
       callOff()
       timers.forEach(clearTimeout)

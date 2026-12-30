@@ -62,6 +62,17 @@ describe('opening a claim link', () => {
     expect(screen.getByText("Group page Franco's bills are yours")).toBeInTheDocument()
   })
 
+  it('claims once, even when pressed twice at the same moment', async () => {
+    await open()
+    const yes = screen.getByRole('button', { name: "Yes, I'm Franco" })
+    await act(async () => {
+      yes.click()
+      yes.click()
+    })
+    expect(claims()).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: "It's yours" })).toBeInTheDocument()
+  })
+
   it('claims nothing when it is somebody else', async () => {
     await open()
     await press("No, that's not me")

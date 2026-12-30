@@ -1,7 +1,7 @@
-import { StrictMode } from 'react'
+import { StrictMode, useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
-import { slideAway } from './slideAway'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { pictureOf, slideAway } from './slideAway'
 
 const Sheet = () => (
   <div className="sheet-backdrop" data-own-keys ref={slideAway}>
@@ -55,4 +55,18 @@ it('leaves nothing while it is still open, nor with less motion', async () => {
   rerender(<StrictMode />)
   await act(async () => {})
   expect(picture()).toBeNull()
+})
+
+it('never holds a typed password, only as many dots', () => {
+  function Password() {
+    const [typed, setTyped] = useState('')
+    return <input type="password" aria-label="Password" value={typed} onChange={(e) => setTyped(e.target.value)} />
+  }
+  const { container } = render(<Password />)
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret1' } })
+  // React keeps it in the attribute as well, which a copy would take along.
+  expect(container.innerHTML).toContain('secret1')
+  const copy = pictureOf(container)
+  expect(copy.outerHTML).not.toContain('secret1')
+  expect(copy.querySelector('input').value).toBe('•'.repeat(7))
 })

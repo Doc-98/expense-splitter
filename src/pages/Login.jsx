@@ -139,8 +139,8 @@ export default function Login() {
     } catch (err) {
       result = { error: err.message }
     }
-    // Closed, or on another form, by now.
-    if (mine !== asked.current) return
+    // On another form, closed, or closing by now.
+    if (mine !== asked.current || formRef.current?.closest('[inert]')) return
     if (result.error || result.sent) setLoading(false)
     setError(result.error ?? null)
     setSent(result.sent ?? null)

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { savePendingRedirect } from '../lib/pendingRedirect'
@@ -95,6 +95,18 @@ describe('signing in', () => {
     await user.click(drawer.getByRole('button', { name: 'Sign in' }))
     expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: 'marta@example.com', password: 'secret1' })
     expect(await drawer.findByRole('alert')).toHaveTextContent('Invalid login credentials')
+  })
+
+  it('shows nothing of an answer that comes while the drawer closes', async () => {
+    let answer
+    auth.signInWithPassword.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const { user, drawer } = await openForm('I already have one')
+    await user.type(drawer.getByLabelText('Email'), 'marta@example.com')
+    await user.type(drawer.getByLabelText('Password'), 'secret1{Enter}')
+    await user.keyboard('{Escape}')
+    await act(async () => answer({ data: {}, error: { message: 'Invalid login credentials' } }))
+    expect(screen.queryByText('Invalid login credentials')).not.toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector('.door-drawer')).toBeNull())
   })
 
   it('says so when the request never arrives', async () => {

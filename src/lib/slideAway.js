@@ -9,7 +9,11 @@ export function pictureOf(node) {
     for (const name of ['id', 'name', 'role', 'aria-modal', 'data-own-keys', 'data-fly']) element.removeAttribute(name)
   const typed = [...node.querySelectorAll('input, textarea, select')]
   picture.querySelectorAll('input, textarea, select').forEach((field, i) => {
-    if (field.type !== 'file') field.value = typed[i].value
+    if (field.type === 'password') {
+      // As many dots, never what was typed, which is in the attribute too.
+      field.removeAttribute('value')
+      field.value = '•'.repeat(typed[i].value.length)
+    } else if (field.type !== 'file') field.value = typed[i].value
     field.checked = typed[i].checked
   })
   picture.setAttribute('aria-hidden', 'true')

@@ -154,8 +154,8 @@ html[data-entering='now'] #root { animation: appear 0.24s 0.19s ease backwards; 
   .door-words > .door-line { animation-delay: 0.11s; }
   .door-words > .door-more { animation-delay: 0.16s; }
   .door-words > :not(.door-title, .door-line, .door-more) { animation-delay: 0.22s; }
-  /* Not under the launch animation, where nobody sees it. */
-  :root:has(.launch) :is(.door, .table-page) * { animation-play-state: paused; }
+  /* Not under the launch animation, or the sign-in page as it goes, where nobody sees it. */
+  :root:has(.launch) :is(.door, .table-page) *, body:has(> .door.is-picture) .table-page * { animation-play-state: paused; }
   .door-mail { animation: person-in 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
 
   .group-table-seat > .face { animation: person-in 0.4s calc(0.15s + var(--order) * 0.07s) cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }

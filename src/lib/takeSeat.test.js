@@ -40,6 +40,14 @@ describe('your circle becoming the button with your name', () => {
     expect(document.documentElement.dataset.entering).toBeUndefined()
   })
 
+  it('is one flight, however often it is called', () => {
+    takeSeat()
+    takeSeat()
+    expect(document.querySelectorAll('.is-picture')).toHaveLength(1)
+    vi.advanceTimersByTime(3000)
+    expect(document.documentElement.dataset.entering).toBeUndefined()
+  })
+
   it('only fades when the name never comes', () => {
     enter('…')
     vi.advanceTimersByTime(1200)

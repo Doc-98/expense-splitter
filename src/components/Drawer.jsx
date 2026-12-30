@@ -19,7 +19,7 @@ export default function Drawer({ title, aside, className = '', done = false, loc
   const onCloseRef = useRef(onClose)
   const returnToRef = useRef(returnTo)
   const lockedRef = useRef(locked)
-  useEffect(() => {
+  useLayoutEffect(() => {
     onCloseRef.current = onClose
     returnToRef.current = returnTo
     lockedRef.current = locked

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { listNames } from '../lib/listNames'
 import { supabase } from '../supabaseClient'
@@ -23,8 +23,13 @@ async function fetchPeople(token) {
   }
 }
 
+// Another link starts from nothing.
 export default function ClaimGuest() {
   const { token } = useParams()
+  return <Claim key={token} token={token} />
+}
+
+function Claim({ token }) {
   const { displayName } = useAuth()
   const { isOnline } = useOnlineStatus()
   const navigate = useNavigate()
@@ -33,6 +38,7 @@ export default function ClaimGuest() {
   const [status, setStatus] = useState('loading') // loading | ready | claiming | claimed | error
   const [errorMessage, setErrorMessage] = useState(null)
   const [groupId, setGroupId] = useState(null)
+  const claiming = useRef(false)
 
   useEffect(() => {
     if (!isOnline) return undefined
@@ -75,6 +81,9 @@ export default function ClaimGuest() {
       setErrorMessage(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
+    // Once: the link stops working with the first, so a second would only say so.
+    if (claiming.current) return
+    claiming.current = true
     setStatus('claiming')
     const { data: group, error } = await supabase.rpc('claim_guest_profile', { token })
     if (error || !group) {

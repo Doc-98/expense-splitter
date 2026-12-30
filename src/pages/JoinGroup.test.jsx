@@ -80,10 +80,15 @@ describe('opening an invite link', () => {
     expect(screen.getByText(/Group page/)).toBeInTheDocument()
   })
 
-  it('waits for the launch animation to be out of the way', async () => {
-    const cover = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'launch' }))
+  it.each([
+    ['the launch animation', 'launch'],
+    ['the sign-in page on its way out', 'door is-picture'],
+  ])('waits for %s to be out of the way, and is not skipped under it', async (_, className) => {
+    const cover = document.body.appendChild(Object.assign(document.createElement('div'), { className }))
     await open()
     await settle(5000)
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    fireEvent.click(document.body)
     expect(screen.getByText("There's a place for you")).toBeInTheDocument()
     cover.remove()
     await settle(3300)
