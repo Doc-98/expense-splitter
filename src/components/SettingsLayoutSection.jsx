@@ -50,12 +50,14 @@ export default function SettingsLayoutSection({ onLookChange }) {
   // to it and lights it up.
   const [changed, setChanged] = useState({ what: null, times: 0 })
   const lookRef = useRef(null)
+  const switched = useRef(justSwitched)
 
   useEffect(() => {
-    if (!justSwitched) return
+    justSwitched = false
+    if (!switched.current) return
     // After the shell has put the page where it starts.
     const frame = requestAnimationFrame(() => {
-      justSwitched = false
+      switched.current = false
       lookRef.current?.scrollIntoView?.({ block: 'center' })
       lookRef.current?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true })
     })
@@ -86,7 +88,6 @@ export default function SettingsLayoutSection({ onLookChange }) {
         <Toggle
           label="Color-blind friendly colors"
           hint="For the default categories"
-          name="Color-blind friendly category colors"
           checked={colorBlind}
           onChange={changes('palette', (on) => setColorBlind(setColorBlindPalette(on)))}
         />

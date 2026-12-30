@@ -25,7 +25,7 @@ Guests are one page, People; a guest is removed with a button instead of a swipe
    overview, or to Help and updates from the three under it.
 4. **Strip:** a `nav` with a button per section, the open one with `aria-current="page"`, and the section under it. With no section asked for it's Profile, or Name and currency.
    Swiping sideways goes to the next or previous one. Tapping "Help and updates" while in the guide goes back to Help.
-5. **Tiles:** a button per section, which opens it in a drawer (a `dialog` with the section's name). A page under Help opens in the same drawer, with "Back".
+5. **Tiles:** a button per section, which opens it in a drawer (a `dialog` with the section's name, and "Close"). A page under Help opens in the same drawer, with "Back" too.
 6. In Overview and Tiles opening a section is a step in the history; in Strip changing section replaces it, except for the pages under Help. The phone's own back and the arrow do the same.
 7. What a line or tile says is the current state. Not known yet, it says what the section is for:
 
@@ -33,7 +33,7 @@ Guests are one page, People; a guest is removed with a button instead of a swipe
    | --- | --- | --- |
    | Layout | "Light theme", "Dark theme", "Light or dark, like your device" | |
    | Notifications | "Off on this device", "All on", "3 of 4 on", then ", quiet 22:00 to 07:00" | "What Spesa tells you about" |
-   | Budgets, Group budgets | "None set", "2 set, monthly", "2 set, weekly"; a group's also "Off" | "Limits for your own spending" / "Limits for the whole group" |
+   | Budgets, Group budgets | "None set", "2 set, monthly", "2 set, weekly" (Week or Month, chosen under your own Budgets and kept on the device, counts for a group's too); a group's also "Off" | "Limits for your own spending" / "Limits for the whole group" |
    | Receipt scan | "Read by this device", "… Google Gemini", "… Anthropic Claude", "… your own computer" | |
    | Groups | "None yet", "1 group", "7 groups" | "The ones you’re in" |
    | People | "1 member", "6 members, 1 guest" | "Members, guests and the invite link" |
@@ -43,10 +43,10 @@ Guests are one page, People; a guest is removed with a button instead of a swipe
 
 8. **Sign out** is a line at the end, in Strip a button in the header. It asks "Sign out of Spesa?"; with drafts not sent yet, "Sign out with unsynced drafts?", with "Sync & sign out" only when that can work.
 9. A Personal space has no People, no Group budgets and no mute. A member who isn't the admin sees Group budgets only once the admin has turned them on; a link there still opens, and says they're off.
-10. Offline everything can be opened and read from what's saved; what needs a connection is disabled.
+10. Offline everything can be opened, unfolded and read from what's saved; what needs a connection is disabled.
 
 ### Your settings
-11. **Profile:** the avatar opens the choice under it. A name shows its save button only when it's changed and not empty; Enter saves too. Currency ("Default currency") unfolds into its choices. The time zone is a list.
+11. **Profile:** the avatar opens the choice under it. A name's save button is seen, and works, only when it's changed and not empty; Enter saves too. Currency ("Default currency") unfolds into its choices. The time zone is a list.
     A name, avatar or time zone that can't be saved shows the message, and the avatar and time zone go back.
 12. **Layout:** a picture on top follows whatever was changed last. All of it is per device.
 13. **Budgets:** Week or Month, then a field per category, "Groceries budget". Leaving the field or Enter saves it, empty removes it, and "abc", 0 and negatives show an error and save nothing. Next to it "€127.25 so far", or
@@ -64,8 +64,8 @@ Guests are one page, People; a guest is removed with a button instead of a swipe
     - `?section=people&avatar=<member id>` opens on that person.
 19. **Categories:** each unfolds into its name, colour and "Delete", which asks. A colour is saved as it's tapped, and goes back if that fails. "Add a category" is the last line.
 20. **Subscriptions:** a line each, with the day it's next due, how often, who pays, the amount. It unfolds into "Edit", "Pause" or "Resume", and "Delete", which offers to keep the bills it made. "New subscription" opens a drawer.
-    The button at its end is disabled until there's a title, an amount above zero and, in a shared group, a payer and somebody to split with. Pressing twice adds one. Leaving after adding one keeps the payer, category and split
-    for the next. Resuming one whose payer has left opens the drawer to choose another first.
+    The button at its end is disabled until there's a title, an amount above zero and, in a shared group, a payer and somebody to split with. Pressing twice adds one. Adding one empties the title and amount, and keeps the payer, category and split
+    for the next. Resuming one whose payer has left (isn't among the group's active members any more) opens the drawer to choose another first.
 21. **Group budgets:** the admin has a switch and a field per category; members see only those that have a limit, as text.
 22. **Leave or delete:** "Leave this group" (shared only), "Delete all bills" (admin only) and "Delete this group" (admin, shared only). One is open at a time. Each has a button to hold for 1.2 seconds:
     letting go, or sliding off, earlier does nothing and says "Keep it pressed until it fills up.".
@@ -83,10 +83,10 @@ Guests are one page, People; a guest is removed with a button instead of a swipe
 
 ## Public surface (what tests may call)
 - `src/lib/settingsLook.js`: `SETTINGS_LOOKS` (`list`, `strip`, `tiles`), `getSettingsLook()`, `setSettingsLook(look)`, kept in `localStorage` as `spesa-settings-look`. Set it before rendering.
-- `src/lib/useSettingsPlace.js`: `useSettingsPlace({ ids, aliases, parents, stacked }) → { activeId, parent, wasOpened, open(id), close(), leave(), putOnPage(), replace(id) }`: `close` is one step, `leave` all the way out.
+- `src/lib/useSettingsPlace.js`: `useSettingsPlace({ ids, aliases, parents, stacked }) → { activeId, parent, wasOpened, open(id), close(), leave(), putOnPage(), replace(id) }`: `close` is one step, `leave` all the way out, `putOnPage` puts the page itself under the open section, for a change from Strip to another layout.
 - `src/lib/settingsGlance.js`: `describeNotifications(glance | null)`, `glance` being `{ isOn, preferences }`.
 - `src/components/SettingsParts.jsx`: `Card`, `Cap`, `Note`, `Failed`, `Toggle({ label, hint, name, checked, disabled, onChange })`, `Segments({ label, options: [[value, label]], value, onChange })`, `Pick` (as `Segments`, unfolding),
-  `NameField({ label, saveLabel, saved, disabled, onSave })`, `Hold({ children, busy, disabled, onHeld, onAsk })`.
+  `NameField({ label, saveLabel, saved, disabled, onSave })` (what it's in shows why a save failed), `Hold({ children, busy, disabled, onHeld, onAsk })`.
 - **Pages:** `src/pages/Settings.jsx` at `/settings`, `src/pages/GroupSettings.jsx` at `/groups/:groupId/settings` (default exports), and the sections in `src/components/` named in README's two tables. Their `.test.jsx` files hold
   the mocks they need: reuse the set-up, but don't read the test cases.
 - Holding needs `pointerdown` with `button: 0`, and fake timers. A keyboard press is a `click` with `detail: 0`, as `fireEvent.click` does.

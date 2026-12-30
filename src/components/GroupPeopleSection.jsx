@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -104,21 +104,19 @@ export default function GroupPeopleSection() {
     // Nothing else to do for them: straight to the avatars.
     avatars.show(opening && !canManage(m) ? m.id : null)
   }
+  const closing = useRef(null)
+  useEffect(() => () => clearTimeout(closing.current), [])
   function pick(m, iconId) {
     avatars.pick(m, iconId)
-    if (!canManage(m)) setTimeout(() => setOpenId((current) => (current === m.id ? null : current)), 220)
+    if (!canManage(m)) closing.current = setTimeout(() => setOpenId((current) => (current === m.id ? null : current)), 220)
   }
 
   const rows = []
   for (let i = 0; i < people.length; i += PER_ROW) rows.push(people.slice(i, i + PER_ROW))
 
   return (
-    <fieldset disabled={!isOnline} className="offline-fieldset">
-      <InviteLink
-        inviteUrl={inviteCode ? `${window.location.origin}/join/${inviteCode}` : ''}
-        groupName={name}
-        disabled={!isOnline}
-      />
+    <>
+      <InviteLink inviteUrl={inviteCode ? `${window.location.origin}/join/${inviteCode}` : ''} groupName={name} />
 
       <Cap>Members ({people.length})</Cap>
       <ul className="set-people">
@@ -149,21 +147,22 @@ export default function GroupPeopleSection() {
                                 type="button"
                                 className="set-small"
                                 aria-expanded={avatars.openId === m.id}
+                                disabled={!isOnline}
                                 onClick={() => avatars.toggle(m.id)}
                               >
                                 Change avatar
                               </button>
-                              <button type="button" className="set-small" onClick={() => makeAdmin(m)}>
+                              <button type="button" className="set-small" disabled={!isOnline} onClick={() => makeAdmin(m)}>
                                 Make admin
                               </button>
-                              <button type="button" className="set-small is-warn" onClick={() => removeMember(m)}>
+                              <button type="button" className="set-small is-warn" disabled={!isOnline} onClick={() => removeMember(m)}>
                                 Remove
                               </button>
                             </>
                           )}
                         </div>
                         <Fold open={avatars.openId === m.id}>
-                          <MemberAvatarPanel member={m} roster={members} onPick={pick} isYou={m.userId === user.id} />
+                          <MemberAvatarPanel member={m} roster={members} onPick={pick} isYou={m.userId === user.id} disabled={!isOnline} />
                         </Fold>
                       </div>
                     )}
@@ -207,7 +206,7 @@ export default function GroupPeopleSection() {
       )}
 
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}
-    </fieldset>
+    </>
   )
 }
 

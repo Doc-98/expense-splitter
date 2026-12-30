@@ -1,4 +1,4 @@
-/* Element defaults (body, labels and form controls, code, selection), the focus ring, the collapse pattern (.xwrap/.xinner) and general text helpers (.mono, .muted).
+/* Element defaults (body, labels and form controls, code, selection), the focus ring and general text helpers (.mono, .muted).
    Layer: base (see src/styles.css for the order). */
 
 * { box-sizing: border-box; }

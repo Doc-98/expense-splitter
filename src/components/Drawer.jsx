@@ -6,7 +6,8 @@ const LEAVE_MS = 220
 const CAN_FOCUS = 'button:not(:disabled), input:not(:disabled), textarea, select, a[href], [tabindex="0"]'
 
 // A panel that comes up from the bottom to choose or fill in one thing, and
-// goes back down when it's done. `children` gets `close`, to call once
+// goes back down when it's done. `children` (and `aside`, beside the title,
+// if it's a function) gets `close`, to call once
 // something is chosen; `done` closes it from outside. Focus goes to the panel,
 // or to what has `data-autofocus` in it, stays inside, and goes back to what
 // opened it, or to `returnTo()` when that's gone.
@@ -68,7 +69,7 @@ export default function Drawer({ title, aside, className = '', done = false, ret
         <div className="sheet-grabber" aria-hidden="true" />
         <div className="drawer-head">
           <h2 id={titleId}>{title}</h2>
-          {aside}
+          {typeof aside === 'function' ? aside(close) : aside}
         </div>
         {children(close)}
       </div>

@@ -25,6 +25,7 @@ export default function GroupCategoriesSection() {
   const [error, setError] = useState(null)
   const [newCategoryName, setNewCategoryName] = useState('')
   const [newCategoryColor, setNewCategoryColor] = useState(CATEGORY_COLORS[0])
+  const [adding, setAdding] = useState(false)
   // A category's id, 'new' for the one being added, or null.
   const [openId, setOpenId] = useState(null)
   const newId = useId()
@@ -48,8 +49,9 @@ export default function GroupCategoriesSection() {
 
   async function submitAddCategory(e) {
     e.preventDefault()
-    if (!newCategoryName.trim()) return
+    if (!newCategoryName.trim() || adding || !isOnline) return
     setError(null)
+    setAdding(true)
     try {
       await addCategory(groupId, newCategoryName.trim(), newCategoryColor)
       setNewCategoryName('')
@@ -57,6 +59,8 @@ export default function GroupCategoriesSection() {
       loadCategories()
     } catch (err) {
       setError(err.message)
+    } finally {
+      setAdding(false)
     }
   }
 
@@ -103,7 +107,7 @@ export default function GroupCategoriesSection() {
   }
 
   return (
-    <fieldset disabled={!isOnline} className="offline-fieldset">
+    <>
       <Card as="ul">
         {categories.map((cat) => (
           <li key={cat.id}>
@@ -122,11 +126,12 @@ export default function GroupCategoriesSection() {
                 label="Name"
                 saveLabel={`Save ${cat.name}'s name`}
                 saved={cat.name}
+                disabled={!isOnline}
                 onSave={(name) => saveName(cat.id, name)}
               />
-              <ColorSwatchPicker value={cat.color} onChange={(color) => handleCategoryColorChange(cat.id, color)} />
+              <ColorSwatchPicker value={cat.color} disabled={!isOnline} onChange={(color) => handleCategoryColorChange(cat.id, color)} />
               <div className="set-buttons">
-                <button type="button" className="set-small is-warn" onClick={() => handleDeleteCategory(cat)}>
+                <button type="button" className="set-small is-warn" disabled={!isOnline} onClick={() => handleDeleteCategory(cat)}>
                   Delete
                 </button>
               </div>
@@ -139,6 +144,7 @@ export default function GroupCategoriesSection() {
             className="set-line set-action"
             aria-expanded={openId === 'new'}
             aria-controls={newId}
+            disabled={!isOnline}
             onClick={() => setOpenId(openId === 'new' ? null : 'new')}
           >
             <PlusIcon size={16} />
@@ -156,7 +162,7 @@ export default function GroupCategoriesSection() {
                 />
               </label>
               <ColorSwatchPicker value={newCategoryColor} onChange={setNewCategoryColor} />
-              <button type="submit" className="set-main" disabled={!newCategoryName.trim()}>
+              <button type="submit" className="set-main" disabled={!newCategoryName.trim() || adding || !isOnline}>
                 Add category
               </button>
             </form>
@@ -166,6 +172,6 @@ export default function GroupCategoriesSection() {
       <Failed>{error}</Failed>
       <Note>For a whole bill, or for a single item on it. Group stats show what goes where.</Note>
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}
-    </fieldset>
+    </>
   )
 }

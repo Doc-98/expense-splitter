@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
-import { useCurrency } from '../context/CurrencyContext'
-import { getCachedGroupCurrency } from '../lib/groupCurrencyCache'
+import { getCachedGroupCurrency, subscribeGroupCurrency } from '../lib/groupCurrencyCache'
 import { fetchGroupRole } from '../lib/groupRole'
 import { groupViewCache } from '../lib/groupViewCache'
 import { isNotFoundError } from '../lib/notFound'
@@ -58,7 +57,11 @@ export default function GroupSettings() {
   const navigate = useNavigate()
   const location = useLocation()
   const { isOnline } = useOnlineStatus()
-  const { code } = useCurrency()
+  // Null until it's known: never your own default in its place.
+  const currency = useSyncExternalStore(
+    useCallback((changed) => subscribeGroupCurrency(groupId, changed), [groupId]),
+    () => getCachedGroupCurrency(groupId)
+  )
   const [look] = useState(getSettingsLook)
   const goBack = useSafeBack(`/groups/${groupId}`)
   const cached = groupViewCache.get(groupId)?.group
@@ -67,14 +70,18 @@ export default function GroupSettings() {
   const [isAdmin, setIsAdmin] = useState(false)
   const [groupBudgetsEnabled, setGroupBudgetsEnabled] = useState(false)
 
+  const askedFor = useRef(null)
   const loadGroupMeta = useCallback(async () => {
+    askedFor.current = groupId
     try {
       const role = await fetchGroupRole(supabase, groupId, user.id)
+      if (askedFor.current !== groupId) return
       setName(role.name)
       setIsPersonal(role.isPersonal)
       setIsAdmin(role.isAdmin)
       setGroupBudgetsEnabled(role.groupBudgetsEnabled)
     } catch (error) {
+      if (askedFor.current !== groupId) return
       // Already gone: every section would find out, and say so, by itself.
       if (isNotFoundError(error)) {
         navigate('/', { state: { notice: 'This group is no longer available.' } })
@@ -151,7 +158,7 @@ export default function GroupSettings() {
         hero={{
           picture: <PlaceIcon Icon={SettingsIcon} data-fly="settings.gear" />,
           name,
-          status: `Name and currency, ${getCachedGroupCurrency(groupId) || code}`,
+          status: currency ? `Name and currency, ${currency}` : 'Name and currency',
         }}
         cards={[
           { ids: ['people', 'categories', 'subscriptions', 'budgets'] },

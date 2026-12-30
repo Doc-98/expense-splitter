@@ -197,3 +197,56 @@ describe('useSettingsPlace', () => {
     expect(currentLocation).toBe('/prev')
   })
 })
+
+describe('steps back that stay right', () => {
+  const start = (stacked, entries) =>
+    renderHook((props) => usePlaceWithNav({ ...CONFIG, ...props }), {
+      wrapper: makeWrapper(entries),
+      initialProps: { stacked },
+    })
+
+  it('puts the page under the section only once, whatever the layout is changed to', () => {
+    const { result, rerender } = start(false, ['/prev', '/settings?section=layout'])
+    act(() => result.current.putOnPage())
+    rerender({ stacked: true })
+    act(() => result.current.putOnPage())
+    act(() => result.current.navigate(-1))
+    expect(currentLocation).toBe('/settings')
+    act(() => result.current.navigate(-1))
+    expect(currentLocation).toBe('/prev')
+  })
+
+  it('still has the page under it after changing tab', () => {
+    const { result, rerender } = start(true, ['/prev', '/settings'])
+    act(() => result.current.open('layout'))
+    rerender({ stacked: false })
+    act(() => result.current.open('budgets'))
+    rerender({ stacked: true })
+    expect(result.current.wasOpened).toBe(true)
+    act(() => result.current.close())
+    expect(currentLocation).toBe('/settings')
+    act(() => result.current.navigate(-1))
+    expect(currentLocation).toBe('/prev')
+  })
+
+  it('leaves nothing of Help behind when a page under it is left for another tab', () => {
+    const { result } = start(false, ['/prev', '/settings?section=help'])
+    act(() => result.current.open('guide'))
+    act(() => result.current.open('budgets'))
+    expect(result.current.activeId).toBe('budgets')
+    act(() => result.current.navigate(-1))
+    expect(currentLocation).toBe('/prev')
+  })
+
+  it('takes the last of two taps in a row', () => {
+    const { result } = start(false, ['/prev', '/settings?section=help'])
+    act(() => result.current.open('guide'))
+    act(() => {
+      result.current.open('budgets')
+      result.current.open('layout')
+    })
+    expect(result.current.activeId).toBe('layout')
+    act(() => result.current.navigate(-1))
+    expect(currentLocation).toBe('/prev')
+  })
+})

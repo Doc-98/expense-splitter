@@ -85,7 +85,6 @@ export default function GroupNotificationToggle({ groupId, bare = false }) {
     <Toggle
       label="Mute this group"
       hint={!isOnline ? 'Needs a connection' : loaded && muted ? 'Muted, for you only' : 'Nobody else sees it'}
-      name="Mute notifications for this group"
       checked={loaded && Boolean(muted)}
       disabled={!isOnline || !loaded || saving}
       onChange={toggleMute}

@@ -69,7 +69,9 @@ export default function GroupSubscriptionsSection() {
   // 'open', 'leaving' once it's saved, or null.
   const [form, setForm] = useState(null)
   const [saving, setSaving] = useState(false)
-  const closedMeanwhile = useRef(false)
+  // Counts every time the drawer opens or closes: what was being saved in one
+  // must not touch the next.
+  const visit = useRef(0)
   const [openId, setOpenId] = useState(null)
 
   const load = useCallback(async () => {
@@ -139,6 +141,13 @@ export default function GroupSubscriptionsSection() {
     setPaidBy(members.some((m) => m.id === template.paid_by) ? template.paid_by : '')
     setSplitMemberIds(template.split_member_ids || [])
     setError(null)
+    visit.current += 1
+    setForm('open')
+  }
+
+  function startNew() {
+    if (form === 'leaving') clearForNext()
+    visit.current += 1
     setForm('open')
   }
 
@@ -150,21 +159,21 @@ export default function GroupSubscriptionsSection() {
   }
 
   function closeForm() {
-    closedMeanwhile.current = saving
+    visit.current += 1
     setForm(null)
     setError(null)
     if (editingId) {
       setEditingId(null)
       resetToBlank()
-    } else if (form === 'leaving') clearForNext()
+    } else if (form === 'leaving' || saving) clearForNext()
   }
 
   async function submitForm(e) {
     e.preventDefault()
-    if (!canSubmit || saving || form === 'leaving') return
+    if (!canSubmit || saving || !isOnline || form === 'leaving') return
     setError(null)
     setSaving(true)
-    closedMeanwhile.current = false
+    const during = visit.current
     try {
       if (editingId) {
         await updateRecurringBill(supabase, editingId, {
@@ -185,11 +194,15 @@ export default function GroupSubscriptionsSection() {
           startDate: new Date(`${startDate}T00:00:00`),
         })
       }
-      if (!closedMeanwhile.current) setForm('leaving')
-      else if (!editingId) clearForNext()
+      if (visit.current === during) setForm('leaving')
       load()
     } catch (err) {
       setError(err.message)
+      // Closed meanwhile, and nothing else begun: it's there to try again.
+      if (!editingId && visit.current === during + 1) {
+        setTitle(title)
+        setAmount(amount)
+      }
     } finally {
       setSaving(false)
     }
@@ -240,7 +253,7 @@ export default function GroupSubscriptionsSection() {
   const categoryNameOf = (id) => categories.find((c) => c.id === id)?.name
 
   return (
-    <fieldset disabled={!isOnline} className="offline-fieldset">
+    <>
       {templates.length > 0 && (
         <Card as="ul">
           {templates.map((t) => (
@@ -284,13 +297,13 @@ export default function GroupSubscriptionsSection() {
                   </p>
                 )}
                 <div className="set-buttons">
-                  <button type="button" className="set-small" onClick={() => startEdit(t)}>
+                  <button type="button" className="set-small" disabled={!isOnline} onClick={() => startEdit(t)}>
                     Edit
                   </button>
-                  <button type="button" className="set-small" onClick={() => togglePause(t)}>
+                  <button type="button" className="set-small" disabled={!isOnline} onClick={() => togglePause(t)}>
                     {t.active ? 'Pause' : 'Resume'}
                   </button>
-                  <button type="button" className="set-small is-warn" onClick={() => openDeleteConfirm(t)}>
+                  <button type="button" className="set-small is-warn" disabled={!isOnline} onClick={() => openDeleteConfirm(t)}>
                     Delete
                   </button>
                 </div>
@@ -301,7 +314,7 @@ export default function GroupSubscriptionsSection() {
       )}
       {!form && !deleteTarget && <Failed>{error}</Failed>}
 
-      <button type="button" className="set-main" onClick={() => setForm('open')}>
+      <button type="button" className="set-main" disabled={!isOnline} onClick={startNew}>
         <PlusIcon size={18} />
         New subscription
       </button>
@@ -380,7 +393,7 @@ export default function GroupSubscriptionsSection() {
                   </>
                 )}
 
-                <button type="submit" className="set-main" disabled={!canSubmit || saving}>
+                <button type="submit" className="set-main" disabled={!canSubmit || saving || !isOnline}>
                   {editingId ? 'Save changes' : 'Add subscription'}
                 </button>
                 {!canSubmit && (
@@ -425,11 +438,11 @@ export default function GroupSubscriptionsSection() {
               <button type="button" className="btn-secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>
                 Cancel
               </button>
-              <button type="button" className="btn-secondary" onClick={() => confirmDelete(false)} disabled={deleting}>
+              <button type="button" className="btn-secondary" onClick={() => confirmDelete(false)} disabled={deleting || !isOnline}>
                 {deleting ? 'Deleting…' : 'Keep the bills'}
               </button>
               {deleteTarget.count > 0 && (
-                <button type="button" className="btn-danger" onClick={() => confirmDelete(true)} disabled={deleting}>
+                <button type="button" className="btn-danger" onClick={() => confirmDelete(true)} disabled={deleting || !isOnline}>
                   {deleting ? 'Deleting…' : 'Delete the bills too'}
                 </button>
               )}
@@ -437,6 +450,6 @@ export default function GroupSubscriptionsSection() {
           </div>
         </div>
       )}
-    </fieldset>
+    </>
   )
 }

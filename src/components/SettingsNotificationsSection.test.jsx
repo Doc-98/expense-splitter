@@ -178,7 +178,7 @@ describe('SettingsNotificationsSection', () => {
     expect(detailedBtn).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('Marta added Lidl (€42.50), your share €14.17')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('checkbox', { name: 'Quiet hours' }))
+    await user.click(screen.getByRole('checkbox', { name: /^Quiet hours/ }))
     expect(await screen.findByLabelText('Quiet hours start')).toBeInTheDocument()
     expect(screen.getByLabelText('Quiet hours end')).toBeInTheDocument()
   })
@@ -281,6 +281,37 @@ describe('SettingsNotificationsSection', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/Save failed/i)
     expect(startInput).toHaveValue('23:00')
     expect(endInput).toHaveValue('06:45')
+  })
+
+  it('ends up as the database has it when saves overlap and one fails', async () => {
+    mockFetchNotificationSettings.mockResolvedValue({ preferences: DEFAULT_PREFS, subscriptions: [] })
+    const saves = []
+    mockSaveNotificationPreferences.mockImplementation(
+      (_sb, _uid, next) => new Promise((resolve, reject) => saves.push({ resolve: () => resolve(next), reject }))
+    )
+    renderSection()
+    const bills = await screen.findByRole('checkbox', { name: /bill/i, hidden: true })
+    const payments = screen.getByRole('checkbox', { name: /payment/i, hidden: true })
+    await waitFor(() => expect(bills).toBeEnabled())
+    fireEvent.click(bills)
+    fireEvent.click(payments)
+    await waitFor(() => expect(saves).toHaveLength(2))
+
+    // The second had the first one's change in it too, so it's there after all.
+    saves[0].reject(new Error('Save failed'))
+    await waitFor(() => expect(bills).toBeChecked())
+    saves[1].resolve()
+    await waitFor(() => expect(bills).not.toBeChecked())
+    expect(payments).not.toBeChecked()
+
+    // Both fail: back to that, not to what the one before was after.
+    fireEvent.click(bills)
+    fireEvent.click(payments)
+    await waitFor(() => expect(saves).toHaveLength(4))
+    saves[2].reject(new Error('Save failed'))
+    saves[3].reject(new Error('Save failed'))
+    await waitFor(() => expect(bills).not.toBeChecked())
+    expect(payments).not.toBeChecked()
   })
 
   it('moves quiet hours an hour at a time, past midnight too, and saves once after a run of taps', async () => {

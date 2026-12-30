@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupCategoriesSection from './GroupCategoriesSection'
@@ -251,3 +251,20 @@ describe('GroupCategoriesSection — delete', () => {
 async function waitForCallCount(mockFn, count) {
   await vi.waitFor(() => expect(mockFn).toHaveBeenCalledTimes(count))
 }
+
+describe('GroupCategoriesSection — offline', () => {
+  beforeEach(() => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false))
+  afterEach(() => vi.restoreAllMocks())
+
+  it('unfolds to be read, with nothing to change', async () => {
+    groupCategoriesCache.set('group-1', categoriesFixture())
+    const user = userEvent.setup()
+    render(<GroupCategoriesSection />)
+    const row = await openRow(user, 'Groceries')
+    expect(line('Groceries')).toHaveAttribute('aria-expanded', 'true')
+    const [, ...inside] = row.querySelectorAll('button, input')
+    expect(inside.length).toBeGreaterThan(8)
+    for (const control of inside) expect(control).toBeDisabled()
+    expect(line('Add a category')).toBeDisabled()
+  })
+})

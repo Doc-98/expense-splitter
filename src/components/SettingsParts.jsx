@@ -305,7 +305,7 @@ export function Hold({ children, busy, disabled = false, onHeld, onAsk }) {
         onClick={(e) => (e.detail === 0 || fromReader.current) && onAsk()}
       >
         <span className="set-hold-fill" aria-hidden="true" />
-        <span>{busy || children}</span>
+        <span>{typeof busy === 'string' ? busy : children}</span>
       </button>
       <span className="set-hold-hint" role="status">
         {tooShort && !busy ? 'Keep it pressed until it fills up.' : ''}

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupPeopleSection from './GroupPeopleSection'
@@ -277,5 +277,24 @@ describe('GroupPeopleSection', () => {
     await user.click(within(opened()).getByRole('button', { name: 'Bee' }))
     expect(await screen.findByText("Couldn't change Marco's avatar: offline")).toBeInTheDocument()
     expect(groupRosterCache.get('group-1').members.find((m) => m.id === 'member-me').avatarIcon ?? null).toBeNull()
+  })
+})
+
+describe('GroupPeopleSection, offline', () => {
+  beforeEach(() => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false))
+  afterEach(() => vi.restoreAllMocks())
+
+  it('unfolds somebody and a guest to be seen, with nothing to change', async () => {
+    groupRosterCache.set('group-1', rosterAsAdmin())
+    const user = userEvent.setup()
+    render(<GroupPeopleSection />)
+    expect(screen.getByRole('button', { name: 'QR code' })).toBeEnabled()
+    await user.click(await findFace('Alice'))
+    for (const name of [/avatar/, 'Make admin', 'Remove'])
+      expect(within(opened()).getByRole('button', { name })).toBeDisabled()
+    const guest = screen.getByRole('button', { name: /^Guest Gary/ })
+    await user.click(guest)
+    expect(guest).toHaveAttribute('aria-expanded', 'true')
+    expect(within(guest.closest('li')).getByRole('button', { name: 'Remove' })).toBeDisabled()
   })
 })

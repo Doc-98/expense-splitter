@@ -77,6 +77,11 @@ describe('Hold', () => {
     expect(onHeld).not.toHaveBeenCalled()
   })
 
+  it('keeps its name while busy without words for it', () => {
+    show({ busy: true })
+    expect(button()).toHaveAccessibleName('Hold to leave')
+  })
+
   it('asks instead without a pointer', () => {
     show()
     fireEvent.click(button(), { detail: 0 })
@@ -95,6 +100,23 @@ describe('NameField', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Mine' } })
     rerender(field({ saved: 'Casa 3' }))
     expect(screen.getByLabelText('Name')).toHaveValue('Mine')
+  })
+
+  it('saves with its button or Enter, once it is another name and not empty', () => {
+    const onSave = vi.fn()
+    render(field({ onSave }))
+    const input = screen.getByLabelText('Name')
+    const save = screen.getByRole('button', { name: 'Save' })
+    for (const value of ['', '   ', 'Casa']) {
+      fireEvent.change(input, { target: { value } })
+      expect(save).toBeDisabled()
+    }
+    fireEvent.change(input, { target: { value: 'Home' } })
+    fireEvent.click(save)
+    expect(onSave).toHaveBeenLastCalledWith('Home')
+    fireEvent.change(input, { target: { value: 'Flat' } })
+    fireEvent.submit(input.form)
+    expect(onSave).toHaveBeenLastCalledWith('Flat')
   })
 })
 

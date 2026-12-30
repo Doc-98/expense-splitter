@@ -914,7 +914,8 @@ Overview and Tiles, opening a section is a step in the history, so the phone's
 own back closes it; in Strip, changing section takes the same place.
 `src/lib/settingsGlance.js` finds what the lines and pictures say, from the
 caches first; what isn't known yet is never claimed, the line then says what
-the section is for.
+the section is for. Offline, every line still unfolds to be read: each control
+that needs a connection is disabled by itself, never a whole section at once.
 
 | Section | Component |
 | --- | --- |

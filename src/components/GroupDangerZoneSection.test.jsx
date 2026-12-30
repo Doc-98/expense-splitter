@@ -262,6 +262,16 @@ describe('without a finger or a mouse', () => {
     expect(screen.getByRole('checkbox')).not.toBeChecked()
   })
 
+  it('forgets about the payments when folded away', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<GroupDangerZoneSection />)
+    await open(user, 'Delete all bills')
+    await user.click(screen.getByRole('checkbox'))
+    await open(user, 'Delete this group')
+    await open(user, 'Delete all bills')
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+  })
+
   it('needs the name typed to delete the group, and stays open when it fails', async () => {
     const user = userEvent.setup({ delay: null })
     mockRpc.mockResolvedValueOnce({ error: { message: 'could not delete group' } })

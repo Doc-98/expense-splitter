@@ -90,7 +90,7 @@ describe('GroupGeneralSection currency', () => {
     expect(screen.queryByRole('button', { name: /^Group currency/ })).not.toBeInTheDocument()
     expect(screen.getByText(/Only the group admin can change the group currency/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'For you only' })).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: 'Mute notifications for this group' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Mute this group' })).toBeInTheDocument()
   })
 
   it('hides group mute toggle on personal space', async () => {
@@ -103,7 +103,7 @@ describe('GroupGeneralSection currency', () => {
     render(<GroupGeneralSection isPersonal />)
     await screen.findByDisplayValue('Personal')
     expect(screen.queryByRole('heading', { name: 'For you only' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: 'Mute notifications for this group' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Mute this group' })).not.toBeInTheDocument()
   })
 })
 

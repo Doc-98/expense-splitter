@@ -80,12 +80,10 @@ describe('InviteLink — the QR code', () => {
   })
 })
 
-it('has nothing to share before the link is there, or while offline', () => {
-  const { rerender } = renderLink({ inviteUrl: '' })
+it('has nothing to share before the link is there', () => {
+  renderLink({ inviteUrl: '' })
   expect(screen.getByRole('button', { name: 'Share an invite link' })).toBeDisabled()
   expect(codeButton()).toBeDisabled()
-  rerender(<InviteLink inviteUrl="https://spesa.app/join/abc123" groupName="Beach Trip" disabled />)
-  expect(screen.getByRole('button', { name: 'Share an invite link' })).toBeDisabled()
 })
 
 describe('InviteLink — sharing', () => {

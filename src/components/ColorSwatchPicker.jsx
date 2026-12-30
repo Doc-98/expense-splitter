@@ -3,7 +3,7 @@ import { CATEGORY_COLORS, categoryColor } from '../lib/categoryPalette'
 // One row of preset color swatches plus a native color picker for anything
 // outside that small palette — the same when adding a category and when
 // changing one.
-export default function ColorSwatchPicker({ value, onChange }) {
+export default function ColorSwatchPicker({ value, disabled = false, onChange }) {
   const isCustom = !CATEGORY_COLORS.includes(String(value).toLowerCase())
 
   return (
@@ -14,6 +14,7 @@ export default function ColorSwatchPicker({ value, onChange }) {
           type="button"
           className={`color-swatch ${String(value).toLowerCase() === c ? 'selected' : ''}`}
           style={{ background: categoryColor(c) }}
+          disabled={disabled}
           onClick={() => onChange(c)}
           aria-label={`Choose color ${c}`}
         />
@@ -25,6 +26,7 @@ export default function ColorSwatchPicker({ value, onChange }) {
         type="color"
         className={`color-swatch color-swatch-custom ${isCustom ? 'selected' : ''}`}
         value={value ?? CATEGORY_COLORS.at(-1)}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         aria-label="Choose a custom color"
         title="Custom color"

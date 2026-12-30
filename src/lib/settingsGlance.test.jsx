@@ -94,6 +94,23 @@ describe('your own settings', () => {
     expect(JSON.stringify(result.current)).not.toContain('None set')
   })
 
+  it('keeps nothing that comes in after leaving, nor after signing out', async () => {
+    const { result, unmount } = renderHook(() => useAccountGlance({ userId: 'u1', on: true }))
+    await waitFor(() => expect(JSON.stringify(result.current)).toContain('Off on this device'))
+    unmount()
+    clearAllLruCaches()
+
+    let arrive
+    m.budgets.mockReturnValue(new Promise((resolve) => (arrive = resolve)))
+    m.notifications.mockReturnValue(new Promise(() => {}))
+    const again = renderHook(() => useAccountGlance({ userId: 'u1', on: true }))
+    expect(JSON.stringify(again.result.current)).not.toContain('Off on this device')
+    again.unmount()
+    arrive({ customCategories: [], thresholdByKey: new Map() })
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(budgetsCache.get(BUDGETS_CACHE_KEY)).toBeUndefined()
+  })
+
   it.each([
     ['offline', () => (m.online.value = false), {}],
     ['not on', () => {}, { on: false }],

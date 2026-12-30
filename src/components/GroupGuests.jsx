@@ -61,7 +61,7 @@ export default function GroupGuests({ groupId, groupName, members, isAdmin, avat
     if (!claimFor) return
     let cancelled = false
     requestClaimLink(claimFor)
-      .then((token) => setClaimTokens((t) => ({ ...t, [claimFor]: token })))
+      .then((token) => !cancelled && setClaimTokens((t) => ({ ...t, [claimFor]: token })))
       .catch((err) => !cancelled && setError(`Couldn't prepare a claim link: ${loadErrorMessage(err)}`))
     return () => {
       cancelled = true
@@ -119,6 +119,7 @@ export default function GroupGuests({ groupId, groupName, members, isAdmin, avat
                 label="Name"
                 saveLabel={`Save ${guest.name}'s name`}
                 saved={guest.name}
+                disabled={!isOnline}
                 onSave={(name) => change(() => renameGuest(guest.id, name))}
               />
               <div className="set-buttons">
@@ -126,6 +127,7 @@ export default function GroupGuests({ groupId, groupName, members, isAdmin, avat
                   type="button"
                   className="set-small"
                   aria-expanded={avatars.openId === guest.id}
+                  disabled={!isOnline}
                   onClick={() => avatars.toggle(guest.id)}
                 >
                   Change avatar
@@ -141,13 +143,14 @@ export default function GroupGuests({ groupId, groupName, members, isAdmin, avat
                 <button
                   type="button"
                   className="set-small is-warn"
+                  disabled={!isOnline}
                   onClick={() => change(() => setGuestActive(guest.id, false))}
                 >
                   Remove
                 </button>
               </div>
               <Fold open={avatars.openId === guest.id}>
-                <MemberAvatarPanel member={guest} roster={members} onPick={avatars.pick} />
+                <MemberAvatarPanel member={guest} roster={members} onPick={avatars.pick} disabled={!isOnline} />
               </Fold>
             </Unfolds>
           </li>
@@ -160,11 +163,12 @@ export default function GroupGuests({ groupId, groupName, members, isAdmin, avat
             <input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
+              disabled={!isOnline}
               aria-label="Name of the new guest"
               placeholder="Add a guest by name"
               maxLength={80}
             />
-            <button type="submit" className="set-small" disabled={!newName.trim() || adding}>
+            <button type="submit" className="set-small" disabled={!newName.trim() || adding || !isOnline}>
               Add
             </button>
           </form>
@@ -192,6 +196,7 @@ export default function GroupGuests({ groupId, groupName, members, isAdmin, avat
                   type="button"
                   className="set-small"
                   aria-label={`Restore ${guest.name}`}
+                  disabled={!isOnline}
                   onClick={() => change(() => setGuestActive(guest.id, true))}
                 >
                   Restore
@@ -201,6 +206,7 @@ export default function GroupGuests({ groupId, groupName, members, isAdmin, avat
                     type="button"
                     className="set-small is-warn"
                     aria-label={`Delete ${guest.name} permanently`}
+                    disabled={!isOnline}
                     onClick={() => {
                       setDeleteError(null)
                       setDeleteTarget(guest)

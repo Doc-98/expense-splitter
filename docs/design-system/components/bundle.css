@@ -2539,9 +2539,10 @@ button.set-person { cursor: pointer; }
 .face.is-small { width: 36px; height: 36px; font-size: var(--text-base); }
 .face.is-guest { border-style: dashed; }
 .set-add > input { flex: 1; min-width: 0; min-height: 44px; font-size: var(--text-lg); }
-.set-under .color-swatch-row { justify-content: space-between; gap: 4px; }
+.set-under .color-swatch-row { justify-content: space-between; gap: 4px 0; container-type: inline-size; }
 .set-under .color-swatch { position: relative; width: 30px; height: 30px; border: none; }
-.set-under .color-swatch::after { content: ''; position: absolute; inset: -7px -5px; }
+/* Up to 44px wide, and never over the next one: the eight share the row. */
+.set-under .color-swatch::after { content: ''; position: absolute; inset: -7px max(-7px, (240px - 100cqi) / 14); }
 .set-under .color-swatch.selected { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--ink); transform: scale(0.86); }
 .set-day-leaf { flex: none; display: flex; flex-direction: column; align-items: center; width: 42px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); line-height: 1.25; }
 .set-day-leaf > span { width: 100%; padding: 1px 0; background: var(--accent-light); font-size: var(--text-xs); font-weight: 600; color: var(--accent-dark); text-align: center; }
@@ -2603,7 +2604,7 @@ button.set-person { cursor: pointer; }
 
 .set-drawer { max-height: min(92dvh, 740px); background: var(--bg); }
 .set-drawer > .drawer-head { margin-bottom: 12px; }
-.set-drawer > .drawer-head > .icon-btn { order: -1; }
+.set-drawer > .drawer-head > .icon-btn:not(.set-close) { order: -1; }
 .set-drawer .set-live { top: -16px; }
 
 /* ---------- Movement ---------- */

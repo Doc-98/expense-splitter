@@ -5,7 +5,7 @@ import { ShareIcon } from './icons'
 
 // Group settings > People: the link anyone can join the group with, to send
 // or to be scanned from this screen.
-export default function InviteLink({ inviteUrl, groupName, disabled = false }) {
+export default function InviteLink({ inviteUrl, groupName }) {
   const [showsCode, setShowsCode] = useState(false)
   const [qrDataUrl, setQrDataUrl] = useState(null)
   const [status, setStatus] = useState(null)
@@ -37,7 +37,7 @@ export default function InviteLink({ inviteUrl, groupName, disabled = false }) {
   return (
     <>
       <div className="set-invite">
-        <button type="button" className="set-main" onClick={share} disabled={disabled || !inviteUrl}>
+        <button type="button" className="set-main" onClick={share} disabled={!inviteUrl}>
           <ShareIcon size={18} />
           Share an invite link
         </button>
@@ -45,7 +45,7 @@ export default function InviteLink({ inviteUrl, groupName, disabled = false }) {
           type="button"
           className="set-main is-quiet"
           onClick={toggleCode}
-          disabled={disabled || !inviteUrl}
+          disabled={!inviteUrl}
           aria-expanded={showsCode}
           aria-controls="invite-code"
         >

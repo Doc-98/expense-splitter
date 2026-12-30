@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useLayoutEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 // Which section of a settings page is open, from `?section=<id>`: a link can
@@ -38,11 +38,29 @@ export function useSettingsPlace({ ids, aliases = {}, parents = {}, stacked }) {
       }, options),
     [setParams]
   )
+  // As tabs, still on top of the page if that's where the first one opened.
+  const inPlace = { replace: true, state: cameFrom === null ? location.state : stays }
+  // From a page inside a section to another section: a step back first, or that
+  // section would stay behind in the history.
+  const next = useRef(null)
+  useLayoutEffect(() => {
+    if (next.current === null) return
+    const id = next.current
+    next.current = null
+    go(id, inPlace)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
   const open = (id) => {
     if (id === activeId) return
+    if (!stacked && parent !== null && wasOpened && parents[id] !== activeId) {
+      const waiting = next.current !== null
+      next.current = id
+      if (!waiting) navigate(-1)
+      return
+    }
     if (stacked || parents[id] === activeId)
       go(id, { state: { sectionFrom: activeId, sectionSteps: activeId === null ? 1 : steps && steps + 1 } })
-    else go(id, { replace: true, state: stays })
+    else go(id, inPlace)
   }
   const close = () => {
     if (wasOpened) navigate(-1)
@@ -56,6 +74,7 @@ export function useSettingsPlace({ ids, aliases = {}, parents = {}, stacked }) {
   // Once sections open on top of the page, the one that's open gets the page
   // under it, to go back to.
   const putOnPage = () => {
+    if (cameFrom === null) return
     go(null, { replace: true, state: stays })
     go(activeId, { state: { sectionFrom: null, sectionSteps: 1 } })
   }

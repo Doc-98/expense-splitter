@@ -37,7 +37,7 @@ describe('GroupNotificationToggle', () => {
       </MemoryRouter>
     )
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Mute notifications for this group' })
+    const toggle = await screen.findByRole('checkbox', { name: 'Mute this group' })
     await waitFor(() => expect(toggle).toBeEnabled())
     expect(toggle).not.toBeChecked()
 
@@ -61,7 +61,7 @@ describe('GroupNotificationToggle', () => {
       </MemoryRouter>
     )
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Mute notifications for this group' })
+    const toggle = await screen.findByRole('checkbox', { name: 'Mute this group' })
     await waitFor(() => expect(toggle).toBeChecked())
     await user.click(toggle)
     await waitFor(() => expect(toggle).toBeChecked())
@@ -82,7 +82,7 @@ describe('GroupNotificationToggle', () => {
       </MemoryRouter>
     )
 
-    const toggle = screen.getByRole('checkbox', { name: 'Mute notifications for this group' })
+    const toggle = screen.getByRole('checkbox', { name: 'Mute this group' })
     expect(toggle).toBeDisabled()
 
     rejectFetch(new Error('DB offline'))
@@ -99,7 +99,7 @@ describe('GroupNotificationToggle', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByRole('checkbox', { name: 'Mute notifications for this group' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Mute this group' })).toBeDisabled()
     expect(screen.getByText('Needs a connection')).toBeInTheDocument()
   })
 })

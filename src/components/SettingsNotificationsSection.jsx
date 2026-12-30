@@ -60,6 +60,8 @@ export default function SettingsNotificationsSection() {
   const [quietStartDraft, setQuietStartDraft] = useState(DEFAULT_NOTIFICATION_PREFERENCES.quiet_hours_start)
   const [quietEndDraft, setQuietEndDraft] = useState(DEFAULT_NOTIFICATION_PREFERENCES.quiet_hours_end)
   const preferencesRef = useRef(DEFAULT_NOTIFICATION_PREFERENCES)
+  // As the database last had them: what a save that fails goes back to.
+  const savedRef = useRef(DEFAULT_NOTIFICATION_PREFERENCES)
   const inFlightSavesRef = useRef(0)
   const loadSeqRef = useRef(0)
 
@@ -91,6 +93,7 @@ export default function SettingsNotificationsSection() {
       if (seq !== loadSeqRef.current) return
       const normalized = normalizePreferences(data?.preferences)
       preferencesRef.current = normalized
+      savedRef.current = normalized
       setPreferences(normalized)
       syncDraftTimes(normalized)
       setSubscriptions(data?.subscriptions || [])
@@ -191,8 +194,7 @@ export default function SettingsNotificationsSection() {
       return
     }
     if (!user?.id || !hasLoaded) return
-    const previous = preferencesRef.current
-    const optimistic = normalizePreferences({ ...previous, ...partial })
+    const optimistic = normalizePreferences({ ...preferencesRef.current, ...partial })
     const patchKeys = Object.keys(partial)
     preferencesRef.current = optimistic
     setPreferences(optimistic)
@@ -208,25 +210,21 @@ export default function SettingsNotificationsSection() {
     try {
       const saved = await saveNotificationPreferences(supabase, user.id, optimistic)
       const normalized = normalizePreferences(saved)
-      const merged = { ...preferencesRef.current }
-      for (const key of patchKeys) {
-        if (merged[key] === optimistic[key]) {
-          merged[key] = normalized[key]
-        }
+      savedRef.current = normalized
+      const before = preferencesRef.current
+      const merged = { ...before }
+      // The last one out has the final say on all of them: the whole row went,
+      // with what an earlier save that failed was after too.
+      const isLast = inFlightSavesRef.current === 1
+      for (const key of isLast ? Object.keys(normalized) : patchKeys) {
+        if (isLast || merged[key] === optimistic[key]) merged[key] = normalized[key]
       }
       preferencesRef.current = merged
       setPreferences(merged)
-      if (patchKeys.includes('quiet_hours_start')) {
-        setQuietStartDraft((cur) =>
-          cur === optimistic.quiet_hours_start ? normalized.quiet_hours_start : cur
-        )
-      }
-      if (patchKeys.includes('quiet_hours_end')) {
-        setQuietEndDraft((cur) =>
-          cur === optimistic.quiet_hours_end ? normalized.quiet_hours_end : cur
-        )
-      }
+      setQuietStartDraft((cur) => (cur === before.quiet_hours_start ? merged.quiet_hours_start : cur))
+      setQuietEndDraft((cur) => (cur === before.quiet_hours_end ? merged.quiet_hours_end : cur))
     } catch (err) {
+      const previous = savedRef.current
       const rolledBack = { ...preferencesRef.current }
       for (const key of patchKeys) {
         if (rolledBack[key] === optimistic[key]) {
@@ -447,7 +445,7 @@ export default function SettingsNotificationsSection() {
         <Card>
           <Toggle
             label="Hold them back at night"
-            name="Quiet hours"
+            name="Quiet hours: hold them back at night"
             hint="They arrive when it's over"
             checked={hasLoaded && preferences.quiet_hours_enabled}
             disabled={prefsDisabled}

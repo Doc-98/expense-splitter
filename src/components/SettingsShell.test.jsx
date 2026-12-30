@@ -34,6 +34,8 @@ function Page({ look }) {
         {(id, open) => (
           <>
             <p>Content of {id}</p>
+            {id === 'two' && <input aria-label="A field" />}
+            {id === 'two' && <div data-testid="wide" style={{ overflowX: 'auto' }} />}
             {id === 'two' && <div className="sheet-backdrop">Around a sheet</div>}
             {id === 'three' && <button onClick={() => open('inner')}>Further in</button>}
           </>
@@ -117,6 +119,16 @@ describe('strip', () => {
     expect(current()).toBe('Section two')
   })
 
+  it('leaves one on a field, or on something that scrolls sideways itself, alone', () => {
+    show('strip', '?section=two')
+    swipe(screen.getByLabelText('A field'), [300, 200], [200, 200])
+    const wide = screen.getByTestId('wide')
+    Object.defineProperty(wide, 'scrollWidth', { value: 600 })
+    Object.defineProperty(wide, 'clientWidth', { value: 200 })
+    swipe(wide, [300, 200], [200, 200])
+    expect(current()).toBe('Section two')
+  })
+
   it('keeps the tab on for a page inside its section, with a way back and the focus', async () => {
     const user = userEvent.setup()
     show('strip', '?section=three')
@@ -153,6 +165,16 @@ describe('tiles', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('closes all the way with its ×, also from further in', async () => {
+    const user = userEvent.setup()
+    show('tiles')
+    await user.click(screen.getByRole('button', { name: /Section three/ }))
+    await user.click(screen.getByRole('button', { name: 'Further in' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(address()).toBe(''))
   })
 
   it('goes a step back inside the drawer', async () => {

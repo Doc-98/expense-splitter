@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupSubscriptionsSection from './GroupSubscriptionsSection'
@@ -500,5 +500,61 @@ describe('GroupSubscriptionsSection — payer who has left', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: /Paid by/ }), 'member-bob')
     await user.click(save)
     expect(mockUpdateRecurringBill).toHaveBeenCalledWith({}, 'template-rent', expect.objectContaining({ paidBy: 'member-bob' }))
+  })
+})
+
+describe('GroupSubscriptionsSection — one after another', () => {
+  const titleIn = (drawer) => within(drawer).getByPlaceholderText(/Title/)
+  const fill = async (user, drawer, title) => {
+    await user.type(titleIn(drawer), title)
+    await user.type(within(drawer).getByPlaceholderText(/Amount/), '10')
+    await user.click(within(drawer).getByRole('button', { name: 'Add subscription' }))
+  }
+  const slowAdd = () => {
+    const add = {}
+    mockAddRecurringBill.mockReturnValueOnce(new Promise((resolve, reject) => Object.assign(add, { resolve, reject })))
+    return add
+  }
+
+  it('leaves the next one alone when a slow one is added', async () => {
+    const user = userEvent.setup()
+    renderSection()
+    const add = slowAdd()
+    await fill(user, await openNew(user), 'Gym')
+    await user.keyboard('{Escape}')
+    await formGone()
+    const next = await openNew(user)
+    expect(titleIn(next)).toHaveValue('')
+    await user.type(titleIn(next), 'Music')
+    await act(async () => add.resolve())
+    expect(titleIn(next)).toHaveValue('Music')
+    expect(next).toBeInTheDocument()
+  })
+
+  it('has what was typed again when adding it fails after closing', async () => {
+    const user = userEvent.setup()
+    renderSection()
+    const add = slowAdd()
+    await fill(user, await openNew(user), 'Gym')
+    await user.keyboard('{Escape}')
+    await formGone()
+    await act(async () => add.reject(new Error('no connection')))
+    expect(screen.getByText('no connection')).toBeInTheDocument()
+    expect(titleIn(await openNew(user))).toHaveValue('Gym')
+  })
+})
+
+describe('GroupSubscriptionsSection — offline', () => {
+  beforeEach(() => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false))
+  afterEach(() => vi.restoreAllMocks())
+
+  it('unfolds to be read, with nothing to change', async () => {
+    groupSubscriptionsCache.set('group-1', dataFixture())
+    const user = userEvent.setup()
+    renderSection()
+    const row = await openRow(user)
+    expect(row.querySelector('.set-line')).toHaveAttribute('aria-expanded', 'true')
+    for (const name of ['Edit', 'Pause', 'Delete']) expect(within(row).getByRole('button', { name })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'New subscription' })).toBeDisabled()
   })
 })

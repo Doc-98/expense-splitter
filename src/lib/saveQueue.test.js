@@ -1,17 +1,27 @@
 import { expect, it } from 'vitest'
 import { createSaveQueue } from './saveQueue'
 
-it('settles after every save, also one that failed', async () => {
+it('saves one at a time, in order, and settles after them all, also when one fails', async () => {
   const saves = createSaveQueue()
   const done = []
-  let finishFirst
-  const first = saves.run(() => new Promise((resolve) => (finishFirst = resolve)))
-  const second = saves.run(() => Promise.reject(new Error('no connection')))
+  let failFirst
+  const first = saves.run(() => new Promise((_resolve, reject) => (failFirst = reject)))
+  const second = saves.run(async () => {
+    done.push('second')
+    return 'saved'
+  })
   const settled = saves.settled().then(() => done.push('settled'))
-  await expect(second).rejects.toThrow('no connection')
+  await new Promise((resolve) => setTimeout(resolve))
   expect(done).toEqual([])
-  finishFirst('saved')
-  expect(await first).toBe('saved')
+  failFirst(new Error('no connection'))
+  await expect(first).rejects.toThrow('no connection')
+  expect(await second).toBe('saved')
   await settled
-  expect(done).toEqual(['settled'])
+  expect(done).toEqual(['second', 'settled'])
+})
+
+it('starts at once with nothing waiting', () => {
+  const started = []
+  createSaveQueue().run(async () => started.push('now'))
+  expect(started).toEqual(['now'])
 })

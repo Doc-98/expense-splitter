@@ -1,10 +1,10 @@
 import { supabase } from '../supabaseClient'
 import { createSaveQueue } from './saveQueue'
-
-const saves = createSaveQueue()
 import { budgetComparisonRange, monthlyToDisplayAmount } from './budgetPeriod'
 import { BUDGET_TRACK_RECORD_PERIODS } from './budgets'
 import { categoryColor } from './categoryPalette'
+
+const saves = createSaveQueue()
 
 // Shared group budgets — tracked against the group's total spending (all
 // members combined) per category, separate from personal spending_thresholds.

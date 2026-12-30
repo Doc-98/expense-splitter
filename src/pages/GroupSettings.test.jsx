@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom'
 import GroupSettings from './GroupSettings'
@@ -9,10 +9,11 @@ import { groupBudgetsCache } from '../lib/groupBudgetsCache'
 import { groupCategoriesCache } from '../lib/groupCategoriesCache'
 import { groupRosterCache } from '../lib/groupRosterCache'
 import { groupSubscriptionsCache } from '../lib/groupSubscriptionsCache'
+import { setCachedGroupCurrency } from '../lib/groupCurrencyCache'
 import { setSettingsLook, SETTINGS_LOOKS } from '../lib/settingsLook'
 
 const { db, rpcCalls, writes, mockFetchMembers, mockFetchCategories } = vi.hoisted(() => ({
-  db: { tables: {}, rpc: {} },
+  db: { tables: {}, rpc: {}, error: null },
   rpcCalls: [],
   writes: [],
   mockFetchMembers: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock('../supabaseClient', () => {
               return Promise.resolve({ data, error: null }).then(res, rej)
             }
           if (prop === 'single' || prop === 'maybeSingle')
-            return () => Promise.resolve({ data: rows()[0] ?? null, error: null })
+            return () => Promise.resolve({ data: db.error ? null : (rows()[0] ?? null), error: db.error })
           if (['insert', 'upsert', 'update', 'delete'].includes(prop))
             return (...a) => {
               writes.push({ table, method: prop, args: a })
@@ -115,6 +116,7 @@ beforeEach(() => {
   rpcCalls.length = 0
   writes.length = 0
   db.rpc = {}
+  db.error = null
   db.tables = { groups: { is_personal: false } }
   for (const cache of [groupBudgetsCache, groupCategoriesCache, groupRosterCache, groupSubscriptionsCache]) cache.clear()
   localStorage.clear()
@@ -167,7 +169,9 @@ describe('GroupSettings', () => {
     ])
     mockFetchCategories.mockResolvedValue([{ id: 'c1', name: 'Food', color: '#aa0000' }])
     renderAt([BASE])
-    expect(await screen.findByRole('button', { name: /^Casa/ })).toHaveTextContent('Name and currency, EUR')
+    expect(await screen.findByRole('button', { name: /^Casa/ })).toHaveTextContent(/Name and currency$/)
+    act(() => setCachedGroupCurrency('g1', 'JPY'))
+    expect(screen.getByRole('button', { name: /^Casa/ })).toHaveTextContent('Name and currency, JPY')
     expect(await screen.findByText('2 members, 1 guest')).toBeInTheDocument()
     expect(await screen.findByText('1 category')).toBeInTheDocument()
     expect(await screen.findByText(/^Next: Rent, /)).toBeInTheDocument()
@@ -202,6 +206,13 @@ describe('GroupSettings', () => {
     expect(where()).toBe(BASE)
     await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(where()).toBe('/settings?section=groups')
+  })
+
+  it('goes to your groups when it isn’t there any more', async () => {
+    db.error = { code: 'PGRST116', message: 'no rows' }
+    renderAt([BASE])
+    await waitFor(() => expect(where()).not.toContain('/settings'))
+    expect(screen.getByText('Elsewhere')).toBeInTheDocument()
   })
 
   it('goes back to the group otherwise', async () => {

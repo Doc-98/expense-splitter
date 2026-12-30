@@ -13,6 +13,7 @@ import { groupCategoriesCache } from './groupCategoriesCache'
 import { fetchGroupRole } from './groupRole'
 import { groupRosterCache } from './groupRosterCache'
 import { groupSubscriptionsCache } from './groupSubscriptionsCache'
+import { createLruCache } from './lruCache'
 import { fetchGroupRosterData, fetchGroupSubscriptionsData } from './prefetchGroupSettings'
 import { fetchBudgetsData, fetchSettingsGroupsRows } from './prefetchSettings'
 import { fetchNotificationSettings, getCurrentDeviceEndpoint } from './pushNotifications'
@@ -40,8 +41,10 @@ function useCachedThenFresh(cache, key, fetchFresh, on) {
     let cancelled = false
     fetchFresh()
       .then((data) => {
+        // Signing out empties the caches, and nothing may come in after that.
+        if (cancelled) return
         cache.set(key, data)
-        if (!cancelled) setFresh({ key, data })
+        setFresh({ key, data })
       })
       // The section itself says so when it's opened.
       .catch(() => {})
@@ -72,29 +75,14 @@ export function useOwnSpend(userId, period, on = true) {
   return { currency, spentByKey }
 }
 
-let lastNotifications = null
+const notificationsCache = createLruCache(1)
 
-function useNotificationsGlance(userId, on) {
-  const { isOnline } = useOnlineStatus()
-  const [glance, setGlance] = useState(lastNotifications)
-  useEffect(() => {
-    if (!on || !isOnline) return
-    let cancelled = false
-    Promise.all([fetchNotificationSettings(supabase, userId), getCurrentDeviceEndpoint()])
-      .then(([{ preferences, subscriptions }, endpoint]) => {
-        lastNotifications = {
-          userId,
-          isOn: Boolean(endpoint) && subscriptions.some((s) => s.endpoint === endpoint),
-          preferences,
-        }
-        if (!cancelled) setGlance(lastNotifications)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [userId, on, isOnline])
-  return glance?.userId === userId ? glance : null
+async function fetchNotifications(userId) {
+  const [{ preferences, subscriptions }, endpoint] = await Promise.all([
+    fetchNotificationSettings(supabase, userId),
+    getCurrentDeviceEndpoint(),
+  ])
+  return { isOn: Boolean(endpoint) && subscriptions.some((s) => s.endpoint === endpoint), preferences }
 }
 
 const KINDS = ['bills_enabled', 'payments_enabled', 'subscriptions_enabled', 'budget_alerts_enabled']
@@ -126,7 +114,7 @@ async function fetchAccountAvatar(userId) {
 export function useAccountGlance({ userId, on, withPictures }) {
   const groups = useCachedThenFresh(settingsGroupsCache, SETTINGS_GROUPS_CACHE_KEY, () => fetchSettingsGroupsRows(userId), on)
   const budgets = useCachedThenFresh(budgetsCache, BUDGETS_CACHE_KEY, () => fetchBudgetsData(userId), on)
-  const notifications = useNotificationsGlance(userId, on)
+  const notifications = useCachedThenFresh(notificationsCache, userId, () => fetchNotifications(userId), on)
   const avatarIcon = useCachedThenFresh(avatarIconCache, ACCOUNT_AVATAR_ICON_CACHE_KEY, () => fetchAccountAvatar(userId), on)
   const { budgetPeriod: period } = getStatsPreferences()
   const { spentByKey } = useOwnSpend(userId, period, on && withPictures)

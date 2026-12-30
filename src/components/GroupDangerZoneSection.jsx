@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -44,10 +44,14 @@ export default function GroupDangerZoneSection() {
   const [confirmingDeleteGroup, setConfirmingDeleteGroup] = useState(false)
   const [deletingGroup, setDeletingGroup] = useState(false)
 
+  const askedFor = useRef(null)
   const loadRole = useCallback(async () => {
+    askedFor.current = groupId
     try {
-      setRole(await fetchGroupRole(supabase, groupId, user.id))
+      const fresh = await fetchGroupRole(supabase, groupId, user.id)
+      if (askedFor.current === groupId) setRole(fresh)
     } catch (err) {
+      if (askedFor.current !== groupId) return
       // Already gone — bounce back rather than show Danger Zone actions
       // (Leave, Delete all bills, Delete group) for a group that no longer
       // exists to act on.
@@ -157,6 +161,8 @@ export default function GroupDangerZoneSection() {
         open={openEnd === id}
         onToggle={() => {
           setOpenEnd(openEnd === id ? null : id)
+          // Never still ticked from last time.
+          setDeletePaymentsToo(false)
           setError(null)
           setDone(null)
         }}

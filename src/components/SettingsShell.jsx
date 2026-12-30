@@ -3,7 +3,7 @@ import { prefersReducedMotion } from '../lib/reducedMotion'
 import BackButton from './BackButton'
 import Drawer from './Drawer'
 import { Cap, Card, Leads } from './SettingsParts'
-import { BackArrowIcon, ChevronIcon } from './icons'
+import { BackArrowIcon, ChevronIcon, CloseIcon } from './icons'
 
 // What both settings pages stand in, laid out one of three ways
 // (lib/settingsLook.js):
@@ -346,7 +346,14 @@ function TilesLook({ title, sections, subpages = [], place, homeId, hero, tiles,
       {inDrawer && (
         <Drawer
           title={byId.get(inDrawer)?.label ?? ''}
-          aside={activeId && parent && <CloseButton onClick={close} />}
+          aside={(closeDrawer) => (
+            <>
+              {activeId && parent && <CloseButton onClick={close} />}
+              <button type="button" className="icon-btn set-close" onClick={closeDrawer} aria-label="Close" title="Close">
+                <CloseIcon />
+              </button>
+            </>
+          )}
           className="set-drawer"
           done={activeId === null}
           onClose={closed}
