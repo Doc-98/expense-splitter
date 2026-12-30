@@ -7,7 +7,7 @@ import { snapshotAndRemoveMember } from '../lib/leaveGroup'
 import { fetchGroupRosterData } from '../lib/prefetchGroupSettings'
 import { groupRosterCache } from '../lib/groupRosterCache'
 import { useConfirm } from '../lib/useConfirm'
-import { useOnlineStatus } from '../lib/onlineStatus'
+import { isNavigatorOnline, OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { useMemberAvatars } from '../lib/useMemberAvatars'
 import AvatarGlyph from './AvatarGlyph'
 import ConfirmSheet from './ConfirmSheet'
@@ -65,6 +65,8 @@ export default function GroupPeopleSection() {
       tone: 'primary',
     })
     if (!confirmed) return
+    // It may have gone while the question was there.
+    if (!isNavigatorOnline()) return setError(OFFLINE_READ_ONLY_MESSAGE)
     setError(null)
     const { error: transferError } = await supabase.rpc('transfer_admin', {
       target_group_id: groupId,
@@ -82,6 +84,8 @@ export default function GroupPeopleSection() {
       confirmLabel: 'Remove',
     })
     if (!confirmed) return
+    // It may have gone while the question was there.
+    if (!isNavigatorOnline()) return setError(OFFLINE_READ_ONLY_MESSAGE)
     setError(null)
     try {
       const categories = await fetchCategories(groupId)

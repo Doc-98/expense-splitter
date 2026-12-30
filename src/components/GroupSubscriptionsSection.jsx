@@ -72,6 +72,8 @@ export default function GroupSubscriptionsSection() {
   // Counts every time the drawer opens or closes: what was being saved in one
   // must not touch the next.
   const visit = useRef(0)
+  // The one a save was started in.
+  const savedIn = useRef(null)
   const [openId, setOpenId] = useState(null)
 
   const load = useCallback(async () => {
@@ -159,13 +161,14 @@ export default function GroupSubscriptionsSection() {
   }
 
   function closeForm() {
+    const isSaving = saving && savedIn.current === visit.current
     visit.current += 1
     setForm(null)
     setError(null)
     if (editingId) {
       setEditingId(null)
       resetToBlank()
-    } else if (form === 'leaving' || saving) clearForNext()
+    } else if (form === 'leaving' || isSaving) clearForNext()
   }
 
   async function submitForm(e) {
@@ -174,6 +177,7 @@ export default function GroupSubscriptionsSection() {
     setError(null)
     setSaving(true)
     const during = visit.current
+    savedIn.current = during
     try {
       if (editingId) {
         await updateRecurringBill(supabase, editingId, {
@@ -197,8 +201,9 @@ export default function GroupSubscriptionsSection() {
       if (visit.current === during) setForm('leaving')
       load()
     } catch (err) {
-      setError(err.message)
-      // Closed meanwhile, and nothing else begun: it's there to try again.
+      // Closed meanwhile, so it may show in another one's form: say which.
+      setError(visit.current === during ? err.message : `${title.trim()} wasn’t saved: ${err.message}`)
+      // Nothing else begun: it's there to try again.
       if (!editingId && visit.current === during + 1) {
         setTitle(title)
         setAmount(amount)

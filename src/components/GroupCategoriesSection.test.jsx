@@ -268,3 +268,15 @@ describe('GroupCategoriesSection — offline', () => {
     expect(line('Add a category')).toBeDisabled()
   })
 })
+
+it('deletes nothing when the connection went while it was asking', async () => {
+  const user = userEvent.setup()
+  render(<GroupCategoriesSection />)
+  const row = await openRow(user, 'Groceries')
+  await user.click(within(row).getByRole('button', { name: 'Delete' }))
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  await answerSheet(user, 'Delete')
+  expect(await screen.findByText(/You're offline/)).toBeInTheDocument()
+  expect(mockDeleteCategory).not.toHaveBeenCalled()
+  online.mockRestore()
+})

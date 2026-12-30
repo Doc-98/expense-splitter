@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { addGuest, setGuestActive, renameGuest, requestClaimLink, deleteGuestPermanently } from '../lib/members'
-import { useOnlineStatus } from '../lib/onlineStatus'
+import { isNavigatorOnline, OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { shareOrCopyText } from '../lib/shareText'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import AvatarGlyph from './AvatarGlyph'
@@ -83,6 +83,7 @@ export default function GroupGuests({ groupId, groupName, members, isAdmin, avat
   // Refused by the database while they're still on a bill, a payment or a
   // subscription: it says so, and the sheet stays.
   async function confirmDelete() {
+    if (!isNavigatorOnline()) return setDeleteError(OFFLINE_READ_ONLY_MESSAGE)
     setDeleting(true)
     setDeleteError(null)
     try {

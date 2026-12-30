@@ -9,7 +9,7 @@ import { Card, Failed, Fold, NameField, Note, Unfolds, Words } from './SettingsP
 import { PlusIcon } from './icons'
 import ConfirmSheet from './ConfirmSheet'
 import { useConfirm } from '../lib/useConfirm'
-import { useOnlineStatus } from '../lib/onlineStatus'
+import { isNavigatorOnline, OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 
 // Group settings > Categories: each one unfolds into its name and its color.
 export default function GroupCategoriesSection() {
@@ -97,6 +97,8 @@ export default function GroupCategoriesSection() {
       confirmLabel: 'Delete',
     })
     if (!confirmed) return
+    // It may have gone while the question was there.
+    if (!isNavigatorOnline()) return setError(OFFLINE_READ_ONLY_MESSAGE)
     setError(null)
     try {
       await deleteCategory(category.id)

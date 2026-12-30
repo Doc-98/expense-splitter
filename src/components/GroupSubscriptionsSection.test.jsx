@@ -539,8 +539,30 @@ describe('GroupSubscriptionsSection — one after another', () => {
     await user.keyboard('{Escape}')
     await formGone()
     await act(async () => add.reject(new Error('no connection')))
-    expect(screen.getByText('no connection')).toBeInTheDocument()
+    expect(screen.getByText('Gym wasn’t saved: no connection')).toBeInTheDocument()
     expect(titleIn(await openNew(user))).toHaveValue('Gym')
+  })
+})
+
+describe('GroupSubscriptionsSection — while an earlier one is still being saved', () => {
+  it('keeps the next one’s draft when it is closed too, and says which one failed', async () => {
+    const user = userEvent.setup()
+    let fail
+    mockUpdateRecurringBill.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)))
+    renderSection()
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Edit' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save changes' }))
+    await user.keyboard('{Escape}')
+    await formGone()
+    await user.type(within(await openNew(user)).getByPlaceholderText(/Title/), 'Gym')
+    await user.keyboard('{Escape}')
+    await formGone()
+    const next = await openNew(user)
+    expect(within(next).getByPlaceholderText(/Title/)).toHaveValue('Gym')
+    await act(async () => fail(new Error('no connection')))
+    expect(within(next).getByText('Rent wasn’t saved: no connection')).toBeInTheDocument()
+    expect(within(next).getByPlaceholderText(/Title/)).toHaveValue('Gym')
   })
 })
 
