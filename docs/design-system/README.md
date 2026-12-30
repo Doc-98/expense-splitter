@@ -40,6 +40,7 @@ Spesa splits receipts and shared expenses between friends, live, on a phone. The
 - **Opening the app** has its own, about 1.2s, once per opening (`LaunchAnimation`).
 - **Moving between pages** takes a third to half a second: what you tapped comes along. The parts both pages have (a group's name and balance, the faces, a button's own words, the stats icon turning into the ring) fly to their place, the rest of the old page is gone in 0.15s, and the new one comes in around them; the way back is the same, a little quicker (0.54s in, 0.4s out). Only what's on both pages flies, never a box standing in for one. A bill's row closes into a dark line, its name and total fly to the top of the page, and the receipt unrolls from that line (0.5s in, 0.38s out); beside the list on a wide screen it does the same, and the list stays still. A new bill's page grows out of the green + as a circle, and goes back into it. Rows rise in a short wave (0.42s each, 0.055s apart, ten at most).
 - **The stats draw themselves** as the page opens, about 1.2s in all: the ring from the top, its amount counting up, then the rest in the usual wave (`SpendingStage`). Another period slides the arcs to their new places, and a swipe turns the ring into columns, then into a running total, following the finger all the way.
+- **A payment goes from one to the other**: the two faces trade places when you swap them, and once it's saved the amount flies across as a coin, or the slip is stamped, for a second before the ink (`RecordPayment`). An undone one folds away (`PaymentHistory`).
 - **Amounts roll** to their new value (0.85s, `cubic-bezier(.2,.85,.2,1)`) whenever a headline figure changes. Lists of amounts don't.
 - **Things landing** (a new bill's row, a stamp, a badge) overshoot a little: `cubic-bezier(.3,1.5,.5,1)`, give or take. Everything else starts fast and settles; never `ease-in` on something that has to answer a tap.
 - **Controls stay quick**: 0.05–0.22s on buttons, switches, menus and sheets, never past 0.3s. Something used twenty times a day must not make anyone wait, and nothing started from the keyboard animates between pages.
@@ -63,7 +64,7 @@ Spesa splits receipts and shared expenses between friends, live, on a phone. The
 
 ## Iconography
 
-A small hand-drawn set of 43 inline SVG icons (`assets/Icons`): 24×24 viewBox, 2px round-capped strokes, occasional 35%-opacity fills, drawn to `currentColor` so they inherit the button's colour. Default size 20px (16px inside buttons). They are always `aria-hidden` — the button carries the label. Don't mix in an icon library; draw new glyphs to the same grid and stroke. No emoji as icons.
+A small hand-drawn set of 44 inline SVG icons (`assets/Icons`): 24×24 viewBox, 2px round-capped strokes, occasional 35%-opacity fills, drawn to `currentColor` so they inherit the button's colour. Default size 20px (16px inside buttons). They are always `aria-hidden` — the button carries the label. Don't mix in an icon library; draw new glyphs to the same grid and stroke. No emoji as icons.
 
 ## Logo
 

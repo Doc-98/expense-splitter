@@ -142,25 +142,16 @@ if you're testing another page:
   only ever needed `useParams`/`useAuth`/`useNavigate`. The router mock
   needs a `Link` stub too then: `Link: ({ to, children, ...props }) =>
   <a href={to} {...props}>{children}</a>`.
-- `getGroupViewPreferences()`/`setGroupViewPreferences()` (a real,
-  localStorage-backed preference module — same treatment as
-  `avatarIconCache`/`groupRosterCache` elsewhere in this suite) decides
-  which of this page's two form layouts renders. Call the real
-  `setGroupViewPreferences({ paymentFormLayout: 'avatars' })` before
-  rendering rather than mocking the module, and `localStorage.clear()` in
-  `beforeEach` so one test's choice doesn't leak into the next.
-
-Also worth knowing even though it's not this page's own lesson: not every
-line a component's logic covers is reachable through its actual UI.
-`pick()`'s "clear the other side if the same person's already picked
-there" branch looked testable at first, but every button that could
-trigger it is already `disabled` by the same mutual-exclusion logic in
-both layouts — so there's no click that reaches it. Don't force a test
-through a disabled control (e.g. `fireEvent` bypassing it) just to
-exercise a branch; if the UI can't reach it, a UI-level test shouldn't
-either — see `RecordPayment.test.jsx`'s "disables a person on the
-opposite row" test for how that one landed once the unreachable half was
-dropped.
+- `src/lib/paymentLooks.js` (a real, localStorage-backed preference module, same
+  treatment as `avatarIconCache`/`groupRosterCache` elsewhere in this suite)
+  decides which of the page's three looks renders. Call the real
+  `setPaymentLook('slip')` before rendering rather than mocking the module, and
+  `localStorage.clear()` in `beforeEach` so one test's choice doesn't leak into
+  the next.
+- Both payment pages play a movement before they move on. Their tests ask for
+  reduced motion (`stubMotion(false)`) and turn it back on only where the
+  movement is what's tested. Keep the `useNavigate` stub one stable function: a
+  new one on every render makes the page load again and again.
 
 `MultiPayerModal.test.jsx` is one of the first tests
 against `CurrencyContext` — and the first context in this suite worth

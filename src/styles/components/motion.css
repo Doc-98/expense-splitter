@@ -198,7 +198,6 @@ html[data-travel-style='side'][data-travel='close']::view-transition-new(root) {
   }
   html[data-returning] .page { animation: appear 0.2s 0.07s ease backwards; }
   html[data-arriving='group'] .bill-list-item { animation: rise 0.42s calc(0.26s + var(--rise-order, 0) * 0.055s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
-  html[data-arriving='record'] .stacked-form > fieldset > :not([type='submit']) { animation: rise 0.42s 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
 }
 @keyframes draw-down { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 @keyframes level { from { transform: none; } }

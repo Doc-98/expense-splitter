@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -6,8 +6,12 @@ import { useCurrency } from '../context/CurrencyContext'
 import { fetchAllGroupMembers } from '../lib/members'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
-import { groupItemsByDate } from '../lib/dateGroups'
-import { useSwipeToDelete } from '../lib/useSwipeToDelete'
+import { focusNext } from '../lib/focusNext'
+import { paymentDay, paymentsByMonth, withLeaving } from '../lib/paymentHistory'
+import { getHistoryLook } from '../lib/paymentLooks'
+import { describeSides } from '../lib/payments'
+import { prefersReducedMotion } from '../lib/reducedMotion'
+import { useOpening } from '../lib/useOpening'
 import { usePageArrived } from '../lib/usePageArrived'
 import { isNotFoundError } from '../lib/notFound'
 import { useCoalescedRunner } from '../lib/coalescedRunner'
@@ -23,23 +27,27 @@ import {
   useOutboxStatus,
 } from '../lib/offlineOutbox'
 import BackButton from '../components/BackButton'
-import Pagination from '../components/Pagination'
+import HistoryMonths from '../components/HistoryMonths'
+import HistoryRoll from '../components/HistoryRoll'
 import { LoadingState, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import { DangerIcon, OfflineIcon, SettleIcon } from '../components/icons'
 import ConfirmSheet from '../components/ConfirmSheet'
 import { useConfirm } from '../lib/useConfirm'
 
-const PAGE_SIZE = 15
+const LOOKS = { months: HistoryMonths, roll: HistoryRoll }
+// How many payments to start with, and how many more each time.
+const AT_ONCE = 20
 
-// Every payment ever recorded in the group, its own page now instead of a
-// collapsed <details> at the bottom of the group page — reuses the bill
-// list's own card + swipe-to-delete + month/day-divider shape (GroupView.jsx)
-// rather than inventing a second list style, but stays clearly its own
-// thing by content, not chrome: no ⋮ menu (there's nothing here to select,
-// share, or rename), and the status line under the amount says "You paid"/
-// "You received" — the same balance-positive/negative colors a bill row's
-// "You lent"/"You borrowed" already uses — instead of a bill's own note.
+// The entrance, and a payment on its way out: struck through and stamped on
+// the till roll, then folded away. As long as in payments.css.
+const OPENING_MS = 1200
+const STRUCK_MS = 1000
+const FOLD_MS = 340
+
+// Every payment ever recorded in the group. The page loads them and undoes
+// them; one of two looks shows them (Settings > Secret, lib/paymentLooks.js),
+// both from the same `history`.
 export default function History() {
   usePageArrived()
   const { groupId } = useParams()
@@ -56,13 +64,26 @@ export default function History() {
   const [group, setGroup] = useState(cachedHistory?.group ?? cachedGroupView?.group ?? null)
   const [allMembers, setAllMembers] = useState(cachedHistory?.allMembers ?? cachedGroupView?.allMembers ?? [])
   const [payments, setPayments] = useState(cachedHistory?.payments ?? null) // null = still loading
-  const [page, setPage] = useState(0)
+  const [look] = useState(getHistoryLook)
+  const [count, setCount] = useState(AT_ONCE)
+  const [openId, setOpenId] = useState(null)
+  // The payment just undone, while it leaves: { payment, folding }.
+  const [leaving, setLeaving] = useState(null)
+  // From the yes until it's gone: one at a time, so each is seen leaving.
+  const [undoing, setUndoing] = useState(false)
+  const pageRef = useRef(null)
+  const timersRef = useRef([])
+  useEffect(() => () => timersRef.current.forEach(clearTimeout), [])
+  const [opening] = useOpening(true, OPENING_MS, payments !== null)
   const [error, setError] = useState(null)
   const groupOutbox = useOutboxStatus(groupId)
   const draftPayments = groupOutbox.entries.filter((e) => e.type === 'create_payment')
 
   const myParticipantId = allMembers.find((m) => m.userId === user.id)?.id
-  const nameOf = (id) => allMembers.find((m) => m.id === id)?.name || 'Someone'
+  const nameOf = (id, inSentence = false) => {
+    if (id && id === myParticipantId) return inSentence ? 'you' : 'You'
+    return allMembers.find((m) => m.id === id)?.name || 'Someone'
+  }
 
   const loadGroup = useCallback(async () => {
     const { data, error: groupError } = await supabase.from('groups').select('*').eq('id', groupId).single()
@@ -90,7 +111,7 @@ export default function History() {
       const data = await fetchAllRows(() =>
         supabase
           .from('payments')
-          .select('id, from_member, to_member, amount, created_at', { count: 'exact' })
+          .select('id, from_member, to_member, amount, created_by, created_at', { count: 'exact' })
           .eq('group_id', groupId)
           .order('created_at', { ascending: false })
           .order('id', { ascending: true })
@@ -121,8 +142,9 @@ export default function History() {
   useEffect(() => {
     if (!isOnline || !group || payments === null) return
     if (group.id !== groupId) return
-    groupHistoryCache.set(groupId, { group, allMembers, payments })
-  }, [isOnline, groupId, group, allMembers, payments])
+    const kept = leaving ? payments.filter((p) => p.id !== leaving.payment.id) : payments
+    groupHistoryCache.set(groupId, { group, allMembers, payments: kept })
+  }, [isOnline, groupId, group, allMembers, payments, leaving])
 
   useEffect(() => {
     if (!isOnline) {
@@ -150,18 +172,6 @@ export default function History() {
     return () => supabase.removeChannel(channel)
   }, [groupId, isOnline, loadGroup, membersRunner, paymentsRunner, resync])
 
-  // Clamp same as the bill list's own — deleting enough payments off the
-  // last page (or an Undo right at the boundary) can otherwise leave `page`
-  // pointing past the new last page.
-  useEffect(() => {
-    if (!payments) return
-    const maxPage = Math.max(0, Math.ceil(payments.length / PAGE_SIZE) - 1)
-    if (page > maxPage) setPage(maxPage)
-  }, [payments, page])
-
-  // Same confirm-before-delete GroupView.jsx's own deletePayment always
-  // had — the swipe-then-tap reveal is the "are you sure enough to even
-  // reach for the button" step, not a replacement for actually asking.
   async function undoPayment(payment) {
     if (!isOnline) {
       setError(OFFLINE_READ_ONLY_MESSAGE)
@@ -169,17 +179,45 @@ export default function History() {
     }
     const confirmed = await confirm({
       title: 'Undo this payment?',
-      body: 'It comes off the history, and balances go back to what they were before it.',
+      body: (
+        <>
+          <strong className="history-asked">
+            {describeSides({ from: payment.from_member, to: payment.to_member, members: allMembers, myParticipantId })}{' '}
+            {format(payment.amount)}, {paymentDay(payment)}
+          </strong>
+          It comes off the history, and balances go back to what they were before it.
+        </>
+      ),
       confirmLabel: 'Undo payment',
+      cancelLabel: 'Keep it',
     })
     if (!confirmed) return
     setError(null)
+    setUndoing(true)
     const { error: deleteError } = await supabase.from('payments').delete().eq('id', payment.id)
     if (deleteError) {
       setError(deleteError.message)
+      setUndoing(false)
       return
     }
-    paymentsRunner.now()
+    takeAway(payment)
+  }
+
+  // It's undone by now: this only shows it going.
+  function takeAway(payment) {
+    const finish = () => {
+      setPayments((list) => list.filter((p) => p.id !== payment.id))
+      setLeaving(null)
+      setUndoing(false)
+      setOpenId(null)
+      paymentsRunner.now()
+      focusNext(() => pageRef.current?.querySelector('h1'))
+    }
+    if (prefersReducedMotion()) return finish()
+    const struck = look === 'roll' ? STRUCK_MS : 0
+    setLeaving({ payment, folding: struck === 0 })
+    if (struck) timersRef.current.push(setTimeout(() => setLeaving({ payment, folding: true }), struck))
+    timersRef.current.push(setTimeout(finish, struck + FOLD_MS))
   }
 
   async function retryDraftPayment(draft) {
@@ -211,16 +249,43 @@ export default function History() {
     }
   }
 
-  const { bind: bindSwipe } = useSwipeToDelete()
-
-  const visiblePayments = (payments || []).slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
-  const dayGroups = groupItemsByDate(visiblePayments)
+  const Look = LOOKS[look]
+  const listed = withLeaving(payments ?? [], leaving?.payment)
+  const history = {
+    payments: listed,
+    months: paymentsByMonth(listed),
+    count,
+    onEarlier: () => {
+      const rows = () => pageRef.current?.querySelectorAll('.history-row') ?? []
+      const before = rows().length
+      setCount((n) => n + AT_ONCE)
+      focusNext(() => [...rows()].slice(before).find((row) => !row.closest('[inert]')))
+    },
+    leaving,
+    openId,
+    onToggle: (id) => setOpenId((open) => (open === id ? null : id)),
+    onUndo: undoPayment,
+    canUndo: isOnline && !undoing,
+    me: myParticipantId,
+    myUserId: user.id,
+    allMembers,
+    groupName: group?.name ?? '',
+    personOf: (id) => allMembers.find((m) => m.id === id) ?? null,
+    nameOf,
+    format,
+    // Yours have a sign: + for what you got, - for what you gave.
+    amountOf: (p) => {
+      if (p.to_member === myParticipantId) return { text: `+${format(p.amount)}`, tone: 'is-in' }
+      if (p.from_member === myParticipantId) return { text: `-${format(p.amount)}`, tone: '' }
+      return { text: format(p.amount), tone: 'is-others' }
+    },
+  }
 
   return (
-    <div className="page">
+    <div ref={pageRef} className={`page history-page is-${look} ${opening ? 'is-opening' : ''}`}>
       <header className="page-header">
         <BackButton page="history" to={`/groups/${groupId}`} label={group?.name || 'Group'} />
-        <h1 data-fly="history.title">History</h1>
+        <h1 data-fly="history.title" tabIndex={-1}>History</h1>
       </header>
 
       {error && <p className="status-error">{error}</p>}
@@ -330,60 +395,9 @@ export default function History() {
           When someone pays someone back, it shows up here.
         </EmptyState>
       ) : (
-        <div className="bill-groups">
-          {dayGroups.map((monthGroup) => (
-            <div key={monthGroup.key} className="bill-month-group">
-              <h3 className="bill-month-divider">{monthGroup.label}</h3>
-              {monthGroup.days.map((dayGroup) => (
-                <div key={dayGroup.key}>
-                  <div className="bill-day-divider">{dayGroup.label}</div>
-                  <ul className="card-list">
-                    {dayGroup.items.map((payment) => {
-                      const iPaid = payment.from_member === myParticipantId
-                      const iReceived = payment.to_member === myParticipantId
-                      const title = iPaid
-                        ? nameOf(payment.to_member)
-                        : iReceived
-                          ? nameOf(payment.from_member)
-                          : `${nameOf(payment.from_member)} → ${nameOf(payment.to_member)}`
-                      const swipe = isOnline ? bindSwipe(payment.id, () => undoPayment(payment)) : { row: {}, deleteButton: { disabled: true } }
-                      return (
-                        <li key={payment.id} className="bill-list-item">
-                          <div className="bill-row-outer">
-                            <div className="bill-row-shell">
-                              <button type="button" className="item-row-delete-action" {...swipe.deleteButton}>
-                                Undo
-                              </button>
-                              <div className="card-list-item" {...swipe.row}>
-                                <span className="card-list-item-main">
-                                  <span className="card-list-item-title">{title}</span>
-                                </span>
-                                <span className="bill-row-right">
-                                  <span className="bill-amount-block">
-                                    <span className="mono bill-amount-total">{format(payment.amount)}</span>
-                                    {iPaid && (
-                                      <span className="bill-amount-status balance-negative">You paid</span>
-                                    )}
-                                    {iReceived && (
-                                      <span className="bill-amount-status balance-positive">You received</span>
-                                    )}
-                                  </span>
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
+        payments.length > 0 && <Look history={history} />
       )}
 
-      <Pagination page={page} setPage={setPage} totalItems={(payments || []).length} pageSize={PAGE_SIZE} />
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}
     </div>
   )

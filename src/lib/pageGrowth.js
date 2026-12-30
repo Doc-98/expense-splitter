@@ -238,8 +238,7 @@ const wholePage = {
 
 const along = {
   before: ({ page, id }) => {
-    const parts = findFlying(page, id)
-    return { parts, from: parts.get('fly-history-title')?.closest('a')?.getBoundingClientRect() }
+    return { parts: findFlying(page, id) }
   },
   after: ({ direction, page, id }, start) => {
     placeOnArrival(direction, page, id)
@@ -249,22 +248,7 @@ const along = {
     setArriving(direction, page)
     return parts
   },
-  // The payments fan out of the button they were behind.
-  move: ({ direction, page }, start) => {
-    if (direction !== 'open' || page !== 'history' || !start.from) return []
-    const { left, top, width, height } = start.from
-    return [...document.querySelectorAll('.page .bill-list-item')].slice(0, 10).map((row, i) => {
-      const box = row.getBoundingClientRect()
-      const x = left + width / 2 - box.left - box.width / 2
-      const y = top + height / 2 - box.top - box.height / 2
-      return row.animate([{ transform: `translate(${x}px, ${y}px) scale(.3)`, opacity: 0 }, { opacity: 1, offset: 0.5 }, { transform: 'none' }], {
-        duration: 480,
-        delay: 120 + i * 55,
-        easing: 'cubic-bezier(.2,.85,.25,1)',
-        fill: 'backwards',
-      })
-    })
-  },
+  move: () => [],
 }
 
 const STYLES = { line, bloom, along, sheet: wholePage, side: wholePage }

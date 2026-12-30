@@ -6,3 +6,14 @@ const lastShown = new Map()
 export const lastShownAmount = (name) => lastShown.get(name)
 export const rememberAmount = (name, text) => lastShown.set(name, text)
 export const clearRollingAmounts = () => lastShown.clear()
+
+// What to roll from to reach `to`: the digits of `from` in the shape of `to`,
+// so every digit has a place to turn.
+export function rollFrom(from, to) {
+  const digits = from.replace(/\D/g, '').split('')
+  return Array.from(to)
+    .reverse()
+    .map((character) => (/\d/.test(character) ? (digits.pop() ?? '0') : character))
+    .reverse()
+    .join('')
+}

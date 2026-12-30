@@ -289,12 +289,15 @@ describe('Read-only offline mode across pages', () => {
     })
     renderAt('/groups/g1/record-payment', '/groups/:groupId/record-payment', <RecordPayment />)
     expect(screen.getByText(/save as a draft and sync/i)).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Who paid'), { target: { value: 'm1' } })
-    fireEvent.change(screen.getByLabelText('Who received it'), { target: { value: 'm2' } })
+    for (const [side, name] of [['Choose who paid', /^You/], ['Choose who got it', /^Bob/]]) {
+      fireEvent.click(screen.getByRole('button', { name: side }))
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
     fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '15.00' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save payment draft' }))
 
-    await waitFor(() => expect(screen.getByText('Group route')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Group route')).toBeInTheDocument(), { timeout: 3000 })
     const entries = await readOutboxEntries(TEST_USER.id)
     expect(entries).toHaveLength(1)
     expect(entries[0].type).toBe('create_payment')
@@ -364,6 +367,21 @@ describe('Read-only offline mode across pages', () => {
     renderAt('/groups/g1/bills/b-unvisited', '/groups/:groupId/bills/:billId', <BillView />)
     expect(screen.getByText(/this bill isn't saved on this device yet/i)).toBeInTheDocument()
     expect(mockFrom).not.toHaveBeenCalled()
+  })
+
+  it('History opens a payment offline, without a way to undo it', () => {
+    groupHistoryCache.set('g1', {
+      group: { id: 'g1', name: 'Trip' },
+      allMembers: [
+        { id: 'm1', userId: 'user-1', name: 'Alice', active: true },
+        { id: 'm2', userId: 'user-2', name: 'Bob', active: true },
+      ],
+      payments: [{ id: 'p1', from_member: 'm2', to_member: 'm1', amount: 5, created_by: 'user-2', created_at: '2026-12-18T15:00:00Z' }],
+    })
+    renderAt('/groups/g1/history', '/groups/:groupId/history', <History />)
+    fireEvent.click(screen.getByRole('button', { name: /Bob paid you/ }))
+    expect(screen.getByText(/^Recorded by Bob/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 
   it('History shows offline message when unvisited and never poisons groupHistoryCache with an empty list', () => {

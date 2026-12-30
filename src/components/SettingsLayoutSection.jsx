@@ -5,7 +5,6 @@ import { getStatsPreferences, setStatsPreferences } from '../lib/statsPreference
 import {
   getGroupViewPreferences,
   setGroupViewPreferences,
-  PAYMENT_FORM_LAYOUT_OPTIONS,
   NET_BALANCE_STYLE_OPTIONS,
   ITEM_CATEGORY_DISPLAY_OPTIONS,
   UNINVOLVED_BILL_DISPLAY_OPTIONS,
@@ -20,7 +19,6 @@ import NetBalanceLine from './NetBalanceLine'
 
 const THEME_MODES = ['light', 'dark', 'system']
 const THEME_MODE_LABELS = { light: 'Light', dark: 'Dark', system: 'System' }
-const PAYMENT_FORM_LAYOUT_LABELS = { dropdowns: 'Dropdowns', avatars: 'Avatars' }
 const NET_BALANCE_STYLE_LABELS = { top: 'Above', total: 'Total', note: 'Footnote', off: 'Off' }
 const UNINVOLVED_BILL_DISPLAY_LABELS = { dash: 'Dash', amount: 'Grey amount' }
 const ITEM_CATEGORY_DISPLAY_LABELS = { label: 'Under each item', grouped: 'Grouped' }
@@ -379,43 +377,6 @@ export default function SettingsLayoutSection() {
         line after them.
       </p>
 
-      <div className={openPreview === 'paymentLayout' ? 'is-open' : ''}>
-        <div className="settings-row">
-          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('paymentLayout')}>
-            Record a payment layout
-            <ChevronIcon size={14} className="settings-row-chevron" />
-          </button>
-        </div>
-        <div className="tab-row">
-          {PAYMENT_FORM_LAYOUT_OPTIONS.map((l) => (
-            <button
-              key={l}
-              type="button"
-              className={`tab ${groupPrefs.paymentFormLayout === l ? 'active' : ''}`}
-              onClick={() => {
-                updateGroupPref({ paymentFormLayout: l })
-                setOpenPreview('paymentLayout')
-              }}
-              aria-pressed={groupPrefs.paymentFormLayout === l}
-            >
-              {PAYMENT_FORM_LAYOUT_LABELS[l]}
-            </button>
-          ))}
-        </div>
-        <div className="xwrap">
-          <div className="xinner">
-            <div className="settings-preview-box">
-              <p className="settings-preview-eyebrow">Preview</p>
-              <PaymentLayoutPreview layout={groupPrefs.paymentFormLayout} />
-            </div>
-          </div>
-        </div>
-      </div>
-      <p className="muted">
-        Dropdowns pick "Who paid" and "Paid to" from a plain list; Avatars pick each by tapping their
-        own avatar circle instead, same as on a bill.
-      </p>
-
       <div className={openPreview === 'itemCategories' ? 'is-open' : ''}>
         <div className="settings-row">
           <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('itemCategories')}>
@@ -599,49 +560,6 @@ function UninvolvedBillPreview({ display, showStatus, format }) {
         {showStatus && <span className="bill-amount-status bill-amount-status-neutral">You are not involved</span>}
       </span>
     </div>
-  )
-}
-
-// Mirrors RecordPayment.jsx's own two field layouts exactly (down to the
-// .detail-row-label/.avatar-lg classes) — non-interactive since this is
-// only ever showing what picking looks like, never actually picking
-// anyone. Plain <span>s rather than real (disabled) <button>s for the
-// avatar circles specifically: .avatar:disabled dims to 30% opacity,
-// which would wash out the .active one's real accent-green fill along
-// with the inactive ones instead of showing the two apart the way the
-// real picker does.
-function PaymentLayoutPreview({ layout }) {
-  if (layout === 'avatars') {
-    return (
-      <>
-        <span className="detail-row-label">Who paid</span>
-        <div className="avatar-row">
-          <span className="avatar avatar-lg active">A</span>
-          <span className="avatar avatar-lg">B</span>
-        </div>
-        <span className="detail-row-label">Paid to</span>
-        <div className="avatar-row">
-          <span className="avatar avatar-lg">A</span>
-          <span className="avatar avatar-lg active">B</span>
-        </div>
-      </>
-    )
-  }
-  return (
-    <>
-      <label>
-        Who paid
-        <select disabled defaultValue="Alice">
-          <option>Alice</option>
-        </select>
-      </label>
-      <label>
-        Paid to
-        <select disabled defaultValue="Bob">
-          <option>Bob</option>
-        </select>
-      </label>
-    </>
   )
 }
 

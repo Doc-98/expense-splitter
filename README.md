@@ -181,6 +181,7 @@ fixes that came straight out of real use:
 - [What a bill row shows](#what-a-bill-row-shows)
 - [Searching and filtering bills](#searching-and-filtering-bills)
 - [Bill actions: deleting and sharing](#bill-actions-deleting-and-sharing)
+- [Payments between people](#payments-between-people)
 - [Your groups & inviting people](#your-groups--inviting-people)
 - [Motion](#motion)
 - [Personal spending](#personal-spending)
@@ -933,9 +934,9 @@ are gone now that Settings → Budgets reaches the exact same component.
 **Secret** section under it, on that device only, until "Hide secret
 settings" takes it away. It's the home for small extras that don't deserve a
 place in the everyday settings; for now, the choice of
-[opening animation](#opening-animation) and of how
-[pages open](#motion). `src/lib/secretSettings.js` counts
-the taps and remembers the unlocking; until then `?section=secret` opens
+[opening animation](#opening-animation), of how [pages open](#motion), and of
+how [Record a payment and History](#payments-between-people) look.
+`src/lib/secretSettings.js` counts the taps and remembers the unlocking; until then `?section=secret` opens
 Profile like any unknown section, and nothing in the app or its guide
 mentions it.
 
@@ -1588,6 +1589,46 @@ ever recorded. Every delete path except this one (and even then, only if
 asked) leaves payment records untouched — they're a separate ledger of
 cash that's already changed hands, not data owned by any particular bill.
 
+## Payments between people
+
+**Record a payment** (`RecordPayment.jsx`) asks who paid, who got it and how
+much. The page keeps the payment and saves it, and one of three looks draws it,
+all from the same `form` object (`PaymentParts.jsx` has what they share):
+
+- **Face to face**, the default (`PaymentFaces.jsx`): the two people with the
+  money between them. The arrow swaps them.
+- **Slip** (`PaymentSlip.jsx`): a receipt that fills in with the sum.
+- **Circle** (`PaymentCircle.jsx`): everyone in a ring; tap who paid and then who
+  got it, or drag from one to the other. The faint lines are the debts there are.
+  With more than 12 people it's face to face: a ring has no room for the names
+  (`src/lib/paymentRing.js` has its geometry).
+
+- **The suggestion:** if you owe one person, the page opens with that; if you're
+  owed, with you getting it. It stops at the first thing you choose or type, and
+  never changes afterwards.
+- **What it says under the amount** is what whoever pays will still owe *in
+  total*. Debts are matched again after every payment, so "still owes you" could
+  be wrong a second later (`paymentNote()` in `src/lib/payments.js`).
+- **People who've left** are offered only after "Show people who've left".
+- Once it's saved the coin crosses over (or the slip is stamped) for a second,
+  then comes the ink.
+
+**History** (`History.jsx`) lists every payment. It has two looks, again from one
+object (`history`), with the sums in `src/lib/paymentHistory.js`:
+
+- **By month**, the default (`HistoryMonths.jsx`): what you received and paid, a
+  card per month, and a face to tap for only your group's payments with that
+  person.
+- **Till roll** (`HistoryRoll.jsx`): one long receipt.
+
+A tap on a payment opens who recorded it and when, with **Undo**. An undone
+payment stops counting at once; the row leaving is only a picture. The page
+starts with whole months, at least 20 payments, and "Show earlier payments" adds
+20 more; the totals always count everything.
+
+Both choices are per device (`src/lib/paymentLooks.js`), in
+[Settings → Secret](#settings-page).
+
 ## Your groups & inviting people
 
 The groups list (`/`) opens with where you stand across all your groups
@@ -1681,6 +1722,12 @@ book (**Motion**). There's no animation library.
   a paid row leaves with its amount sliding across and a stamp
   (`PaidDebtRow.jsx`). The leaving row is only a picture. Which debts can still
   be paid is decided by `paid` in `SettleUp.jsx`, never by what's moving.
+
+- **Record a payment and History** ([looks](#payments-between-people)) have an
+  entrance of their own, all in `pages/payments.css`: the faces come in from both
+  sides, a slip prints out of its slot, the ring's people pop up one by one. The
+  few parts that move from a measured place (a swap, a coin along its line) go
+  through `playMotion()` (`src/lib/playMotion.js`).
 
 All of it stops with the device's "reduce motion" setting
 (`prefersReducedMotion()`): final states at once, no ink. Windows calls it

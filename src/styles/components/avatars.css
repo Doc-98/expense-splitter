@@ -25,13 +25,7 @@
 }
 .avatar.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .avatar.former { border-style: dashed; }
-/* RecordPayment.jsx's own avatar-picker layout — a person already picked
-   on the *other* side (Who paid vs. Paid to) dims and stops accepting taps
-   here, the same "can't pick the same person twice" rule the dropdown
-   layout already gets for free from each <option disabled>. */
 .avatar:disabled { opacity: 0.3; cursor: default; pointer-events: none; }
-/* Record a payment's two rows of people. */
-.avatar.avatar-lg { width: 48px; height: 48px; font-size: var(--text-2xl); }
 
 /* The 16-icon grid itself — Settings > Profile (account default) and
    Group settings' Members and Guests rows (someone's avatar in one group,

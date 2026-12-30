@@ -16,7 +16,8 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Turning a saved bill into one amount no longer loses its items: they’re kept aside, and “Split by item” brings them back as they were',
-  'When somebody changes a bill you have open, you see it right away: its name, category, date, note and who paid',
-  'Refunds are shown as -€8.00, with the minus first',
+  'Recording a payment has a new look: the two of you face to face, an arrow to swap who paid, and what’s left to settle after it',
+  '“All of it” fills in the whole amount owed, and whoever might be paying you back is one tap away',
+  'History is grouped by month, with what you’ve received and paid: tap a face to see only the payments with that person',
+  'To undo a payment, tap it in History, then Undo. It also says who recorded it, and when',
 ]

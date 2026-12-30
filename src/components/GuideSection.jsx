@@ -560,7 +560,8 @@ const GROUPS = [
             <p>
               When money actually changes hands, hit <strong>Mark paid</strong> on a suggested
               payment, or record one manually (handy for a partial payment, or one that doesn't
-              match a suggestion). Made a mistake? Any payment can be deleted from the history.
+              match a suggestion). Made a mistake? Tap the payment in <strong>History</strong>, then{' '}
+              <strong>Undo</strong>.
             </p>
           </>
         ),

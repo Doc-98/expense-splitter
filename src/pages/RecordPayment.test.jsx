@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import RecordPayment from './RecordPayment'
-import { setGroupViewPreferences } from '../lib/groupViewPreferences'
+import { PAYMENT_LOOKS, setPaymentLook } from '../lib/paymentLooks'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { InkContext } from '../context/InkContext'
 import { groupViewCache } from '../lib/groupViewCache'
@@ -83,75 +83,81 @@ beforeEach(() => {
   mockNavigate.mockReset()
   spill.mockReset().mockImplementation(({ onCovered }) => onCovered())
   mockRpc.mockReset().mockResolvedValue({ data: [], error: null })
-  // Real, localStorage-backed preference module (same as
-  // avatarIconCache/groupRosterCache elsewhere in this suite) — reset to
-  // the documented default rather than mocked, so each test starts from a
-  // known layout regardless of what an earlier test set it to.
   localStorage.clear()
-  setGroupViewPreferences({ paymentFormLayout: 'dropdowns' })
+  // Straight to the end of every movement, unless a test asks otherwise.
+  stubMotion(false)
 })
+afterEach(() => vi.unstubAllGlobals())
 
-describe('RecordPayment — dropdowns layout', () => {
+function stubMotion(moves) {
+  vi.stubGlobal('matchMedia', (query) => ({
+    matches: !moves && query.includes('reduce'),
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+}
+
+const amountField = () => screen.getByPlaceholderText('0.00')
+// The one that says who's on a side, whatever the look.
+const side = (which) => screen.getByRole('button', { name: which === 'from' ? /(Choose who paid| paid\. Change)$/ : /(Choose who got it| got it\. Change)$/ })
+async function choose(user, which, name) {
+  await user.click(side(which))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: new RegExp(`^${name}`) }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+}
+const loaded = () => screen.findByRole('link', { name: 'Beach Trip' })
+
+// Everything but the ring works the same in the two looks with a drawer.
+describe.each(['faces', 'slip'])('RecordPayment — %s', (look) => {
+  beforeEach(() => setPaymentLook(look))
+
   it("shows the group's name in the back button once it loads", async () => {
     renderPage()
-    expect(await screen.findByRole('link', { name: 'Beach Trip' })).toBeInTheDocument()
+    expect(await loaded()).toBeInTheDocument()
   })
 
   it('keeps Record payment disabled until both people and a valid amount are set', async () => {
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
+    await loaded()
 
-    const submitBtn = screen.getByRole('button', { name: 'Record payment' })
-    expect(submitBtn).toBeDisabled()
-
-    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
-    expect(submitBtn).toBeDisabled() // no recipient or amount yet
-
-    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-bob')
-    expect(submitBtn).toBeDisabled() // no amount yet
-
-    await user.type(screen.getByPlaceholderText('0.00'), '12.50')
-    expect(submitBtn).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+    await choose(user, 'from', 'Alice')
+    await choose(user, 'to', 'Bob')
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled() // no amount yet
+    for (const bad of ['0', '-5', '0.001', 'abc']) {
+      await user.clear(amountField())
+      await user.type(amountField(), bad)
+      expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+    }
+    await user.clear(amountField())
+    await user.type(amountField(), '12,50')
+    expect(screen.getByRole('button', { name: 'Record €12.50' })).toBeEnabled()
   })
 
-  it("disables a person on one side once they're picked on the other", async () => {
+  it('swaps the two when you pick who is already on the other side, or press the arrows', async () => {
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
+    await loaded()
+    await choose(user, 'from', 'Alice')
+    await choose(user, 'to', 'Bob')
+    await choose(user, 'to', 'Alice')
+    expect(side('from')).toHaveAccessibleName('Bob paid. Change')
+    expect(side('to')).toHaveAccessibleName('Alice got it. Change')
 
-    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-alice')
-
-    const whoPaidAliceOption = screen.getAllByRole('option', { name: 'Alice' })[0]
-    expect(whoPaidAliceOption).toBeDisabled()
-  })
-
-  it('keeps Submit disabled for zero or negative amounts', async () => {
-    const user = userEvent.setup({ delay: null })
-    renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
-
-    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
-    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-bob')
-
-    const amountInput = screen.getByPlaceholderText('0.00')
-    await user.type(amountInput, '0')
-    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
-
-    await user.clear(amountInput)
-    await user.type(amountInput, '-5')
-    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Swap who paid and who got it' }))
+    expect(side('from')).toHaveAccessibleName('Alice paid. Change')
   })
 
   it('records the payment with the right ids and amount, then navigates back to the group', async () => {
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
+    await loaded()
 
-    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
-    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-bob')
-    await user.type(screen.getByPlaceholderText('0.00'), '12.50')
-    await user.click(screen.getByRole('button', { name: 'Record payment' }))
+    await choose(user, 'from', 'Alice')
+    await choose(user, 'to', 'Bob')
+    await user.type(amountField(), '12.50')
+    await user.click(screen.getByRole('button', { name: /^Record €/ }))
 
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1', {
@@ -166,11 +172,11 @@ describe('RecordPayment — dropdowns layout', () => {
     spill.mockReset()
     const user = userEvent.setup({ delay: null })
     const { unmount } = renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
-    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
-    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-bob')
-    await user.type(screen.getByPlaceholderText('0.00'), '12.50')
-    await user.click(screen.getByRole('button', { name: 'Record payment' }))
+    await loaded()
+    await choose(user, 'from', 'Alice')
+    await choose(user, 'to', 'Bob')
+    await user.type(amountField(), '12.50')
+    await user.click(screen.getByRole('button', { name: /^Record €/ }))
 
     await waitFor(() => expect(spill).toHaveBeenCalledWith(expect.objectContaining({ title: 'Alice paid Bob', amount: '€12.50' })))
     // Can't be sent twice while the ink spreads.
@@ -185,12 +191,12 @@ describe('RecordPayment — dropdowns layout', () => {
     const user = userEvent.setup({ delay: null })
     paymentsInsertResult = { error: { message: 'could not record payment' } }
     renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
+    await loaded()
 
-    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
-    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-bob')
-    await user.type(screen.getByPlaceholderText('0.00'), '12.50')
-    await user.click(screen.getByRole('button', { name: 'Record payment' }))
+    await choose(user, 'from', 'Alice')
+    await choose(user, 'to', 'Bob')
+    await user.type(amountField(), '12.50')
+    await user.click(screen.getByRole('button', { name: /^Record €/ }))
 
     expect(await screen.findByText('could not record payment')).toBeInTheDocument()
     expect(spill).not.toHaveBeenCalled()
@@ -198,7 +204,7 @@ describe('RecordPayment — dropdowns layout', () => {
 
     // And it can be sent again.
     paymentsInsertResult = { error: null }
-    await user.click(screen.getByRole('button', { name: 'Record payment' }))
+    await user.click(screen.getByRole('button', { name: /^Record €/ }))
     await waitFor(() => expect(spill).toHaveBeenCalledOnce())
   })
 
@@ -226,114 +232,123 @@ describe('RecordPayment — dropdowns layout', () => {
   })
 })
 
-describe('RecordPayment — avatars layout', () => {
-  beforeEach(() => {
-    setGroupViewPreferences({ paymentFormLayout: 'avatars' })
-  })
+describe('RecordPayment — circle', () => {
+  beforeEach(() => setPaymentLook('circle'))
+  const seat = (name) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
 
-  it('picks a payer and recipient by tapping their avatar', async () => {
+  it('takes a tap for who paid, one for who got it, and a third to start again', async () => {
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
+    await loaded()
+    expect(screen.getByRole('heading', { name: 'Who paid?' })).toBeInTheDocument()
 
-    // Each member's avatar appears twice — once in the "Who paid" row,
-    // once in "Paid to" — with no visible text of its own (just an
-    // aria-label), so rows are found via a known button's own ancestor
-    // rather than by text.
-    const [whoPaidRow, paidToRow] = screen.getAllByRole('button', { name: 'Alice' }).map((btn) => btn.closest('.avatar-row'))
-    await user.click(screen.getAllByRole('button', { name: 'Alice' })[0])
-    await user.click(screen.getAllByRole('button', { name: 'Bob' })[1])
+    await user.click(seat('Alice'))
+    expect(screen.getByRole('heading', { name: 'Alice paid…' })).toBeInTheDocument()
+    await user.click(seat('Bob'))
+    expect(screen.getByRole('heading', { name: 'Alice paid Bob' })).toBeInTheDocument()
+    expect(seat('Alice')).toHaveAttribute('aria-pressed', 'true')
+    expect(seat('Bob')).toHaveAccessibleName(/got it$/)
 
-    expect(within(whoPaidRow).getByRole('button', { name: 'Alice' })).toHaveClass('active')
-    expect(within(paidToRow).getByRole('button', { name: 'Bob' })).toHaveClass('active')
+    await user.click(seat('Carol'))
+    expect(screen.getByRole('heading', { name: 'Carol paid…' })).toBeInTheDocument()
+    await user.click(seat('Carol'))
+    expect(screen.getByRole('heading', { name: 'Who paid?' })).toBeInTheDocument()
   })
 
-  it('disables a person on the opposite row once picked on this one, in both directions', async () => {
+  it('takes a drag from one to the other, and leaves things alone when dropped on nobody', async () => {
+    renderPage()
+    await loaded()
+    const centre = (name) => {
+      const { left, top, width } = seat(name).style
+      return { clientX: parseFloat(left) + parseFloat(width) / 2, clientY: parseFloat(top) + 29 }
+    }
+    const drag = (name, to) => {
+      const at = { pointerId: 1, button: 0 }
+      fireEvent.pointerDown(seat(name), { ...at, ...centre(name) })
+      fireEvent.pointerMove(window, { ...at, ...to })
+      fireEvent.pointerUp(window, { ...at, ...to })
+    }
+    drag('Bob', centre('Carol'))
+    expect(screen.getByRole('heading', { name: 'Bob paid Carol' })).toBeInTheDocument()
+    drag('Alice', { clientX: 179, clientY: 170 })
+    expect(screen.getByRole('heading', { name: 'Bob paid Carol' })).toBeInTheDocument()
+  })
+
+  it('records the payment', async () => {
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
+    await loaded()
+    await user.click(seat('Alice'))
+    await user.click(seat('Bob'))
+    await user.type(amountField(), '5')
+    await user.click(screen.getByRole('button', { name: 'Record €5.00' }))
+    await waitFor(() => expect(spill).toHaveBeenCalledWith(expect.objectContaining({ title: 'Alice paid Bob', amount: '€5.00' })))
+  })
 
-    const [whoPaidAlice, paidToAlice] = screen.getAllByRole('button', { name: 'Alice' })
-    await user.click(whoPaidAlice)
-    // Picking Alice as payer disables her on the "paid to" side. pick()
-    // also has a branch that clears the *other* side if the same person
-    // were already picked there, but there's no way to trigger it through
-    // this layout's own UI: whichever button that would take is exactly
-    // the one this disabled attribute has already blocked — so that
-    // branch is unreachable here, not a gap in this test.
-    expect(paidToAlice).toBeDisabled()
+  it('forgets a drag when another finger lands, and takes none while saving', async () => {
+    const { container } = renderPage()
+    await loaded()
+    fireEvent.pointerDown(seat('Alice'), { pointerId: 1, button: 0, clientX: 0, clientY: 0 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 60 })
+    expect(container.querySelector('.is-dragging')).not.toBeNull()
+    fireEvent.pointerDown(seat('Bob'), { pointerId: 2, button: 0, clientX: 0, clientY: 0 })
+    fireEvent.pointerUp(window, { pointerId: 2 })
+    expect(container.querySelector('.is-dragging')).toBeNull()
 
-    // Same guarantee in the other direction: picking someone as recipient
-    // disables them as a payer option.
-    const [whoPaidBob, paidToBob] = screen.getAllByRole('button', { name: 'Bob' })
-    await user.click(paidToBob)
-    expect(whoPaidBob).toBeDisabled()
+    container.querySelector('fieldset').disabled = true
+    fireEvent.pointerDown(seat('Alice'), { pointerId: 3, button: 0, clientX: 0, clientY: 0 })
+    fireEvent.pointerMove(window, { pointerId: 3, clientX: 60, clientY: 60 })
+    expect(container.querySelector('.is-dragging')).toBeNull()
+  })
+
+  it('is face to face in a group too big for a circle', async () => {
+    mockFetchAllGroupMembers.mockResolvedValue(
+      Array.from({ length: 13 }, (_, i) => ({ id: `m${i}`, name: `Person ${i}`, avatarIcon: null, isGuest: false, active: true }))
+    )
+    renderPage()
+    await loaded()
+    await waitFor(() => expect(side('from')).toBeInTheDocument())
   })
 })
 
 describe('RecordPayment — people who have left', () => {
-  const pastOption = () => screen.queryAllByRole('option', { name: 'Dave (left)' })
-
-  it('only offers current members by default', async () => {
-    renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
-    await screen.findAllByRole('option', { name: 'Alice' })
-
-    expect(pastOption()).toHaveLength(0)
-    expect(screen.getByRole('checkbox', { name: "Show people who've left" })).not.toBeChecked()
-  })
-
-  it('offers them, marked as having left, once the option is ticked — and records a payment with them', async () => {
+  it('only offers current members until asked, and records a payment with one who left', async () => {
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
+    await loaded()
+    await user.click(side('from'))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByRole('button', { name: /^Dave/ })).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: 'Show people who’ve left' }))
+    expect(within(dialog).queryByRole('button', { name: 'Show people who’ve left' })).toBeNull()
+    // The button went away: the keyboard stays inside the drawer.
+    await waitFor(() => expect(dialog).toHaveFocus())
+    await user.click(within(dialog).getByRole('button', { name: /^Dave \(left\)/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
-    await user.click(await screen.findByRole('checkbox', { name: "Show people who've left" }))
-    expect(pastOption()).toHaveLength(2) // once per dropdown
-
-    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-dave')
-    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-alice')
-    await user.type(screen.getByPlaceholderText('0.00'), '8')
-    await user.click(screen.getByRole('button', { name: 'Record payment' }))
+    await choose(user, 'to', 'Alice')
+    await user.type(amountField(), '8')
+    await user.click(screen.getByRole('button', { name: /^Record €/ }))
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/groups/group-1', expect.anything()))
   })
 
-  it('drops a picked past member when the option is unticked again', async () => {
-    const user = userEvent.setup({ delay: null })
-    renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
-    const toggle = await screen.findByRole('checkbox', { name: "Show people who've left" })
-
-    await user.click(toggle)
-    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-dave')
-    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-alice')
-    await user.click(toggle)
-
-    expect(screen.getByLabelText('Who paid')).toHaveValue('')
-    expect(screen.getByLabelText('Who received it')).toHaveValue('member-alice')
-  })
-
-  it("doesn't show the option at all when nobody has left", async () => {
+  it.each(PAYMENT_LOOKS)("doesn't offer it when nobody has left (%s)", async (look) => {
+    setPaymentLook(look)
     mockFetchAllGroupMembers.mockResolvedValue(MEMBERS.filter((m) => m.active))
-    renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
-    await screen.findAllByRole('option', { name: 'Alice' })
-
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-  })
-
-  it('works the same in the avatars layout', async () => {
-    setGroupViewPreferences({ paymentFormLayout: 'avatars' })
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await screen.findByRole('link', { name: 'Beach Trip' })
-    await screen.findAllByRole('button', { name: 'Alice' })
-    expect(screen.queryAllByRole('button', { name: 'Dave (left)' })).toHaveLength(0)
+    await loaded()
+    if (look !== 'circle') await user.click(side('from'))
+    expect(screen.queryByRole('button', { name: /who’ve left/ })).toBeNull()
+  })
 
-    await user.click(screen.getByRole('checkbox', { name: "Show people who've left" }))
-    const daves = screen.getAllByRole('button', { name: 'Dave (left)' })
-    expect(daves).toHaveLength(2)
-    expect(daves[0]).toHaveClass('former')
+  it('has it under the circle too', async () => {
+    setPaymentLook('circle')
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    await loaded()
+    await user.click(screen.getByRole('button', { name: 'Show people who’ve left' }))
+    expect(screen.getByRole('button', { name: /^Dave/ })).toBeInTheDocument()
   })
 })
 
@@ -352,24 +367,49 @@ describe('RecordPayment — suggestions', () => {
     mockRpc.mockResolvedValue(balances({ 'member-alice': -12.5, 'member-bob': 12.5 }))
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await waitFor(() => expect(screen.getByLabelText('Who paid')).toHaveValue('member-alice'))
-    expect(screen.getByLabelText('Who received it')).toHaveValue('member-bob')
-    expect(screen.getByText(/You owe Bob/)).toHaveTextContent('You owe Bob €12.50.')
+    await waitFor(() => expect(side('from')).toHaveAccessibleName('You paid. Change'))
+    expect(side('to')).toHaveAccessibleName('Bob got it. Change')
+    expect(screen.getByText('You owe €12.50 in total')).toBeInTheDocument()
     // Nothing is filled in, or can be recorded, without you.
-    expect(screen.getByPlaceholderText('0.00')).toHaveValue('')
+    expect(amountField()).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
 
-    await user.click(screen.getByRole('button', { name: 'Use this amount' }))
-    expect(screen.getByPlaceholderText('0.00')).toHaveValue('12.50')
-    expect(screen.queryByRole('button', { name: 'Use this amount' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Record payment' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'All of it €12.50' }))
+    expect(amountField()).toHaveValue('12.50')
+    expect(screen.queryByRole('button', { name: /^All of it/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Record €12.50' })).toBeEnabled()
+    // The button goes away once used, without losing the keyboard's place.
+    expect(screen.getByText("After this you're even")).toHaveFocus()
   })
 
   it("starts on the person paying you when you're only owed", async () => {
     mockRpc.mockResolvedValue(balances({ 'member-alice': 8, 'member-carol': -8 }))
     renderPage()
-    await waitFor(() => expect(screen.getByLabelText('Who paid')).toHaveValue('member-carol'))
-    expect(screen.getByLabelText('Who received it')).toHaveValue('member-alice')
+    await waitFor(() => expect(side('from')).toHaveAccessibleName('Carol paid. Change'))
+    expect(side('to')).toHaveAccessibleName('You got it. Change')
+  })
+
+  it('offers whoever might be paying you back, and fills in the whole debt', async () => {
+    mockRpc.mockResolvedValue(balances({ 'member-alice': 20, 'member-bob': -12.5, 'member-carol': -7.5 }))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    expect(await screen.findByText('Paying you back?')).toBeInTheDocument()
+    expect(side('from')).toHaveAccessibleName('Choose who paid')
+
+    await user.click(screen.getByRole('button', { name: 'Carol paid you €7.50' }))
+    expect(side('from')).toHaveAccessibleName('Carol paid. Change')
+    expect(amountField()).toHaveValue('7.50')
+    expect(screen.getByText('After this Carol is even')).toBeInTheDocument()
+  })
+
+  it('says what is left in total, on the slip too', async () => {
+    setPaymentLook('slip')
+    mockRpc.mockResolvedValue(balances({ 'member-alice': 20, 'member-bob': -20 }))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    const slip = (await screen.findByText('Bob owes')).closest('div')
+    await user.type(amountField(), '5')
+    expect(slip).toHaveTextContent('Bob owes€20.00This payment-€5.00Bob will owe€15.00')
   })
 
   it("never changes what you've picked when the balances arrive late", async () => {
@@ -377,11 +417,11 @@ describe('RecordPayment — suggestions', () => {
     mockRpc.mockReturnValue(new Promise((resolve) => { answer = resolve }))
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await screen.findAllByRole('option', { name: 'Carol' })
-    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-carol')
+    await loaded()
+    await choose(user, 'from', 'Carol')
     await act(async () => answer(balances({ 'member-alice': -12.5, 'member-bob': 12.5 })))
-    expect(screen.getByLabelText('Who paid')).toHaveValue('member-carol')
-    expect(screen.getByLabelText('Who received it')).toHaveValue('')
+    expect(side('from')).toHaveAccessibleName('Carol paid. Change')
+    expect(side('to')).toHaveAccessibleName('Choose who got it')
   })
 
   it('online, ignores the saved balances and waits for fresh ones', async () => {
@@ -392,15 +432,11 @@ describe('RecordPayment — suggestions', () => {
     })
     let answer
     mockRpc.mockReturnValue(new Promise((resolve) => { answer = resolve }))
-    const user = userEvent.setup({ delay: null })
     renderPage()
-    expect(screen.getByLabelText('Who received it')).toHaveValue('')
+    expect(side('to')).toHaveAccessibleName('Choose who got it')
     expect(screen.queryByText(/You owe/)).toBeNull()
     await act(async () => answer(balances({ 'member-alice': -9, 'member-carol': 9 })))
-    expect(screen.getByLabelText('Who received it')).toHaveValue('member-carol')
-    // The button goes away once used, without losing the keyboard's place.
-    await user.click(screen.getByRole('button', { name: 'Use this amount' }))
-    expect(screen.getByText(/You owe Carol/).closest('p')).toHaveFocus()
+    expect(side('to')).toHaveAccessibleName('Carol got it. Change')
   })
 
   it('never fills in who to pay after an amount was typed', async () => {
@@ -408,11 +444,11 @@ describe('RecordPayment — suggestions', () => {
     mockRpc.mockReturnValue(new Promise((resolve) => { answer = resolve }))
     const user = userEvent.setup({ delay: null })
     renderPage()
-    await screen.findAllByRole('option', { name: 'Carol' })
-    await user.type(screen.getByPlaceholderText('0.00'), '5')
+    await loaded()
+    await user.type(amountField(), '5')
     await act(async () => answer(balances({ 'member-alice': -12.5, 'member-bob': 12.5 })))
-    expect(screen.getByLabelText('Who paid')).toHaveValue('')
-    expect(screen.getByLabelText('Who received it')).toHaveValue('')
+    expect(side('from')).toHaveAccessibleName('Choose who paid')
+    expect(side('to')).toHaveAccessibleName('Choose who got it')
     expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
   })
 
@@ -426,13 +462,13 @@ describe('RecordPayment — suggestions', () => {
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     act(() => void window.dispatchEvent(new Event('offline')))
     renderPage()
-    expect(screen.getByLabelText('Who received it')).toHaveValue('member-bob')
+    expect(side('to')).toHaveAccessibleName('Bob got it. Change')
 
     onLine.mockReturnValue(true)
     await act(async () => void window.dispatchEvent(new Event('online')))
     await waitFor(() => expect(mockRpc).toHaveBeenCalled())
     await act(async () => {})
-    expect(screen.getByLabelText('Who received it')).toHaveValue('member-bob')
+    expect(side('to')).toHaveAccessibleName('Bob got it. Change')
     onLine.mockRestore()
   })
 
@@ -440,8 +476,8 @@ describe('RecordPayment — suggestions', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mockRpc.mockResolvedValue({ data: null, error: { message: 'down' } })
     renderPage()
-    await screen.findAllByRole('option', { name: 'Alice' })
-    expect(screen.getByLabelText('Who paid')).toHaveValue('')
+    await loaded()
+    expect(side('from')).toHaveAccessibleName('Choose who paid')
     expect(screen.queryByText('down')).toBeNull()
   })
 })
@@ -479,24 +515,24 @@ describe('RecordPayment offline drafts', () => {
 
     const submitBtn = container.querySelector('form button[type="submit"]')
     const form = container.querySelector('form')
-    await user.selectOptions(screen.getByLabelText('Who paid'), 'member-alice')
-    await user.selectOptions(screen.getByLabelText('Who received it'), 'member-bob')
+    await choose(user, 'from', 'Alice')
+    await choose(user, 'to', 'Bob')
 
     // Zero & negative amounts disabled
     for (const bad of ['0', '-3']) {
-      await user.clear(screen.getByPlaceholderText('0.00'))
-      await user.type(screen.getByPlaceholderText('0.00'), bad)
+      await user.clear(amountField())
+      await user.type(amountField(), bad)
       expect(submitBtn).toBeDisabled()
     }
 
     // Storage failure shows .status-error and keeps input
-    await user.clear(screen.getByPlaceholderText('0.00'))
-    await user.type(screen.getByPlaceholderText('0.00'), '12,35')
+    await user.clear(amountField())
+    await user.type(amountField(), '12,35')
     globalThis.indexedDB = undefined
     await user.click(submitBtn)
     await waitFor(() => expect(container.querySelector('.status-error')).not.toBeNull())
     expect(mockNavigate).not.toHaveBeenCalled()
-    expect(screen.getByPlaceholderText('0.00')).toHaveValue('12,35')
+    expect(amountField()).toHaveValue('12,35')
 
     // Double submit in the same tick enqueues only one draft
     globalThis.indexedDB = createFakeIndexedDb()
@@ -521,7 +557,36 @@ describe('RecordPayment offline drafts', () => {
     groupViewCache.set('group-1', { group: { id: 'group-1', name: 'Beach Trip' }, allMembers: [MEMBERS[0]] })
     const singleView = renderPage()
     expect(screen.getByText(OFFLINE_READ_ONLY_MESSAGE)).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('0.00')).toBeDisabled()
+    expect(amountField()).toBeDisabled()
     expect(singleView.container.querySelector('form button[type="submit"]')).toBeDisabled()
+  })
+})
+
+describe('RecordPayment — what moves', () => {
+  it.each(PAYMENT_LOOKS)('shows the money going across before the ink (%s)', async (look) => {
+    setPaymentLook(look)
+    stubMotion(true)
+    mockFetchAllGroupMembers.mockResolvedValue(MEMBERS.map((m) => (m.id === 'member-alice' ? { ...m, userId: 'user-me' } : m)))
+    mockRpc.mockResolvedValue({ data: [{ member_id: 'member-alice', balance: '9' }, { member_id: 'member-bob', balance: '-9' }], error: null })
+    const { container } = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: /^All of it/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Record €9.00' }))
+
+    await waitFor(() => expect(container.querySelector(look === 'slip' ? '.pay-stamp' : '.pay-coin')).not.toBeNull())
+    expect(spill).not.toHaveBeenCalled()
+    await waitFor(() => expect(spill).toHaveBeenCalledOnce(), { timeout: 2000 })
+  })
+
+  it('never shows the ink if you leave while it goes across', async () => {
+    stubMotion(true)
+    mockFetchAllGroupMembers.mockResolvedValue(MEMBERS.map((m) => (m.id === 'member-alice' ? { ...m, userId: 'user-me' } : m)))
+    mockRpc.mockResolvedValue({ data: [{ member_id: 'member-alice', balance: '9' }, { member_id: 'member-bob', balance: '-9' }], error: null })
+    const { container, unmount } = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: /^All of it/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Record €9.00' }))
+    await waitFor(() => expect(container.querySelector('.pay-coin')).not.toBeNull())
+    unmount()
+    await new Promise((r) => setTimeout(r, 1100))
+    expect(spill).not.toHaveBeenCalled()
   })
 })

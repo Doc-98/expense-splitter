@@ -59,16 +59,6 @@
   cursor: pointer;
 }
 .delete-all-payments-option input { flex-shrink: 0; }
-/* Record a payment's "Show people who've left" — a plain inline tick box,
-   not a stacked field label. */
-.show-past-members {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.show-past-members input { flex-shrink: 0; margin: 0; }
 
 /* ---------- Bottom-sheet confirm (Sign out, Leave group) ---------- */
 /* A deliberately separate pattern from .modal-backdrop/.modal-panel above

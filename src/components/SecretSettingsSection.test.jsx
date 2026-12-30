@@ -173,6 +173,23 @@ describe('SecretSettingsSection', () => {
     expect(localStorage.getItem('spesa-page-opening')).toBe('side')
   })
 
+  it.each([
+    ['Record a payment', 'spesa-payment-look', 'Face to face', [['Slip', 'slip'], ['Circle', 'circle']]],
+    ['History', 'spesa-history-look', 'By month', [['Till roll', 'roll']]],
+  ])('saves how %s looks', (_page, key, usual, others) => {
+    const { unmount } = render(<SecretSettingsSection onHide={vi.fn()} />)
+    expect(screen.getByRole('button', { name: usual })).toHaveAttribute('aria-pressed', 'true')
+    for (const [label, value] of others) {
+      fireEvent.click(screen.getByRole('button', { name: label }))
+      expect(localStorage.getItem(key)).toBe(value)
+      expect(screen.getByRole('button', { name: usual })).toHaveAttribute('aria-pressed', 'false')
+    }
+    unmount()
+
+    render(<SecretSettingsSection onHide={vi.fn()} />)
+    expect(screen.getByRole('button', { name: others.at(-1)[0] })).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('calls onHide when "Hide secret settings" is clicked', () => {
     const onHide = vi.fn()
     render(<SecretSettingsSection justFound={false} onHide={onHide} />)

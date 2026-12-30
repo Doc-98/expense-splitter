@@ -571,3 +571,12 @@ export function NoteIcon({ size = 20, ...props }) {
     </svg>
   )
 }
+
+// An arrow turning back on itself: undoing a payment (HistoryRow.jsx).
+export function UndoIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M4 9h10a5 5 0 010 10h-3M8 5L4 9l4 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}

@@ -1,0 +1,239 @@
+/* Record a payment in its three looks, and History in its two.
+   Layer: pages (see src/styles.css for the order). */
+
+/* ---------- Record a payment ---------- */
+.record-page { padding-bottom: 0; }
+.record-page > .page-header { margin-bottom: var(--space-md); }
+.pay-form { flex: 1; display: flex; flex-direction: column; }
+.pay-form > fieldset { flex: 1; display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; border: none; }
+.pay-form > .save-bar { border-top-color: transparent; }
+.pay-form > .save-bar > .btn-primary { min-height: 52px; font-size: var(--text-lg); }
+.pay-form :is(h2, p) { margin: 0; }
+.face.is-empty { border: 2px dashed var(--border-strong); background: none; color: var(--ink-soft); }
+
+/* The amount, and the digits rolling over it after "All of it". */
+.pay-amount { position: relative; max-width: 100%; text-align: center; }
+.pay-amount-filling { position: absolute; inset: 0; white-space: nowrap; }
+.pay-amount.is-filling > label { opacity: 0; }
+
+/* What it changes, and the likely answers. */
+.pay-note, .pay-question { display: flex; flex-direction: column; align-items: center; min-height: 104px; text-align: center; font-size: var(--text-md); color: var(--ink-soft); }
+.pay-note > p { display: flex; align-items: center; gap: 6px; min-height: 22px; margin-bottom: 10px; outline: none; }
+.pay-note > p > svg { flex: none; color: var(--accent-dark); }
+.pay-question > p { margin-bottom: 8px; }
+.pay-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
+.pay-pill { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); font-size: var(--text-md); font-weight: 500; cursor: pointer; touch-action: manipulation; }
+.pay-pill:active, .pay-pill.is-used { background: var(--accent-light); }
+.pay-pill > .mono { font-size: var(--text-sm); font-weight: 600; color: var(--accent-dark); }
+.pay-pill.has-face { padding-left: 7px; }
+.pay-pill .face { width: 30px; height: 30px; font-size: var(--text-sm); }
+
+.pay-swap { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface); color: var(--accent-dark); cursor: pointer; touch-action: manipulation; }
+.pay-swap:active { background: var(--accent-light); }
+.pay-swap:disabled { color: var(--border-strong); cursor: default; }
+.pay-swap > span { display: flex; }
+.pay-coin { position: absolute; left: 0; top: 0; z-index: 2; padding: 5px 12px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font-size: var(--text-base); font-weight: 600; white-space: nowrap; box-shadow: var(--shadow-popover); transform: translate(-50%, -50%); }
+
+/* Face to face. The faces' centres are a quarter in from each side, less
+   half the button between them. */
+.pay-duel { --in: calc(25% - 11px); position: relative; display: flex; align-items: flex-start; width: 100%; max-width: 400px; margin: 10px auto 34px; }
+.pay-side { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: 0; border: none; border-radius: var(--radius-lg); background: none; color: var(--ink); cursor: pointer; touch-action: manipulation; }
+.pay-side-title { height: 18px; margin-bottom: 8px; font-size: var(--text-sm); line-height: 18px; color: var(--ink-soft); }
+.pay-person { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; max-width: 100%; }
+.pay-person-face { display: flex; }
+/* The colour changes at once: when they swap, it travels with its person. */
+.pay-person .face { width: 92px; height: 92px; font-size: 2rem; transition: none; }
+.pay-person-name { display: flex; align-items: center; gap: 3px; max-width: 100%; margin-top: 10px; font-size: 1.0625rem; font-weight: 600; }
+.pay-person-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-person-name > svg { flex: none; transform: rotate(90deg); color: var(--ink-soft); }
+.pay-duel > .pay-swap { position: relative; margin-top: 50px; }
+.pay-wire { position: absolute; top: 70px; left: calc(var(--in) + 52px); right: calc(var(--in) + 52px); height: 4px; background: radial-gradient(circle at 2px 2px, var(--accent) 1.4px, transparent 1.8px) 0 0 / 9px 4px repeat-x; }
+.pay-toss { position: absolute; top: 72px; left: var(--in); right: var(--in); z-index: 2; pointer-events: none; }
+
+/* The slip */
+.pay-slip { width: calc(100% - 16px); max-width: 420px; margin: 6px auto 18px; }
+.pay-slip .slip-sheet { padding: 18px 18px 30px; }
+.pay-slip-head { display: flex; justify-content: space-between; gap: 12px; font-size: var(--text-xs); font-weight: 500; color: var(--ink-soft); }
+.pay-slip-head > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-slip-head > :last-child { flex: none; }
+.pay-slip-who { display: flex; align-items: center; gap: 12px; padding: 12px 0 14px; border-bottom: 2px dashed var(--border); }
+.pay-sentence { position: relative; flex: 1; min-width: 0; font-family: var(--font-display); font-size: 1.625rem; font-weight: 500; line-height: 1.4; }
+.pay-sentence > * { position: relative; display: inline-block; max-width: 100%; }
+.pay-word { z-index: 1; padding: 0; border: none; background: none; color: var(--accent-dark); font: inherit; line-height: 1.4; text-decoration: underline dotted 2px var(--border-strong); text-underline-offset: 6px; text-align: left; overflow-wrap: anywhere; cursor: pointer; touch-action: manipulation; }
+/* 44px to tap, without spreading the lines. */
+.pay-word::after { content: ''; position: absolute; inset: -5px -4px; }
+.pay-slip-amount { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.pay-slip-label { flex: none; font-size: var(--text-md); color: var(--ink-soft); }
+.pay-slip .pay-amount { min-width: 0; text-align: right; }
+/* As big as fits beside its label: a figure in this font is 0.6em wide. */
+.pay-slip .split-total { font-size: min(var(--text-6xl), calc((100cqi - 72px) / var(--figures) / 0.61)); }
+.pay-slip-all { display: flex; justify-content: flex-end; min-height: 60px; padding: 8px 0; border-bottom: 2px dashed var(--border); }
+.pay-sums { padding-top: 12px; font-size: var(--text-md); font-weight: 500; }
+.pay-sums > p { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 26px; }
+.pay-sums > p > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.pay-sums > .pay-sums-total { margin-top: 8px; padding-top: 11px; border-top: 4px double var(--ink); outline: none; font-size: var(--text-base); font-weight: 600; }
+.pay-stamp { position: absolute; left: 0; bottom: -46px; z-index: 1; padding: 0 12px; border: 3px solid var(--accent-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--accent-dark); font-family: var(--font-display); font-size: 1.625rem; font-weight: 600; transform: rotate(-8deg); }
+
+/* The circle */
+.pay-ring { position: relative; width: 100%; max-width: 358px; margin: 0 auto; }
+.pay-ring > svg { position: absolute; inset: 0; pointer-events: none; }
+.pay-road { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.pay-road.is-debt { stroke: var(--border); stroke-width: 2; }
+/* A finger that starts on somebody draws from them; anywhere else scrolls. */
+.pay-seat { position: absolute; display: flex; flex-direction: column; align-items: center; padding: 0; border: none; border-radius: var(--radius); background: none; color: var(--ink); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pay-seat:disabled { cursor: default; }
+.pay-seat > .face { width: var(--face); height: var(--face); font-size: calc(var(--face) * 0.34); }
+.pay-seat.is-giving > .face { border: 3px solid var(--accent); color: var(--accent-dark); }
+.is-dragging > .pay-seat.is-taking > .face { transform: scale(1.16); }
+.pay-seat > :not(.face, .visually-hidden) { max-width: 100%; padding: 0 2px; border-radius: 6px; background: var(--bg); line-height: 1.25; }
+.pay-seat-name { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-weight: 500; }
+.pay-seat-balance { font-size: var(--text-2xs); font-weight: 500; white-space: nowrap; color: var(--ink-soft); }
+.pay-seat-balance.is-owing { color: var(--negative); }
+.pay-seat-balance.is-owed { color: var(--accent-dark); }
+.pay-form .pay-title { margin: 14px 0 2px; text-align: center; font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 600; overflow-wrap: anywhere; }
+.is-circle .pay-amount { margin-bottom: 8px; }
+.pay-past { margin: 0 auto; }
+.is-faces .pay-amount { margin-bottom: 26px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pay-swap > span { transition: transform 0.52s cubic-bezier(0.3, 1.3, 0.4, 1); }
+  .pay-pill.has-face { animation: person-in 0.36s calc(0.1s + var(--order) * 0.07s) cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
+  /* "All of it" lifts its amount into the big one. */
+  .pay-pill.is-used { animation: pill-used 0.5s 0.1s ease both; }
+  .pay-pill.is-used > .mono { animation: pill-lift 0.42s cubic-bezier(0.3, 0.6, 0.3, 1) both; }
+  .pay-road-flow { animation: road-flow 1s linear infinite; }
+
+  .record-page.is-opening {
+    .pay-side.is-from .pay-person-face { animation: from-left 0.5s 0.1s cubic-bezier(0.2, 1.2, 0.4, 1) backwards; }
+    .pay-side.is-to .pay-person-face { animation: from-right 0.5s 0.1s cubic-bezier(0.2, 1.2, 0.4, 1) backwards; }
+    .pay-side-title, .pay-person-name { animation: appear 0.3s 0.3s ease backwards; }
+    .pay-wire { animation: wipe-in 0.5s 0.32s cubic-bezier(0.3, 0.7, 0.2, 1) backwards; }
+    :is(.pay-amount, .pay-title) { animation: rise 0.42s 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    :is(.pay-note, .pay-question) { animation: rise 0.42s 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    .pay-seat { animation: person-in 0.42s calc(0.1s + var(--order) * 0.045s) cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
+  }
+  /* A receipt being printed: the paper comes down out of the slot. */
+  .is-opening :is(.pay-slip, .history-roll) .slip-window { clip-path: inset(0 -2px -2px); }
+  .is-opening :is(.pay-slip, .history-roll) .slip-paper { animation: slip-print 0.9s 0.16s cubic-bezier(0.3, 0.5, 0.3, 1) backwards; }
+
+  /* Saved: the money crosses over, or the slip is stamped. 1s in all, the
+     same as SENT_MS in RecordPayment.jsx. */
+  .is-sent .is-from .pay-person-face { animation: nudge 0.3s ease; }
+  .is-sent .is-to .pay-person-face { animation: caught 0.5s 0.62s cubic-bezier(0.3, 1.5, 0.5, 1) backwards; }
+  .pay-toss { animation: toss-across 0.8s cubic-bezier(0.45, 0.05, 0.4, 1) both; }
+  .pay-toss > .pay-coin { animation: toss-over 0.8s cubic-bezier(0.45, 0.05, 0.4, 1) both; }
+  .pay-coin.is-along { offset-rotate: 0deg; offset-anchor: center; transform: none; animation: coin-along 0.95s cubic-bezier(0.5, 0.05, 0.4, 1) both; }
+  .pay-stamp { animation: stamp 0.42s cubic-bezier(0.3, 1.5, 0.5, 1) backwards; }
+  .is-sent .pay-slip .slip-paper { animation: thud 0.3s 0.12s ease; }
+}
+@keyframes from-left { from { opacity: 0; transform: translateX(-90px); } }
+@keyframes from-right { from { opacity: 0; transform: translateX(90px); } }
+@keyframes slip-print { from { transform: translateY(-102%); } }
+@keyframes pill-used { to { opacity: 0; transform: scale(0.9); } }
+@keyframes pill-lift { to { opacity: 0; transform: translateY(-54px) scale(2); } }
+@keyframes road-flow { to { stroke-dashoffset: -10; } }
+@keyframes nudge { 50% { transform: translateX(9px); } }
+@keyframes caught { 35% { transform: scale(1.18); } }
+@keyframes thud { 40% { transform: translateY(5px) rotate(0.4deg); } }
+@keyframes toss-across { 18% { transform: none; } 92%, to { transform: translateX(100%); } }
+@keyframes toss-over {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  18% { opacity: 1; transform: translate(-50%, -50%); }
+  58% { transform: translate(-50%, calc(-50% - 44px)) rotate(8deg); }
+  92% { opacity: 1; transform: translate(-50%, -50%); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+}
+@keyframes coin-along {
+  0% { offset-distance: 0%; opacity: 0; transform: scale(0.4); }
+  16% { opacity: 1; transform: none; }
+  88% { opacity: 1; transform: none; }
+  100% { offset-distance: 100%; opacity: 0; transform: scale(0.5); }
+}
+
+/* ---------- History ---------- */
+.history-page h1 { outline: none; }
+.history-page .is-in { color: var(--accent-dark); }
+.history-page .is-others { color: var(--ink-soft); }
+.history-page ul { list-style: none; margin: 0; padding: 0; }
+/* Opens and closes by its height. Closed, it can't be seen or reached. */
+.history-fold { display: grid; grid-template-rows: 0fr; opacity: 0; }
+.history-fold > div { min-height: 0; overflow: hidden; visibility: hidden; }
+.history-fold.is-shown { grid-template-rows: 1fr; opacity: 1; }
+.history-fold.is-shown > div { visibility: inherit; }
+.history-row { position: relative; width: 100%; display: flex; align-items: center; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; touch-action: manipulation; }
+.history-row > .mono { flex: none; font-weight: 600; }
+.history-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.history-day { color: var(--ink-soft); }
+:is(.history-row, .history-undo):focus-visible { outline-offset: -2px; }
+.history-more { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--text-sm); color: var(--ink-soft); }
+.history-more > span { flex: 1; }
+.history-undo { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border: none; border-radius: var(--radius-sm); background: none; color: var(--accent-dark); font-size: var(--text-md); font-weight: 600; cursor: pointer; }
+.history-undo:active { background: var(--accent-light); }
+.history-asked { display: block; margin-bottom: 4px; font-weight: 600; color: var(--ink); }
+.history-earlier { width: 100%; margin-top: 20px; }
+.history-totals { display: flex; gap: 16px; margin: 0; }
+.history-totals > div { flex: 1; min-width: 0; }
+.history-totals > div:last-child { text-align: right; }
+.history-totals dt { font-size: var(--text-sm); color: var(--ink-soft); }
+.history-totals dd { margin: 0; font-size: var(--text-2xl); font-weight: 600; line-height: 1.4; }
+
+/* By month. As many faces as there are people: past six they scroll. */
+.history-faces { display: flex; gap: 2px; margin: -4px calc(-1 * var(--space-md)) 14px; padding: 4px var(--space-md); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.history-faces::-webkit-scrollbar { display: none; }
+.history-face { flex: 1 0 58px; max-width: 84px; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 0; border: none; border-radius: var(--radius-md); background: none; color: var(--ink-soft); font-size: var(--text-xs); cursor: pointer; touch-action: manipulation; }
+.history-face > .face { width: 46px; height: 46px; font-size: 1.0625rem; }
+.history-face:first-child > .face { font-size: var(--text-md); }
+.history-face > .face:not(.is-on) { transform: scale(0.9); }
+.history-face > span:last-child { max-width: 100%; padding: 0 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-face[aria-pressed='true'] { font-weight: 600; color: var(--accent-dark); }
+.history-summary > p { margin: 0; font-size: var(--text-sm); color: var(--ink-soft); }
+.history-bar { display: flex; gap: 3px; height: 8px; margin: 8px 0 6px; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface-tint); }
+.history-bar > span { flex: 0 1 0; background: var(--slice); }
+.history-bar > .is-in { background: var(--accent); }
+.history-none { margin: 28px 0; text-align: center; color: var(--ink-soft); }
+.history-month > h2 { display: flex; align-items: baseline; gap: 12px; margin: 0; padding: 20px 2px 8px; font-size: var(--text-sm); }
+.history-month > h2 > :first-child { flex: 1; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 600; }
+.history-card { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.history-card > .is-shown ~ .is-shown > div { border-top: 1px solid var(--border); }
+.history-card .history-row { min-height: 60px; gap: 12px; padding: 8px 14px; font-size: var(--text-base); }
+.history-card .history-words { font-weight: 500; line-height: 1.3; }
+.history-card .history-day { display: block; font-size: var(--text-sm); font-weight: 400; }
+.history-card .history-more { padding: 0 6px 6px 14px; }
+.history-pair { flex: none; display: flex; align-items: center; gap: 3px; color: var(--ink-soft); }
+.history-pair > .face { width: 32px; height: 32px; font-size: var(--text-sm); }
+@media (max-width: 359px) {
+  .history-card .history-row { gap: 8px; padding-inline: 10px; }
+  .history-pair { gap: 1px; }
+  .history-pair > .face { width: 26px; height: 26px; }
+}
+
+/* The till roll */
+.history-roll { max-width: 460px; margin: 6px auto 0; }
+.history-roll .slip-sheet { padding: 20px 16px 30px; }
+.history-roll-head { text-align: center; }
+.history-roll-head > h2 { margin: 0; font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 600; overflow-wrap: anywhere; }
+.history-roll-head > p { margin: 0; font-size: var(--text-xs); font-weight: 500; color: var(--ink-soft); }
+.history-roll h3 { margin: 14px 0 0; padding-top: 12px; border-top: 2px dashed var(--border); font-size: var(--text-sm); font-weight: 600; color: var(--ink-soft); }
+.history-roll .history-row { min-height: 44px; gap: 10px; padding: 0; font-family: var(--font-mono); font-size: var(--text-md); font-weight: 500; }
+.history-roll .history-row > .history-day { flex: none; width: 58px; }
+.history-roll .history-row > :is(.is-in, .is-others, .history-words + span) { flex: none; font-weight: 600; }
+.history-roll .history-more { margin-bottom: 4px; padding-left: 10px; border-radius: var(--radius-sm); background: var(--surface-tint); }
+.history-month-sums { display: flex; gap: 14px; margin: 6px 0 0; padding-top: 8px; border-top: 1px solid var(--ink); font-size: var(--text-sm); font-weight: 600; }
+.history-month-sums > :first-child { flex: 1; }
+.history-roll-end { margin-top: 18px; padding-top: 14px; border-top: 2px dashed var(--border); }
+.history-row.is-struck::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: var(--negative); transform-origin: left; }
+.history-undone { position: absolute; right: 84px; top: 8px; padding: 0 10px; border: 2px solid var(--negative); border-radius: var(--radius-sm); background: var(--surface); color: var(--negative); font-family: var(--font-display); font-size: var(--text-lg); font-weight: 600; transform: rotate(-8deg); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .history-fold { transition: grid-template-rows 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s; }
+  .history-fold > div { transition: visibility 0.32s; }
+  .history-bar > span { transition: flex-grow 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .history-row.is-struck::before { animation: strike 0.4s ease backwards; }
+  .history-undone { animation: stamp 0.42s 0.34s cubic-bezier(0.3, 1.5, 0.5, 1) backwards; }
+  .history-page.is-opening {
+    .history-face { animation: person-in 0.36s calc(0.1s + var(--order) * 0.04s) cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
+    .history-summary { animation: rise 0.42s 0.14s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    .history-month { animation: rise 0.46s calc(0.22s + var(--order) * 0.12s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  }
+}
+@keyframes strike { from { transform: scaleX(0); } }

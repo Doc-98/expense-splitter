@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { debtBetween, defaultPaymentSides, describePayment, describeSides } from './payments'
+import {
+  balanceAfter,
+  balancesFromDebts,
+  debtBetween,
+  defaultPaymentSides,
+  describePayment,
+  describeSides,
+  paymentCandidates,
+  paymentNote,
+  standing,
+} from './payments'
 
 const members = [
   { id: 'me', active: true },
@@ -53,5 +63,66 @@ describe('who paid whom', () => {
   it('makes a sentence with the amount', () => {
     const format = (amount) => `€${amount.toFixed(2)}`
     expect(describePayment({ from: 'marta', to: 'me', members: named, myParticipantId: 'me', amount: 18.2, format })).toBe('Marta paid you €18.20.')
+  })
+})
+
+const DEBTS = [
+  { from: 'bob', to: 'me', amount: 10.1 },
+  { from: 'carol', to: 'me', amount: 20.2 },
+  { from: 'carol', to: 'bob', amount: 0.3 },
+  { from: 'dave', to: 'me', amount: 5 },
+]
+
+describe('paymentCandidates', () => {
+  const people = members.filter((m) => m.active)
+  const asked = (from, to) => paymentCandidates({ settlement: DEBTS, people, from, to }).map((d) => `${d.from}>${d.to}`)
+
+  it('offers the real debts that fill the empty side, biggest first', () => {
+    expect(asked('', 'me')).toEqual(['carol>me', 'bob>me'])
+    expect(asked('carol', '')).toEqual(['carol>me', 'carol>bob'])
+  })
+
+  it('offers nothing with both sides chosen, neither, or no balances', () => {
+    expect(asked('bob', 'me')).toEqual([])
+    expect(asked('', '')).toEqual([])
+    expect(paymentCandidates({ settlement: null, people, from: 'bob', to: '' })).toEqual([])
+  })
+})
+
+describe('balancesFromDebts', () => {
+  it('adds up each person’s debts to the cent', () => {
+    expect(balancesFromDebts(DEBTS)).toEqual({ me: 35.3, bob: -9.8, carol: -20.5, dave: -5 })
+    expect(balancesFromDebts(null)).toBeNull()
+    expect(balanceAfter(-20.5, 0.3)).toBe(-20.2)
+  })
+})
+
+describe('what the person paying is left with', () => {
+  const format = (n) => `€${n.toFixed(2)}`
+  const luca = (balance, amount) => paymentNote({ balance, amount, name: 'Luca', isMe: false, format })
+  const me = (balance, amount) => paymentNote({ balance, amount, name: 'Alice', isMe: true, format }).text
+
+  it('says where they stand before there’s an amount', () => {
+    expect(luca(-44.15, NaN).text).toBe('Luca owes €44.15 in total')
+    expect(luca(12, 0).text).toBe('Luca is owed €12.00')
+    expect(luca(0, 0).text).toBe('Luca is even')
+    expect(me(-5, 0)).toBe('You owe €5.00 in total')
+    expect(me(0, 0)).toBe('You are even')
+  })
+
+  it('then what’s left after it', () => {
+    expect(luca(-44.15, 20)).toEqual({ text: 'After this Luca will still owe €24.15', even: false })
+    expect(luca(-44.15, 44.15)).toEqual({ text: 'After this Luca is even', even: true })
+    expect(luca(-0.3, 0.1).text).toBe('After this Luca will still owe €0.20')
+    expect(luca(0, 7).text).toBe('After this Luca will be owed €7.00')
+    expect(me(-5, 5)).toBe("After this you're even")
+    expect(me(-5, 8)).toBe("After this you'll be owed €3.00")
+  })
+
+  it('has the same words for the slip', () => {
+    expect(standing(-1, { name: 'Luca' })).toBe('Luca owes')
+    expect(standing(-1, { name: 'Luca', later: true })).toBe('Luca will owe')
+    expect(standing(2, { isMe: true })).toBe('You are owed')
+    expect(standing(0, { isMe: true, later: true })).toBe('You will be even')
   })
 })
