@@ -31,3 +31,29 @@ it('closes what is asked on top of it before itself, with Escape', async () => {
   fireEvent.keyDown(document.activeElement, { key: 'Escape' })
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
 })
+
+it('gives the focus back to what opened it, unless it is somewhere else already', () => {
+  const page = (isOpen) => (
+    <>
+      <button>Opens it</button>
+      <input aria-label="Amount" />
+      {isOpen && (
+        <Drawer title="Choose" onClose={() => {}}>
+          {() => null}
+        </Drawer>
+      )}
+    </>
+  )
+  const { rerender } = render(page(false))
+  const opener = screen.getByRole('button', { name: 'Opens it' })
+  opener.focus()
+  rerender(page(true))
+  expect(screen.getByRole('dialog')).toHaveFocus()
+  rerender(page(false))
+  expect(opener).toHaveFocus()
+
+  rerender(page(true))
+  screen.getByLabelText('Amount').focus()
+  rerender(page(false))
+  expect(screen.getByLabelText('Amount')).toHaveFocus()
+})

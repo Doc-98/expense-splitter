@@ -37,7 +37,13 @@ export default function Drawer({ title, aside, className = '', done = false, ret
     const opener = document.activeElement
     const panel = panelRef.current
     ;(panel.querySelector('[data-autofocus]') || panel).focus({ preventScroll: true })
-    return () => (opener?.isConnected ? opener : returnToRef.current?.())?.focus?.({ preventScroll: true })
+    return () => {
+      // This comes a moment after it's gone: somebody quick is in a field
+      // already, and what they type has to stay there.
+      const now = document.activeElement
+      if (now && now !== document.body && !panel.contains(now)) return
+      ;(opener?.isConnected ? opener : returnToRef.current?.())?.focus?.({ preventScroll: true })
+    }
   }, [])
   function keepFocus(e) {
     if (e.key !== 'Tab' || e.target.closest('[role="dialog"]') !== panelRef.current) return
