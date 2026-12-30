@@ -68,4 +68,9 @@ describe('withLeaving', () => {
     expect(withLeaving(PAYMENTS, PAYMENTS[2])).toBe(PAYMENTS)
     expect(withLeaving(PAYMENTS, null)).toBe(PAYMENTS)
   })
+
+  it('keeps it between two of the same moment, which are listed by id', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => pay(id, 'luca', 'me', '1.00', '2026-12-18'))
+    expect(withLeaving([a, c], b).map((p) => p.id)).toEqual(['a', 'b', 'c'])
+  })
 })

@@ -76,7 +76,9 @@ export function standing(balance, { name, isMe, later = false }) {
 // this payment. In total, never towards the person being paid: who owes whom
 // is worked out again after every payment (simplifyDebts), so what's left may
 // be owed to somebody else.
+// Null until the balances are known. `even` is for a payment that settles it.
 export function paymentNote({ balance, amount, name, isMe, format }) {
+  if (balance === null) return null
   if (!(amount > 0)) {
     const says = standing(balance, { name, isMe })
     if (balance === 0) return { text: says, even: false }

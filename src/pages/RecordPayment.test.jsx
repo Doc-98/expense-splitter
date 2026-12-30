@@ -255,6 +255,17 @@ describe('RecordPayment — circle', () => {
     expect(screen.getByRole('heading', { name: 'Who paid?' })).toBeInTheDocument()
   })
 
+  it('clears whoever got it too, when tapped with nobody paying yet', async () => {
+    mockFetchAllGroupMembers.mockResolvedValue(MEMBERS.map((m) => (m.id === 'member-alice' ? { ...m, userId: 'user-me' } : m)))
+    const owed = { 'member-alice': 20, 'member-bob': -12, 'member-carol': -8 }
+    mockRpc.mockResolvedValue({ data: Object.entries(owed).map(([member_id, balance]) => ({ member_id, balance: String(balance) })), error: null })
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    expect(await screen.findByRole('heading', { name: 'Who paid you?' })).toBeInTheDocument()
+    await user.click(seat('You'))
+    expect(screen.getByRole('heading', { name: 'Who paid?' })).toBeInTheDocument()
+  })
+
   it('takes a drag from one to the other, and leaves things alone when dropped on nobody', async () => {
     renderPage()
     await loaded()
@@ -272,6 +283,10 @@ describe('RecordPayment — circle', () => {
     expect(screen.getByRole('heading', { name: 'Bob paid Carol' })).toBeInTheDocument()
     drag('Alice', { clientX: 179, clientY: 170 })
     expect(screen.getByRole('heading', { name: 'Bob paid Carol' })).toBeInTheDocument()
+    // On the name under a face counts too.
+    const { clientX, clientY } = centre('Carol')
+    drag('Alice', { clientX: clientX + 10, clientY: clientY + 50 })
+    expect(screen.getByRole('heading', { name: 'Alice paid Carol' })).toBeInTheDocument()
   })
 
   it('records the payment', async () => {
@@ -292,10 +307,17 @@ describe('RecordPayment — circle', () => {
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 60 })
     expect(container.querySelector('.is-dragging')).not.toBeNull()
     fireEvent.pointerDown(seat('Bob'), { pointerId: 2, button: 0, clientX: 0, clientY: 0 })
-    fireEvent.pointerUp(window, { pointerId: 2 })
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 60, clientY: 60 })
     expect(container.querySelector('.is-dragging')).toBeNull()
+    fireEvent.pointerUp(window, { pointerId: 2 })
 
+    // Nor does one go on that had begun before.
+    fireEvent.pointerDown(seat('Alice'), { pointerId: 1, button: 0, clientX: 0, clientY: 0 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 60 })
+    expect(container.querySelector('.is-dragging')).not.toBeNull()
     container.querySelector('fieldset').disabled = true
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 90, clientY: 60 })
+    expect(container.querySelector('.is-dragging')).toBeNull()
     fireEvent.pointerDown(seat('Alice'), { pointerId: 3, button: 0, clientX: 0, clientY: 0 })
     fireEvent.pointerMove(window, { pointerId: 3, clientX: 60, clientY: 60 })
     expect(container.querySelector('.is-dragging')).toBeNull()
@@ -400,6 +422,45 @@ describe('RecordPayment — suggestions', () => {
     expect(side('from')).toHaveAccessibleName('Carol paid. Change')
     expect(amountField()).toHaveValue('7.50')
     expect(screen.getByText('After this Carol is even')).toBeInTheDocument()
+  })
+
+  it('waits for the members too, so somebody new can be suggested', async () => {
+    groupViewCache.set('group-1', { group: { id: 'group-1', name: 'Beach Trip' }, allMembers: withMe.filter((m) => m.id !== 'member-bob') })
+    let answer
+    mockFetchAllGroupMembers.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    mockRpc.mockResolvedValue(balances({ 'member-alice': -12.5, 'member-bob': 12.5 }))
+    renderPage()
+    await act(async () => {})
+    expect(side('to')).toHaveAccessibleName('Choose who got it')
+    await act(async () => answer(withMe))
+    expect(side('to')).toHaveAccessibleName('Bob got it. Change')
+  })
+
+  it.each([['0.005', 0.01], ['10+5', 15]])('records %s as %d', async (typed, amount) => {
+    const insert = vi.fn(() => Promise.resolve({ error: null }))
+    mockFrom.mockImplementation((table) => (table === 'groups' ? groupsTable() : { insert }))
+    mockRpc.mockResolvedValue(balances({ 'member-alice': -12.5, 'member-bob': 12.5 }))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    await waitFor(() => expect(side('to')).toHaveAccessibleName('Bob got it. Change'))
+    // Less than half a cent is nothing.
+    await user.type(amountField(), '0.004')
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+    await user.clear(amountField())
+    await user.type(amountField(), typed)
+    await user.click(screen.getByRole('button', { name: `Record €${amount.toFixed(2)}` }))
+    expect(insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ from_member: 'member-alice', to_member: 'member-bob', amount }))
+  })
+
+  it('gives the payment no sign on the slip until the balances are known', async () => {
+    setPaymentLook('slip')
+    mockRpc.mockReturnValue(new Promise(() => {}))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    await loaded()
+    await choose(user, 'from', 'Bob')
+    await user.type(amountField(), '5')
+    expect(screen.getByText('This payment').parentElement).toHaveTextContent('This payment€5.00')
   })
 
   it('says what is left in total, on the slip too', async () => {

@@ -1,19 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import History from './History'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { groupHistoryCache } from '../lib/groupHistoryCache'
 import { HISTORY_LOOKS, setHistoryLook } from '../lib/paymentLooks'
+import { setActiveOfflineUser } from '../lib/offlineDb'
+import { clearOutboxMemoryState, enqueuePaymentDraft } from '../lib/offlineOutbox'
+import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
 
-const { mockFrom, mockFetchAllGroupMembers, mockNavigate } = vi.hoisted(() => ({
+const { live, mockFrom, mockFetchAllGroupMembers, mockNavigate } = vi.hoisted(() => ({
+  live: {},
   mockFrom: vi.fn(),
   mockFetchAllGroupMembers: vi.fn(),
   mockNavigate: vi.fn(),
 }))
 
 vi.mock('../supabaseClient', () => {
-  const channel = { on: () => channel, subscribe: () => channel }
+  const channel = {
+    on: (_event, { table }, callback) => {
+      live[table] = callback
+      return channel
+    },
+    subscribe: () => channel,
+  }
   return { supabase: { from: mockFrom, channel: () => channel, removeChannel: () => {} } }
 })
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
@@ -50,21 +60,26 @@ const PAYMENTS = [
 
 let payments
 let deleteResult
+// Keeps the answers to what's asked from now on until it resolves.
+let held
 const deleted = vi.fn()
 
 function paymentsTable() {
   const rows = {
     eq: () => rows,
     order: () => rows,
-    range: (from, to) => Promise.resolve({ data: payments.slice(from, to + 1), count: payments.length, error: null }),
+    range: (from, to) => {
+      const answer = { data: payments.slice(from, to + 1), count: payments.length, error: null }
+      return held ? held.then(() => answer) : Promise.resolve(answer)
+    },
   }
   return {
     select: () => rows,
     delete: () => ({
       eq: (_column, id) => {
         deleted(id)
-        if (!deleteResult.error) payments = payments.filter((p) => p.id !== id)
-        return Promise.resolve(deleteResult)
+        if (!deleteResult.error && typeof deleteResult !== 'function') payments = payments.filter((p) => p.id !== id)
+        return typeof deleteResult === 'function' ? deleteResult() : Promise.resolve(deleteResult)
       },
     }),
   }
@@ -80,6 +95,7 @@ beforeEach(() => {
   stubMotion(false)
   payments = PAYMENTS
   deleteResult = { error: null }
+  held = null
   deleted.mockReset()
   mockFetchAllGroupMembers.mockReset().mockResolvedValue(MEMBERS)
   mockFrom.mockReset().mockImplementation((table) =>
@@ -88,7 +104,10 @@ beforeEach(() => {
       : paymentsTable()
   )
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  clearOutboxMemoryState()
+  vi.unstubAllGlobals()
+})
 
 const renderPage = () =>
   render(
@@ -156,6 +175,41 @@ describe.each(HISTORY_LOOKS)('History — %s', (look) => {
     await user.click(screen.getByRole('button', { name: 'Undo payment' }))
     expect(await screen.findByText('not allowed')).toBeInTheDocument()
     expect(await row(/Luca.*paid you/)).toBeInTheDocument()
+
+    // A refresh doesn't take the message away, and a lost connection doesn't
+    // leave the page without Undo.
+    const asked = mockFrom.mock.calls.length
+    act(() => live.payments())
+    await waitFor(() => expect(mockFrom.mock.calls.length).toBeGreaterThan(asked), { timeout: 3000 })
+    await act(async () => {})
+    expect(screen.getByText('not allowed')).toBeInTheDocument()
+    deleteResult = () => Promise.reject(new TypeError('Failed to fetch'))
+    await user.click(within(luca.parentElement).getByRole('button', { name: 'Undo' }))
+    await user.click(screen.getByRole('button', { name: 'Undo payment' }))
+    expect(await screen.findByText(/^Couldn't reach the server/)).toBeInTheDocument()
+    expect(within(luca.parentElement).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+  })
+
+  it('never brings an undone payment back from an older answer, nor closes another you opened', async () => {
+    stubMotion(true)
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    const luca = await row(/Luca.*paid you/)
+    await user.click(luca)
+    // A live change asks for the list, and is slow to be answered.
+    let answer
+    held = new Promise((resolve) => (answer = resolve))
+    const asked = mockFrom.mock.calls.length
+    act(() => live.payments())
+    await waitFor(() => expect(mockFrom.mock.calls.length).toBeGreaterThan(asked), { timeout: 3000 })
+    await user.click(within(luca.parentElement).getByRole('button', { name: 'Undo' }))
+    await user.click(screen.getByRole('button', { name: 'Undo payment' }))
+    const mine = await row(/You.*paid Marta/)
+    await user.click(mine)
+    await waitFor(() => expect(luca.isConnected).toBe(false), { timeout: 2500 })
+    expect(mine).toHaveAttribute('aria-expanded', 'true')
+    await act(async () => answer())
+    expect(screen.queryByRole('button', { name: /Luca.*paid you/ })).toBeNull()
   })
 
   it('stops counting an undone payment at once, while it’s still leaving', async () => {
@@ -206,6 +260,18 @@ describe.each(HISTORY_LOOKS)('History — %s', (look) => {
     expect(await screen.findByRole('heading', { name: 'History' })).toBeInTheDocument()
     await user.click(await row(/You.*paid Marta/))
     expect(within(mine.parentElement).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+  })
+
+  it('lists payments saved offline on top, out of the totals', async () => {
+    vi.stubGlobal('indexedDB', createFakeIndexedDb())
+    setActiveOfflineUser('user-me')
+    clearOutboxMemoryState()
+    await enqueuePaymentDraft({ userId: 'user-me', groupId: 'group-1', fromMember: 'luca', toMember: 'marta', amount: 50 })
+    renderPage()
+    expect(await screen.findByText('Offline drafts (1)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument()
+    await row(/Luca.*paid you/)
+    expect(total('You received')).toHaveTextContent('€10.00')
   })
 
   it('has a way to settle up when there are none', async () => {

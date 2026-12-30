@@ -76,6 +76,9 @@ export default function History() {
   useEffect(() => () => timersRef.current.forEach(clearTimeout), [])
   const [opening] = useOpening(true, OPENING_MS, payments !== null)
   const [error, setError] = useState(null)
+  // Apart from `error`, which a refresh clears.
+  const [undoError, setUndoError] = useState(null)
+  const undoneRef = useRef(new Set())
   const groupOutbox = useOutboxStatus(groupId)
   const draftPayments = groupOutbox.entries.filter((e) => e.type === 'create_payment')
 
@@ -107,6 +110,8 @@ export default function History() {
   }, [groupId])
 
   const loadPayments = useCallback(async () => {
+    // Asked for before a payment was undone, the answer still has it.
+    const undoneBefore = new Set(undoneRef.current)
     try {
       const data = await fetchAllRows(() =>
         supabase
@@ -116,7 +121,7 @@ export default function History() {
           .order('created_at', { ascending: false })
           .order('id', { ascending: true })
       )
-      setPayments(data)
+      setPayments(data.filter((p) => undoneBefore.has(p.id) || !undoneRef.current.has(p.id)))
       setError(null)
     } catch (err) {
       setError(`Couldn't load payment history: ${loadErrorMessage(err)}`)
@@ -174,7 +179,7 @@ export default function History() {
 
   async function undoPayment(payment) {
     if (!isOnline) {
-      setError(OFFLINE_READ_ONLY_MESSAGE)
+      setUndoError(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
     const confirmed = await confirm({
@@ -192,14 +197,17 @@ export default function History() {
       cancelLabel: 'Keep it',
     })
     if (!confirmed) return
-    setError(null)
+    setUndoError(null)
     setUndoing(true)
-    const { error: deleteError } = await supabase.from('payments').delete().eq('id', payment.id)
-    if (deleteError) {
-      setError(deleteError.message)
+    try {
+      const { error: deleteError } = await supabase.from('payments').delete().eq('id', payment.id)
+      if (deleteError) throw deleteError
+    } catch (err) {
+      setUndoError(loadErrorMessage(err))
       setUndoing(false)
       return
     }
+    undoneRef.current.add(payment.id)
     takeAway(payment)
   }
 
@@ -209,7 +217,7 @@ export default function History() {
       setPayments((list) => list.filter((p) => p.id !== payment.id))
       setLeaving(null)
       setUndoing(false)
-      setOpenId(null)
+      setOpenId((open) => (open === payment.id ? null : open))
       paymentsRunner.now()
       focusNext(() => pageRef.current?.querySelector('h1'))
     }
@@ -289,6 +297,7 @@ export default function History() {
       </header>
 
       {error && <p className="status-error">{error}</p>}
+      {undoError && <p className="status-error">{undoError}</p>}
 
       {draftPayments.length > 0 && (
         <section className="draft-section" aria-label="Pending offline payments">
@@ -382,7 +391,7 @@ export default function History() {
         <LoadingState label="Loading payments…">
           <SkeletonRows count={3} withNote withAmount />
         </LoadingState>
-      ) : payments.length === 0 && draftPayments.length === 0 ? (
+      ) : listed.length === 0 && draftPayments.length === 0 ? (
         <EmptyState
           icon={SettleIcon}
           title="No payments yet"
@@ -395,7 +404,7 @@ export default function History() {
           When someone pays someone back, it shows up here.
         </EmptyState>
       ) : (
-        payments.length > 0 && <Look history={history} />
+        listed.length > 0 && <Look history={history} />
       )}
 
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}

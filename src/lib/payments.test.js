@@ -102,6 +102,10 @@ describe('what the person paying is left with', () => {
   const luca = (balance, amount) => paymentNote({ balance, amount, name: 'Luca', isMe: false, format })
   const me = (balance, amount) => paymentNote({ balance, amount, name: 'Alice', isMe: true, format }).text
 
+  it('says nothing until the balances are known', () => {
+    expect(luca(null, 20)).toBeNull()
+  })
+
   it('says where they stand before there’s an amount', () => {
     expect(luca(-44.15, NaN).text).toBe('Luca owes €44.15 in total')
     expect(luca(12, 0).text).toBe('Luca is owed €12.00')

@@ -65,6 +65,6 @@ export function recordedText(payment, members, myUserId) {
 // refresh may already have dropped it from the list.
 export function withLeaving(payments, leaving) {
   if (!leaving || payments.some((p) => p.id === leaving.id)) return payments
-  const at = payments.findIndex((p) => dateOf(p) < dateOf(leaving))
+  const at = payments.findIndex((p) => dateOf(p) - dateOf(leaving) < 0 || (p.created_at === leaving.created_at && p.id > leaving.id))
   return at === -1 ? [...payments, leaving] : [...payments.slice(0, at), leaving, ...payments.slice(at)]
 }

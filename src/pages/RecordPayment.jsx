@@ -64,13 +64,16 @@ export default function RecordPayment() {
   // offline: online it can be out of date (a debt just settled on Settle
   // up), and what's suggested must never change once it's on screen.
   const [settlement, setSettlement] = useState(isOnline ? null : (cached?.settlement ?? null))
+  // Online, nobody is suggested from the saved copy of the members: somebody
+  // new wouldn't be in it, and the one person you owe would be left blank.
+  const [membersAsked, setMembersAsked] = useState(false)
   // Null until the first of these, which settles both sides for good: the
   // balances arrive and suggest them (see defaultPaymentSides), you pick
   // someone, or you type an amount. Later answers never change who you're
   // about to pay.
   const [picked, setPicked] = useState(null)
   const myParticipantId = allMembers.find((m) => m.userId && m.userId === user?.id)?.id
-  if (!picked && settlement && myParticipantId) {
+  if (!picked && settlement && myParticipantId && (membersAsked || !isOnline)) {
     setPicked(defaultPaymentSides({ settlement, members: allMembers, myParticipantId }))
   }
   const { from, to } = picked ?? { from: '', to: '' }
@@ -127,6 +130,8 @@ export default function RecordPayment() {
       setAllMembers(await fetchAllGroupMembers(groupId))
     } catch (err) {
       setError(`Couldn't load this group's members: ${loadErrorMessage(err)}`)
+    } finally {
+      setMembersAsked(true)
     }
   }, [groupId])
 
@@ -268,7 +273,7 @@ export default function RecordPayment() {
     fill,
     sent,
     noteRef,
-    note: balance === null ? null : paymentNote({ balance, amount: value, name: nameOf(from), isMe: from === myParticipantId, format }),
+    note: paymentNote({ balance, amount: value, name: nameOf(from), isMe: from === myParticipantId, format }),
     candidates: paymentCandidates({ settlement, people, from, to }),
     canShowPast: hasPast && !showPast,
     onShowPast: () => setShowPast(true),

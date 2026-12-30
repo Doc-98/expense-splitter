@@ -23,7 +23,7 @@ numbers; above 12 people the circle is shown face to face.
 ## Behaviour
 ### Record a payment, whichever look
 1. The page starts from who owes whom: if you owe exactly one person, you paying them. If you owe nobody and exactly one person owes you, them paying
-   you. If there are several, your side is filled in and the other is empty. If you owe nobody and nobody owes you, you're the one paying and the other
+   you. If there are several, or the only one has left the group, your side is filled in and the other is empty. If you owe nobody and nobody owes you, you're the one paying and the other
    side is empty. Nobody who left the group is suggested.
 2. The suggestion comes once. Balances that arrive after you've picked somebody or typed an amount change neither side.
 3. With one side empty, up to three real debts that would fill it are buttons, biggest first. Above them: "Paying you back?" (you're getting it),
@@ -33,7 +33,7 @@ numbers; above 12 people the circle is shown face to face.
    - no amount yet: "You owe €44.15 in total", "Luca owes €44.15 in total", "You are owed €62.35", "Marta is even"
    - with an amount: "After this you'll still owe €24.15", "After this Luca will still owe €24.15", "After this you'll be owed €5.00",
      "After this you're even", "After this Luca is even"
-   - nothing while the balances aren't known.
+   - nothing while the balances aren't known (`paymentNote` gives null for a `balance` of null). `even` is true only for a payment that settles it.
 5. **"All of it €44.15"** is there only when the one paying owes the other something. It fills in that amount, and goes away once the amount is exactly that.
 6. The amount takes sums ("10+5" is 15) and is rounded to the cent.
 7. The button at the bottom says "Record payment", and "Record €20.00" once both sides and an amount above zero are there. It's disabled until then,
@@ -44,7 +44,7 @@ numbers; above 12 people the circle is shown face to face.
    bring you back or move you.
 10. **Offline** the button says "Save payment draft", and the payment is kept to send later; the notice is "Payment saved offline — will sync when you reconnect.".
     In a group whose people aren't saved on this device, the form is disabled.
-11. People who left are offered only after "Show people who’ve left", and their names then end in "(left)" in the drawer.
+11. People who left are offered only after "Show people who’ve left", and their names then end in "(left)" in the drawer. The circle has no drawer: there they have just their name.
 
 ### Face to face
 12. Two buttons, "Luca paid. Change" and "You got it. Change", or "Choose who paid" / "Choose who got it" while empty. Each opens a drawer, "Who paid?" or
@@ -59,9 +59,9 @@ numbers; above 12 people the circle is shown face to face.
 
 ### Circle
 17. Everyone is a button in the group "Who paid, then who got it", you first, each with a balance: "-€44.15", "+€62.35" or "even".
-18. The first tap picks who paid, the second who got it. With both picked, a tap starts again with that person paying. Tapping the only one picked clears them.
+18. The first tap picks who paid, the second who got it. With both picked, a tap starts again with that person paying. Tapping the only one picked clears them, whichever side they're on.
 19. The heading says it: "Who paid?", "Luca paid…", "Who paid you?", "Luca paid you".
-20. Dragging from one person to another picks both; letting go anywhere else changes nothing. A second finger ends the first one's drag. Nothing can be dragged while saving.
+20. Dragging from one person to another picks both; letting go anywhere else changes nothing. A second finger, anywhere, ends the first one's drag and starts none. Nothing can be dragged while saving.
 21. With more than 12 people shown, the page is face to face. That can happen on "Show people who’ve left".
 
 ### History, whichever look
@@ -78,7 +78,7 @@ numbers; above 12 people the circle is shown face to face.
 ### By month
 28. "You received" and "You paid", and "With everyone, since October" (with the year when it isn't this one). Each month has its own sums, leaving out what's zero.
 29. With at least two other people, a row of buttons, "All" and one per person, shows only your group's payments with that person: "With Luca, since …". Somebody who left has a button only
-    while there's a payment with them. With none: "No payments with Sofia yet." For the whole group: "No payments yet."
+    while there's a payment with them. With none: "No payments with Sofia yet." A group with no payments at all has "No payments yet" and a link to Settle up.
 30. Payments between the person picked and somebody else are listed too, but only yours count in the sums.
 31. The button for more is "Show earlier payments"; it goes by what's shown for the person picked.
 
@@ -107,11 +107,11 @@ Payments are `{ id, from_member, to_member, amount, created_by, created_at }`, n
   `paymentCandidates({ settlement, people, from, to })`, `balancesFromDebts(settlement) → { id: balance }` (null before it's known; whoever has no debt isn't in it), `balanceAfter(balance, amount)`,
   `standing(balance, { name, isMe, later })`, `paymentNote({ balance, amount, name, isMe, format }) → { text, even }`, `describePayment({ from, to, amount, members, myParticipantId, format })`,
   `describeSides({ from, to, members, myParticipantId })`. Balances are negative for whoever owes.
-- `src/lib/paymentHistory.js`: `isBetween(payment, id)` (that person is on either side), `paymentTotals(payments, me) → { received, paid }`, `paymentsByMonth(payments) → [{ key, label, payments }]`,
+- `src/lib/paymentHistory.js`: `isBetween(payment, id)` (that person is on either side), `paymentTotals(payments, me) → { received, paid }`, `paymentsByMonth(payments) → [{ key, label, payments }]` (the label always has the year),
   `monthsShowing(months, count, match)`, `recordedText(payment, members, myUserId)`, `withLeaving(payments, { created_at, id, … } | null)`.
 - `src/lib/paymentLooks.js`: `PAYMENT_LOOKS` (`faces`, `slip`, `circle`), `HISTORY_LOOKS` (`months`, `roll`), `getPaymentLook()`, `setPaymentLook(look)`, `getHistoryLook()`, `setHistoryLook(look)`.
   Kept in `localStorage` as `spesa-payment-look` and `spesa-history-look`: set these before rendering a page.
-- `src/lib/paymentRing.js`: `RING_MOST_PEOPLE`, `ringLayout(count, width) → { width, height, face, seat, cx, cy, spots: [{ x, y }] }`, the first spot at the bottom.
+- `src/lib/paymentRing.js`: `RING_MOST_PEOPLE`, `ringLayout(count, width) → { width, height, face, seat, cx, cy, spots: [{ x, y }] }`, the first spot at the bottom. It's a circle only where there's room: taller or wider for more people.
 - **Pages:** `src/pages/RecordPayment.jsx`, `src/pages/History.jsx` (default exports), at `/groups/:groupId/record-payment` and `/groups/:groupId/history`. `SecretSettingsSection.jsx` has the switches.
   Their `.test.jsx` files hold the mocks they need: reuse the set-up, but don't read the test cases. `useNavigate`, when mocked, has to return the same function every time, or the page keeps reloading.
 - Dates and times follow the device's language: compare with `toLocaleDateString` rather than fixed text.

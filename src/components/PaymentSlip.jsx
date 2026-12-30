@@ -127,7 +127,7 @@ export default function PaymentSlip({ form }) {
           )}
           <p>
             <span>This payment</span>
-            <span>{paying ? `${known && balance < 0 ? '-' : '+'}${format(value)}` : '–'}</span>
+            <span>{paying ? `${known ? (balance < 0 ? '-' : '+') : ''}${format(value)}` : '–'}</span>
           </p>
           {known && (
             <p className="pay-sums-total" ref={form.noteRef} role="status" tabIndex={-1}>

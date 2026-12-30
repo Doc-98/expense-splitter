@@ -85,7 +85,7 @@
 .pay-seat > .face { width: var(--face); height: var(--face); font-size: calc(var(--face) * 0.34); }
 .pay-seat.is-giving > .face { border: 3px solid var(--accent); color: var(--accent-dark); }
 .is-dragging > .pay-seat.is-taking > .face { transform: scale(1.16); }
-.pay-seat > :not(.face, .visually-hidden) { max-width: 100%; padding: 0 2px; border-radius: 6px; background: var(--bg); line-height: 1.25; }
+.pay-seat > :not(.face, .visually-hidden) { max-width: 100%; padding: 0 2px; border-radius: var(--radius-xs); background: var(--bg); line-height: 1.25; }
 .pay-seat-name { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-weight: 500; }
 .pay-seat-balance { font-size: var(--text-2xs); font-weight: 500; white-space: nowrap; color: var(--ink-soft); }
 .pay-seat-balance.is-owing { color: var(--negative); }

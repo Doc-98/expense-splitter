@@ -13,6 +13,7 @@ export default function HistoryMonths({ history }) {
   const others = allMembers.filter((m) => m.id !== me && (m.active || payments.some((p) => isBetween(p, m.id))))
   // With their last payment undone, somebody who left has no face to tap.
   const who = others.length > 1 && others.some((m) => m.id === chosen) ? chosen : null
+  if (who !== chosen) setWho(who)
   const matches = (p) => who === null || isBetween(p, who)
   // Whoever is being undone has already stopped counting.
   const counted = payments.filter((p) => matches(p) && p.id !== leaving?.payment.id)
@@ -24,7 +25,7 @@ export default function HistoryMonths({ history }) {
     history.onToggle(null)
   }
   const face = (id, name, picture, order) => (
-    <button key={name + id} type="button" className="history-face" aria-pressed={who === id} style={{ '--order': order }} onClick={() => choose(id)}>
+    <button key={id ?? 'all'} type="button" className="history-face" aria-pressed={who === id} style={{ '--order': order }} onClick={() => choose(id)}>
       {picture}
       <span>{name}</span>
     </button>

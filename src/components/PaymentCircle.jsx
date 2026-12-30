@@ -4,6 +4,8 @@ import { ringLayout, ringRoad } from '../lib/paymentRing'
 import { PaymentAmount, PaymentNote, PersonFace } from './PaymentParts'
 
 const DRAG_FROM = 8
+// The name and the balance under a face.
+const LABEL_HEIGHT = 34
 
 // Record a payment with everyone in a circle: tap who paid, then who got it,
 // or drag from one to the other. The faint roads are the debts there are.
@@ -34,25 +36,30 @@ export default function PaymentCircle({ form }) {
     if (dropped.current) return
     if (from && to) form.onPeople(id, '')
     else if (from) form.onPeople(from === id ? '' : from, from === id ? '' : id)
-    else form.onPeople(id, to === id ? '' : to)
+    else form.onPeople(to === id ? '' : id, to === id ? '' : to)
   }
 
   function grab(id, e) {
     // While it's being saved too: disabled buttons still get these.
-    if (e.button !== 0 || e.currentTarget.matches(':disabled')) return
-    stopDrag.current?.()
-    setDrag(null)
+    const seat = e.currentTarget
+    if (e.button !== 0 || seat.matches(':disabled')) return
+    // A second finger only ends the first one's drag (`another`, below).
+    if (stopDrag.current) return
     const box = ringRef.current.getBoundingClientRect()
     const pointer = e.pointerId
     const pointAt = (event) => ({ x: event.clientX - box.left, y: event.clientY - box.top })
     const start = pointAt(e)
     const under = (point) => {
-      const i = ring.spots.findIndex((s) => Math.hypot(s.x - point.x, s.y - point.y) < ring.face * 0.75)
+      const i = ring.spots.findIndex((s) => {
+        const [x, y] = [point.x - s.x, point.y - s.y]
+        return Math.hypot(x, y) < ring.face * 0.75 || (Math.abs(x) < ring.seat / 2 && y > 0 && y < ring.face / 2 + LABEL_HEIGHT)
+      })
       return i !== -1 && seated[i].id !== id ? seated[i].id : null
     }
     let moving = false
     const move = (event) => {
       if (event.pointerId !== pointer) return
+      if (seat.matches(':disabled')) return cancel()
       const point = pointAt(event)
       if (!moving && Math.hypot(point.x - start.x, point.y - start.y) < DRAG_FROM) return
       moving = true
@@ -62,8 +69,14 @@ export default function PaymentCircle({ form }) {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
+      window.removeEventListener('pointerdown', another)
       stopDrag.current = null
     }
+    const cancel = () => {
+      stop()
+      setDrag(null)
+    }
+    const another = (event) => event.pointerId !== pointer && cancel()
     const up = (event) => {
       if (event.pointerId !== pointer) return
       stop()
@@ -71,13 +84,14 @@ export default function PaymentCircle({ form }) {
       setDrag(null)
       dropped.current = true
       setTimeout(() => (dropped.current = false), 60)
-      const over = event.type === 'pointerup' && under(pointAt(event))
+      const over = event.type === 'pointerup' && !seat.matches(':disabled') && under(pointAt(event))
       if (over) form.onPeople(id, over)
     }
     stopDrag.current = stop
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', up)
+    window.addEventListener('pointerdown', another)
   }
 
   function showPast() {
