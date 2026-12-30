@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupCategoriesSection from './GroupCategoriesSection'
@@ -21,7 +21,7 @@ const { mockFetchCategories, mockAddCategory, mockRenameCategory, mockDeleteCate
 
 // This component never touches Supabase directly at all — every read/write
 // goes through lib/categories.js — so the mock boundary is that module, same
-// lib-function pattern as GroupMembersSection.test.jsx. The preset
+// lib-function pattern as GroupPeopleSection.test.jsx. The preset
 // palette ColorSwatchPicker renders comes from lib/categoryPalette.js,
 // which has no Supabase import, so it's used for real rather than mocked.
 vi.mock('../lib/categories', () => ({
@@ -40,13 +40,22 @@ function categoriesFixture() {
   ]
 }
 
-function rowFor(name) {
-  return screen.getByText(name, { selector: '.category-label' }).closest('li')
+const line = (name) => screen.getByRole('button', { name })
+const findLine = (name) => screen.findByRole('button', { name })
+
+// Unfolds a category, and gives back what's in it.
+async function openRow(user, name) {
+  await user.click(await findLine(name))
+  return line(name).closest('li')
 }
 
-function addCategoryForm() {
-  return screen.getByPlaceholderText('New category').closest('form')
+// Unfolds "Add a category", and gives back its form.
+async function openNew(user) {
+  await findLine('Groceries')
+  await user.click(screen.getByRole('button', { name: 'Add a category' }))
+  return screen.getByLabelText('Name of the new category').closest('form')
 }
+const newName = () => screen.getByLabelText('Name of the new category')
 
 beforeEach(() => {
   mockFetchCategories.mockReset().mockResolvedValue(categoriesFixture())
@@ -70,14 +79,14 @@ describe('GroupCategoriesSection — loading', () => {
 
     // No `await`/`findBy` — asserts the *first* render already has it,
     // seeded from the cache, not the still-pending fetch above.
-    expect(screen.getByText('Groceries', { selector: '.category-label' })).toBeInTheDocument()
+    expect(line('Groceries')).toBeInTheDocument()
   })
 
   it('loads and lists categories, then caches them', async () => {
     render(<GroupCategoriesSection />)
 
-    expect(await screen.findByText('Groceries', { selector: '.category-label' })).toBeInTheDocument()
-    expect(screen.getByText('Eating out', { selector: '.category-label' })).toBeInTheDocument()
+    expect(await findLine('Groceries')).toBeInTheDocument()
+    expect(line('Eating out')).toBeInTheDocument()
     expect(mockFetchCategories).toHaveBeenCalledWith('group-1')
     expect(groupCategoriesCache.get('group-1')).toEqual(categoriesFixture())
   })
@@ -88,7 +97,7 @@ describe('GroupCategoriesSection — loading', () => {
     render(<GroupCategoriesSection />)
 
     expect(await screen.findByText(/Couldn't load categories/)).toBeInTheDocument()
-    expect(screen.getByText('Groceries', { selector: '.category-label' })).toBeInTheDocument()
+    expect(line('Groceries')).toBeInTheDocument()
   })
 })
 
@@ -96,33 +105,34 @@ describe('GroupCategoriesSection — add category', () => {
   it('disables submit until a name is entered', async () => {
     const user = userEvent.setup({ delay: null })
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
+    await openNew(user)
 
     expect(screen.getByRole('button', { name: 'Add category' })).toBeDisabled()
-    await user.type(screen.getByPlaceholderText('New category'), 'Health')
+    await user.type(newName(), 'Health')
     expect(screen.getByRole('button', { name: 'Add category' })).not.toBeDisabled()
   })
 
   it('adds a category with the default preset color, then reloads', async () => {
     const user = userEvent.setup({ delay: null })
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
+    await openNew(user)
 
-    await user.type(screen.getByPlaceholderText('New category'), 'Health')
+    await user.type(newName(), 'Health')
     await user.click(screen.getByRole('button', { name: 'Add category' }))
 
     expect(mockAddCategory).toHaveBeenCalledWith('group-1', 'Health', '#534195')
-    expect(screen.getByPlaceholderText('New category')).toHaveValue('') // cleared on success
+    expect(newName()).toHaveValue('') // cleared on success
+    expect(screen.getByRole('button', { name: 'Add a category' })).toHaveAttribute('aria-expanded', 'false')
     await waitForCallCount(mockFetchCategories, 2) // initial load + reload after add
   })
 
   it('adds a category with a chosen preset color', async () => {
     const user = userEvent.setup({ delay: null })
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
+    const form = await openNew(user)
 
-    await user.click(within(addCategoryForm()).getByLabelText('Choose color #a52030'))
-    await user.type(screen.getByPlaceholderText('New category'), 'Health')
+    await user.click(within(form).getByLabelText('Choose color #a52030'))
+    await user.type(newName(), 'Health')
     await user.click(screen.getByRole('button', { name: 'Add category' }))
 
     expect(mockAddCategory).toHaveBeenCalledWith('group-1', 'Health', '#a52030')
@@ -132,61 +142,43 @@ describe('GroupCategoriesSection — add category', () => {
     const user = userEvent.setup({ delay: null })
     mockAddCategory.mockRejectedValue(new Error('could not add category'))
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
+    await openNew(user)
 
-    await user.type(screen.getByPlaceholderText('New category'), 'Health')
+    await user.type(newName(), 'Health')
     await user.click(screen.getByRole('button', { name: 'Add category' }))
 
     expect(await screen.findByText('could not add category')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('New category')).toHaveValue('Health')
+    expect(newName()).toHaveValue('Health')
   })
 })
 
 describe('GroupCategoriesSection — rename', () => {
-  it('renames a category on submit, then reloads', async () => {
+  it('renames a category with the arrow, there once the name is different, then reloads', async () => {
     const user = userEvent.setup({ delay: null })
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
-    const row = rowFor('Groceries')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Groceries' }))
-    await user.click(within(row).getByText('Rename'))
-
-    const input = within(row).getByDisplayValue('Groceries')
+    const row = await openRow(user, 'Groceries')
+    const save = within(row).getByRole('button', { name: "Save Groceries's name" })
+    const input = within(row).getByLabelText('Name')
+    expect(save).toBeDisabled()
     await user.clear(input)
-    await user.type(input, 'Supermarket')
-    await user.click(within(row).getByRole('button', { name: 'Save' }))
+    expect(save).toBeDisabled()
+    await user.type(input, ' Supermarket ')
+    await user.click(save)
 
     expect(mockRenameCategory).toHaveBeenCalledWith('cat-groceries', 'Supermarket')
     await waitForCallCount(mockFetchCategories, 2)
   })
 
-  it('cancels a rename without calling renameCategory', async () => {
-    const user = userEvent.setup({ delay: null })
-    render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
-    const row = rowFor('Groceries')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Groceries' }))
-    await user.click(within(row).getByText('Rename'))
-    await user.click(within(row).getByRole('button', { name: 'Cancel' }))
-
-    expect(mockRenameCategory).not.toHaveBeenCalled()
-    expect(screen.getByText('Groceries', { selector: '.category-label' })).toBeInTheDocument()
-  })
-
-  it('shows an error when renaming fails', async () => {
+  it('shows an error, and keeps the new name to try again, when renaming fails', async () => {
     const user = userEvent.setup({ delay: null })
     mockRenameCategory.mockRejectedValue(new Error('could not rename category'))
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
-    const row = rowFor('Groceries')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Groceries' }))
-    await user.click(within(row).getByText('Rename'))
-    await user.click(within(row).getByRole('button', { name: 'Save' }))
+    const row = await openRow(user, 'Groceries')
+    const input = within(row).getByLabelText('Name')
+    await user.type(input, '!{Enter}')
 
     expect(await screen.findByText('could not rename category')).toBeInTheDocument()
+    expect(input).toHaveValue('Groceries!')
   })
 })
 
@@ -195,18 +187,11 @@ describe('GroupCategoriesSection — color change', () => {
     const user = userEvent.setup({ delay: null })
     mockUpdateCategoryColor.mockReturnValue(new Promise(() => {})) // never resolves this test
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
-    const row = rowFor('Groceries')
+    const row = await openRow(user, 'Groceries')
 
-    await user.click(within(row).getByLabelText('Change category color'))
     await user.click(within(row).getByLabelText('Choose color #c77510'))
 
     expect(mockUpdateCategoryColor).toHaveBeenCalledWith('cat-groceries', '#c77510')
-    // The popover stays open after a pick (see CategoryColorButton's own
-    // comment) — its ColorSwatchPicker is handed the category's own color
-    // as `value`, so which swatch now shows "selected" is a reliable proxy
-    // for the (optimistically updated) state, without relying on jsdom's
-    // lossy inline-style-to-computed-style color normalization.
     expect(within(row).getByLabelText('Choose color #c77510')).toHaveClass('selected')
   })
 
@@ -214,10 +199,8 @@ describe('GroupCategoriesSection — color change', () => {
     const user = userEvent.setup({ delay: null })
     mockUpdateCategoryColor.mockRejectedValue(new Error('could not change color'))
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
-    const row = rowFor('Groceries')
+    const row = await openRow(user, 'Groceries')
 
-    await user.click(within(row).getByLabelText('Change category color'))
     await user.click(within(row).getByLabelText('Choose color #c77510'))
 
     expect(await screen.findByText('could not change color')).toBeInTheDocument()
@@ -229,11 +212,9 @@ describe('GroupCategoriesSection — delete', () => {
   it('deletes a category on confirm, then reloads', async () => {
     const user = userEvent.setup({ delay: null })
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
-    const row = rowFor('Groceries')
+    const row = await openRow(user, 'Groceries')
 
-    await user.click(within(row).getByRole('button', { name: 'Actions for Groceries' }))
-    await user.click(within(row).getByText('Delete'))
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
     await answerSheet(user, 'Delete')
 
     expect(mockDeleteCategory).toHaveBeenCalledWith('cat-groceries')
@@ -243,11 +224,9 @@ describe('GroupCategoriesSection — delete', () => {
   it('does not delete when the sheet is cancelled', async () => {
     const user = userEvent.setup({ delay: null })
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
-    const row = rowFor('Groceries')
+    const row = await openRow(user, 'Groceries')
 
-    await user.click(within(row).getByRole('button', { name: 'Actions for Groceries' }))
-    await user.click(within(row).getByText('Delete'))
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
     await answerSheet(user, 'Cancel')
 
     expect(mockDeleteCategory).not.toHaveBeenCalled()
@@ -257,11 +236,9 @@ describe('GroupCategoriesSection — delete', () => {
     const user = userEvent.setup({ delay: null })
     mockDeleteCategory.mockRejectedValue(new Error('could not delete category'))
     render(<GroupCategoriesSection />)
-    await screen.findByText('Groceries', { selector: '.category-label' })
-    const row = rowFor('Groceries')
+    const row = await openRow(user, 'Groceries')
 
-    await user.click(within(row).getByRole('button', { name: 'Actions for Groceries' }))
-    await user.click(within(row).getByText('Delete'))
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
     await answerSheet(user, 'Delete')
 
     expect(await screen.findByText('could not delete category')).toBeInTheDocument()
@@ -274,3 +251,32 @@ describe('GroupCategoriesSection — delete', () => {
 async function waitForCallCount(mockFn, count) {
   await vi.waitFor(() => expect(mockFn).toHaveBeenCalledTimes(count))
 }
+
+describe('GroupCategoriesSection — offline', () => {
+  beforeEach(() => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false))
+  afterEach(() => vi.restoreAllMocks())
+
+  it('unfolds to be read, with nothing to change', async () => {
+    groupCategoriesCache.set('group-1', categoriesFixture())
+    const user = userEvent.setup()
+    render(<GroupCategoriesSection />)
+    const row = await openRow(user, 'Groceries')
+    expect(line('Groceries')).toHaveAttribute('aria-expanded', 'true')
+    const [, ...inside] = row.querySelectorAll('button, input')
+    expect(inside.length).toBeGreaterThan(8)
+    for (const control of inside) expect(control).toBeDisabled()
+    expect(line('Add a category')).toBeDisabled()
+  })
+})
+
+it('deletes nothing when the connection went while it was asking', async () => {
+  const user = userEvent.setup()
+  render(<GroupCategoriesSection />)
+  const row = await openRow(user, 'Groceries')
+  await user.click(within(row).getByRole('button', { name: 'Delete' }))
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  await answerSheet(user, 'Delete')
+  expect(await screen.findByText(/You're offline/)).toBeInTheDocument()
+  expect(mockDeleteCategory).not.toHaveBeenCalled()
+  online.mockRestore()
+})

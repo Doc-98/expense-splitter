@@ -94,6 +94,7 @@
 .payer-face .face { width: 56px; height: 56px; font-size: 1.1875rem; }
 .payer-face > button:active .face { transform: scale(0.9); }
 .payer-face-name { max-width: 100%; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 500; }
+.payer-face-note { max-width: 100%; margin-top: -5px; padding: 0 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--ink-soft); }
 .is-on > button > .payer-face-name { font-weight: 600; color: var(--accent-dark); }
 .payer-amount { display: inline-flex; flex-direction: row; align-items: baseline; gap: 0; margin: 2px 0 0; padding: 7px 4px 3px; border-bottom: 2px solid var(--accent); font-size: var(--text-base); font-weight: 600; color: var(--ink); }
 .payer-amount > input { box-sizing: content-box; height: 26px; min-height: 0; min-width: 0; max-width: 9ch; padding: 0; border: none; border-radius: 0; background: none; font: inherit; color: inherit; outline: none; }

@@ -67,13 +67,14 @@ vi.mock('../context/CurrencyContext', async (importOriginal) => {
   }
 })
 
+vi.mock('../context/ThemeContext', () => ({ useTheme: () => ({ mode: 'system', theme: 'light', setMode: vi.fn() }) }))
 vi.mock('./SettingsUpdatesSection', () => ({
   default: () => <div>Updates section stub</div>,
 }))
 
 // The account Settings sections (Settings.jsx's SECTIONS ids) a guide link
-// may open — a link to anything else would land on Profile instead.
-const SETTINGS_SECTIONS = ['profile', 'groups', 'layout', 'budgets', 'scan', 'guide', 'updates', 'about']
+// may open — a link to anything else would only open the page.
+const SETTINGS_SECTIONS = ['profile', 'layout', 'notifications', 'budgets', 'scan', 'groups', 'help', 'guide', 'updates', 'about']
 
 // Compact mode shows one topic group at a time behind a row of tabs; click
 // through every tab and collect the links each group's topics hold.
@@ -103,10 +104,10 @@ describe('GuideSection links into Settings', () => {
 
     expect(byText('Settings → Layout').length).toBeGreaterThanOrEqual(2)
     expect(new Set(byText('Settings → Layout'))).toEqual(new Set(['/settings?section=layout']))
-    expect(byText('Settings → Groups → Display')).toEqual(['/settings?section=groups'])
+    expect(byText('Settings → Groups')).toEqual(['/settings?section=groups'])
     expect(byText('Settings → Budgets')).toEqual(['/settings?section=budgets'])
-    expect(byText('Settings → Scan').length).toBeGreaterThanOrEqual(2)
-    expect(new Set(byText('Settings → Scan'))).toEqual(new Set(['/settings?section=scan']))
+    expect(byText('Settings → Receipt scan').length).toBeGreaterThanOrEqual(2)
+    expect(new Set(byText('Settings → Receipt scan'))).toEqual(new Set(['/settings?section=scan']))
   })
 
   it('only ever links to a real Settings section', async () => {
@@ -125,16 +126,6 @@ describe('GuideSection links into Settings', () => {
     expect(links.some((l) => /Group Settings/i.test(l.textContent))).toBe(false)
   })
 })
-
-function isTabActive(el) {
-  return (
-    el.getAttribute('aria-current') === 'page' ||
-    el.getAttribute('aria-current') === 'true' ||
-    el.getAttribute('aria-selected') === 'true' ||
-    el.getAttribute('aria-pressed') === 'true' ||
-    el.classList.contains('active')
-  )
-}
 
 function collectPlainTextOutsideLinks(root) {
   const texts = []
@@ -244,7 +235,7 @@ describe('GuideSection — Settings deep links', () => {
     }
   })
 
-  it('every /settings?section=<slug> link in GuideSection activates the matching section tab in Settings', async () => {
+  it('every /settings?section=<slug> link in GuideSection opens the section it names', async () => {
     const user = userEvent.setup({ delay: null })
     const { unmount } = render(
       <MemoryRouter>
@@ -284,25 +275,10 @@ describe('GuideSection — Settings deep links', () => {
         </MemoryRouter>,
       )
 
-      const nav = await screen.findByRole('navigation')
-      const activeButtons = within(nav)
-        .getAllByRole('button')
-        .filter((btn) => isTabActive(btn))
-
-      expect(activeButtons, `Settings at ${href} should have exactly one active tab`).toHaveLength(1)
-
-      // If the link text follows "Settings → <Section Name>", confirm the active tab matches <Section Name>
-      const arrowMatch = linkText.match(/Settings\s*→\s*([^→]+?)(?:\s*→.*)?$/i)
-      if (arrowMatch) {
-        const expectedTabLabel = arrowMatch[1].trim().toLowerCase()
-        const activeLabel = (activeButtons[0].textContent || activeButtons[0].getAttribute('title') || '')
-          .trim()
-          .toLowerCase()
-        expect(
-          activeLabel,
-          `Guide link "${linkText}" (${href}) should activate "${expectedTabLabel}" tab in Settings, got "${activeLabel}"`,
-        ).toContain(expectedTabLabel)
-      }
+      // "Settings → <Section>" opens the page called that.
+      const named = linkText.match(/Settings\s*→\s*([^→]+?)$/i)
+      expect(named, linkText).not.toBeNull()
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(named[1])
 
       unmountSettings()
     }

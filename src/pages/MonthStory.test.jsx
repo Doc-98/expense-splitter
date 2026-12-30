@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
@@ -65,6 +65,7 @@ describe('Your month', () => {
     ])
     open()
     await screen.findByRole('region', { name: 'Page 1 of 5' })
+    await act(async () => {}) // it listens for keys only once it's on screen
     for (let i = 0; i < 3; i++) fireEvent.keyDown(window, { key: 'ArrowRight' })
     expect(screen.getByRole('heading', { name: 'Olive oil went up 13%' })).toBeInTheDocument()
   })
@@ -73,6 +74,7 @@ describe('Your month', () => {
     const user = userEvent.setup()
     open()
     await screen.findByRole('region', { name: 'Page 1 of 4' })
+    await act(async () => {}) // it listens for keys only once it's on screen
     for (let i = 0; i < 3; i++) fireEvent.keyDown(window, { key: 'ArrowRight' })
     expect(screen.queryByRole('button', { name: 'Next page' })).not.toBeInTheDocument()
     expect(screen.getByText('You fronted').nextSibling).toHaveTextContent('€200.00')

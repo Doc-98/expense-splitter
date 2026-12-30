@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import SecretSettingsSection from './SecretSettingsSection'
 
 const LOOK_KEY = 'spesa-launch-look'
-const JUST_FOUND_TEXT = 'You found the secret settings. They stay in the menu on this device.'
+const JUST_FOUND_TEXT = 'You found the secret settings. They stay under Help and updates on this device.'
 const REDUCED_MOTION_TEXT = 'Your device is set to reduce motion, so Spesa opens with the still logo instead.'
 
 function mockReducedMotion(reduced) {
@@ -171,6 +171,23 @@ describe('SecretSettingsSection', () => {
     expect(screen.getByRole('button', { name: 'Sheet' })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Slide' }))
     expect(localStorage.getItem('spesa-page-opening')).toBe('side')
+  })
+
+  it.each([
+    ['Record a payment', 'spesa-payment-look', 'Face to face', [['Slip', 'slip'], ['Circle', 'circle']]],
+    ['History', 'spesa-history-look', 'By month', [['Till roll', 'roll']]],
+  ])('saves how %s looks', (_page, key, usual, others) => {
+    const { unmount } = render(<SecretSettingsSection onHide={vi.fn()} />)
+    expect(screen.getByRole('button', { name: usual })).toHaveAttribute('aria-pressed', 'true')
+    for (const [label, value] of others) {
+      fireEvent.click(screen.getByRole('button', { name: label }))
+      expect(localStorage.getItem(key)).toBe(value)
+      expect(screen.getByRole('button', { name: usual })).toHaveAttribute('aria-pressed', 'false')
+    }
+    unmount()
+
+    render(<SecretSettingsSection onHide={vi.fn()} />)
+    expect(screen.getByRole('button', { name: others.at(-1)[0] })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('calls onHide when "Hide secret settings" is clicked', () => {

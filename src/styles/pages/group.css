@@ -141,30 +141,10 @@
 .amount { font-weight: 600; }
 .mark-paid-btn { min-height: 44px; padding: var(--space-xs) 12px; font-size: var(--text-sm); }
 
-.payment-form-title {
-  font-family: var(--font-display);
-  font-size: var(--text-base);
-  margin: var(--space-lg) 0 var(--space-sm);
-}
-.payment-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.payment-form select { flex: 1; min-width: 110px; }
-.payment-form input { flex: 1; min-width: 90px; }
-
-.payment-history { margin-top: var(--space-md); font-size: var(--text-md); }
-.payment-history summary { cursor: pointer; color: var(--ink-soft); }
-.payment-history .settlement-list { margin-top: var(--space-sm); }
-
 /* SettleUp.jsx — the debts that involve you come first, unmissable
    (.settle-your-debts' own bottom margin separates them from the
    collapsed section below); everyone else's sit collapsed by default
-   under .other-debts, same collapsed-by-default/summary look as
-   .payment-history just above, deliberately reused rather than invented
-   fresh — both are "here's more, if you want it" sections under a
-   primary list. */
+   under .other-debts. */
 .settle-your-debts { margin-bottom: var(--space-lg); }
 /* What's left to settle, as a seesaw (SettleSeesaw.jsx): the people who owe
    weigh down the left end, and --tilt comes back to 0 as debts are paid. */

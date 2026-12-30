@@ -297,7 +297,7 @@ describe('useSwipeToDelete — the Remove tap on a phone', () => {
 // on a swipe row, the browser claims the horizontal drag after a few px
 // (pointercancel) and the row barely moves — which is exactly how the group
 // page's bill rows shipped once. Every element that spreads `swipe.row`
-// (ReceiptSlip, GroupGuestsSection, GroupView, History) matches one of these.
+// (ReceiptSlip, GroupView) matches one of these.
 describe('useSwipeToDelete — stylesheet', () => {
   // Read from disk: Vitest stubs out CSS imports (even ?raw) as empty.
   const css = readStylesheet()
@@ -307,7 +307,7 @@ describe('useSwipeToDelete — stylesheet', () => {
     return match ? match[2] : ''
   }
 
-  it.each(['.slip-item-row', '.guest-row-name', '.bill-row-shell .card-list-item'])(
+  it.each(['.slip-item-row', '.bill-row-shell .card-list-item'])(
     '%s leaves horizontal drags to the swipe (touch-action: pan-y)',
     (selector) => {
       expect(ruleBody(selector)).toMatch(/touch-action:\s*pan-y/)

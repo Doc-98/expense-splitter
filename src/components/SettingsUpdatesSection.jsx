@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { APP_VERSION, WHATS_NEW } from '../lib/appVersion'
-import { CheckIcon } from './icons'
+import { Cap, Card, Words } from './SettingsParts'
 
 // "Check for updates" only means something because vite.config.js sets
 // registerType: 'prompt' — a newly-deployed service worker installs in the
@@ -43,53 +43,35 @@ export default function SettingsUpdatesSection() {
 
   return (
     <>
-      <div className="version-row">
-        <span className="version-pill mono">{APP_VERSION}</span>
-        <span className="muted">currently installed</span>
-      </div>
+      <Cap>What&rsquo;s new in {APP_VERSION}</Cap>
+      <Card className="is-padded">
+        <ul className="whats-new">
+          {WHATS_NEW.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </Card>
 
-      <h2 className="settings-section-title">What's new in {APP_VERSION}</h2>
-      <ul className="whats-new">
-        {WHATS_NEW.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-
-      <div className="update-check-box">
-        <div className="settings-row" style={{ padding: 0 }}>
-          <span>Check you're on the latest version</span>
-        </div>
-        <button type="button" className="btn-secondary update-check-btn" onClick={checkForUpdate} disabled={checking}>
-          {checking ? 'Checking…' : 'Check for updates'}
-        </button>
-
-        {checking ? (
-          <div className="update-status">
-            <span className="inline-spinner" />
-            Checking…
-          </div>
-        ) : needRefresh ? (
-          // Shown whenever a waiting update exists, not only right after a
-          // manual check — the browser's own background check can flip
-          // this independently of the button below.
-          <>
-            <div className="update-status">
-              <span className="update-available">A new version is available</span>
-            </div>
-            <button type="button" className="btn-primary" onClick={() => updateServiceWorker(true)}>
+      <Cap>On this device</Cap>
+      <Card>
+        <div className="set-line">
+          <Words label={`Spesa ${APP_VERSION}`} hint={needRefresh ? 'A new version is available' : checkedOnce && !checking ? "You're up to date" : 'Installed now'} />
+          {/* Whenever one is waiting, not only after a check: the browser
+              looks for them by itself too. */}
+          {needRefresh ? (
+            <button type="button" className="set-small is-main" onClick={() => updateServiceWorker(true)}>
               Reload to update
             </button>
-          </>
-        ) : (
-          checkedOnce && (
-            <div className="update-status">
-              <p className="status-success" role="status">
-                <CheckIcon size={16} /> You're up to date
-              </p>
-            </div>
-          )
-        )}
-      </div>
+          ) : (
+            <button type="button" className="set-small" onClick={checkForUpdate} disabled={checking}>
+              {checking ? 'Checking…' : 'Check for updates'}
+            </button>
+          )}
+        </div>
+      </Card>
+      <span className="visually-hidden" role="status">
+        {needRefresh ? 'A new version is available' : checkedOnce && !checking ? "You're up to date" : ''}
+      </span>
     </>
   )
 }

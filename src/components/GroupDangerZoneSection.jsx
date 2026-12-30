@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -11,15 +11,10 @@ import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import ConfirmSheet from './ConfirmSheet'
 import TypedConfirmSheet from './TypedConfirmSheet'
 import { LoadingState, SkeletonLines } from './Skeleton'
+import { Card, Failed, Hold, Note, Unfolds } from './SettingsParts'
 
-// The one section that doesn't fetch a member roster or category list for
-// its own sake — "am I the admin" comes from lib/groupRole.js's lighter
-// combined query instead (see that file's own comment for why this is the
-// one place that's worth sharing rather than each section deriving it from
-// a roster it already needed anyway). Categories are still fetched, but
-// only right before Leave actually needs them (see leaveGroup below), same
-// "rare action, dedicated round-trip when it's actually clicked" reasoning
-// as everywhere else in this restructure.
+// Group settings > Leave or delete. Each unfolds into what it does and a button
+// to hold down; without a finger or a mouse, a sheet asks instead.
 export default function GroupDangerZoneSection() {
   const { groupId } = useParams()
   const { user } = useAuth()
@@ -39,6 +34,8 @@ export default function GroupDangerZoneSection() {
   }) // { name, isPersonal, isAdmin, myParticipantId } | null while loading
   const [error, setError] = useState(null)
 
+  const [openEnd, setOpenEnd] = useState(null)
+  const [done, setDone] = useState(null)
   const [confirmingLeave, setConfirmingLeave] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false)
@@ -47,10 +44,14 @@ export default function GroupDangerZoneSection() {
   const [confirmingDeleteGroup, setConfirmingDeleteGroup] = useState(false)
   const [deletingGroup, setDeletingGroup] = useState(false)
 
+  const askedFor = useRef(null)
   const loadRole = useCallback(async () => {
+    askedFor.current = groupId
     try {
-      setRole(await fetchGroupRole(supabase, groupId, user.id))
+      const fresh = await fetchGroupRole(supabase, groupId, user.id)
+      if (askedFor.current === groupId) setRole(fresh)
     } catch (err) {
+      if (askedFor.current !== groupId) return
       // Already gone — bounce back rather than show Danger Zone actions
       // (Leave, Delete all bills, Delete group) for a group that no longer
       // exists to act on.
@@ -118,6 +119,8 @@ export default function GroupDangerZoneSection() {
     } else {
       setConfirmingDeleteAll(false)
       setDeletePaymentsToo(false)
+      setOpenEnd(null)
+      setDone('Every bill in this group is deleted.')
     }
   }
 
@@ -145,7 +148,6 @@ export default function GroupDangerZoneSection() {
   if (!role) {
     return (
       <>
-        <h2 className="settings-section-title">Danger zone</h2>
         <LoadingState label="Loading group settings…">
           <SkeletonLines count={3} />
         </LoadingState>
@@ -153,55 +155,92 @@ export default function GroupDangerZoneSection() {
     )
   }
 
+  const end = (id, label, children) => (
+    <div>
+      <Unfolds
+        open={openEnd === id}
+        onToggle={() => {
+          setOpenEnd(openEnd === id ? null : id)
+          // Never still ticked from last time.
+          setDeletePaymentsToo(false)
+          setError(null)
+          setDone(null)
+        }}
+        label={label}
+        line={<span className="set-words is-warn">{label}</span>}
+      >
+        {children}
+      </Unfolds>
+    </div>
+  )
+
   return (
     <>
-      <h2 className="settings-section-title">Danger zone</h2>
-
-      {!role.isPersonal && (
-        <>
-          <p className="muted">
-            Leaving means losing access to this group's bills and balance unless someone invites
-            you back in. Your stats for it are kept, just frozen as of right now.
-          </p>
-          <button type="button" className="btn-danger" disabled={!isOnline} onClick={() => setConfirmingLeave(true)}>
-            Leave group
-          </button>
-        </>
+      {role.isAdmin || !role.isPersonal ? (
+        <Card>
+          {!role.isPersonal &&
+            end(
+              'leave',
+              'Leave this group',
+              <>
+                <p>
+                  You lose its bills and your balance, unless someone invites you back. Your stats for it are kept,
+                  frozen as of right now.
+                </p>
+                <Hold busy={leaving && 'Leaving…'} disabled={!isOnline} onHeld={leaveGroup} onAsk={() => setConfirmingLeave(true)}>
+                  Hold to leave
+                </Hold>
+              </>
+            )}
+          {role.isAdmin &&
+            end(
+              'bills',
+              'Delete all bills',
+              <>
+                <p>
+                  Every bill in {role.name} goes, with its items, for everyone. People and categories stay. This
+                  can&rsquo;t be undone.
+                </p>
+                <PaymentsToo checked={deletePaymentsToo} onChange={setDeletePaymentsToo} />
+                <Hold
+                  busy={deletingAllBills && 'Deleting…'}
+                  disabled={!isOnline}
+                  onHeld={deleteAllBills}
+                  onAsk={() => setConfirmingDeleteAll(true)}
+                >
+                  Hold to delete all bills
+                </Hold>
+              </>
+            )}
+          {role.isAdmin &&
+            !role.isPersonal &&
+            end(
+              'group',
+              'Delete this group',
+              <>
+                <p>
+                  {role.name} itself goes, for everyone: people, categories, subscriptions, bills and payments. This
+                  can&rsquo;t be undone.
+                </p>
+                <Hold
+                  busy={deletingGroup && 'Deleting…'}
+                  disabled={!isOnline}
+                  onHeld={deleteGroup}
+                  onAsk={() => setConfirmingDeleteGroup(true)}
+                >
+                  Hold to delete the group
+                </Hold>
+              </>
+            )}
+        </Card>
+      ) : null}
+      <Failed>{error}</Failed>
+      {done && (
+        <p className="status-success" role="status">
+          {done}
+        </p>
       )}
-
-      <h3 className="settings-subsection-title">Delete all bills</h3>
-      <p className="muted">
-        Permanently deletes every bill in this group, along with their items and payer splits —
-        optionally its settle-up (payment) history too, your choice. Members and categories are
-        untouched either way. This can't be undone, and only the group admin can do it.
-      </p>
-      {role.isAdmin ? (
-        <button type="button" className="btn-danger" disabled={!isOnline} onClick={() => setConfirmingDeleteAll(true)}>
-          Delete all bills
-        </button>
-      ) : (
-        <p className="muted">Only the group admin can delete all bills in this group.</p>
-      )}
-
-      {!role.isPersonal && (
-        <>
-          <h3 className="settings-subsection-title">Delete group</h3>
-          <p className="muted">
-            Permanently deletes the group itself — every member, guest, category, subscription,
-            bill, and payment, all gone with it. There's no undoing this. Only the group admin can
-            do it.
-          </p>
-          {role.isAdmin ? (
-            <button type="button" className="btn-danger" disabled={!isOnline} onClick={() => setConfirmingDeleteGroup(true)}>
-              Delete group
-            </button>
-          ) : (
-            <p className="muted">Only the group admin can delete this group.</p>
-          )}
-        </>
-      )}
-
-      {error && <p className="status-error">{error}</p>}
+      {!role.isAdmin && <Note>Only the group admin can delete all bills, or the group itself.</Note>}
 
       {confirmingLeave && (
         <ConfirmSheet
@@ -223,14 +262,7 @@ export default function GroupDangerZoneSection() {
                 items and payer splits go with them. Members and categories stay untouched. This
                 can't be undone.
               </p>
-              <label className="delete-all-payments-option">
-                <input
-                  type="checkbox"
-                  checked={deletePaymentsToo}
-                  onChange={(e) => setDeletePaymentsToo(e.target.checked)}
-                />
-                <span>Also delete all settle-up (payment) records</span>
-              </label>
+              <PaymentsToo checked={deletePaymentsToo} onChange={setDeletePaymentsToo} />
             </>
           }
           confirmWord={role.name}
@@ -261,5 +293,14 @@ export default function GroupDangerZoneSection() {
         />
       )}
     </>
+  )
+}
+
+function PaymentsToo({ checked, onChange }) {
+  return (
+    <label className="delete-all-payments-option">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>Also delete all settle-up (payment) records</span>
+    </label>
   )
 }

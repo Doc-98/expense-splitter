@@ -1,13 +1,17 @@
 import { supabase } from '../supabaseClient'
+import { createSaveQueue } from './saveQueue'
 import { budgetComparisonRange, monthlyToDisplayAmount } from './budgetPeriod'
 import { BUDGET_TRACK_RECORD_PERIODS } from './budgets'
 import { categoryColor } from './categoryPalette'
+
+const saves = createSaveQueue()
 
 // Shared group budgets — tracked against the group's total spending (all
 // members combined) per category, separate from personal spending_thresholds.
 // Stored as canonical monthly amounts in public.group_budgets.
 
 export async function fetchGroupBudgets(groupId) {
+  await saves.settled()
   const { data, error } = await supabase
     .from('group_budgets')
     .select('id, group_id, category_id, amount')
@@ -16,7 +20,9 @@ export async function fetchGroupBudgets(groupId) {
   return data || []
 }
 
-export async function saveGroupBudget(groupId, categoryId, monthlyAmount) {
+export const saveGroupBudget = (groupId, categoryId, monthlyAmount) =>
+  saves.run(() => save(groupId, categoryId, monthlyAmount))
+async function save(groupId, categoryId, monthlyAmount) {
   const { error } = await supabase
     .from('group_budgets')
     .upsert(
@@ -26,7 +32,8 @@ export async function saveGroupBudget(groupId, categoryId, monthlyAmount) {
   if (error) throw new Error(error.message)
 }
 
-export async function deleteGroupBudget(groupId, categoryId) {
+export const deleteGroupBudget = (groupId, categoryId) => saves.run(() => remove(groupId, categoryId))
+async function remove(groupId, categoryId) {
   const { error } = await supabase
     .from('group_budgets')
     .delete()

@@ -37,7 +37,7 @@ describe('GroupNotificationToggle', () => {
       </MemoryRouter>
     )
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Mute notifications for this group' })
+    const toggle = await screen.findByRole('checkbox', { name: 'Mute this group' })
     await waitFor(() => expect(toggle).toBeEnabled())
     expect(toggle).not.toBeChecked()
 
@@ -46,7 +46,7 @@ describe('GroupNotificationToggle', () => {
       expect(mockSetGroupMuted).toHaveBeenCalledWith(expect.anything(), 'u1', 'g1', true)
     })
     expect(toggle).toBeChecked()
-    expect(screen.getByText(/Only affects your account — other members won.t see this\./)).toBeInTheDocument()
+    expect(screen.getByText('Muted, for you only')).toBeInTheDocument()
     expect(screen.getByRole('link')).toHaveAttribute('href', '/settings?section=notifications')
     expect(document.querySelector('.switch')).not.toBeNull()
   })
@@ -61,7 +61,7 @@ describe('GroupNotificationToggle', () => {
       </MemoryRouter>
     )
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Mute notifications for this group' })
+    const toggle = await screen.findByRole('checkbox', { name: 'Mute this group' })
     await waitFor(() => expect(toggle).toBeChecked())
     await user.click(toggle)
     await waitFor(() => expect(toggle).toBeChecked())
@@ -82,7 +82,7 @@ describe('GroupNotificationToggle', () => {
       </MemoryRouter>
     )
 
-    const toggle = screen.getByRole('checkbox', { name: 'Mute notifications for this group' })
+    const toggle = screen.getByRole('checkbox', { name: 'Mute this group' })
     expect(toggle).toBeDisabled()
 
     rejectFetch(new Error('DB offline'))
@@ -91,7 +91,7 @@ describe('GroupNotificationToggle', () => {
     expect(mockSetGroupMuted).not.toHaveBeenCalled()
   })
 
-  it('disables toggle and shows offline message when offline', async () => {
+  it('is disabled offline, saying why', async () => {
     mockUseOnlineStatus.mockReturnValue({ isOnline: false })
     render(
       <MemoryRouter>
@@ -99,7 +99,7 @@ describe('GroupNotificationToggle', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByRole('checkbox', { name: 'Mute notifications for this group' })).toBeDisabled()
-    expect(screen.getByText(/reconnect to make changes/i)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Mute this group' })).toBeDisabled()
+    expect(screen.getByText('Needs a connection')).toBeInTheDocument()
   })
 })

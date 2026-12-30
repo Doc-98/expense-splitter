@@ -81,7 +81,7 @@ Three things make that different from the self-contained case:
   mount, which would just be more to mock for no benefit to what this
   component actually reads from it (`user.id`, `displayName`).
 
-`GroupMembersSection.test.jsx` is the second Supabase-coupled pattern, for
+`GroupPeopleSection.test.jsx` is the second Supabase-coupled pattern, for
 when a component doesn't build its own query chains: it reads/writes
 through `../lib/prefetchGroupSettings`'s `fetchGroupRosterData()`,
 `../lib/categories`'s `fetchCategories()`, and `../lib/leaveGroup`'s
@@ -95,11 +95,11 @@ call this component still makes on its own. Two other things worth
 knowing if you're extending this one or writing something similar:
 
 - `groupRosterCache` (a real, module-level LRU cache — same kind as
-  `avatarIconCache`, which Settings > Profile uses) is left real rather
+  `avatarIconCache`, which Settings → Profile uses) is left real rather
   than mocked, and cleared in `beforeEach` — a component that seeds its
   initial state from a cache like this is worth a test that pre-populates
   it and asserts the seeded value renders *before* the mocked fetch
-  resolves (`GroupMembersSection.test.jsx`'s "paints from
+  resolves (`GroupPeopleSection.test.jsx`'s "paints from
   groupRosterCache" test never awaits anything — that's the point).
 - The admin-transfer and remove-member actions both ask through the
   app's own confirm sheet (`useConfirm`), so a test answers it the way a
@@ -134,7 +134,7 @@ rather than a third one: a query chain it builds itself (`groups`,
 `payments` — same mirror-the-actual-chain approach as
 `GroupGeneralSection.test.jsx`) alongside a lib function for the rest
 (`../lib/members`'s `fetchAllGroupMembers()`, same boundary
-`GroupMembersSection.test.jsx` already mocks). Two things worth knowing
+`GroupPeopleSection.test.jsx` already mocks). Two things worth knowing
 if you're testing another page:
 
 - It's the first component test in this suite to render a real
@@ -142,25 +142,16 @@ if you're testing another page:
   only ever needed `useParams`/`useAuth`/`useNavigate`. The router mock
   needs a `Link` stub too then: `Link: ({ to, children, ...props }) =>
   <a href={to} {...props}>{children}</a>`.
-- `getGroupViewPreferences()`/`setGroupViewPreferences()` (a real,
-  localStorage-backed preference module — same treatment as
-  `avatarIconCache`/`groupRosterCache` elsewhere in this suite) decides
-  which of this page's two form layouts renders. Call the real
-  `setGroupViewPreferences({ paymentFormLayout: 'avatars' })` before
-  rendering rather than mocking the module, and `localStorage.clear()` in
-  `beforeEach` so one test's choice doesn't leak into the next.
-
-Also worth knowing even though it's not this page's own lesson: not every
-line a component's logic covers is reachable through its actual UI.
-`pick()`'s "clear the other side if the same person's already picked
-there" branch looked testable at first, but every button that could
-trigger it is already `disabled` by the same mutual-exclusion logic in
-both layouts — so there's no click that reaches it. Don't force a test
-through a disabled control (e.g. `fireEvent` bypassing it) just to
-exercise a branch; if the UI can't reach it, a UI-level test shouldn't
-either — see `RecordPayment.test.jsx`'s "disables a person on the
-opposite row" test for how that one landed once the unreachable half was
-dropped.
+- `src/lib/paymentLooks.js` (a real, localStorage-backed preference module, same
+  treatment as `avatarIconCache`/`groupRosterCache` elsewhere in this suite)
+  decides which of the page's three looks renders. Call the real
+  `setPaymentLook('slip')` before rendering rather than mocking the module, and
+  `localStorage.clear()` in `beforeEach` so one test's choice doesn't leak into
+  the next.
+- Both payment pages play a movement before they move on. Their tests ask for
+  reduced motion (`stubMotion(false)`) and turn it back on only where the
+  movement is what's tested. Keep the `useNavigate` stub one stable function: a
+  new one on every render makes the page load again and again.
 
 `MultiPayerModal.test.jsx` is one of the first tests
 against `CurrencyContext` — and the first context in this suite worth
@@ -190,21 +181,11 @@ knowing before you hit the same shape elsewhere:
   amount`}` on the amount field — both now stable regardless of the
   other's state.
 
-`SettingsGroupsSection.test.jsx` combines the lib-function pattern with a
-one-off query chain in the same file, same idea as `RecordPayment.test.jsx`
-but the other way around: its own list load and its leave-group write both
-go through lib functions (`../lib/prefetchSettings`'s
-`fetchSettingsGroupsRows()`, `../lib/leaveGroup`'s
-`snapshotAndRemoveMember()`), but `confirmLeave()` also builds one direct
-Supabase query chain itself (`supabase.from('categories').select('id,
-name').eq('group_id', …)`) rather than going through a lib function for
-that specific lookup — so `supabaseClient` still needs a bare `{ from:
-mockFrom }`, mirroring just that one chain, alongside the two `vi.mock()`
-calls for the lib functions. This component has no router import at all
-(no `useParams`/`useNavigate`/`Link`), so `react-router-dom` isn't mocked
-here. It also reads/writes the same real, localStorage-backed
+`SettingsGroupsSection.test.jsx` follows the lib-function pattern
+(`../lib/prefetchSettings`'s `fetchSettingsGroupsRows()`). It also
+reads/writes the same real, localStorage-backed
 `getGroupViewPreferences()`/`setGroupViewPreferences()` module
-`RecordPayment.test.jsx` uses (for its own "Sticky filters" toggle) —
+`RecordPayment.test.jsx` uses (for **Keep my search and filters**) —
 same treatment, `localStorage.clear()` in `beforeEach`.
 
 `GroupCategoriesSection.test.jsx` is a pure lib-function case (`../lib/categories`'s
@@ -231,6 +212,17 @@ popover deliberately stays open after a pick, so it's still on screen to
 check) sidesteps that entirely and is a more direct proxy for "did the
 state actually change" anyway.
 
+**The settings pages.** What the three looks share is tested once, in
+`SettingsShell.test.jsx`, with made-up sections: where back goes, swiping, the
+drawer, where the focus lands. `Settings.test.jsx` and `GroupSettings.test.jsx`
+check which sections are offered to whom, and each section has a file of its
+own that doesn't care about the look. A page that renders all of `Settings`
+needs `useTheme()` mocked. For press and hold (`Hold`), use fake `setTimeout`
+and `clearTimeout` and `fireEvent.pointerDown()`; focusing the button and
+pressing Enter is the keyboard's way, which asks for the name instead
+(`SettingsParts.test.jsx`). `inert` is what tells a folded part from an open
+one: the parts are always there, so `toBeInTheDocument()` says nothing.
+
 `AppHeader.test.jsx` is the smallest Supabase/context-coupled component
 tested so far — one `useAuth()` read (for `displayName` and, on click,
 `user.id`) and two fire-and-forget prefetch calls
@@ -244,7 +236,7 @@ string's exact content, the brand link is queried by its stable text
 ("Expense Splitter") and `href`, leaving the version chip itself
 unasserted.
 
-`InviteMenu.test.jsx` and `ShareButton.test.jsx` are both self-contained
+`InviteLink.test.jsx` and `ShareButton.test.jsx` are both self-contained
 (no Supabase, no context, no router), but unlike the earlier self-contained
 batch they lean on real browser APIs — `navigator.share`/
 `navigator.clipboard.writeText` (`../lib/shareText`'s `shareOrCopyText()`,
@@ -259,7 +251,7 @@ getters. `delete navigator.share` / `delete navigator.clipboard` in
 `afterEach` keeps one test's stub from leaking into the next. Two other
 things worth knowing:
 
-- `InviteMenu.jsx` generates its QR code via a *dynamic* `import('qrcode')`
+- `InviteLink.jsx` generates its QR code via a *dynamic* `import('qrcode')`
   on first open (see the component's own comment — lazy, cached, no point
   building one nobody opens). `vi.mock('qrcode', () => ({ toDataURL: ...
   }))` covers a dynamic import exactly the same way it covers a static
@@ -391,7 +383,7 @@ to how someone actually uses the component and more resistant to a
 class-name-only refactor. A component that turns out to have an
 icon-only trigger or similar with no accessible name of its own is worth
 fixing (a one-line `aria-label`, same as `GroupGeneralSection`'s and
-Settings > Profile's own avatar-picker trigger got) rather than working
+Settings → Profile's own avatar-picker trigger got) rather than working
 around it with a CSS-class query in the test — the test should exercise
 the component the way a real user (including one on a screen reader)
 actually would. Follow `Pagination`/`InlineEditable`/`BillActionsMenu`/
@@ -399,20 +391,20 @@ actually would. Follow `Pagination`/`InlineEditable`/`BillActionsMenu`/
 the template if the component is self-contained; if it's Supabase-coupled,
 follow `GroupGeneralSection` for one that builds its own query chains,
 `AppHeader` for one that's only lib-function calls with no query chain at
-all, or `GroupMembersSection`/`GroupDangerZoneSection`/`GroupCategoriesSection`/
+all, or `GroupPeopleSection`/`GroupDangerZoneSection`/`GroupCategoriesSection`/
 `GroupSubscriptionsSection` for a fuller lib-function case (the last of
 those when the component's writes live in a different module than its
 reads, each taking `supabase` as an explicit argument rather than
 importing it) — whichever shape matches what the component you're
 testing actually calls (a component often needs both a query chain and
 lib functions at once, like `RecordPayment.test.jsx`/
-`SettingsGroupsSection.test.jsx`/`SettleUp.test.jsx`, the last of those
+`SettleUp.test.jsx`, the latter
 also adding a realtime subscription — see `makeChannel()` there for the
 mock shape). If it's coupled to `CurrencyContext` instead of (or
 alongside) Supabase, follow `MultiPayerModal` — wrap it in a
 real `<CurrencyProvider>` rather than mocking `useCurrency()`. If it
 touches `navigator.share`/`navigator.clipboard` (or another real browser
-API jsdom doesn't stub by default), follow `InviteMenu`/`ShareButton` —
+API jsdom doesn't stub by default), follow `InviteLink`/`ShareButton` —
 stub the browser API directly with `Object.defineProperty()` rather than
 mocking whichever lib function wraps it.
 `src/testSetup.js` (wired in via `vitest.config.js`'s `test.setupFiles`)

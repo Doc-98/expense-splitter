@@ -34,9 +34,11 @@
 @import './styles/pages/group.css' layer(pages);
 @import './styles/pages/bill.css' layer(pages);
 @import './styles/pages/new-bill.css' layer(pages);
+@import './styles/pages/payments.css' layer(pages);
 @import './styles/pages/stats.css' layer(pages);
 @import './styles/pages/story.css' layer(pages);
 @import './styles/pages/settings.css' layer(pages);
+@import './styles/pages/settings-parts.css' layer(pages);
 @import './styles/pages/guide.css' layer(pages);
 @import './styles/utilities.css' layer(utilities);
 @import './styles/print.css' layer(print);

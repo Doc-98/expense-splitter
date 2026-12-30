@@ -181,6 +181,7 @@ fixes that came straight out of real use:
 - [What a bill row shows](#what-a-bill-row-shows)
 - [Searching and filtering bills](#searching-and-filtering-bills)
 - [Bill actions: deleting and sharing](#bill-actions-deleting-and-sharing)
+- [Payments between people](#payments-between-people)
 - [Your groups & inviting people](#your-groups--inviting-people)
 - [Motion](#motion)
 - [Personal spending](#personal-spending)
@@ -670,7 +671,7 @@ would otherwise open it in place of the app.
 ## Receipt scanning
 
 Every strategy runs entirely in the browser — nothing server-side to deploy.
-Keys and the default are set per person in **Settings → Scan settings**,
+Keys and the default are set per person in **Settings → Receipt scan**,
 stored only on that device.
 
 There are two places to scan from. On the **new bill page** you add a photo or
@@ -889,68 +890,75 @@ same-day bills by landing on midnight.
 
 ## Settings page
 
-Tapping your name, top right of any page, opens `/settings` — everything
-account-level, arranged into sections down a side nav rather than a single
-long scroll: **Profile** (display name, avatar, currency), **Groups** (every
-group you're in, with a way to leave one directly, plus Sticky filters),
-**Layout** (every per-device display preference — theme, the color-blind
-category palette, default stats period, where Budgets sits, group-page
-display toggles, where your net balance in a group shows (above the debts,
-as a total under them, as a small footnote, or not at all), what a bill
-you're not in shows in the list, whether a bill's
-items show their category under each item
-or grouped under a heading per category with subtotals — most with a small
-live preview of what the setting changes), **Budgets**, **Scan**, **How to
-Use**, **Updates**, and **About**. **Sign Out** sits at the bottom of the nav,
-split off by its own divider — it's an action, not a section, and opens a
-confirm sheet rather than switching content.
+Tapping your name, top right of any page, opens `/settings`: everything about
+your account and this device. A group has [settings of its
+own](#group-settings-page), built from the same pieces.
 
-The nav starts as icons only; the header's hamburger button expands it
-with labels. Selecting a section swaps `.settings-content` in place — one
-page, not a chain of routes — so `Settings.jsx` itself is just this shell
-(`SettingsNav.jsx` + a `CONTENT` lookup); each section's actual UI lives in
-its own component, several of them shared:
+Both pages come in three looks, chosen in **Settings → Layout → Settings
+pages** and kept per device (`src/lib/settingsLook.js`):
+
+- **Overview** (`list`, the default): your name on top, then every section
+  with a line saying how it's set now ("2 set, monthly", "Off on this
+  device"). Each opens as a page of its own.
+- **Strip** (`strip`): a row of names on top and the section under it. Tap a
+  name, or swipe the page sideways. With a mouse the names wrap instead of
+  scrolling.
+- **Tiles** (`tiles`): a small picture of how each thing is, opening a drawer
+  from the bottom.
+
+`SettingsShell.jsx` draws all three from one list of sections, so a section
+never knows which look it's in, and a new one is added once.
+`src/lib/useSettingsPlace.js` keeps the open section in `?section=`: links and
+refreshes keep working, and so do names a section used to have (`aliases`). In
+Overview and Tiles, opening a section is a step in the history, so the phone's
+own back closes it; in Strip, changing section takes the same place.
+`src/lib/settingsGlance.js` finds what the lines and pictures say, from the
+caches first; what isn't known yet is never claimed, the line then says what
+the section is for. Offline, every line still unfolds to be read: each control
+that needs a connection is disabled by itself, never a whole section at once.
 
 | Section | Component |
 | --- | --- |
-| Groups | `SettingsGroupsSection.jsx` |
-| Layout | `SettingsLayoutSection.jsx` |
-| Budgets | `BudgetsSection.jsx` |
-| Scan | `ScanSettingsSection.jsx` — also `/scan-settings` |
-| How to Use | `GuideSection.jsx` — also `/guide` |
-| Updates | `SettingsUpdatesSection.jsx` |
-| About | `AboutSection.jsx` — also `/about` |
-| Secret | `SecretSettingsSection.jsx` — hidden, see below |
+| Profile | `SettingsProfileSection.jsx`: avatar, name, currency for new groups, time zone |
+| Layout | `SettingsLayoutSection.jsx`: every choice of how things look. The made-up group, stats page and bill on top (`LayoutPicture.jsx`) turn to whatever was changed last |
+| Notifications | `SettingsNotificationsSection.jsx`: see [Push notifications](#push-notifications) |
+| Budgets | `BudgetsSection.jsx`: see [Budgets](#budgets) |
+| Receipt scan | `ScanSettingsSection.jsx`, also `/scan-settings` |
+| Groups | `SettingsGroupsSection.jsx`: a way into each group's settings, and **Keep my search and filters** |
+| Help and updates | `SettingsHelpSection.jsx`, which leads to the four below |
+| How to use Spesa | `GuideSection.jsx`, also `/guide` |
+| What's new | `SettingsUpdatesSection.jsx` |
+| About Spesa | `AboutSection.jsx`, also `/about` |
+| Secret | `SecretSettingsSection.jsx`: hidden, see below |
 
-The three with a standalone route too are shared components rather than two
-copies to keep in sync — the routes stay around for existing deep links
-elsewhere in the app (the scan button's "change" link). Budgets used to have
-one as well (`/budgets`, for Your Stats' own "Manage budgets →" link) — both
-are gone now that Settings → Budgets reaches the exact same component.
+**Sign out** is a line at the end (a button in the header in Strip), since
+it's an action, not a section. It asks first (`SignOutSheets.jsx`).
 
-**The secret section.** Tapping **About** in the nav seven times in a row
-(at most a second between taps; tapping anything else starts over) adds a
-**Secret** section under it, on that device only, until "Hide secret
-settings" takes it away. It's the home for small extras that don't deserve a
-place in the everyday settings; for now, the choice of
-[opening animation](#opening-animation) and of how
-[pages open](#motion). `src/lib/secretSettings.js` counts
-the taps and remembers the unlocking; until then `?section=secret` opens
-Profile like any unknown section, and nothing in the app or its guide
-mentions it.
+The pieces the sections are made of are in `SettingsParts.jsx`: `Card` and its
+lines, `Toggle`, `Segments`, `Pick` (a line that unfolds into its choices),
+`NameField`, `Hold`. Use those for a new setting rather than styling one; their
+CSS is `src/styles/pages/settings-parts.css`. Everything saves as it's changed,
+so there's no Save button except next to a name being typed.
 
-Sign Out (`src/lib/signOut.js`) and leaving a group from either entry point
-(`src/lib/leaveGroup.js`) are both pulled into shared `lib/` functions for
-the same reason — Group Settings' own Danger Zone "Leave group" and the
-Groups section's "⋮ → Leave group" need to do the exact same thing,
-snapshot included (see "How the data model works" below), not two copies
-that could quietly drift apart.
+**The secret section.** Tapping the name **Spesa** in About seven times in a
+row (at most a second between taps) adds a **Secret** page under Help and
+updates, on that device only, until "Hide secret settings" takes it away. It's
+the home for small extras that don't deserve a place in the everyday settings;
+for now, the choice of [opening animation](#opening-animation), of how [pages
+open](#motion), and of how [Record a payment and
+History](#payments-between-people) look. `src/lib/secretSettings.js` counts the
+taps and remembers the unlocking; until then `?section=secret` is like any
+unknown section, and nothing in the app or its guide mentions it.
 
-Three different confirm patterns, by how much is at stake (the browser's
+Signing out (`src/lib/signOut.js`) and leaving a group
+(`src/lib/leaveGroup.js`, which takes the snapshot described in "How the data
+model works") live in `lib/`, so every way to do them does the same thing.
+
+Four confirm patterns, by how much is at stake (the browser's
 own `window.confirm()` is never used):
 
 - **`ConfirmSheet.jsx`** (a bottom sheet) — a plain yes/no worth a beat of
-  "are you sure" but nothing more: Sign Out, Leave group, deleting a bill
+  "are you sure" but nothing more: Sign out, deleting a bill
   or a category, removing a member, undoing a payment, making someone
   admin (the one non-destructive confirm, so its button is the primary
   colour rather than the warning one). Most go through `useConfirm()`,
@@ -958,9 +966,13 @@ own `window.confirm()` is never used):
   return`, read the same as the `window.confirm()` it replaced. Focus moves
   onto the sheet when it opens, and Escape only cancels the sheet, not
   whatever the page behind it would otherwise do with Escape.
-- **`TypedConfirmSheet.jsx`** (same sheet chrome, plus a "type the exact
-  word to confirm" gate) — the genuinely hard-to-reverse ones, where a
-  click alone is too easy to do by habit: Delete all bills, Delete group.
+- **Press and hold** (`Hold` in `SettingsParts.jsx`) — for what can't be
+  undone: leaving a group, Delete all bills, Delete group. The button fills up
+  while it's pressed, for 1.2 seconds, and letting go before that does nothing.
+- **`TypedConfirmSheet.jsx`** (the sheet again, plus "type the exact word to
+  confirm") — deleting a guest for good, and what the two deletes above ask
+  instead when their button is used from a keyboard or a screen reader, where
+  there's nothing to hold. Leaving asks with a plain `ConfirmSheet` then.
 - The app's existing centered **`.modal-panel`** dialogs stay as they are
   for anything content-heavy rather than a confirmation as such (the
   multi-payer split, a bill's own delete-selected count).
@@ -994,82 +1006,58 @@ anything is drawn. The name lands on `.app-header-wordmark`.
 
 ## Group settings page
 
-Same left-rail shell as the account Settings page above (`SettingsNav.jsx`,
-reused as-is) — **General** (the group's name), **Members**, **Guests**,
-**Categories**, **Subscriptions**, **Data** (Splitwise import, categorizing
-older bills, and — Personal only — bank statement import), and **Danger
-Zone**, pinned at the bottom of the rail in warm red, same treatment the
-account page gives Sign Out. `GroupSettings.jsx` itself is just this shell
-now (a `CONTENT` lookup, same pattern as `Settings.jsx`); each tab's actual
-UI lives in its own component:
+The gear on a group's page opens `/groups/:groupId/settings`, in the same three
+looks as [your own settings](#settings-page) and with the same shell.
 
 | Section | Component |
 | --- | --- |
-| General | `GroupGeneralSection.jsx` |
-| Members | `GroupMembersSection.jsx` |
-| Guests | `GroupGuestsSection.jsx` |
-| Categories | `GroupCategoriesSection.jsx` |
-| Subscriptions | `GroupSubscriptionsSection.jsx` |
-| Data | `GroupDataSection.jsx` |
-| Danger Zone | `GroupDangerZoneSection.jsx` |
+| Name and currency (`general`) | `GroupGeneralSection.jsx`, with **Mute this group** |
+| People (`people`) | `GroupPeopleSection.jsx`: the invite link and its QR code (`InviteLink.jsx`), members, and guests (`GroupGuests.jsx`) |
+| Categories (`categories`) | `GroupCategoriesSection.jsx` |
+| Subscriptions (`subscriptions`) | `GroupSubscriptionsSection.jsx` |
+| Group budgets (`budgets`) | `GroupBudgetsSettingsSection.jsx` |
+| Import and tidy up (`data`) | `GroupDataSection.jsx`: Splitwise, categorizing older bills, and for Personal a bank statement |
+| Leave or delete (`danger`) | `GroupDangerZoneSection.jsx` |
 
-Every section fetches its own data independently (`useParams()` for
-`groupId`, no props from the shell) rather than the shell loading
-everything up front and passing it down — matching how the account
-Settings page's own sections already work, and correct for free here too:
-since only the active tab is ever mounted, switching to a tab always gets
-this group's *current* data, not something read once and gone stale while
-you were on a different one. `lib/groupRole.js` is the one small shared
-helper — a combined "group name + is_personal + am I the admin" fetch for
-the sections that need to gate an admin-only action but don't otherwise
-need the full member roster (Danger Zone); Members and Guests each derive
-"am I the admin" from the roster they fetch for their own list anyway, no
-second query needed. `GroupDataSection.jsx` is the one section that does
-take a prop (`isPersonal`) — the shell already knows it, needed to decide
-which tabs even apply (see below), so passing that one boolean down beats
-a second round-trip just to re-learn it.
+Each section fetches its own data (`useParams()` for `groupId`) rather than
+the page loading everything up front: only the open one is mounted, so it's
+always current. `lib/groupRole.js` is the shared "name + is it Personal + am I
+the admin" fetch for those that need to gate something.
 
-Members and Guests are the two tabs only shown for a real group — a
-personal space has exactly one member (you) forever, with no invite code
-ever surfaced to change that (see `is_personal` on the `groups` table), so
-neither tab is offered there at all rather than existing and showing
-nothing.
+A Personal space is only ever you (`is_personal` on the `groups` table), so
+People, Group budgets and the mute aren't offered there. Members see Group
+budgets once the admin has turned them on. Links to `?section=members` and
+`?section=guests`, from before they were one page, open People.
+
+In People you tap a face to see what you can do with it: the avatar, and for
+the admin **Make admin** and **Remove**. A guest unfolds the same way, with
+their claim link, name and **Remove**.
 
 ### Avatars in a group
 
-Every row in Members and Guests starts with that person's avatar in this
-group: the circle bills show for them, so you can tell who's who.
-Tapping it, or **Choose avatar** in the row's ⋮ menu, opens the picker
-under the row (`MemberAvatar.jsx`, `useMemberAvatars.js`). You can change
-your own and any guest's; the admin can change everyone's, through
-`set_member_avatar()`. A member's "nothing chosen" tile is their account
-default from Settings → Profile; a guest's is their initial. The picker
-leaves out avatars someone else in the group already has.
+In People everyone has the avatar they have in this group: the circle bills
+show for them, so you can tell who's who. Tapping one lets you pick another
+(`MemberAvatar.jsx`, `useMemberAvatars.js`). You can change your own and any
+guest's; the admin can change everyone's, through `set_member_avatar()`. A
+member's "nothing chosen" tile is their account default from Settings →
+Profile; a guest's is their initial. The picker leaves out avatars someone else
+in the group already has.
 
 Two people still "look the same" when they share an icon, or have no icon
 and the same initial (`lib/avatarClashes.js`). The group page then says so
 in a small card with the two circles (`GroupAvatarClashNotice.jsx`), only
 to someone who can fix it: the people involved, anyone when a guest is
-involved, and the admin. **Pick avatars** opens Group settings on that
-person's row with the picker open (`?section=…&avatar=…`); × hides it on
+involved, and the admin. **Pick avatars** opens People on that
+person with the picker open (`?section=…&avatar=…`); × hides it on
 this device until the set of people involved changes.
 
-Danger Zone has three actions, not all shown to everyone:
+**Leave or delete** has three actions, not all shown to everyone: **Leave this
+group** for any member of a shared one, **Delete all bills** and **Delete this
+group** for the admin. Each unfolds to say what goes away, with a button to
+[press and hold](#settings-page).
 
-- **Leave group** — offered to any real member of a non-personal group,
-  confirmed via `ConfirmSheet.jsx` (the same plain bottom-sheet yes/no Sign
-  Out uses), since leaving is worth a beat of "are you sure" but nothing
-  heavier.
-- **Delete all bills** and **Delete group** — admin-only, confirmed via
-  `TypedConfirmSheet.jsx` instead (same sheet chrome, plus a "type the
-  group's exact name to confirm" gate, case-sensitive, no trimming), since
-  either erases something in a single click that can't be undone. Replaces
-  what used to be `TypedConfirmModal.jsx` (a centered dialog) — deleted
-  outright once nothing referenced it anymore, rather than kept around as a
-  second, unused pattern.
-
-**Delete group** is new: `delete_group()` (schema.sql; standalone migration
-`20260908141045_admin_delete_group.sql`) is the actual nuclear option — not just a group's
+`delete_group()` (schema.sql; standalone migration
+`20260908141045_admin_delete_group.sql`) removes not just a group's
 bills, the group itself, cascading to every member, guest, category,
 subscription, bill, payment, and departed member's own frozen snapshot for
 it. Same admin gate as `delete_all_group_bills()`, plus one more: a personal
@@ -1129,8 +1117,9 @@ and iOS/iPadOS 16.4+ when installed to the Home Screen:
   subscriptions**, **Budget alerts** at 80% and 100% monthly crossings), pick
   **Lock-screen privacy** (**Private** by default — hides bill titles,
   categories, and amounts from OS notifications — or **Detailed**), and turn on
-  **Quiet hours** using your time zone from `Settings → Profile`.
-- **Per-group mute (`Group Settings → General`)**: silence any shared group for
+  **Quiet hours** using your time zone from `Settings → Profile`. What to be told
+  about is there once one of your devices gets notifications.
+- **Per-group mute (`Group settings → Mute this group`)**: silence any shared group for
   your own account without other members or admins seeing it.
 - **Calm delivery**: new bills wait in a 2-minute server outbox (`push_outbox`,
   extended up to 10 minutes while items are being added) so the notification
@@ -1171,11 +1160,11 @@ for the browser's own infrequent one.
 Push (`push` and `notificationclick`) listeners run alongside Workbox
 precaching and SPA navigation fallback. `src/sw.js` calls `clientsClaim()` and
 only calls `self.skipWaiting()` upon receiving a `SKIP_WAITING` message from
-Settings → Updates — preserving `registerType: 'prompt'` so "Reload to update"
+Settings → What's new — preserving `registerType: 'prompt'` so "Reload to update"
 hands control to the new worker and triggers `controllerchange` cleanly.
 
 `src/lib/appVersion.js` holds `APP_VERSION` and a short `WHATS_NEW` list —
-read by the version chip in `AppHeader.jsx` and by the Settings > Updates
+read by the version chip in `AppHeader.jsx` and by the Settings → What's new
 section. `APP_VERSION` ("1.\<PR number\>") is computed automatically, not
 hand-maintained: `vite.config.js` shells out to `git log` at build time and
 walks recent commit subjects (newest first) via
@@ -1234,9 +1223,8 @@ Departed groups snapshot their `currency_code` on `departure_snapshots`.
 
 Every group starts with seven seeded categories (Groceries, Eating out,
 Household, Bills & utilities, Transport, Health, Other). Group Settings →
-**Categories** adds new ones via the same input-with-submit pattern as
-Create group (an arrow fades in inside the field once it's not
-empty); each existing one's "⋮" menu covers **Rename**/**Delete**. Deleting
+**Categories** adds new ones at the end of the list; tapping an existing one
+unfolds its name, color and **Delete**. Deleting
 a category in use doesn't block anything — every bill/item that referenced
 it just falls back to uncategorized.
 
@@ -1310,7 +1298,7 @@ a tab to offer. `src/lib/budgets.js` holds the maths both pages share;
 
 Shared **group budgets** are separate from personal budgets (`group_budgets`
 table + `groups.group_budgets_enabled`, off by default). In **Group settings →
-Budgets** (`?section=budgets`), the group admin can turn shared group budgets
+Group budgets** (`?section=budgets`), the group admin can turn shared group budgets
 on and set monthly/weekly category limits (enforced in Postgres RLS via
 `is_group_admin()` and `set_group_budgets_enabled()`). When enabled, every
 active member sees **Group budgets** and their progress against the **group's
@@ -1471,7 +1459,7 @@ A template for something that repeats (rent, a subscription) — a fixed
 amount, one payer, a fixed split — managed from Group Settings →
 **Subscriptions** (`GroupSubscriptionsSection.jsx`; the standalone
 `/groups/:groupId/recurring` page this used to be its own route for is
-gone, folded into the tab). A generated occurrence is just an ordinary
+gone, folded into the section; adding and changing one happens in a drawer). A generated occurrence is just an ordinary
 bill afterward, editable (including switching it to multiple payers) like
 any other.
 
@@ -1552,7 +1540,7 @@ round-trip:
 Opening a bill and coming back normally resets all of this — plain
 component state on the group page (`src/lib/useBillFilters.js`), which
 unmounts on that round trip since bills live on their own route.
-**Sticky filters** (Settings → Groups → Display, off by default) opts into
+**Keep my search and filters** (Settings → Groups, off by default) opts into
 keeping it instead:
 `src/lib/groupFilterState.js` is a small in-memory-only cache (deliberately
 no `sessionStorage` mirror, unlike most of this app's other caches — a real
@@ -1578,15 +1566,54 @@ stop a long press from *also* navigating into the bill, no extra
 navigation-blocking logic needed on the bill list's side
 (`GroupBillList.jsx`).
 
-For wiping a group's *entire* bill history in one shot, Group Settings'
-**Danger Zone → Delete all bills** is the one bill-deleting action that's
+For wiping a group's *entire* bill history in one shot, Group settings'
+**Leave or delete → Delete all bills** is the one bill-deleting action that's
 admin-only — every other delete path stays open to any active member. It
 asks whether to also delete the group's settle-up (payment) records, and
-requires typing the group's exact name to confirm (`TypedConfirmSheet`, see
-"Group settings page" above), since it can erase everything a group has
+takes a press and hold (see "Settings page" above), since it can erase everything a group has
 ever recorded. Every delete path except this one (and even then, only if
 asked) leaves payment records untouched — they're a separate ledger of
 cash that's already changed hands, not data owned by any particular bill.
+
+## Payments between people
+
+**Record a payment** (`RecordPayment.jsx`) asks who paid, who got it and how
+much. The page keeps the payment and saves it, and one of three looks draws it,
+all from the same `form` object (`PaymentParts.jsx` has what they share):
+
+- **Face to face**, the default (`PaymentFaces.jsx`): the two people with the
+  money between them. The arrow swaps them.
+- **Slip** (`PaymentSlip.jsx`): a receipt that fills in with the sum.
+- **Circle** (`PaymentCircle.jsx`): everyone in a ring; tap who paid and then who
+  got it, or drag from one to the other. The faint lines are the debts there are.
+  With more than 12 people it's face to face: a ring has no room for the names
+  (`src/lib/paymentRing.js` has its geometry).
+
+- **The suggestion:** if you owe one person, the page opens with that; if you're
+  owed, with you getting it. It stops at the first thing you choose or type, and
+  never changes afterwards.
+- **What it says under the amount** is what whoever pays will still owe *in
+  total*. Debts are matched again after every payment, so "still owes you" could
+  be wrong a second later (`paymentNote()` in `src/lib/payments.js`).
+- **People who've left** are offered only after "Show people who've left".
+- Once it's saved the coin crosses over (or the slip is stamped) for a second,
+  then comes the ink.
+
+**History** (`History.jsx`) lists every payment. It has two looks, again from one
+object (`history`), with the sums in `src/lib/paymentHistory.js`:
+
+- **By month**, the default (`HistoryMonths.jsx`): what you received and paid, a
+  card per month, and a face to tap for only your group's payments with that
+  person.
+- **Till roll** (`HistoryRoll.jsx`): one long receipt.
+
+A tap on a payment opens who recorded it and when, with **Undo**. An undone
+payment stops counting at once; the row leaving is only a picture. The page
+starts with whole months, at least 20 payments, and "Show earlier payments" adds
+20 more; the totals always count everything.
+
+Both choices are per device (`src/lib/paymentLooks.js`), in
+[Settings → Secret](#settings-page).
 
 ## Your groups & inviting people
 
@@ -1599,10 +1626,9 @@ Each group's card (`GroupCard.jsx`) says where you stand there and who's in it.
 copy on the device; without it the cards show just their names.
 
 Your groups come paginated at 10 per page. The green + makes a new one
-(`NewGroupSheet.jsx`). **Invite**, in Group
-Settings' **Members** tab, gives a QR code (for someone standing next to
-you) plus a shareable link — both generated client-side, no third-party
-image service involved.
+(`NewGroupSheet.jsx`). **Share an invite link** and **QR code** (for someone
+standing next to you) are in Group settings → **People** — both generated
+client-side, no third-party image service involved.
 
 Opening an invite (or a guest's claim link) while signed out goes to the
 sign-in screen, which says why, and back to the invite once you're in —
@@ -1681,6 +1707,15 @@ book (**Motion**). There's no animation library.
   a paid row leaves with its amount sliding across and a stamp
   (`PaidDebtRow.jsx`). The leaving row is only a picture. Which debts can still
   be paid is decided by `paid` in `SettleUp.jsx`, never by what's moving.
+- **The settings pages** ([looks](#settings-page)): from the group's page the gear
+  flies into its place and the cards rise in after it. A section comes in from the
+  side it's on, the strip's pill glides under the name that's on, and tiles open
+  their drawer from the bottom.
+- **Record a payment and History** ([looks](#payments-between-people)) have an
+  entrance of their own, all in `pages/payments.css`: the faces come in from both
+  sides, a slip prints out of its slot, the ring's people pop up one by one. The
+  few parts that move from a measured place (a swap, a coin along its line) go
+  through `playMotion()` (`src/lib/playMotion.js`).
 
 All of it stops with the device's "reduce motion" setting
 (`prefersReducedMotion()`): final states at once, no ink. Windows calls it
@@ -1699,7 +1734,7 @@ into "Your Stats" automatically, same as any other group.
 ### Importing a bank statement
 
 `/groups/:groupId/import-bank-statement` (linked from the Personal space's
-own Group Settings → **Data** — not available for a real group yet) turns a
+own Group settings → **Import and tidy up** — not available for a real group yet) turns a
 bank or credit-card statement into bills.
 
 #### Getting the data in
@@ -1870,17 +1905,14 @@ Setting up a Subscription by hand, from Group Settings, is unaffected.)
 
 ## The in-app guide
 
-`/guide` (also reachable from Settings as "How to Use", both rendering the
+`/guide` (also in Settings → Help and updates, both rendering the
 same `src/components/GuideSection.jsx`) is a searchable, topic-by-topic
 guide covering the whole app — worth keeping in sync as features land.
 Topics are grouped (Getting started, Bills & splitting, Settling up,
 Sharing & importing your data, Stats, Group management, Your account);
-browsing one group at a time uses the same `SettingsNav.jsx` rail the
-account and Group Settings pages already use on the standalone `/guide`
-page (room for a full second rail), and a horizontally scrollable row of
-chips instead when embedded in Settings (`compact` prop — a second full
-rail nested inside Settings' own measured out too cramped on a real
-phone). Typing a search query bypasses both and flattens every group's
+browsing one group at a time uses a rail of icons (`SettingsNav.jsx`) on the
+standalone `/guide` page, and a horizontally scrollable row of chips when
+embedded in Settings (`compact` prop). Typing a search query bypasses both and flattens every group's
 matching topics into one force-opened list, same as before either
 existed. Each topic is still its own self-contained `<details>` entry —
 keep new/changed ones short enough to stay skimmable; split a topic that's
@@ -1941,7 +1973,7 @@ selecting bills and sharing them from the list itself is for.
 
 ### Importing from Splitwise
 
-`/groups/:groupId/import` (linked from Group Settings → Data) reads a
+`/groups/:groupId/import` (linked from Group settings → Import and tidy up) reads a
 Splitwise CSV export directly. Splitwise gives each row a **net balance** per person
 (positive = owed, negative = owes), not a raw share amount —
 `src/lib/splitwiseImport.js` reconstructs who paid and each person's actual
@@ -1978,7 +2010,7 @@ hundreds of reconstructed shares. A mismatch is shown, never a hard stop —
 
 ### Categorizing bills after an import
 
-`/groups/:groupId/categorize` (from Group Settings → Data) catches up an
+`/groups/:groupId/categorize` (from Group settings → Import and tidy up) catches up an
 import's uncategorized bills in two passes, both producing only *suggestions* — a
 bill only changes once you review and confirm:
 
@@ -2066,7 +2098,7 @@ those (`supabase/db-checks/fixtures/`; regenerate with
 <details>
 <summary>Guests, claiming, multiple payers, admin permissions, leaving a group</summary>
 
-**Guests** — added from Group Settings → **Guests** with no account at all
+**Guests** — added from Group settings → **People** with no account at all
 (`group_members.user_id` null, just a `display_name`). Every table that
 references "a person" points at `group_members.id`, so a guest works exactly
 like a real account for splitting, fronting, and settling up. Removing one
@@ -2078,7 +2110,7 @@ payment, and subscription first, checked table-by-table in
 `bill_payers.member_id`, and `payments`), so deleting a member can never
 silently drop their share off someone else's item.
 
-**Claiming a guest profile** — "Get claim link" on a guest generates a
+**Claiming a guest profile** — "Send their claim link" on a guest generates a
 one-time link sent directly to that person (not posted where the group can
 see it); opening and confirming it (`claim_guest_profile()`) attaches their
 real account to that exact `group_members` row, so every bill, item, and
@@ -2094,13 +2126,13 @@ rows once this is used — the common single-payer case still just uses
 
 **Admin permissions** — one admin per group (`groups.admin_id`), starting
 with whoever created it. Only the admin can remove someone *else*, from
-Group Settings → **Members**; the role auto-passes to the longest-standing
+Group settings → **People**; the role auto-passes to the longest-standing
 remaining member if the admin leaves, or can be handed off directly from
-that same tab. Guest management (add/rename/archive) is open to any active
+that same page. Guest management (add/rename/archive) is open to any active
 member — it's not "removing a real person against their will," so it isn't
 gated the same way.
 
-**Leaving a group** — Group Settings → **Danger Zone → Leave group** (any
+**Leaving a group** — Group settings → **Leave or delete → Leave this group** (any
 member, admin included) flips `group_members.active` to `false`; nothing is
 deleted, and old bills/items/payments stay exactly as they were. A
 `departure_snapshots` row is recorded *at the moment of removal*, while

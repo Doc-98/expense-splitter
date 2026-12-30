@@ -1,55 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { fetchCategories, addCategory, renameCategory, deleteCategory, updateCategoryColor } from '../lib/categories'
-import { CATEGORY_COLORS } from '../lib/categoryPalette'
+import { CATEGORY_COLORS, categoryColor } from '../lib/categoryPalette'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { groupCategoriesCache } from '../lib/groupCategoriesCache'
-import { useClickOutside } from '../lib/useClickOutside'
 import ColorSwatchPicker from './ColorSwatchPicker'
-import CategoryColorButton from './CategoryColorButton'
-import { ArrowRightIcon } from './icons'
+import { Card, Failed, Fold, NameField, Note, Unfolds, Words } from './SettingsParts'
+import { PlusIcon } from './icons'
 import ConfirmSheet from './ConfirmSheet'
 import { useConfirm } from '../lib/useConfirm'
-import { useOnlineStatus } from '../lib/onlineStatus'
+import { isNavigatorOnline, OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 
-// The "⋮" per-row menu — same shape as GroupSubscriptionsSection.jsx's own
-// TemplateMenu (Rename/Delete instead of Edit/Pause/Delete). Kept local to
-// this file rather than its own component, same reasoning as that one:
-// only ever used here.
-function CategoryMenu({ category, onRename, onDelete }) {
-  const [open, setOpen] = useState(false)
-  const wrapRef = useRef(null)
-  useClickOutside(wrapRef, () => setOpen(false), open)
-
-  function run(action) {
-    setOpen(false)
-    action()
-  }
-
-  return (
-    <div className="row-menu-wrap" ref={wrapRef}>
-      <button
-        type="button"
-        className="row-menu-btn"
-        onClick={() => setOpen((o) => !o)}
-        aria-label={`Actions for ${category.name}`}
-      >
-        ⋮
-      </button>
-      {open && (
-        <div className="row-menu-popover">
-          <button type="button" className="dropdown-item" onClick={() => run(onRename)}>
-            Rename
-          </button>
-          <button type="button" className="dropdown-item dropdown-item-warn" onClick={() => run(onDelete)}>
-            Delete
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
+// Group settings > Categories: each one unfolds into its name and its color.
 export default function GroupCategoriesSection() {
   const { groupId } = useParams()
   const { isOnline } = useOnlineStatus()
@@ -63,8 +25,10 @@ export default function GroupCategoriesSection() {
   const [error, setError] = useState(null)
   const [newCategoryName, setNewCategoryName] = useState('')
   const [newCategoryColor, setNewCategoryColor] = useState(CATEGORY_COLORS[0])
-  const [editingCategoryId, setEditingCategoryId] = useState(null)
-  const [editingCategoryName, setEditingCategoryName] = useState('')
+  const [adding, setAdding] = useState(false)
+  // A category's id, 'new' for the one being added, or null.
+  const [openId, setOpenId] = useState(null)
+  const newId = useId()
 
   const loadCategories = useCallback(async () => {
     try {
@@ -85,32 +49,32 @@ export default function GroupCategoriesSection() {
 
   async function submitAddCategory(e) {
     e.preventDefault()
-    if (!newCategoryName.trim()) return
+    if (!newCategoryName.trim() || adding || !isOnline) return
     setError(null)
+    setAdding(true)
     try {
       await addCategory(groupId, newCategoryName.trim(), newCategoryColor)
       setNewCategoryName('')
+      setOpenId(null)
       loadCategories()
     } catch (err) {
       setError(err.message)
+    } finally {
+      setAdding(false)
     }
   }
 
-  async function saveCategoryRename(categoryId) {
-    if (!editingCategoryName.trim()) return
+  async function saveName(categoryId, name) {
     setError(null)
     try {
-      await renameCategory(categoryId, editingCategoryName.trim())
-      setEditingCategoryId(null)
+      await renameCategory(categoryId, name)
       loadCategories()
     } catch (err) {
       setError(err.message)
     }
   }
 
-  // Applied straight away, no confirm step — same as picking a color when
-  // first adding a category, and easy enough to undo (click the dot again)
-  // that a confirmation would only be friction.
+  // Shown and saved at once: picking another undoes it.
   async function handleCategoryColorChange(categoryId, color) {
     setError(null)
     const previous = categories
@@ -133,6 +97,8 @@ export default function GroupCategoriesSection() {
       confirmLabel: 'Delete',
     })
     if (!confirmed) return
+    // It may have gone while the question was there.
+    if (!isNavigatorOnline()) return setError(OFFLINE_READ_ONLY_MESSAGE)
     setError(null)
     try {
       await deleteCategory(category.id)
@@ -143,75 +109,71 @@ export default function GroupCategoriesSection() {
   }
 
   return (
-    <fieldset disabled={!isOnline} className="offline-fieldset">
-      <h2 className="settings-section-title">Categories</h2>
-      <p className="muted">
-        Tag a bill (or an individual item, if it belongs somewhere else) with one of these to see
-        how you spend, not just how much, on the group's stats page.
-      </p>
-      <ul className="member-list">
+    <>
+      <Card as="ul">
         {categories.map((cat) => (
-          <li key={cat.id} className="member-list-item">
-            {editingCategoryId === cat.id ? (
-              <form
-                className="guest-rename-form"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  saveCategoryRename(cat.id)
-                }}
-              >
-                <CategoryColorButton color={cat.color} onChangeColor={(color) => handleCategoryColorChange(cat.id, color)} />
-                <input value={editingCategoryName} onChange={(e) => setEditingCategoryName(e.target.value)} autoFocus />
-                <button type="submit" className="btn-link">
-                  Save
+          <li key={cat.id}>
+            <Unfolds
+              open={openId === cat.id}
+              onToggle={() => setOpenId(openId === cat.id ? null : cat.id)}
+              label={cat.name}
+              line={
+                <>
+                  <span className="category-dot" style={{ background: categoryColor(cat.color) }} />
+                  <Words label={cat.name} />
+                </>
+              }
+            >
+              <NameField
+                label="Name"
+                saveLabel={`Save ${cat.name}'s name`}
+                saved={cat.name}
+                disabled={!isOnline}
+                onSave={(name) => saveName(cat.id, name)}
+              />
+              <ColorSwatchPicker value={cat.color} disabled={!isOnline} onChange={(color) => handleCategoryColorChange(cat.id, color)} />
+              <div className="set-buttons">
+                <button type="button" className="set-small is-warn" disabled={!isOnline} onClick={() => handleDeleteCategory(cat)}>
+                  Delete
                 </button>
-                <button type="button" className="btn-link" onClick={() => setEditingCategoryId(null)}>
-                  Cancel
-                </button>
-              </form>
-            ) : (
-              <>
-                <span className="category-label">
-                  <CategoryColorButton color={cat.color} onChangeColor={(color) => handleCategoryColorChange(cat.id, color)} />
-                  {cat.name}
-                </span>
-                <CategoryMenu
-                  category={cat}
-                  onRename={() => {
-                    setEditingCategoryId(cat.id)
-                    setEditingCategoryName(cat.name)
-                  }}
-                  onDelete={() => handleDeleteCategory(cat)}
-                />
-              </>
-            )}
+              </div>
+            </Unfolds>
           </li>
         ))}
-      </ul>
-      <h2 className="settings-section-title">New category</h2>
-      {/* Same input-with-submit pattern as Create group/Group
-          name — the color picker is a second, non-blocking field (it
-          always already holds a value, defaulting to the first preset),
-          so unlike "Add subscription" this still has exactly one field
-          that gates submission, and stays a single arrow-in-the-field
-          rather than a separate labeled pill. */}
-      <form onSubmit={submitAddCategory} className="stacked-form">
-        <div className="input-with-submit">
-          <input value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="New category" />
+        <li>
           <button
-            type="submit"
-            className="input-submit-btn"
-            disabled={!newCategoryName.trim()}
-            aria-label="Add category"
+            type="button"
+            className="set-line set-action"
+            aria-expanded={openId === 'new'}
+            aria-controls={newId}
+            disabled={!isOnline}
+            onClick={() => setOpenId(openId === 'new' ? null : 'new')}
           >
-            <ArrowRightIcon size={16} />
+            <PlusIcon size={16} />
+            Add a category
           </button>
-        </div>
-        <ColorSwatchPicker value={newCategoryColor} onChange={setNewCategoryColor} />
-      </form>
-
-      {error && <p className="status-error">{error}</p>}
+          <Fold open={openId === 'new'} id={newId}>
+            <form onSubmit={submitAddCategory} className="set-under">
+              <label className="set-text">
+                <span className="set-sub">Name</span>
+                <input
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  aria-label="Name of the new category"
+                  maxLength={80}
+                />
+              </label>
+              <ColorSwatchPicker value={newCategoryColor} onChange={setNewCategoryColor} />
+              <button type="submit" className="set-main" disabled={!newCategoryName.trim() || adding || !isOnline}>
+                Add category
+              </button>
+            </form>
+          </Fold>
+        </li>
+      </Card>
+      <Failed>{error}</Failed>
+      <Note>For a whole bill, or for a single item on it. Group stats show what goes where.</Note>
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}
-    </fieldset>
+    </>
   )
 }

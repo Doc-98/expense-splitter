@@ -77,12 +77,7 @@ export function BackArrowIcon({ size = 20, ...props }) {
   )
 }
 
-// Mirrors BackArrowIcon's shaft-plus-arrowhead, pointed the other way —
-// the inline submit glyph for "Create a new group" (see the
-// `.input-with-submit` pattern in styles.css). A directional "go" glyph
-// rather than a checkmark: that form navigates you straight into
-// what you just created, so "submit and go" is the more honest read than
-// "confirm."
+// BackArrowIcon, pointed the other way.
 export function ArrowRightIcon({ size = 20, ...props }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
@@ -568,6 +563,15 @@ export function NoteIcon({ size = 20, ...props }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
       <path d="M5 4h14v11l-5 5H5zM19 15h-5v5M8.5 9h7M8.5 13h3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// An arrow turning back on itself: undoing a payment (HistoryRow.jsx).
+export function UndoIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M4 9h10a5 5 0 010 10h-3M8 5L4 9l4 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

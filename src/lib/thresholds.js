@@ -1,6 +1,10 @@
 import { supabase } from '../supabaseClient'
+import { createSaveQueue } from './saveQueue'
+
+const saves = createSaveQueue()
 
 export async function fetchThresholds(userId) {
+  await saves.settled()
   const { data, error } = await supabase
     .from('spending_thresholds')
     .select('id, category_name, amount')
@@ -14,7 +18,8 @@ export async function fetchThresholds(userId) {
 // Callers always pass the canonical name the app already merged same-named
 // categories down to (see mergeCategoriesByName() in lib/categories.js), so
 // this never needs to do that matching itself.
-export async function saveThreshold(userId, categoryName, amount) {
+export const saveThreshold = (userId, categoryName, amount) => saves.run(() => save(userId, categoryName, amount))
+async function save(userId, categoryName, amount) {
   const { error } = await supabase
     .from('spending_thresholds')
     .upsert({ user_id: userId, category_name: categoryName, amount }, { onConflict: 'user_id,category_name' })
@@ -25,7 +30,8 @@ export async function saveThreshold(userId, categoryName, amount) {
 // schema.sql's amount > 0 check means 0 was never a valid stored value
 // anyway, and "no row" is the more honest representation of "no budget set"
 // than a zero-amount one would be.
-export async function deleteThreshold(userId, categoryName) {
+export const deleteThreshold = (userId, categoryName) => saves.run(() => remove(userId, categoryName))
+async function remove(userId, categoryName) {
   const { error } = await supabase
     .from('spending_thresholds')
     .delete()

@@ -3,9 +3,17 @@
 // existing deep link or bookmark), and inline inside the Settings page for
 // anyone browsing in from there instead — same pattern as
 // BudgetsSection.jsx/ScanSettingsSection.jsx.
-export default function AboutSection() {
+//
+// In the settings it has the app's name on top, there to be tapped
+// (`onMark`, see lib/secretSettings.js).
+export default function AboutSection({ onMark }) {
   return (
     <>
+      {onMark && (
+        <button type="button" className="set-mark" onClick={onMark}>
+          Spesa
+        </button>
+      )}
       <p>
         Spesa is a small, no-frills tool for splitting grocery receipts and other shared costs with
         the people you actually shop with — a flatmate, a partner, a trip's worth of friends.

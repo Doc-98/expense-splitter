@@ -89,19 +89,8 @@ input.item-editable-input, textarea.item-editable-input {
 .switch input:disabled { cursor: default; }
 .switch input:disabled + .switch-slider { opacity: 0.55; }
 
-/* ---------- Stacked multi-field form (fading submit) ----------
-   For a form whose submit control can't live inside one field the way
-   Create group's own input-with-submit does — several fields
-   gate it at once here — so it stays a normal labeled button at the end
-   of the form instead, genuinely hidden (not just dimmed) until valid.
-   Each field/row gets its own line via `gap`, full width via
-   `align-items: stretch`. Originally built for "Add recurring bill";
-   Group Settings' Categories tab reuses the same shape for its own
-   multi-field "New category" form. */
+/* ---------- A form with several fields, one under the other ---------- */
 .stacked-form { display: flex; flex-direction: column; gap: var(--space-sm); align-items: stretch; }
-/* What the picked pair owes, under Record a payment's amount. */
-.payment-owed { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-md); margin: 0; }
-.payment-owed .btn-link { min-height: 44px; }
 .stacked-form-row { display: flex; gap: var(--space-md); }
 .stacked-form-row label {
   display: flex;
@@ -112,10 +101,6 @@ input.item-editable-input, textarea.item-editable-input {
 }
 .stacked-form-row select,
 .stacked-form-row input[type='date'] { font-size: var(--text-md); }
-.stacked-form-actions { display: flex; align-items: center; gap: var(--space-md); }
-.form-submit-btn { transition: opacity 0.22s ease, transform 0.22s ease; }
-.btn-primary.form-submit-btn:disabled { opacity: 0; transform: translateY(4px); pointer-events: none; }
-.form-submit-hint { font-size: var(--text-sm); color: var(--ink-soft); }
 
 /* ---------- Dual-thumb range slider (bill amount filter) ----------
    Two overlapping native range inputs rather than a library or a

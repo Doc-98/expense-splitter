@@ -46,9 +46,7 @@ export default function GroupBillList({
   const { format } = useCurrency()
   const navigate = useNavigate()
   // Which bill (if any) is mid-rename via the ⋮ menu's own "Rename" —
-  // same two-state shape (an id + a draft string) as GroupCategoriesSection/
-  // GroupGuestsSection's own editing*Id/editing*Name pairs, and the same
-  // reason: the draft needs to live in state independently of the bill
+  // an id and a draft string: the draft needs to live in state independently of the bill
   // list itself so typing doesn't touch the real title until Save actually
   // commits it (see saveBillRename below).
   const [editingBillId, setEditingBillId] = useState(null)
@@ -59,7 +57,7 @@ export default function GroupBillList({
   // useLongPress.js for the gesture itself.
   const bindLongPress = useLongPress()
   // Swipe-left-to-reveal-delete, same gesture/hook as a bill's items
-  // and GroupGuestsSection's guest list — see useSwipeToDelete.js.
+  // — see useSwipeToDelete.js.
   const { bind: bindSwipe } = useSwipeToDelete()
 
   // A bill row needs *both* gestures on the same element — long-press
@@ -251,8 +249,7 @@ export default function GroupBillList({
     } else {
       const billBind = bindBillRow(bill)
       const path = `/groups/${groupId}/bills/${bill.id}`
-      // One bordered rectangle for the whole row, same shape as
-      // GroupGuestsSection's .guest-row-outer — the ⋮ menu sits inside it,
+      // One bordered rectangle for the whole row — the ⋮ menu sits inside it,
       // at the far right, replacing what used to be a decorative chevron
       // that didn't actually do anything. It's a fixed sibling of the
       // swipe shell rather than nested inside the sliding Link: its

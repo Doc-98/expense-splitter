@@ -5,6 +5,7 @@
 // userAgent) can be injected for deterministic unit testing in jsdom.
 
 import { isIosSafari, isStandaloneDisplay } from './iosInstallHint'
+import { createSaveQueue } from './saveQueue'
 
 export const DEFAULT_NOTIFICATION_PREFERENCES = Object.freeze({
   bills_enabled: true,
@@ -300,7 +301,10 @@ export async function unsubscribeCurrentDevice({
   }
 }
 
+const saves = createSaveQueue()
+
 export async function fetchNotificationSettings(supabase, userId) {
+  await saves.settled()
   const [prefsRes, subsRes] = await Promise.all([
     supabase.from('notification_preferences').select('*').eq('user_id', userId).maybeSingle(),
     supabase
@@ -318,7 +322,9 @@ export async function fetchNotificationSettings(supabase, userId) {
   }
 }
 
-export async function saveNotificationPreferences(supabase, userId, patch) {
+// The whole row each time, so the order matters.
+export const saveNotificationPreferences = (supabase, userId, patch) => saves.run(() => save(supabase, userId, patch))
+async function save(supabase, userId, patch) {
   const next = normalizePreferences(patch)
   const payload = {
     user_id: userId,

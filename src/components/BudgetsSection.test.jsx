@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within, fireEvent } from '@testing-library/react'
+import { render, screen, within, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import BudgetsSection from './BudgetsSection'
-import { budgetsCache } from '../lib/budgetsCache'
+import { budgetsCache, BUDGETS_CACHE_KEY } from '../lib/budgetsCache'
 
 // Same vi.hoisted() reasoning as every other lib-function-mocked suite —
 // vi.mock() factories are hoisted above ordinary variable declarations.
-const { mockFetchBudgetsData, mockSaveThreshold, mockDeleteThreshold } = vi.hoisted(() => ({
+const { mockFetchBudgetsData, mockSaveThreshold, mockDeleteThreshold, spend } = vi.hoisted(() => ({
   mockFetchBudgetsData: vi.fn(),
   mockSaveThreshold: vi.fn(),
   mockDeleteThreshold: vi.fn(),
+  spend: { value: null },
 }))
 
 // This component's own load goes through one combined lib function
@@ -18,6 +19,10 @@ const { mockFetchBudgetsData, mockSaveThreshold, mockDeleteThreshold } = vi.hois
 // boundary, not supabaseClient" idea as every other lib-function suite —
 // neither module here builds its own Supabase query chain.
 vi.mock('../lib/prefetchSettings', () => ({ fetchBudgetsData: mockFetchBudgetsData }))
+// What was spent, from the stats: Groceries only.
+vi.mock('../lib/settingsGlance', () => ({
+  useOwnSpend: () => ({ currency: 'EUR', spentByKey: spend.value }),
+}))
 vi.mock('../lib/thresholds', () => ({ saveThreshold: mockSaveThreshold, deleteThreshold: mockDeleteThreshold }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-me' } }) }))
 // lib/categories.js also exports fetchCategories/etc., which import
@@ -55,6 +60,7 @@ function groceriesInput() {
 }
 
 beforeEach(() => {
+  spend.value = null
   mockFetchBudgetsData.mockReset().mockResolvedValue(dataFixture())
   mockSaveThreshold.mockReset().mockResolvedValue(undefined)
   mockDeleteThreshold.mockReset().mockResolvedValue(undefined)
@@ -78,7 +84,7 @@ describe('BudgetsSection — period control', () => {
 
     expect(screen.getByRole('button', { name: 'Month' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByText(/this calendar month/)).toBeInTheDocument()
+    expect(screen.getByText('Your own share, each month')).toBeInTheDocument()
     expect(screen.queryByText(/divided by 4/)).not.toBeInTheDocument()
   })
 
@@ -90,7 +96,7 @@ describe('BudgetsSection — period control', () => {
     await user.click(screen.getByRole('button', { name: 'Week' }))
 
     expect(screen.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText(/the current week \(Monday–Sunday\)/)).toBeInTheDocument()
+    expect(screen.getByText('Your own share, each week, Monday to Sunday')).toBeInTheDocument()
     expect(screen.getByText(/divided by 4/)).toBeInTheDocument()
   })
 
@@ -124,6 +130,35 @@ describe('BudgetsSection — displaying an existing budget', () => {
     await user.click(screen.getByRole('button', { name: 'Week' }))
 
     expect(groceriesInput()).toHaveValue('62.5')
+  })
+})
+
+describe('BudgetsSection — how much of it is gone', () => {
+  const groceries = () => screen.getByText('Groceries').closest('li')
+
+  it('says it for a category with a budget, and nothing until it is known', async () => {
+    const { rerender } = render(<BudgetsSection />)
+    await screen.findByText('Groceries')
+    expect(groceries()).not.toHaveTextContent('so far')
+    spend.value = { groceries: { amount: 120.5 }, transport: { amount: 9 } }
+    rerender(<BudgetsSection />)
+    expect(groceries()).toHaveTextContent('€120.50 so far')
+    expect(screen.getByText('Transport').closest('li')).not.toHaveTextContent('so far')
+    expect(screen.getByText('Eating out').closest('li')).not.toHaveTextContent('so far')
+  })
+
+  it('says when it is over', async () => {
+    spend.value = { groceries: { amount: 260 } }
+    render(<BudgetsSection />)
+    await screen.findByText('Groceries')
+    expect(groceries()).toHaveTextContent('€260.00 spent, over')
+  })
+
+  it('counts nothing spent as nothing, not as unknown', async () => {
+    spend.value = {}
+    render(<BudgetsSection />)
+    await screen.findByText('Groceries')
+    expect(groceries()).toHaveTextContent('€0.00 so far')
   })
 })
 
@@ -179,6 +214,31 @@ describe('BudgetsSection — saving an edit', () => {
     fireEvent.blur(input)
 
     expect(mockSaveThreshold).toHaveBeenCalledWith('user-me', 'Groceries', 10.12)
+  })
+
+  it('saves what is still being typed when the page is left, once', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { unmount } = render(<BudgetsSection />)
+    await screen.findByText('Groceries')
+    await user.clear(groceriesInput())
+    await user.type(groceriesInput(), '300')
+    unmount()
+    expect(mockSaveThreshold).toHaveBeenCalledExactlyOnceWith('user-me', 'Groceries', 300)
+    await waitFor(() =>
+      expect(budgetsCache.get(BUDGETS_CACHE_KEY).thresholdByKey.get('groceries')).toEqual({ category_name: 'Groceries', amount: 300 })
+    )
+  })
+
+  it('does not save again on leaving what is already on its way', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockSaveThreshold.mockReturnValue(new Promise(() => {}))
+    const { unmount } = render(<BudgetsSection />)
+    await screen.findByText('Groceries')
+    await user.clear(groceriesInput())
+    await user.type(groceriesInput(), '300')
+    fireEvent.blur(groceriesInput())
+    unmount()
+    expect(mockSaveThreshold).toHaveBeenCalledOnce()
   })
 
   it('deletes the budget when cleared, regardless of period', async () => {

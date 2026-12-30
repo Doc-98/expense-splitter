@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupDangerZoneSection from './GroupDangerZoneSection'
 
 // Same vi.hoisted() reasoning as GroupGeneralSection.test.jsx/
-// GroupMembersSection.test.jsx — vi.mock() factories are hoisted above
+// GroupPeopleSection.test.jsx — vi.mock() factories are hoisted above
 // ordinary variable declarations.
 const { mockFetchGroupRole, mockFetchCategories, mockSnapshotAndRemoveMember, mockRpc, mockNavigate } = vi.hoisted(
   () => ({
@@ -19,7 +19,7 @@ const { mockFetchGroupRole, mockFetchCategories, mockSnapshotAndRemoveMember, mo
 // "am I the admin here" goes through lib/groupRole.js's own combined
 // query (see that file's comment for why) rather than supabase.from()
 // chains this component builds itself — same lib-function mocking
-// boundary as GroupMembersSection.test.jsx, extended to cover a second
+// boundary as GroupPeopleSection.test.jsx, extended to cover a second
 // lib module (leaveGroup/categories already mocked there too) plus
 // groupRole here. supabase itself only needs `rpc` — both destructive
 // actions this component owns directly (delete_all_group_bills,
@@ -64,6 +64,25 @@ beforeEach(() => {
   mockNavigate.mockReset()
 })
 
+const button = (name) => screen.getByRole('button', { name })
+async function open(user, name) {
+  await user.click(await screen.findByRole('button', { name }))
+}
+// A finger down on the button, for as long as that.
+async function hold(name, ms = 1200) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  fireEvent.pointerDown(button(name), { button: 0 })
+  await act(async () => vi.advanceTimersByTime(ms))
+  fireEvent.pointerUp(document.querySelector('.set-hold.is-held') ?? document.body)
+  vi.useRealTimers()
+}
+// Enter on the button, as with a keyboard or a screen reader.
+async function press(user, name) {
+  button(name).focus()
+  await user.keyboard('{Enter}')
+  return within(screen.getByRole('dialog'))
+}
+
 describe('GroupDangerZoneSection', () => {
   it('shows a loading state until the role fetch resolves', () => {
     mockFetchGroupRole.mockReturnValue(new Promise(() => {})) // never resolves this test
@@ -82,41 +101,44 @@ describe('GroupDangerZoneSection', () => {
     )
   })
 
-  it('shows all three actions for a group admin', async () => {
+  it('has all three for the admin, folded away', async () => {
     render(<GroupDangerZoneSection />)
-    expect(await screen.findByText('Leave group')).toBeInTheDocument()
-    expect(screen.getByText('Delete all bills', { selector: 'button' })).toBeInTheDocument()
-    expect(screen.getByText('Delete group', { selector: 'button' })).toBeInTheDocument()
+    for (const name of ['Leave this group', 'Delete all bills', 'Delete this group'])
+      expect(await screen.findByRole('button', { name })).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('hides the admin-only actions for a non-admin, but keeps Leave group', async () => {
+  it('has only leaving for the others, and says why', async () => {
     mockFetchGroupRole.mockResolvedValue(roleAsMember())
     render(<GroupDangerZoneSection />)
-
-    expect(await screen.findByText('Leave group')).toBeInTheDocument()
-    expect(screen.getByText('Only the group admin can delete all bills in this group.')).toBeInTheDocument()
-    expect(screen.getByText('Only the group admin can delete this group.')).toBeInTheDocument()
-    expect(screen.queryByText('Delete all bills', { selector: 'button' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Delete group', { selector: 'button' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Leave this group' })).toBeInTheDocument()
+    expect(screen.getByText('Only the group admin can delete all bills, or the group itself.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete all bills' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete this group' })).not.toBeInTheDocument()
   })
 
-  it('hides Leave group and Delete group entirely for a personal space', async () => {
+  it('has only deleting the bills for a personal space', async () => {
     mockFetchGroupRole.mockResolvedValue(roleAsPersonal())
     render(<GroupDangerZoneSection />)
-
-    expect(await screen.findByText('Delete all bills', { selector: 'button' })).toBeInTheDocument()
-    expect(screen.queryByText('Leave group')).not.toBeInTheDocument()
-    expect(screen.queryByText('Delete group', { selector: 'button' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Delete group')).not.toBeInTheDocument() // not even the muted non-admin copy
+    expect(await screen.findByRole('button', { name: 'Delete all bills' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Leave this group' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete this group' })).not.toBeInTheDocument()
   })
 
-  it('leaves the group on confirm: fetches categories, snapshots, then navigates home', async () => {
+  it('opens one at a time', async () => {
     const user = userEvent.setup({ delay: null })
     render(<GroupDangerZoneSection />)
+    await open(user, 'Leave this group')
+    await open(user, 'Delete this group')
+    expect(button('Leave this group')).toHaveAttribute('aria-expanded', 'false')
+    expect(button('Delete this group')).toHaveAttribute('aria-expanded', 'true')
+  })
 
-    await user.click(await screen.findByText('Leave group'))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave group' }))
-
+  it('leaves once held: your stats are kept first, then home', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<GroupDangerZoneSection />)
+    await open(user, 'Leave this group')
+    await hold('Hold to leave')
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'))
     expect(mockFetchCategories).toHaveBeenCalledWith('group-1')
     expect(mockSnapshotAndRemoveMember).toHaveBeenCalledWith({
       groupId: 'group-1',
@@ -124,127 +146,143 @@ describe('GroupDangerZoneSection', () => {
       member: { id: 'member-me', userId: 'user-me' },
       categories: [],
     })
-    expect(mockNavigate).toHaveBeenCalledWith('/')
   })
 
-  it('cancelling the Leave group sheet does nothing', async () => {
+  it.each([
+    ['Leave this group', 'Hold to leave'],
+    ['Delete all bills', 'Hold to delete all bills'],
+    ['Delete this group', 'Hold to delete the group'],
+  ])('%s: does nothing when let go too early, or for a plain tap, and says how', async (name, holdName) => {
     const user = userEvent.setup({ delay: null })
     render(<GroupDangerZoneSection />)
-
-    await user.click(await screen.findByText('Leave group'))
-    await user.click(screen.getByRole('button', { name: 'Cancel' }))
-
-    expect(mockSnapshotAndRemoveMember).not.toHaveBeenCalled()
+    await open(user, name)
+    await hold(holdName, 1100)
+    expect(screen.getAllByText('Keep it pressed until it fills up.')).toHaveLength(1)
+    await user.click(button(holdName))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(mockSnapshotAndRemoveMember).not.toHaveBeenCalled()
+    expect(mockRpc).not.toHaveBeenCalled()
   })
 
-  it('shows an error and keeps the sheet open when leaving fails', async () => {
+  it('says why when leaving fails, and can be held again', async () => {
     const user = userEvent.setup({ delay: null })
     mockSnapshotAndRemoveMember.mockRejectedValue(new Error('could not leave'))
     render(<GroupDangerZoneSection />)
-
-    await user.click(await screen.findByText('Leave group'))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave group' }))
-
+    await open(user, 'Leave this group')
+    await hold('Hold to leave')
     expect(await screen.findByText('could not leave')).toBeInTheDocument()
     expect(mockNavigate).not.toHaveBeenCalled()
-    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave group' })).toBeInTheDocument() // sheet still open, re-enabled
+    expect(button('Hold to leave')).toBeEnabled()
   })
 
-  it("gates Delete all bills behind typing the group's exact name", async () => {
+  it.each([false, true])('deletes all bills once held (payments too: %s), and says it did', async (paymentsToo) => {
     const user = userEvent.setup({ delay: null })
     render(<GroupDangerZoneSection />)
-
-    await user.click(await screen.findByText('Delete all bills', { selector: 'button' }))
-    const confirmBtn = within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete all bills' })
-    expect(confirmBtn).toBeDisabled()
-
-    await user.type(screen.getByPlaceholderText('Beach Trip'), 'beach trip') // wrong case, still disabled
-    expect(confirmBtn).toBeDisabled()
-
-    await user.clear(screen.getByPlaceholderText('Beach Trip'))
-    await user.type(screen.getByPlaceholderText('Beach Trip'), 'Beach Trip')
-    expect(confirmBtn).not.toBeDisabled()
-  })
-
-  it('deletes all bills on confirm, without payments by default', async () => {
-    const user = userEvent.setup({ delay: null })
-    render(<GroupDangerZoneSection />)
-
-    await user.click(await screen.findByText('Delete all bills', { selector: 'button' }))
-    await user.type(screen.getByPlaceholderText('Beach Trip'), 'Beach Trip')
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete all bills' }))
-
-    expect(mockRpc).toHaveBeenCalledWith('delete_all_group_bills', {
+    await open(user, 'Delete all bills')
+    if (paymentsToo) await user.click(screen.getByRole('checkbox'))
+    await hold('Hold to delete all bills')
+    expect(await screen.findByText('Every bill in this group is deleted.')).toBeInTheDocument()
+    expect(mockRpc).toHaveBeenCalledExactlyOnceWith('delete_all_group_bills', {
       target_group_id: 'group-1',
-      delete_payments: false,
+      delete_payments: paymentsToo,
     })
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument() // closes on success
+    expect(screen.getByRole('checkbox', { hidden: true })).not.toBeChecked()
   })
 
-  it('deletes all bills including payments when the checkbox is ticked', async () => {
-    const user = userEvent.setup({ delay: null })
-    render(<GroupDangerZoneSection />)
-
-    await user.click(await screen.findByText('Delete all bills', { selector: 'button' }))
-    await user.click(screen.getByRole('checkbox'))
-    await user.type(screen.getByPlaceholderText('Beach Trip'), 'Beach Trip')
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete all bills' }))
-
-    expect(mockRpc).toHaveBeenCalledWith('delete_all_group_bills', {
-      target_group_id: 'group-1',
-      delete_payments: true,
-    })
-  })
-
-  it('shows an error and keeps the sheet open when deleting all bills fails', async () => {
+  it('says why when deleting the bills fails', async () => {
     const user = userEvent.setup({ delay: null })
     mockRpc.mockResolvedValue({ error: { message: 'could not delete bills' } })
     render(<GroupDangerZoneSection />)
-
-    await user.click(await screen.findByText('Delete all bills', { selector: 'button' }))
-    await user.type(screen.getByPlaceholderText('Beach Trip'), 'Beach Trip')
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete all bills' }))
-
+    await open(user, 'Delete all bills')
+    await hold('Hold to delete all bills')
     expect(await screen.findByText('could not delete bills')).toBeInTheDocument()
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByText('Every bill in this group is deleted.')).not.toBeInTheDocument()
   })
 
-  it('cancelling Delete all bills resets the payments checkbox too', async () => {
+  it('deletes the group once held, then home', async () => {
     const user = userEvent.setup({ delay: null })
     render(<GroupDangerZoneSection />)
-
-    await user.click(await screen.findByText('Delete all bills', { selector: 'button' }))
-    await user.click(screen.getByRole('checkbox'))
-    await user.click(screen.getByRole('button', { name: 'Cancel' }))
-
-    await user.click(screen.getByText('Delete all bills', { selector: 'button' }))
-    expect(screen.getByRole('checkbox')).not.toBeChecked()
+    await open(user, 'Delete this group')
+    await hold('Hold to delete the group')
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'))
+    expect(mockRpc).toHaveBeenCalledExactlyOnceWith('delete_group', { target_group_id: 'group-1' })
   })
 
-  it('deletes the group on confirm and navigates home', async () => {
-    const user = userEvent.setup({ delay: null })
-    render(<GroupDangerZoneSection />)
-
-    await user.click(await screen.findByText('Delete group', { selector: 'button' }))
-    await user.type(screen.getByPlaceholderText('Beach Trip'), 'Beach Trip')
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete group' }))
-
-    expect(mockRpc).toHaveBeenCalledWith('delete_group', { target_group_id: 'group-1' })
-    expect(mockNavigate).toHaveBeenCalledWith('/')
-  })
-
-  it('shows an error and keeps the sheet open when deleting the group fails', async () => {
+  it('stays when deleting the group fails', async () => {
     const user = userEvent.setup({ delay: null })
     mockRpc.mockResolvedValue({ error: { message: 'could not delete group' } })
     render(<GroupDangerZoneSection />)
-
-    await user.click(await screen.findByText('Delete group', { selector: 'button' }))
-    await user.type(screen.getByPlaceholderText('Beach Trip'), 'Beach Trip')
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete group' }))
-
+    await open(user, 'Delete this group')
+    await hold('Hold to delete the group')
     expect(await screen.findByText('could not delete group')).toBeInTheDocument()
     expect(mockNavigate).not.toHaveBeenCalled()
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+})
+
+describe('without a finger or a mouse', () => {
+  it('asks before leaving', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<GroupDangerZoneSection />)
+    await open(user, 'Leave this group')
+    let sheet = await press(user, 'Hold to leave')
+    await user.click(sheet.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(mockSnapshotAndRemoveMember).not.toHaveBeenCalled()
+    sheet = await press(user, 'Hold to leave')
+    await user.click(sheet.getByRole('button', { name: 'Leave group' }))
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'))
+  })
+
+  it("needs the group's exact name typed to delete all bills", async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<GroupDangerZoneSection />)
+    await open(user, 'Delete all bills')
+    const sheet = await press(user, 'Hold to delete all bills')
+    const confirm = sheet.getByRole('button', { name: 'Delete all bills' })
+    await user.type(sheet.getByPlaceholderText('Beach Trip'), 'beach trip')
+    expect(confirm).toBeDisabled()
+    await user.clear(sheet.getByPlaceholderText('Beach Trip'))
+    await user.type(sheet.getByPlaceholderText('Beach Trip'), 'Beach Trip')
+    await user.click(sheet.getByRole('checkbox'))
+    await user.click(confirm)
+    expect(mockRpc).toHaveBeenCalledExactlyOnceWith('delete_all_group_bills', {
+      target_group_id: 'group-1',
+      delete_payments: true,
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('forgets about the payments when cancelled', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<GroupDangerZoneSection />)
+    await open(user, 'Delete all bills')
+    const sheet = await press(user, 'Hold to delete all bills')
+    await user.click(sheet.getByRole('checkbox'))
+    await user.click(sheet.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+  })
+
+  it('forgets about the payments when folded away', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<GroupDangerZoneSection />)
+    await open(user, 'Delete all bills')
+    await user.click(screen.getByRole('checkbox'))
+    await open(user, 'Delete this group')
+    await open(user, 'Delete all bills')
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+  })
+
+  it('needs the name typed to delete the group, and stays open when it fails', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockRpc.mockResolvedValueOnce({ error: { message: 'could not delete group' } })
+    render(<GroupDangerZoneSection />)
+    await open(user, 'Delete this group')
+    const sheet = await press(user, 'Hold to delete the group')
+    await user.type(sheet.getByPlaceholderText('Beach Trip'), 'Beach Trip')
+    await user.click(sheet.getByRole('button', { name: 'Delete group' }))
+    expect(await screen.findByText('could not delete group')).toBeInTheDocument()
+    expect(mockNavigate).not.toHaveBeenCalled()
+    await user.click(sheet.getByRole('button', { name: 'Delete group' }))
+    expect(mockNavigate).toHaveBeenCalledWith('/')
   })
 })

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
-import { useClickOutside } from '../lib/useClickOutside'
 import { useEscapeKey } from '../lib/useEscapeKey'
 import { toDateInputValue, formatShortDate } from '../lib/billDate'
 import {
@@ -18,57 +17,15 @@ import { useOnlineStatus } from '../lib/onlineStatus'
 import { useCurrency } from '../context/CurrencyContext'
 import { parseNumber } from '../lib/parseNumber'
 import { categoryColor } from '../lib/categoryPalette'
+import Drawer from './Drawer'
+import { DayLeaf } from './SettingsPictures'
+import { Card, Failed, Note, Unfolds, Words } from './SettingsParts'
+import { PlusIcon } from './icons'
 
 const FREQUENCY_LABELS = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' }
 
-// "Subscription" is user-facing terminology only — the database table
-// (recurring_bills), lib/recurringBills.js, and every function it exports
-// keep their original names throughout this file. Same reasoning as
-// "Spending thresholds" becoming "Budgets" everywhere it's actually
-// shown: renaming the schema/module too would cost a real migration and a
-// much wider rename for zero visible benefit.
-
-// The "⋮" per-row menu — same shape as GroupRowMenu/BillActionsMenu
-// elsewhere in the app, just with three items. Kept local to this file
-// rather than its own component, same reasoning as those: only ever used
-// here.
-function TemplateMenu({ template, onEdit, onTogglePause, onDelete }) {
-  const [open, setOpen] = useState(false)
-  const wrapRef = useRef(null)
-  useClickOutside(wrapRef, () => setOpen(false), open)
-
-  function run(action) {
-    setOpen(false)
-    action()
-  }
-
-  return (
-    <div className="row-menu-wrap" ref={wrapRef}>
-      <button
-        type="button"
-        className="row-menu-btn"
-        onClick={() => setOpen((o) => !o)}
-        aria-label={`Actions for ${template.title}`}
-      >
-        ⋮
-      </button>
-      {open && (
-        <div className="row-menu-popover">
-          <button type="button" className="dropdown-item" onClick={() => run(() => onEdit(template))}>
-            Edit
-          </button>
-          <button type="button" className="dropdown-item" onClick={() => run(() => onTogglePause(template))}>
-            {template.active ? 'Pause' : 'Resume'}
-          </button>
-          <button type="button" className="dropdown-item dropdown-item-warn" onClick={() => run(() => onDelete(template))}>
-            Delete
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
+// Group settings > Subscriptions. That's the name people see: the database
+// table (recurring_bills) and lib/recurringBills.js keep theirs.
 export default function GroupSubscriptionsSection() {
   const { groupId } = useParams()
   const { isOnline } = useOnlineStatus()
@@ -109,7 +66,15 @@ export default function GroupSubscriptionsSection() {
   // submitForm). Frequency/startDate aren't part of either state above
   // that edit mode touches — see updateRecurringBill's own comment for why.
   const [editingId, setEditingId] = useState(null)
-  const formRef = useRef(null)
+  // 'open', 'leaving' once it's saved, or null.
+  const [form, setForm] = useState(null)
+  const [saving, setSaving] = useState(false)
+  // Counts every time the drawer opens or closes: what was being saved in one
+  // must not touch the next.
+  const visit = useRef(0)
+  // The one a save was started in.
+  const savedIn = useRef(null)
+  const [openId, setOpenId] = useState(null)
 
   const load = useCallback(async () => {
     try {
@@ -150,8 +115,8 @@ export default function GroupSubscriptionsSection() {
   // hides that whole section). Category isn't checked separately: its
   // select always holds a value (blank = "Uncategorized", a deliberate
   // choice, not a placeholder), so it's already satisfied no matter what.
-  const canSubmit =
-    Boolean(title.trim()) && parseNumber(amount) > 0 && (isPersonal || (splitMemberIds.length > 0 && Boolean(paidBy)))
+  const hasBasics = Boolean(title.trim()) && parseNumber(amount) > 0
+  const canSubmit = hasBasics && (isPersonal || (splitMemberIds.length > 0 && Boolean(paidBy)))
 
   // `members` only holds people still in the group, so a payer missing from
   // it has left. The database pauses such a subscription the next time it
@@ -178,18 +143,41 @@ export default function GroupSubscriptionsSection() {
     setPaidBy(members.some((m) => m.id === template.paid_by) ? template.paid_by : '')
     setSplitMemberIds(template.split_member_ids || [])
     setError(null)
-    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    visit.current += 1
+    setForm('open')
   }
 
-  function cancelEdit() {
-    setEditingId(null)
-    resetToBlank()
+  function startNew() {
+    if (form === 'leaving') clearForNext()
+    visit.current += 1
+    setForm('open')
+  }
+
+  // Who pays, who splits it and the category stay, for adding several alike in
+  // a row.
+  function clearForNext() {
+    setTitle('')
+    setAmount('')
+  }
+
+  function closeForm() {
+    const isSaving = saving && savedIn.current === visit.current
+    visit.current += 1
+    setForm(null)
+    setError(null)
+    if (editingId) {
+      setEditingId(null)
+      resetToBlank()
+    } else if (form === 'leaving' || isSaving) clearForNext()
   }
 
   async function submitForm(e) {
     e.preventDefault()
-    if (!canSubmit) return
+    if (!canSubmit || saving || !isOnline || form === 'leaving') return
     setError(null)
+    setSaving(true)
+    const during = visit.current
+    savedIn.current = during
     try {
       if (editingId) {
         await updateRecurringBill(supabase, editingId, {
@@ -199,8 +187,6 @@ export default function GroupSubscriptionsSection() {
           paidBy: paidBy || null,
           splitMemberIds,
         })
-        setEditingId(null)
-        resetToBlank()
       } else {
         await addRecurringBill(supabase, groupId, user.id, {
           title: title.trim(),
@@ -211,16 +197,19 @@ export default function GroupSubscriptionsSection() {
           frequency,
           startDate: new Date(`${startDate}T00:00:00`),
         })
-        // Category/paidBy/split deliberately left as they are, not reset —
-        // adding several similar subscriptions in a row (e.g. multiple
-        // bills split the same way) shouldn't mean re-picking those every
-        // time.
-        setTitle('')
-        setAmount('')
       }
+      if (visit.current === during) setForm('leaving')
       load()
     } catch (err) {
-      setError(err.message)
+      // Closed meanwhile, so it may show in another one's form: say which.
+      setError(visit.current === during ? err.message : `${title.trim()} wasn’t saved: ${err.message}`)
+      // Nothing else begun: it's there to try again.
+      if (!editingId && visit.current === during + 1) {
+        setTitle(title)
+        setAmount(amount)
+      }
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -256,9 +245,6 @@ export default function GroupSubscriptionsSection() {
     setError(null)
     try {
       await deleteRecurringBill(supabase, deleteTarget.template.id, deleteOccurrences)
-      // Deleting the subscription you're mid-edit on would otherwise leave
-      // the form silently pointed at an id that no longer exists.
-      if (deleteTarget.template.id === editingId) cancelEdit()
       setDeleteTarget(null)
       load()
     } catch (err) {
@@ -272,41 +258,32 @@ export default function GroupSubscriptionsSection() {
   const categoryNameOf = (id) => categories.find((c) => c.id === id)?.name
 
   return (
-    <fieldset disabled={!isOnline} className="offline-fieldset">
-      <h2 className="settings-section-title">Subscriptions</h2>
-      <p className="muted">
-        A template for something that repeats — rent, a subscription, a utility bill. The next
-        occurrence is created automatically the next time anyone opens this group on or after its
-        due date; a group that's been quiet for a while catches up on everything it missed, in
-        order, rather than skipping ahead.
-      </p>
-
-      {error && <p className="status-error">{error}</p>}
-
+    <>
       {templates.length > 0 && (
-        <ul className="member-list">
+        <Card as="ul">
           {templates.map((t) => (
-            <li
-              key={t.id}
-              className={`member-list-item ${t.active ? '' : 'former'} ${t.id === editingId ? 'row-editing' : ''}`}
-            >
-              {/* Title and details flow as one paragraph; the category (dot
-                  and name, never the dot alone) gets its own small line
-                  under them, the same way a bill's items show theirs. */}
-              <span className="subscription-summary">
-                <span>
-                  <strong>{t.title}</strong>
-                  <span className="muted">
-                    {' '}
-                    — {format(t.amount)}
-                    {!isPersonal && <> · paid by {payerLeft(t) ? 'someone who has left' : nameOf(t.paid_by)}</>} ·{' '}
-                    {FREQUENCY_LABELS[t.frequency]} · next {formatShortDate(t.next_due_date)}
-                    {!t.active && ' · paused'}
-                    {payerLeft(t) &&
-                      (t.active
-                        ? ' · its payer has left the group, so it will pause when it’s next due. Choose a new payer to keep it going.'
-                        : ' because its payer left the group. Choose a new payer, then resume.')}
-                  </span>
+            <li key={t.id} className={t.active ? undefined : 'is-paused'}>
+              <Unfolds
+                open={openId === t.id}
+                onToggle={() => setOpenId(openId === t.id ? null : t.id)}
+                line={
+                  <>
+                    <DayLeaf date={t.next_due_date} />
+                    <Words
+                      label={t.title}
+                      hint={[
+                        t.active ? FREQUENCY_LABELS[t.frequency] : 'Paused',
+                        !isPersonal && `paid by ${payerLeft(t) ? 'someone who has left' : nameOf(t.paid_by)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                    />
+                    <b className="mono">{format(t.amount)}</b>
+                  </>
+                }
+              >
+                <span className="set-sub">
+                  {t.active ? 'Next on' : 'It was next due on'} {formatShortDate(t.next_due_date)}
                 </span>
                 {categoryNameOf(t.category_id) && (
                   <span className="item-row-category">
@@ -317,100 +294,126 @@ export default function GroupSubscriptionsSection() {
                     {categoryNameOf(t.category_id)}
                   </span>
                 )}
-              </span>
-              <TemplateMenu template={t} onEdit={startEdit} onTogglePause={togglePause} onDelete={openDeleteConfirm} />
+                {payerLeft(t) && (
+                  <p>
+                    {t.active
+                      ? 'Its payer has left the group, so it will pause when it’s next due. Choose a new payer to keep it going.'
+                      : 'Paused because its payer left the group. Choose a new payer, then resume.'}
+                  </p>
+                )}
+                <div className="set-buttons">
+                  <button type="button" className="set-small" disabled={!isOnline} onClick={() => startEdit(t)}>
+                    Edit
+                  </button>
+                  <button type="button" className="set-small" disabled={!isOnline} onClick={() => togglePause(t)}>
+                    {t.active ? 'Pause' : 'Resume'}
+                  </button>
+                  <button type="button" className="set-small is-warn" disabled={!isOnline} onClick={() => openDeleteConfirm(t)}>
+                    Delete
+                  </button>
+                </div>
+              </Unfolds>
             </li>
           ))}
-        </ul>
+        </Card>
       )}
+      {!form && !deleteTarget && <Failed>{error}</Failed>}
 
-      <h2 className="settings-section-title">{editingId ? 'Edit subscription' : 'New subscription'}</h2>
-      <form onSubmit={submitForm} className="stacked-form" ref={formRef}>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title (e.g. Rent)" />
-        <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" inputMode="decimal" />
+      <button type="button" className="set-main" disabled={!isOnline} onClick={startNew}>
+        <PlusIcon size={18} />
+        New subscription
+      </button>
+      {form && (
+        <Drawer title={editingId ? 'Edit subscription' : 'New subscription'} done={form === 'leaving'} onClose={closeForm}>
+          {() => (
+            <>
+              <Failed>{error}</Failed>
+              <form onSubmit={submitForm} className="stacked-form">
+                <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title (e.g. Rent)" />
+                <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" inputMode="decimal" />
 
-        <div className="stacked-form-row">
-          <label className="muted">
-            Category
-            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">Uncategorized</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {!isPersonal && (
-            <label className="muted">
-              Paid by
-              <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
-                {!paidBy && (
-                  <option value="" disabled>
-                    Choose who pays
-                  </option>
+                <div className="stacked-form-row">
+                  <label className="muted">
+                    Category
+                    <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+                      <option value="">Uncategorized</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!isPersonal && (
+                    <label className="muted">
+                      Paid by
+                      <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
+                        {!paidBy && (
+                          <option value="" disabled>
+                            Choose who pays
+                          </option>
+                        )}
+                        {members.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+
+                {editingId ? (
+                  <p className="muted">
+                    How often it repeats, and from when, can't be changed: delete it and set up a new one for that.
+                  </p>
+                ) : (
+                  <div className="stacked-form-row">
+                    <label className="muted">
+                      Repeats
+                      <select value={frequency} onChange={(e) => setFrequency(e.target.value)}>
+                        <option value="weekly">Weekly</option>
+                        <option value="monthly">Monthly</option>
+                        <option value="yearly">Yearly</option>
+                      </select>
+                    </label>
+                    <label className="muted">
+                      Starting
+                      <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+                    </label>
+                  </div>
                 )}
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+
+                {!isPersonal && (
+                  <>
+                    <span className="muted">Split with:</span>
+                    <div className="chip-row">
+                      {members.map((m) => (
+                        <label key={m.id} className={splitMemberIds.includes(m.id) ? 'buyer-chip active' : 'buyer-chip'}>
+                          <input type="checkbox" checked={splitMemberIds.includes(m.id)} onChange={() => toggleSplitMember(m.id)} />
+                          {m.name}
+                        </label>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                <button type="submit" className="set-main" disabled={!canSubmit || saving || !isOnline}>
+                  {editingId ? 'Save changes' : 'Add subscription'}
+                </button>
+                {!canSubmit && (
+                  <Note className="is-centred">
+                    {hasBasics ? 'Choose who pays and who splits it to continue' : 'Fill in a title and an amount to continue'}
+                  </Note>
+                )}
+              </form>
+            </>
           )}
-        </div>
-
-        {editingId ? (
-          <p className="muted">
-            Frequency and start date can't be changed here — delete this subscription and set up a
-            new one if the schedule itself needs to change.
-          </p>
-        ) : (
-          <div className="stacked-form-row">
-            <label className="muted">
-              Repeats
-              <select value={frequency} onChange={(e) => setFrequency(e.target.value)}>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-                <option value="yearly">Yearly</option>
-              </select>
-            </label>
-            <label className="muted">
-              Starting
-              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-            </label>
-          </div>
-        )}
-
-        {!isPersonal && (
-          <>
-            <span className="muted">Split with:</span>
-            <div className="chip-row">
-              {members.map((m) => (
-                <label key={m.id} className={splitMemberIds.includes(m.id) ? 'buyer-chip active' : 'buyer-chip'}>
-                  <input type="checkbox" checked={splitMemberIds.includes(m.id)} onChange={() => toggleSplitMember(m.id)} />
-                  {m.name}
-                </label>
-              ))}
-            </div>
-          </>
-        )}
-
-        <div className="stacked-form-actions">
-          <button type="submit" className="btn-primary form-submit-btn" disabled={!canSubmit}>
-            {editingId ? 'Save changes' : 'Add subscription'}
-          </button>
-          {/* Stands in for the button while it's faded out — same fields
-              gate both, so this only ever shows exactly when the button
-              itself isn't there to explain its own absence. */}
-          {!canSubmit && <span className="form-submit-hint">Fill in a title and an amount to continue</span>}
-          {editingId && (
-            <button type="button" className="btn-secondary" onClick={cancelEdit}>
-              Cancel
-            </button>
-          )}
-        </div>
-      </form>
+        </Drawer>
+      )}
+      <Note>
+        Each one turns into a bill by itself on its day, or the next time someone opens this group after it.
+      </Note>
 
       {deleteTarget && (
         <div className="sheet-backdrop" onClick={() => !deleting && setDeleteTarget(null)}>
@@ -435,15 +438,16 @@ export default function GroupSubscriptionsSection() {
             ) : (
               <p>This subscription hasn't created any bills yet.</p>
             )}
+            <Failed>{error}</Failed>
             <div className="sheet-actions sheet-actions-wrap">
               <button type="button" className="btn-secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>
                 Cancel
               </button>
-              <button type="button" className="btn-secondary" onClick={() => confirmDelete(false)} disabled={deleting}>
+              <button type="button" className="btn-secondary" onClick={() => confirmDelete(false)} disabled={deleting || !isOnline}>
                 {deleting ? 'Deleting…' : 'Keep the bills'}
               </button>
               {deleteTarget.count > 0 && (
-                <button type="button" className="btn-danger" onClick={() => confirmDelete(true)} disabled={deleting}>
+                <button type="button" className="btn-danger" onClick={() => confirmDelete(true)} disabled={deleting || !isOnline}>
                   {deleting ? 'Deleting…' : 'Delete the bills too'}
                 </button>
               )}
@@ -451,6 +455,6 @@ export default function GroupSubscriptionsSection() {
           </div>
         </div>
       )}
-    </fieldset>
+    </>
   )
 }

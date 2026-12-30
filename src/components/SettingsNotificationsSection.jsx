@@ -18,12 +18,27 @@ import {
   subscribeCurrentDevice,
   unsubscribeCurrentDevice,
 } from '../lib/pushNotifications'
-import { BellIcon, OfflineIcon } from './icons'
+import { Cap, Card, Fold, Note, Segments, Toggle, Words } from './SettingsParts'
+import { BellIcon, MinusIcon, OfflineIcon, PlusIcon } from './icons'
 import { LoadingState, SkeletonLines } from './Skeleton'
 
 const TIME_HH_MM_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 
-const formatAddedDate = (iso) => formatShortDate(iso)
+const KINDS = [
+  ['bills_enabled', 'New bills', 'A couple of minutes later, once the items are in'],
+  ['payments_enabled', 'Recorded payments'],
+  ['subscriptions_enabled', 'Scheduled subscriptions'],
+  ['budget_alerts_enabled', 'Budget alerts', 'At 80% and at 100%'],
+]
+
+const DAY = 24 * 60
+const minutesOf = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+const timeOf = (minutes) => {
+  const within = (minutes + DAY) % DAY
+  return `${String(Math.floor(within / 60)).padStart(2, '0')}:${String(within % 60).padStart(2, '0')}`
+}
+// Taps on the round buttons come in runs: saved once they stop.
+const SAVES_AFTER_MS = 600
 
 export default function SettingsNotificationsSection() {
   const { user } = useAuth()
@@ -45,6 +60,8 @@ export default function SettingsNotificationsSection() {
   const [quietStartDraft, setQuietStartDraft] = useState(DEFAULT_NOTIFICATION_PREFERENCES.quiet_hours_start)
   const [quietEndDraft, setQuietEndDraft] = useState(DEFAULT_NOTIFICATION_PREFERENCES.quiet_hours_end)
   const preferencesRef = useRef(DEFAULT_NOTIFICATION_PREFERENCES)
+  // As the database last had them: what a save that fails goes back to.
+  const savedRef = useRef(DEFAULT_NOTIFICATION_PREFERENCES)
   const inFlightSavesRef = useRef(0)
   const loadSeqRef = useRef(0)
 
@@ -76,6 +93,7 @@ export default function SettingsNotificationsSection() {
       if (seq !== loadSeqRef.current) return
       const normalized = normalizePreferences(data?.preferences)
       preferencesRef.current = normalized
+      savedRef.current = normalized
       setPreferences(normalized)
       syncDraftTimes(normalized)
       setSubscriptions(data?.subscriptions || [])
@@ -176,8 +194,7 @@ export default function SettingsNotificationsSection() {
       return
     }
     if (!user?.id || !hasLoaded) return
-    const previous = preferencesRef.current
-    const optimistic = normalizePreferences({ ...previous, ...partial })
+    const optimistic = normalizePreferences({ ...preferencesRef.current, ...partial })
     const patchKeys = Object.keys(partial)
     preferencesRef.current = optimistic
     setPreferences(optimistic)
@@ -193,25 +210,21 @@ export default function SettingsNotificationsSection() {
     try {
       const saved = await saveNotificationPreferences(supabase, user.id, optimistic)
       const normalized = normalizePreferences(saved)
-      const merged = { ...preferencesRef.current }
-      for (const key of patchKeys) {
-        if (merged[key] === optimistic[key]) {
-          merged[key] = normalized[key]
-        }
+      savedRef.current = normalized
+      const before = preferencesRef.current
+      const merged = { ...before }
+      // The last one out has the final say on all of them: the whole row went,
+      // with what an earlier save that failed was after too.
+      const isLast = inFlightSavesRef.current === 1
+      for (const key of isLast ? Object.keys(normalized) : patchKeys) {
+        if (isLast || merged[key] === optimistic[key]) merged[key] = normalized[key]
       }
       preferencesRef.current = merged
       setPreferences(merged)
-      if (patchKeys.includes('quiet_hours_start')) {
-        setQuietStartDraft((cur) =>
-          cur === optimistic.quiet_hours_start ? normalized.quiet_hours_start : cur
-        )
-      }
-      if (patchKeys.includes('quiet_hours_end')) {
-        setQuietEndDraft((cur) =>
-          cur === optimistic.quiet_hours_end ? normalized.quiet_hours_end : cur
-        )
-      }
+      setQuietStartDraft((cur) => (cur === before.quiet_hours_start ? merged.quiet_hours_start : cur))
+      setQuietEndDraft((cur) => (cur === before.quiet_hours_end ? merged.quiet_hours_end : cur))
     } catch (err) {
+      const previous = savedRef.current
       const rolledBack = { ...preferencesRef.current }
       for (const key of patchKeys) {
         if (rolledBack[key] === optimistic[key]) {
@@ -252,6 +265,32 @@ export default function SettingsNotificationsSection() {
     }
   }
 
+  const quietTimers = useRef({})
+  const saveQuietTime = useRef(handleQuietTimeBlur)
+  useEffect(() => {
+    saveQuietTime.current = handleQuietTimeBlur
+  })
+  // Leaving in the middle of a run still saves it.
+  useEffect(() => {
+    const waiting = quietTimers.current
+    return () => {
+      for (const [field, { timer, time }] of Object.entries(waiting)) {
+        clearTimeout(timer)
+        saveQuietTime.current(field, time)
+      }
+    }
+  }, [])
+  function moveQuietTime(field, draft, setDraft, hours) {
+    const time = timeOf(minutesOf(TIME_HH_MM_RE.test(draft) ? draft : preferencesRef.current[field]) + hours * 60)
+    setDraft(time)
+    clearTimeout(quietTimers.current[field]?.timer)
+    const timer = setTimeout(() => {
+      delete quietTimers.current[field]
+      saveQuietTime.current(field, time)
+    }, SAVES_AFTER_MS)
+    quietTimers.current[field] = { timer, time }
+  }
+
   async function handleRemoveDevice(sub) {
     if (!isOnline) {
       setError(OFFLINE_READ_ONLY_MESSAGE)
@@ -286,8 +325,6 @@ export default function SettingsNotificationsSection() {
         </div>
       )}
 
-      <h2 className="settings-section-title">This device</h2>
-
       {!env.configured ? (
         <div className="status-offline" role="status">
           <BellIcon size={16} className="status-offline-icon" />
@@ -320,50 +357,32 @@ export default function SettingsNotificationsSection() {
       ) : !hasLoaded && !isOnline ? (
         <p className="muted">Reconnect to check or change push notifications on this device.</p>
       ) : !hasLoaded && loadError ? (
-        <div className="push-actions-row">
-          <button type="button" className="btn-secondary" onClick={loadSettings} disabled={!isOnline}>
-            Try again
-          </button>
-        </div>
+        <button type="button" className="set-main is-quiet" onClick={loadSettings} disabled={!isOnline}>
+          Try again
+        </button>
       ) : (
-        <>
-          <p className="muted">
-            {isThisDeviceSubscribed
-              ? 'This device is subscribed to push notifications for your account.'
-              : 'Get alerts on this device when groupmates add bills, record payments, or budgets cross a threshold.'}
-          </p>
-          <div className="push-actions-row">
-            {isThisDeviceSubscribed ? (
-              <>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={handleDisableDevice}
-                  disabled={!isOnline || busyDevice}
-                >
-                  {busyDevice ? 'Turning off…' : 'Turn off on this device'}
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={handleSendTest}
-                  disabled={!isOnline || testing || busyDevice}
-                >
-                  {testing ? 'Sending…' : 'Send test notification'}
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={handleEnableDevice}
-                disabled={!isOnline || busyDevice}
-              >
-                {busyDevice ? 'Enabling…' : 'Enable notifications'}
-              </button>
-            )}
-          </div>
-        </>
+        <Card>
+          <Toggle
+            label="Notifications on this device"
+            hint={
+              busyDevice
+                ? isThisDeviceSubscribed
+                  ? 'Turning off…'
+                  : 'Turning on…'
+                : isThisDeviceSubscribed
+                  ? 'You get them here'
+                  : 'When someone adds a bill or a payment, or a budget runs out'
+            }
+            checked={isThisDeviceSubscribed}
+            disabled={!isOnline || busyDevice}
+            onChange={(on) => (on ? handleEnableDevice() : handleDisableDevice())}
+          />
+          {isThisDeviceSubscribed && (
+            <button type="button" className="set-line set-action" onClick={handleSendTest} disabled={!isOnline || testing || busyDevice}>
+              {testing ? 'Sending…' : 'Send a test notification'}
+            </button>
+          )}
+        </Card>
       )}
 
       {notice && (
@@ -377,183 +396,142 @@ export default function SettingsNotificationsSection() {
         </p>
       )}
 
-      {hasLoaded && subscriptions.length > 0 && (
-        <>
-          <h2 className="settings-section-title">Subscribed devices</h2>
-          <ul className="push-device-list">
-            {subscriptions.map((sub) => {
-              const isCurrent = Boolean(currentEndpoint && sub.endpoint === currentEndpoint)
-              const added = formatAddedDate(sub.created_at)
-              return (
-                <li key={sub.id} className="member-list-item push-device-item">
-                  <div className="push-device-meta">
-                    <span className="push-device-label">
-                      {sub.device_label}
-                      {isCurrent && <span className="push-device-tag">(this device)</span>}
-                    </span>
-                    {added && <span className="muted push-device-date">Added {added}</span>}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-secondary push-device-remove"
-                    onClick={() => handleRemoveDevice(sub)}
-                    disabled={!isOnline || removingId === sub.id}
-                    aria-label={`Remove ${sub.device_label}`}
-                  >
-                    {removingId === sub.id ? 'Removing…' : 'Remove'}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </>
-      )}
-
-      <h2 className="settings-section-title">What to notify you about</h2>
-      {loading && !hasLoaded && isOnline ? (
-        <LoadingState label="Loading notification preferences…">
-          <SkeletonLines count={4} />
-        </LoadingState>
-      ) : (
-        <>
-          <div className="settings-row">
-            <span>New bills</span>
-            <label className="switch">
-              <input
-                type="checkbox"
-                aria-label="New bills"
-                checked={hasLoaded ? preferences.bills_enabled : false}
-                disabled={prefsDisabled}
-                onChange={(e) => updatePrefs({ bills_enabled: e.target.checked })}
-              />
-              <span className="switch-slider" />
-            </label>
-          </div>
-          <div className="settings-row">
-            <span>Recorded payments</span>
-            <label className="switch">
-              <input
-                type="checkbox"
-                aria-label="Recorded payments"
-                checked={hasLoaded ? preferences.payments_enabled : false}
-                disabled={prefsDisabled}
-                onChange={(e) => updatePrefs({ payments_enabled: e.target.checked })}
-              />
-              <span className="switch-slider" />
-            </label>
-          </div>
-          <div className="settings-row">
-            <span>Scheduled subscriptions</span>
-            <label className="switch">
-              <input
-                type="checkbox"
-                aria-label="Scheduled subscriptions"
-                checked={hasLoaded ? preferences.subscriptions_enabled : false}
-                disabled={prefsDisabled}
-                onChange={(e) => updatePrefs({ subscriptions_enabled: e.target.checked })}
-              />
-              <span className="switch-slider" />
-            </label>
-          </div>
-          <div className="settings-row">
-            <span>Budget alerts</span>
-            <label className="switch">
-              <input
-                type="checkbox"
-                aria-label="Budget alerts"
-                checked={hasLoaded ? preferences.budget_alerts_enabled : false}
-                disabled={prefsDisabled}
-                onChange={(e) => updatePrefs({ budget_alerts_enabled: e.target.checked })}
-              />
-              <span className="switch-slider" />
-            </label>
-          </div>
-          <p className="muted">
-            New bills wait a couple of minutes so items and totals settle first. Budget alerts fire once per category at 80% and 100% each month.
-          </p>
-
-          <h2 className="settings-section-title">Lock-screen privacy</h2>
-          <div className="tab-row push-privacy-tabs" role="group" aria-label="Lock-screen privacy">
-            <button
-              type="button"
-              className={`tab${hasLoaded && preferences.content_privacy === 'private' ? ' active' : ''}`}
-              aria-pressed={hasLoaded && preferences.content_privacy === 'private'}
+      {/* What to be told is the same on all your devices, so it's there as
+          long as one of them gets it. */}
+      <Fold open={hasLoaded && subscriptions.length > 0}>
+        <Cap>Tell me about</Cap>
+        <Card>
+          {KINDS.map(([key, label, hint]) => (
+            <Toggle
+              key={key}
+              label={label}
+              hint={hint}
+              checked={hasLoaded && preferences[key]}
               disabled={prefsDisabled}
-              onClick={() => updatePrefs({ content_privacy: 'private' })}
-            >
-              Private
-            </button>
-            <button
-              type="button"
-              className={`tab${hasLoaded && preferences.content_privacy === 'detailed' ? ' active' : ''}`}
-              aria-pressed={hasLoaded && preferences.content_privacy === 'detailed'}
-              disabled={prefsDisabled}
-              onClick={() => updatePrefs({ content_privacy: 'detailed' })}
-            >
-              Detailed
-            </button>
-          </div>
-          {hasLoaded && (
-            <div className="settings-preview-box">
-              <p className="settings-preview-eyebrow">Preview</p>
-              <p className="push-preview-title">Household</p>
-              <p className="push-preview-body">
+              onChange={(on) => updatePrefs({ [key]: on })}
+            />
+          ))}
+        </Card>
+
+        <Cap>On the lock screen</Cap>
+        <div className="set-lock" aria-hidden="true">
+          <div>
+            <span className="set-lock-app">S</span>
+            <span className="set-words">
+              <span className="is-strong">Household</span>
+              <span className="set-sub set-swap" key={preferences.content_privacy}>
                 {preferences.content_privacy === 'detailed'
-                  ? `Marta added Lidl (${format(42.5)}) — your share ${format(14.17)}`
+                  ? `Marta added Lidl (${format(42.5)}), your share ${format(14.17)}`
                   : 'New bill added'}
-              </p>
-            </div>
-          )}
-          <p className="muted">
-            Private hides amounts, bill titles, and categories from OS notifications so nothing sensitive appears on your lock screen.
-          </p>
-
-          <h2 className="settings-section-title">Quiet hours</h2>
-          <div className="settings-row">
-            <span>Quiet hours</span>
-            <label className="switch">
-              <input
-                type="checkbox"
-                aria-label="Quiet hours"
-                checked={hasLoaded ? preferences.quiet_hours_enabled : false}
-                disabled={prefsDisabled}
-                onChange={(e) => updatePrefs({ quiet_hours_enabled: e.target.checked })}
-              />
-              <span className="switch-slider" />
-            </label>
+              </span>
+            </span>
           </div>
-          {hasLoaded && preferences.quiet_hours_enabled && (
-            <div className="stacked-form-row push-quiet-row">
-              <label>
-                From
+        </div>
+        <Card>
+          <Segments
+            label="How much to show"
+            options={[
+              ['private', 'Private'],
+              ['detailed', 'Detailed'],
+            ]}
+            value={preferences.content_privacy}
+            disabled={prefsDisabled}
+            onChange={(content_privacy) => updatePrefs({ content_privacy })}
+          />
+        </Card>
+        <Note>Private leaves out names of bills, amounts and categories, so nothing personal is on your lock screen.</Note>
+
+        <Cap>Quiet hours</Cap>
+        <Card>
+          <Toggle
+            label="Hold them back at night"
+            name="Quiet hours: hold them back at night"
+            hint="They arrive when it's over"
+            checked={hasLoaded && preferences.quiet_hours_enabled}
+            disabled={prefsDisabled}
+            onChange={(quiet_hours_enabled) => updatePrefs({ quiet_hours_enabled })}
+          />
+          <Fold open={hasLoaded && preferences.quiet_hours_enabled}>
+            <QuietBar from={quietStartDraft} until={quietEndDraft} />
+            {[
+              ['From', 'Quiet hours start', 'quiet_hours_start', quietStartDraft, setQuietStartDraft],
+              ['Until', 'Quiet hours end', 'quiet_hours_end', quietEndDraft, setQuietEndDraft],
+            ].map(([label, name, field, draft, setDraft]) => (
+              <div className="set-line set-clock" key={field}>
+                <Words label={label} />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`${name}, an hour earlier`}
+                  disabled={timeInputDisabled}
+                  onClick={() => moveQuietTime(field, draft, setDraft, -1)}
+                >
+                  <MinusIcon />
+                </button>
                 <input
                   type="time"
-                  aria-label="Quiet hours start"
-                  value={quietStartDraft}
+                  className="mono"
+                  aria-label={name}
+                  value={draft}
                   disabled={timeInputDisabled}
-                  onChange={(e) => setQuietStartDraft(e.target.value)}
-                  onBlur={(e) => handleQuietTimeBlur('quiet_hours_start', e.target.value)}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onBlur={(e) => handleQuietTimeBlur(field, e.target.value)}
                 />
-              </label>
-              <label>
-                Until
-                <input
-                  type="time"
-                  aria-label="Quiet hours end"
-                  value={quietEndDraft}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`${name}, an hour later`}
                   disabled={timeInputDisabled}
-                  onChange={(e) => setQuietEndDraft(e.target.value)}
-                  onBlur={(e) => handleQuietTimeBlur('quiet_hours_end', e.target.value)}
-                />
-              </label>
-            </div>
-          )}
-          <p className="muted">
-            Notifications during quiet hours wait until the window ends, using the time zone in{' '}
-            <Link to="/settings?section=profile">Settings &rarr; Profile</Link>.
-          </p>
-        </>
-      )}
+                  onClick={() => moveQuietTime(field, draft, setDraft, 1)}
+                >
+                  <PlusIcon />
+                </button>
+              </div>
+            ))}
+          </Fold>
+        </Card>
+        <Note>
+          In the time zone set in <Link to="/settings?section=profile">Settings &rarr; Profile</Link>.
+        </Note>
+
+        <Cap>Your devices</Cap>
+        <Card as="ul">
+          {subscriptions.map((sub) => {
+            const isCurrent = Boolean(currentEndpoint && sub.endpoint === currentEndpoint)
+            const added = formatShortDate(sub.created_at)
+            return (
+              <li key={sub.id} className="set-line">
+                <Words label={sub.device_label} hint={[isCurrent && 'This device', added && `since ${added}`].filter(Boolean).join(', ')} />
+                <button
+                  type="button"
+                  className="set-small"
+                  onClick={() => handleRemoveDevice(sub)}
+                  disabled={!isOnline || removingId === sub.id}
+                  aria-label={`Remove ${sub.device_label}`}
+                >
+                  {removingId === sub.id ? 'Removing…' : 'Remove'}
+                </button>
+              </li>
+            )
+          })}
+        </Card>
+      </Fold>
     </>
+  )
+}
+
+// The day from midnight to midnight, with the quiet part filled in: two
+// pieces when it goes past midnight.
+function QuietBar({ from, until }) {
+  if (!TIME_HH_MM_RE.test(from) || !TIME_HH_MM_RE.test(until)) return null
+  const start = (minutesOf(from) / DAY) * 100
+  const end = (minutesOf(until) / DAY) * 100
+  const pieces = start < end ? [[start, 100 - end], [0, 100]] : [[start, 0], [0, 100 - end]]
+  return (
+    <div className="set-day" aria-hidden="true">
+      {pieces.map(([left, right], i) => (
+        <span key={i} style={{ left: `${left}%`, right: `${right}%` }} />
+      ))}
+    </div>
   )
 }

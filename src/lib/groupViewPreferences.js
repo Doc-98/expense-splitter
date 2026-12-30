@@ -44,12 +44,6 @@ const DEFAULTS = {
   // them, 'total' under a thin rule below them, 'note' a small grey line
   // below them, 'off' not at all. See NetBalanceLine.jsx.
   netBalanceStyle: 'top',
-  // RecordPayment.jsx's own "Who paid"/"Paid to" fields — 'dropdowns'
-  // (today's plain <select> pickers) or 'avatars' (tap one of each
-  // member's own avatar circle). Both layouts do the exact same thing; this is
-  // purely "which one do you personally find faster," same reasoning as
-  // every other toggle here.
-  paymentFormLayout: 'dropdowns',
   // How a bill's items show their category (BillView.jsx):
   // 'label' names an item's category under it when it isn't the bill's own,
   // in receipt order; 'grouped' lists the items under one header
@@ -59,8 +53,6 @@ const DEFAULTS = {
 }
 
 export const NET_BALANCE_STYLE_OPTIONS = ['top', 'total', 'note', 'off']
-
-export const PAYMENT_FORM_LAYOUT_OPTIONS = ['dropdowns', 'avatars']
 
 export const UNINVOLVED_BILL_DISPLAY_OPTIONS = ['dash', 'amount']
 

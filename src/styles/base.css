@@ -1,4 +1,4 @@
-/* Element defaults (body, labels and form controls, code, selection), the focus ring, the collapse pattern (.xwrap/.xinner) and general text helpers (.mono, .muted).
+/* Element defaults (body, labels and form controls, code, selection), the focus ring and general text helpers (.mono, .muted).
    Layer: base (see src/styles.css for the order). */
 
 * { box-sizing: border-box; }
@@ -72,9 +72,8 @@ a {
 /* Inside a container that clips its overflow (swipe-to-delete rows, scrolling
    modals and lists), a ring drawn
    outside the element would be cut off — draw it just inside instead. */
-.bill-row-shell :focus-visible, .guest-row-shell :focus-visible,
-.slip-item-fold :focus-visible,
-.provider-item :focus-visible, .modal-panel :focus-visible,
+.bill-row-shell :focus-visible,
+.slip-item-fold :focus-visible, .modal-panel :focus-visible,
 .stats-table :focus-visible { outline-offset: -2px; }
 
 code {
@@ -101,17 +100,3 @@ input[type="text"], input[type="email"], input[type="password"], input[type="dat
   min-height: 44px;
 }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-
-/* A CSS-only expand/collapse — a `grid-template-rows: 0fr -> 1fr` animates
-   to the content's real height exactly, no guessed max-height. The pair
-   goes on any element the caller marks `.is-open` (a `.xwrap` inside it,
-   an `.xinner` inside that to actually clip the collapsed overflow) — one
-   shared pattern rather than a bespoke one per feature; the bill summary
-   and each item row below both use it, same as Scan Settings' provider
-   picker before them. */
-.xwrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.22s ease; }
-.is-open .xwrap { grid-template-rows: 1fr; }
-.xinner { overflow: hidden; }
-@media (prefers-reduced-motion: reduce) {
-  .xwrap { transition: none; }
-}

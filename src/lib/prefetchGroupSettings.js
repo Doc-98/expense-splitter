@@ -6,10 +6,7 @@ import { groupRosterCache } from './groupRosterCache'
 import { groupCategoriesCache } from './groupCategoriesCache'
 import { groupSubscriptionsCache } from './groupSubscriptionsCache'
 
-// The exact payload GroupMembersSection.jsx/GroupGuestsSection.jsx each
-// render — one shared fetch since both run the identical underlying query
-// (Members just also uses invite_code) — see groupRosterCache.js's own
-// comment for why that's one cache entry, not two.
+// What groupRosterCache holds.
 export async function fetchGroupRosterData(groupId) {
   const [{ data: group, error: groupError }, members] = await Promise.all([
     supabase.from('groups').select('name, admin_id, invite_code').eq('id', groupId).single(),

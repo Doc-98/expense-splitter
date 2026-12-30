@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { setMemberAvatar } from './members'
 import { groupRosterCache } from './groupRosterCache'
@@ -14,6 +14,9 @@ import { loadErrorMessage } from './loadErrorMessage'
 export function useMemberAvatars({ groupId, members, setMembers, myUserId, isAdmin, setError }) {
   const [searchParams] = useSearchParams()
   const [openId, setOpenId] = useState(() => searchParams.get('avatar'))
+
+  const closing = useRef(null)
+  useEffect(() => () => clearTimeout(closing.current), [])
 
   function canChange(member) {
     return member.active && (member.isGuest || member.userId === myUserId || Boolean(isAdmin))
@@ -38,7 +41,8 @@ export function useMemberAvatars({ groupId, members, setMembers, myUserId, isAdm
     apply(member.id, iconId)
     // A brief pause before folding the picker away, long enough to see the
     // tile you tapped light up (same as Settings > Profile's picker).
-    setTimeout(() => setOpenId((current) => (current === member.id ? null : current)), 220)
+    clearTimeout(closing.current)
+    closing.current = setTimeout(() => setOpenId((current) => (current === member.id ? null : current)), 220)
     setError(null)
     try {
       await setMemberAvatar(member.id, iconId, { asAdmin: !member.isGuest && member.userId !== myUserId })
@@ -48,5 +52,5 @@ export function useMemberAvatars({ groupId, members, setMembers, myUserId, isAdm
     }
   }
 
-  return { openId, toggle, canChange, pick }
+  return { openId, show: setOpenId, toggle, canChange, pick }
 }

@@ -6,7 +6,8 @@ const LEAVE_MS = 220
 const CAN_FOCUS = 'button:not(:disabled), input:not(:disabled), textarea, select, a[href], [tabindex="0"]'
 
 // A panel that comes up from the bottom to choose or fill in one thing, and
-// goes back down when it's done. `children` gets `close`, to call once
+// goes back down when it's done. `children` (and `aside`, beside the title,
+// if it's a function) gets `close`, to call once
 // something is chosen; `done` closes it from outside. Focus goes to the panel,
 // or to what has `data-autofocus` in it, stays inside, and goes back to what
 // opened it, or to `returnTo()` when that's gone.
@@ -27,15 +28,25 @@ export default function Drawer({ title, aside, className = '', done = false, ret
     const timer = setTimeout(() => onCloseRef.current(), prefersReducedMotion() ? 0 : LEAVE_MS)
     return () => clearTimeout(timer)
   }, [leaving, done])
-  useEscapeKey(close, true)
+  // What's asked on top of it (a confirm sheet) goes first.
+  const escape = useCallback(() => {
+    if (!panelRef.current?.querySelector('[role="dialog"]')) close()
+  }, [close])
+  useEscapeKey(escape, true)
   useEffect(() => {
     const opener = document.activeElement
     const panel = panelRef.current
     ;(panel.querySelector('[data-autofocus]') || panel).focus({ preventScroll: true })
-    return () => (opener?.isConnected ? opener : returnToRef.current?.())?.focus?.({ preventScroll: true })
+    return () => {
+      // This comes a moment after it's gone: somebody quick is in a field
+      // already, and what they type has to stay there.
+      const now = document.activeElement
+      if (now && now !== document.body && !panel.contains(now)) return
+      ;(opener?.isConnected ? opener : returnToRef.current?.())?.focus?.({ preventScroll: true })
+    }
   }, [])
   function keepFocus(e) {
-    if (e.key !== 'Tab') return
+    if (e.key !== 'Tab' || e.target.closest('[role="dialog"]') !== panelRef.current) return
     const stops = [...panelRef.current.querySelectorAll(CAN_FOCUS)]
     const [from, to] = e.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]]
     if (document.activeElement !== from && !(e.shiftKey && document.activeElement === panelRef.current)) return
@@ -64,7 +75,7 @@ export default function Drawer({ title, aside, className = '', done = false, ret
         <div className="sheet-grabber" aria-hidden="true" />
         <div className="drawer-head">
           <h2 id={titleId}>{title}</h2>
-          {aside}
+          {typeof aside === 'function' ? aside(close) : aside}
         </div>
         {children(close)}
       </div>

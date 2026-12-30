@@ -1,495 +1,203 @@
-import { useEffect, useRef, useState } from 'react'
-import { useSectionParam } from '../lib/useSectionParam'
-import { useSafeBack } from '../lib/useSafeBack'
-import { useEscapeKey } from '../lib/useEscapeKey'
-import { supabase } from '../supabaseClient'
+import { useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { useCurrency, CURRENCIES } from '../context/CurrencyContext'
-import { FALLBACK_TIME_ZONE, detectDeviceTimeZone, timeZoneOptions } from '../lib/timeZone'
-import { avatarIconCache, ACCOUNT_AVATAR_ICON_CACHE_KEY } from '../lib/avatarIconCache'
-import AvatarGlyph from '../components/AvatarGlyph'
+import { useCurrency } from '../context/CurrencyContext'
+import { useTheme } from '../context/ThemeContext'
+import { APP_VERSION } from '../lib/appVersion'
 import { createTapRun, isSecretUnlocked, setSecretUnlocked } from '../lib/secretSettings'
-import { signOutAndClearCaches } from '../lib/signOut'
-import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
-import { useOutboxStatus } from '../lib/offlineOutbox'
-import BudgetsSection from '../components/BudgetsSection'
-import ScanSettingsSection from '../components/ScanSettingsSection'
-import GuideSection from '../components/GuideSection'
+import { useAccountGlance } from '../lib/settingsGlance'
+import { getSettingsLook } from '../lib/settingsLook'
+import { usePageArrived } from '../lib/usePageArrived'
+import { useSafeBack } from '../lib/useSafeBack'
+import { useSettingsPlace } from '../lib/useSettingsPlace'
 import AboutSection from '../components/AboutSection'
+import AvatarGlyph from '../components/AvatarGlyph'
+import BudgetsSection from '../components/BudgetsSection'
+import GuideSection from '../components/GuideSection'
+import ScanSettingsSection from '../components/ScanSettingsSection'
+import SecretSettingsSection from '../components/SecretSettingsSection'
 import SettingsGroupsSection from '../components/SettingsGroupsSection'
+import SettingsHelpSection from '../components/SettingsHelpSection'
 import SettingsLayoutSection from '../components/SettingsLayoutSection'
 import SettingsNotificationsSection from '../components/SettingsNotificationsSection'
+import SettingsProfileSection from '../components/SettingsProfileSection'
+import SettingsShell from '../components/SettingsShell'
 import SettingsUpdatesSection from '../components/SettingsUpdatesSection'
-import SecretSettingsSection from '../components/SecretSettingsSection'
-import SettingsNav from '../components/SettingsNav'
-import AvatarPicker from '../components/AvatarPicker'
-import ConfirmSheet from '../components/ConfirmSheet'
-import { usePageArrived } from '../lib/usePageArrived'
-import BackButton from '../components/BackButton'
+import SignOutSheets from '../components/SignOutSheets'
+import { PlaceIcon, Words } from '../components/SettingsParts'
+import { BarsPicture, BubblePicture, FacesPicture, PagePicture } from '../components/SettingsPictures'
 import {
-  MenuIcon,
-  ProfileIcon,
-  GroupsNavIcon,
-  LayoutIcon,
+  AboutIcon,
   BellIcon,
   BudgetIcon,
-  ScanIcon,
+  GroupsNavIcon,
   GuideIcon,
-  UpdatesIcon,
-  AboutIcon,
   KeyIcon,
-  ArrowRightIcon,
-  ChevronIcon,
+  LayoutIcon,
+  ProfileIcon,
+  ScanIcon,
+  SignOutIcon,
+  UpdatesIcon,
 } from '../components/icons'
 
-
-const SECTIONS = [
-  { id: 'profile', label: 'Profile', Icon: ProfileIcon },
-  { id: 'groups', label: 'Groups', Icon: GroupsNavIcon },
-  { id: 'layout', label: 'Layout', Icon: LayoutIcon },
-  { id: 'notifications', label: 'Notifications', Icon: BellIcon },
-  { id: 'budgets', label: 'Budgets', Icon: BudgetIcon },
-  { id: 'scan', label: 'Scan', Icon: ScanIcon },
-  { id: 'guide', label: 'How to use', Icon: GuideIcon },
-  { id: 'updates', label: 'Updates', Icon: UpdatesIcon },
-  { id: 'about', label: 'About', Icon: AboutIcon },
+const HELP_PAGES = [
+  { id: 'guide', label: 'How to use Spesa', Icon: GuideIcon, status: 'Search the guide, topic by topic' },
+  { id: 'updates', label: 'What’s new', Icon: UpdatesIcon, status: `You have ${APP_VERSION}` },
+  { id: 'about', label: 'About Spesa', Icon: AboutIcon, status: 'What it’s for, and what it isn’t' },
 ]
-
 // Only there once someone has found it: see lib/secretSettings.js.
-const SECRET_SECTION = { id: 'secret', label: 'Secret', Icon: KeyIcon }
+const SECRET_PAGE = { id: 'secret', label: 'Secret', Icon: KeyIcon, status: 'You found it' }
 
-// Your name, avatar, and currency — dark mode and the per-device stats
-// preferences (default period, budgets shown or not) that used to live here
-// moved to Settings > Layout alongside every other "how things are laid
-// out" preference (see SettingsLayoutSection.jsx).
-function ProfileSection() {
-  const { user, displayName, setDisplayName } = useAuth()
-  const { isOnline } = useOnlineStatus()
-  const { code, setCurrency } = useCurrency()
+const SECTION_IDS = ['profile', 'layout', 'notifications', 'budgets', 'scan', 'groups', 'help']
+const PARENTS = { guide: 'help', updates: 'help', about: 'help', secret: 'help' }
+const THEME_SAYS = { light: 'Light theme', dark: 'Dark theme', system: 'Light or dark, like your device' }
 
-  const [nameDraft, setNameDraft] = useState(displayName)
-  const [nameError, setNameError] = useState(null)
-  // Self-contained fetch/save, same as everything else on this page — not
-  // lifted into AuthContext alongside displayName, since nothing besides
-  // this picker (and Group Settings' own copy of this same picker) needs
-  // to read it live; every place that actually *shows* an avatar just
-  // refetches it fresh as part of the member list (see members.js).
-  // Seeded from the cache (see avatarIconCache.js) rather than a bare
-  // null, so a repeat visit paints the real icon immediately instead of
-  // flashing the "no icon" tile lit up for the instant before the fetch
-  // below resolves. undefined (never cached — a fresh browser) still
-  // falls back to null, same as before.
-  const [avatarIcon, setAvatarIcon] = useState(() => avatarIconCache.get(ACCOUNT_AVATAR_ICON_CACHE_KEY) ?? null)
-  const [avatarError, setAvatarError] = useState(null)
-  // The 16-tile grid stays collapsed behind one row until opened — it's
-  // change-this-rarely settings, not something worth always rendering in
-  // full, and it's also what keeps this section from turning into "one
-  // giant list of avatars" as more icons get added later. Expands in
-  // place (below), same move Scan Settings' provider list already uses,
-  // rather than a bottom sheet — that's reserved for confirming a
-  // destructive/leave-y action elsewhere in this app, and reusing it here
-  // for a plain "pick one" choice would blur that meaning.
-  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false)
-  const deviceTz = detectDeviceTimeZone()
-  const [timeZone, setTimeZone] = useState(deviceTz || FALLBACK_TIME_ZONE)
-  const [timeZoneError, setTimeZoneError] = useState(null)
-  const [savingTimeZone, setSavingTimeZone] = useState(false)
-
-  useEffect(() => {
-    if (!isOnline) return
-    let cancelled = false
-    async function loadProfileSettings() {
-      const [profileRes, tzRes] = await Promise.all([
-        supabase.from('profiles').select('default_avatar_icon').eq('id', user.id).single(),
-        supabase.rpc('get_my_time_zone'),
-      ])
-      if (cancelled) return
-      if (profileRes.error) {
-        // Leaves the cache-seeded avatarIcon alone rather than overwriting
-        // a previously-good icon with null on a transient network failure.
-        console.error('Failed to load profile settings:', profileRes.error.message)
-      } else {
-        const icon = profileRes.data?.default_avatar_icon || null
-        setAvatarIcon(icon)
-        avatarIconCache.set(ACCOUNT_AVATAR_ICON_CACHE_KEY, icon)
-      }
-      if (!tzRes.error && tzRes.data) setTimeZone(tzRes.data)
-    }
-    loadProfileSettings()
-    return () => {
-      cancelled = true
-    }
-  }, [user.id, isOnline])
-
-  async function saveTimeZone(nextTz) {
-    if (!isOnline) {
-      setTimeZoneError(OFFLINE_READ_ONLY_MESSAGE)
-      return
-    }
-    const previous = timeZone
-    setTimeZone(nextTz)
-    setSavingTimeZone(true)
-    setTimeZoneError(null)
-    const { error } = await supabase.rpc('set_profile_time_zone', { tz: nextTz })
-    setSavingTimeZone(false)
-    if (error) {
-      setTimeZone(previous)
-      setTimeZoneError(error.message)
-    }
-  }
-
-  async function saveDisplayName(e) {
-    e.preventDefault()
-    if (!isOnline) {
-      setNameError(OFFLINE_READ_ONLY_MESSAGE)
-      return
-    }
-    const trimmed = nameDraft.trim()
-    if (!trimmed || trimmed === displayName) return
-    setNameError(null)
-    const { error } = await supabase.from('profiles').update({ display_name: trimmed }).eq('id', user.id)
-    if (error) {
-      setNameError(error.message)
-      return
-    }
-    setDisplayName(trimmed)
-    // Nothing to reset here — nameDraft already holds `trimmed` (or
-    // something whitespace-different from it), and displayName now matches
-    // it, so the submit button's disabled-until-changed guard below (see
-    // Groups.jsx/GroupView.jsx's own input-with-submit) fades it right back
-    // out on its own, no separate "Saved!" state needed.
-  }
-
-  async function saveAvatarIcon(iconId) {
-    if (!isOnline) {
-      setAvatarError(OFFLINE_READ_ONLY_MESSAGE)
-      return
-    }
-    const previous = avatarIcon
-    setAvatarIcon(iconId) // optimistic — a picker tile should react the instant it's tapped
-    avatarIconCache.set(ACCOUNT_AVATAR_ICON_CACHE_KEY, iconId)
-    setAvatarError(null)
-    const { error } = await supabase.from('profiles').update({ default_avatar_icon: iconId }).eq('id', user.id)
-    if (error) {
-      setAvatarIcon(previous)
-      avatarIconCache.set(ACCOUNT_AVATAR_ICON_CACHE_KEY, previous)
-      setAvatarError(error.message)
-    }
-  }
-
-  // A brief pause before collapsing back — long enough to actually see
-  // the tile you just tapped light up (AvatarPicker's own is-selected
-  // state), same delay the design mockup this shipped from used.
-  function pickAvatarIcon(iconId) {
-    saveAvatarIcon(iconId)
-    setTimeout(() => setAvatarPickerOpen(false), 220)
-  }
-
-  return (
-    <>
-      <h2 className="settings-section-title">Your name</h2>
-      <p className="muted">Shown to everyone in every group you're part of.</p>
-      <form onSubmit={saveDisplayName} className="inline-form">
-        <div className="input-with-submit">
-          <input
-            value={nameDraft}
-            onChange={(e) => setNameDraft(e.target.value)}
-            placeholder="Your name"
-            maxLength={80}
-            disabled={!isOnline}
-          />
-          <button
-            type="submit"
-            className="input-submit-btn"
-            disabled={!isOnline || !nameDraft.trim() || nameDraft.trim() === displayName}
-            aria-label="Save name"
-          >
-            <ArrowRightIcon size={16} />
-          </button>
-        </div>
-      </form>
-      {nameError && <p className="status-error">{nameError}</p>}
-
-      <h2 className="settings-section-title">Avatar</h2>
-      <p className="muted">
-        Your default icon everywhere you're a member — pick one to help tell you apart from someone with
-        the same initial. Any group can still set its own, from that group's Settings.
-      </p>
-      <div className={avatarPickerOpen ? 'is-open' : ''}>
-        <div className="settings-row">
-          <span>Choose your avatar</span>
-          <button
-            type="button"
-            className="avatar-picker-trigger"
-            onClick={() => setAvatarPickerOpen((o) => !o)}
-            disabled={!isOnline}
-            aria-expanded={avatarPickerOpen}
-            aria-controls="avatar-picker-panel"
-            aria-label="Choose your avatar"
-          >
-            <span className="avatar-picker-current" aria-hidden="true">
-              <AvatarGlyph iconId={avatarIcon} name={displayName} size={19} />
-            </span>
-            <ChevronIcon size={16} className="avatar-picker-trigger-chevron" />
-          </button>
-        </div>
-        {/* .xwrap/.xinner — the same generic grid-rows collapse pair Scan
-            Settings' provider list and every item row already use (see
-            styles.css), not a bespoke one just for this. */}
-        <div className="xwrap" id="avatar-picker-panel">
-          <div className="xinner">
-            <div className="avatar-picker-panel-inner">
-              <AvatarPicker value={avatarIcon} onChange={pickAvatarIcon} name={displayName} />
-            </div>
-          </div>
-        </div>
-      </div>
-      {avatarError && <p className="status-error">{avatarError}</p>}
-
-      <h2 className="settings-section-title">Currency</h2>
-      <div className="settings-row">
-        <span>Default for new groups</span>
-        <select aria-label="Default currency" value={code} onChange={(e) => setCurrency(e.target.value)}>
-          {CURRENCIES.map((c) => (
-            <option key={c.code} value={c.code}>
-              {c.symbol} {c.code}
-            </option>
-          ))}
-        </select>
-      </div>
-      <p className="muted">
-        Used when you create a new group or open your Personal space. Each group can set its own currency in Group Settings.
-      </p>
-
-      <h2 className="settings-section-title">Time zone</h2>
-      <div className="settings-row">
-        <span>Subscription time zone</span>
-        <select
-          aria-label="Time zone"
-          value={timeZone}
-          disabled={!isOnline || savingTimeZone}
-          onChange={(e) => saveTimeZone(e.target.value)}
-        >
-          {timeZoneOptions(timeZone, deviceTz).map((tz) => (
-            <option key={tz} value={tz}>
-              {tz}
-            </option>
-          ))}
-        </select>
-      </div>
-      <p className="muted">
-        Controls which calendar day your scheduled subscriptions generate on. Dates in the app always follow your device&rsquo;s clock.
-      </p>
-      {timeZoneError && <p className="status-error">{timeZoneError}</p>}
-    </>
-  )
-}
-
-const CONTENT = {
-  profile: ProfileSection,
-  groups: SettingsGroupsSection,
-  layout: SettingsLayoutSection,
-  notifications: SettingsNotificationsSection,
-  budgets: BudgetsSection,
-  scan: ScanSettingsSection,
-  guide: GuideSection,
-  updates: SettingsUpdatesSection,
-  about: AboutSection,
-  secret: SecretSettingsSection,
-}
-
-function SignOutWithDraftsSheet({
-  count,
-  canSyncFirst,
-  busy,
-  syncingFirst,
-  error,
-  onSyncAndSignOut,
-  onDeleteAndSignOut,
-  onCancel,
-}) {
-  useEscapeKey(onCancel, !busy)
-  const panelRef = useRef(null)
-  useEffect(() => panelRef.current?.focus(), [])
-
-  return (
-    <div className="sheet-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <div
-        className="sheet-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="signout-drafts-title"
-        tabIndex={-1}
-        ref={panelRef}
-        style={{ outline: 'none' }}
-      >
-        <div className="sheet-grabber" aria-hidden="true" />
-        <h2 id="signout-drafts-title">Sign out with unsynced drafts?</h2>
-        <p>
-          You have {count} unsynced offline {count === 1 ? 'draft' : 'drafts'} on this device. Signing out will
-          permanently delete {count === 1 ? 'it' : 'them'} so nobody else can see your data.
-        </p>
-        {error && <p className="status-error">{error}</p>}
-        <div className="sheet-actions sheet-actions-wrap">
-          <button type="button" className="btn-secondary" onClick={onCancel} disabled={busy}>
-            Cancel
-          </button>
-          {canSyncFirst && (
-            <button type="button" className="btn-primary" onClick={onSyncAndSignOut} disabled={busy}>
-              {syncingFirst ? 'Syncing…' : 'Sync & sign out'}
-            </button>
-          )}
-          <button type="button" className="btn-danger" onClick={onDeleteAndSignOut} disabled={busy}>
-            {busy && !syncingFirst ? 'Signing out…' : 'Sign out and delete drafts'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
+// Your own settings. What it's laid out like is lib/settingsLook.js's, and
+// each section looks after itself.
 export default function Settings() {
   usePageArrived()
   const goBack = useSafeBack('/')
-  const { session } = useAuth()
-  const { isOnline } = useOnlineStatus()
-  const outbox = useOutboxStatus()
-  // ?section=budgets (etc.) — see useSectionParam.js; unknown → Profile.
+  const { user, displayName } = useAuth()
+  const { code } = useCurrency()
+  const { mode } = useTheme()
+  const [look, setLook] = useState(getSettingsLook)
   const [secretUnlocked, setSecretUnlockedState] = useState(isSecretUnlocked)
   const [justFoundSecret, setJustFoundSecret] = useState(false)
-  const [tapAbout] = useState(() => createTapRun())
-  const sections = secretUnlocked ? [...SECTIONS, SECRET_SECTION] : SECTIONS
-  const [activeId, setActiveId] = useSectionParam(
-    sections.map((s) => s.id),
-    'profile'
-  )
-  const [expanded, setExpanded] = useState(false)
-  const [confirmingSignOut, setConfirmingSignOut] = useState(false)
+  const [tapMark] = useState(() => createTapRun())
   const [signingOut, setSigningOut] = useState(false)
-  const [syncingBeforeSignOut, setSyncingBeforeSignOut] = useState(false)
-  const [signOutError, setSignOutError] = useState(null)
 
-  const activeSection = sections.find((s) => s.id === activeId)
-  const Content = CONTENT[activeId]
+  const helpPages = secretUnlocked ? [...HELP_PAGES, SECRET_PAGE] : HELP_PAGES
+  const place = useSettingsPlace({
+    ids: [...SECTION_IDS, ...helpPages.map((page) => page.id)],
+    parents: PARENTS,
+    stacked: look !== 'strip',
+  })
+  // Said once, not every time it's opened after that.
+  useEffect(() => {
+    if (place.activeId === 'secret') return () => setJustFoundSecret(false)
+  }, [place.activeId])
+  const glance = useAccountGlance({
+    userId: user.id,
+    on: place.activeId === null && look !== 'strip',
+    withPictures: look === 'tiles',
+  })
 
-  function selectSection(id) {
-    setJustFoundSecret(false)
-    if (tapAbout(id === 'about') && !secretUnlocked) {
-      setSecretUnlocked(true)
-      setSecretUnlockedState(true)
-      setJustFoundSecret(true)
-      setActiveId('secret')
-      return
-    }
-    setActiveId(id)
+  function changeLook(next) {
+    if (look === 'strip' && next !== 'strip') place.putOnPage()
+    setLook(next)
   }
 
-  function hideSecret() {
-    setSecretUnlocked(false)
-    setSecretUnlockedState(false)
-    setJustFoundSecret(false)
-    setActiveId('about')
+  function setSecret(on) {
+    setSecretUnlocked(on)
+    setSecretUnlockedState(on)
+    setJustFoundSecret(on)
   }
 
-  async function doSignOut() {
-    if (signingOut) return
-    setSigningOut(true)
-    setSignOutError(null)
-    try {
-      await signOutAndClearCaches()
-      // No navigate() here — the auth-state listener in AuthContext flips
-      // `session` to null the moment this resolves, and RequireAuth (see
-      // App.jsx) redirects to /login on its own the same way it does for any
-      // other session loss.
-    } catch (err) {
-      // Without this, a network failure left signingOut stuck true forever
-      // — the confirm sheet's own Cancel button is gated on !signingOut, so
-      // there was no way out of "Signing out…" short of reloading the page.
-      setSigningOut(false)
-      setSignOutError(err.message || 'Could not sign out — check your connection and try again.')
-    }
-  }
+  const sections = [
+    { id: 'profile', label: 'Profile', Icon: ProfileIcon },
+    { id: 'layout', label: 'Layout', Icon: LayoutIcon, status: THEME_SAYS[mode] },
+    { id: 'notifications', label: 'Notifications', Icon: BellIcon, status: glance.notificationsSay },
+    { id: 'budgets', label: 'Budgets', Icon: BudgetIcon, status: glance.budgetsSay },
+    { id: 'scan', label: 'Receipt scan', Icon: ScanIcon, status: glance.scanSay },
+    { id: 'groups', label: 'Groups', Icon: GroupsNavIcon, status: glance.groupsSay },
+    { id: 'help', label: 'Help and updates', Icon: GuideIcon, status: `You have ${APP_VERSION}` },
+  ]
 
-  async function syncAndSignOut() {
-    if (signingOut || syncingBeforeSignOut) return
-    setSyncingBeforeSignOut(true)
-    setSignOutError(null)
-    try {
-      const res = await outbox.syncNow({ force: true, supabaseClient: supabase })
-      if (res.pending > 0 || res.failed > 0) {
-        setSyncingBeforeSignOut(false)
-        setSignOutError("Some drafts couldn't sync yet — review them or delete them to sign out.")
-        return
-      }
-      setSyncingBeforeSignOut(false)
-      await doSignOut()
-    } catch (err) {
-      setSyncingBeforeSignOut(false)
-      setSignOutError(err?.message || "Couldn't sync drafts right now.")
+  const askSignOut = () => setSigningOut(true)
+  const signOutLine = (
+    <button type="button" className="set-line is-warn" onClick={askSignOut}>
+      <PlaceIcon Icon={SignOutIcon} tone="warn" />
+      <Words label="Sign out" />
+    </button>
+  )
+
+  function content(id, open) {
+    switch (id) {
+      case 'layout':
+        return <SettingsLayoutSection onLookChange={changeLook} />
+      case 'notifications':
+        return <SettingsNotificationsSection />
+      case 'budgets':
+        return <BudgetsSection />
+      case 'scan':
+        return <ScanSettingsSection />
+      case 'groups':
+        return <SettingsGroupsSection />
+      case 'help':
+        return <SettingsHelpSection pages={helpPages} onOpen={open} />
+      case 'guide':
+        return <GuideSection compact />
+      case 'updates':
+        return <SettingsUpdatesSection />
+      case 'about':
+        return (
+          <AboutSection
+            onMark={() => {
+              if (!tapMark(true) || secretUnlocked) return
+              setSecret(true)
+              place.replace('secret')
+            }}
+          />
+        )
+      case 'secret':
+        return (
+          <SecretSettingsSection
+            justFound={justFoundSecret}
+            onHide={() => {
+              place.replace('about')
+              setSecret(false)
+            }}
+          />
+        )
+      default:
+        return <SettingsProfileSection />
     }
   }
 
   return (
     <div className="page settings-page">
-      <header className="page-header">
-        <BackButton onClick={goBack} page="your-settings" />
-        <button
-          type="button"
-          className={`icon-btn${expanded ? ' active-toggle' : ''}`}
-          onClick={() => setExpanded((e) => !e)}
-          aria-label="Toggle menu"
-          aria-expanded={expanded}
-        >
-          <MenuIcon size={19} />
-        </button>
-        <h1>{activeSection.label}</h1>
-      </header>
+      <SettingsShell
+        look={look}
+        title="Settings"
+        place={place}
+        homeId="profile"
+        sections={sections}
+        subpages={helpPages}
+        hero={{
+          picture: (
+            <span className="face set-hero-face" aria-hidden="true">
+              <AvatarGlyph iconId={glance.avatarIcon} name={displayName} size={28} />
+            </span>
+          ),
+          name: displayName,
+          status: `Name, avatar, and ${code} for new groups`,
+        }}
+        cards={[
+          { title: 'Your app', ids: ['layout', 'notifications', 'budgets', 'scan'] },
+          { title: 'Everything else', ids: ['groups', 'help'], content: signOutLine },
+        ]}
+        tiles={[
+          { id: 'layout', picture: <PagePicture /> },
+          { id: 'notifications', picture: <BubblePicture isOn={glance.notifications?.isOn ?? false} /> },
+          { id: 'budgets', picture: <BarsPicture bars={glance.budgetBars} /> },
+          { id: 'scan', picture: <PlaceIcon Icon={ScanIcon} /> },
+          {
+            id: 'groups',
+            picture: glance.groups?.length ? <FacesPicture people={glance.groups} max={4} /> : <PlaceIcon Icon={GroupsNavIcon} />,
+          },
+          { id: 'help', picture: <PlaceIcon Icon={GuideIcon} /> },
+          { content: signOutLine },
+        ]}
+        back={{ onClick: goBack, page: 'your-settings' }}
+        aside={
+          <button type="button" className="icon-btn is-warn" onClick={askSignOut} aria-label="Sign out" title="Sign out">
+            <SignOutIcon size={20} />
+          </button>
+        }
+      >
+        {content}
+      </SettingsShell>
 
-      <div className={`settings-shell${expanded ? ' expanded' : ''}`}>
-        <SettingsNav
-          sections={sections}
-          activeId={activeId}
-          onSelect={selectSection}
-          onSignOut={() => {
-            setSignOutError(null)
-            setConfirmingSignOut(true)
-          }}
-        />
-        <div className="settings-content">
-          {/* Only GuideSection actually reads `compact` (its own second
-              rail measures out too cramped nested inside this page's — see
-              that component's own comment); every other section here just
-              silently ignores the prop. */}
-          {activeId === 'secret' ? (
-            <Content justFound={justFoundSecret} onHide={hideSecret} />
-          ) : (
-            <Content compact={activeId === 'guide'} />
-          )}
-        </div>
-      </div>
-
-      {confirmingSignOut && outbox.total > 0 && (
-        <SignOutWithDraftsSheet
-          count={outbox.total}
-          canSyncFirst={isOnline && !session?.isOfflineFallback && outbox.failed === 0}
-          busy={signingOut || syncingBeforeSignOut}
-          syncingFirst={syncingBeforeSignOut}
-          error={signOutError}
-          onSyncAndSignOut={syncAndSignOut}
-          onDeleteAndSignOut={doSignOut}
-          onCancel={() => !signingOut && !syncingBeforeSignOut && setConfirmingSignOut(false)}
-        />
-      )}
-
-      {confirmingSignOut && outbox.total === 0 && (
-        <ConfirmSheet
-          title="Sign out of Spesa?"
-          body={signOutError || "You'll need to sign back in to see your groups again."}
-          confirmLabel={signingOut ? 'Signing out…' : 'Sign out'}
-          onConfirm={doSignOut}
-          onCancel={() => !signingOut && setConfirmingSignOut(false)}
-        />
-      )}
+      {signingOut && <SignOutSheets onCancel={() => setSigningOut(false)} />}
     </div>
   )
 }

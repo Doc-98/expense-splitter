@@ -1,7 +1,13 @@
 import { useState } from 'react'
 import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
 import { DEFAULT_MODELS } from '../lib/aiClients'
-import { DeviceIcon, CloudIcon, NetworkIcon, CheckIcon, ChevronIcon } from './icons'
+import { Cap, Card, Fold, Note, Words } from './SettingsParts'
+
+// The codes the reader on the device knows them by.
+const LANGUAGES = [
+  ['ita', 'Italian'],
+  ['eng', 'English'],
+]
 
 // The actual "how should receipts be scanned" UI/logic, pulled out of what
 // used to be ScanSettings.jsx's whole page so it can be reused two ways:
@@ -21,207 +27,157 @@ export default function ScanSettingsSection() {
     setTimeout(() => setSaved(false), 1200)
   }
 
+  const chosen = settings.strategyId
+  const pick = (strategyId) => () => update({ strategyId })
+  const languages = settings.ocrLanguage.split('+').filter(Boolean)
+  // Always at least one: the reader can't do without.
+  function toggleLanguage(code) {
+    const next = languages.includes(code) ? languages.filter((l) => l !== code) : [...languages, code]
+    if (next.length > 0) update({ ocrLanguage: next.join('+') })
+  }
+  const own = languages.filter((code) => !LANGUAGES.some(([known]) => known === code))
+
   return (
     <>
-      <p className="muted">
-        These settings live only on this device — nothing here is sent anywhere except directly to
-        whichever service you choose below, using your own key.
-      </p>
+      <Cap id="scan-readers">Who reads your receipts</Cap>
+      {/* Real radio buttons, hidden behind the ring, so arrow keys move
+          through them as they should. */}
+      <Card role="radiogroup" aria-labelledby="scan-readers">
+        <Reader label="This device" hint="Free, nothing to set up" checked={chosen === 'spatial'} onSelect={pick('spatial')}>
+          <Note>
+            Best with a well-lit receipt that has the items on the left and the prices on the right, like most have.
+          </Note>
+          <div role="group" aria-label="Languages on your receipts">
+            <span className="set-sub">Languages on your receipts</span>
+            <div className="set-chips">
+              {[...LANGUAGES, ...own.map((code) => [code, code])].map(([code, name]) => (
+                <button
+                  key={code}
+                  type="button"
+                  className="set-chip"
+                  aria-pressed={languages.includes(code)}
+                  onClick={() => toggleLanguage(code)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </Reader>
 
-      <h2 className="settings-section-title">How should receipts be read?</h2>
-
-      {/* One compact row per provider, only the selected one expanded — the
-          same "pick a method, see just its fields" pattern most modern
-          checkout flows use, rather than four always-expanded cards' worth
-          of description whether you use them or not. Each row still wraps
-          a real <input type="radio"> (visually hidden, same trick as the
-          dark-mode .switch), so keyboard/screen-reader users keep the
-          native radio-group behavior — arrow keys move both focus and
-          selection between rows — instead of a reimplemented one. */}
-      <div className="provider-list">
-        <ProviderRow
-          id="spatial"
-          name="Free OCR"
-          tagline="Default · on-device, no account needed"
-          badge="device"
-          checked={settings.strategyId === 'spatial'}
-          onSelect={() => update({ strategyId: 'spatial' })}
-        >
-          <p className="muted">
-            Runs entirely on this device, no account or key needed. Works best on clearly-lit, roughly
-            two-column receipts (item on the left, price on the right) — the same layout almost every
-            receipt uses.
-          </p>
-        </ProviderRow>
-
-        <ProviderRow
-          id="gemini"
-          name="Google Gemini"
-          tagline="Cloud · your API key"
-          badge="cloud"
-          checked={settings.strategyId === 'gemini'}
-          onSelect={() => update({ strategyId: 'gemini' })}
-        >
-          <p className="muted">
-            More accurate, handles messy or unusual receipts better. Needs a free API key from{' '}
+        <Reader label="Google Gemini" hint="Reads more, needs your key" checked={chosen === 'gemini'} onSelect={pick('gemini')}>
+          <TextSetting
+            label="Gemini API key"
+            type="password"
+            value={settings.geminiApiKey}
+            onChange={(geminiApiKey) => update({ geminiApiKey })}
+            placeholder="AIza…"
+          />
+          <Note>
+            Free from{' '}
             <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">
               Google AI Studio
             </a>
-            . Free tier covers ordinary household use comfortably, but on it Google can use what you
-            send to improve its products.
-          </p>
-          <label>
-            Gemini API key
-            <input
-              type="password"
-              value={settings.geminiApiKey}
-              onChange={(e) => update({ geminiApiKey: e.target.value })}
-              placeholder="AIza…"
-            />
-          </label>
-          <p className="muted">
-            Google is retiring unrestricted keys — when creating yours, make sure it's restricted to
-            the Gemini API (new keys do this automatically by default).
-          </p>
-          <label>
-            Model (advanced — only change this if Google renames or retires the default)
-            <input
-              type="text"
-              value={settings.geminiModel}
-              onChange={(e) => update({ geminiModel: e.target.value })}
-              placeholder={DEFAULT_MODELS.gemini}
-            />
-          </label>
-        </ProviderRow>
+            . The free plan is plenty for a household, but on it Google can use what you send to improve its products.
+            Make sure the key is restricted to the Gemini API, as new ones are: Google is retiring the others.
+          </Note>
+          <TextSetting
+            label="Model"
+            value={settings.geminiModel}
+            onChange={(geminiModel) => update({ geminiModel })}
+            placeholder={DEFAULT_MODELS.gemini}
+          />
+          <Note>Only change it if Google renames or retires this one.</Note>
+        </Reader>
 
-        <ProviderRow
-          id="claude"
-          name="Anthropic Claude"
-          tagline="Cloud · your API key"
-          badge="cloud"
-          checked={settings.strategyId === 'claude'}
-          onSelect={() => update({ strategyId: 'claude' })}
-        >
-          <p className="muted">
-            Accurate on messy or unusual receipts, with your own key. Get one at{' '}
+        <Reader label="Anthropic Claude" hint="Reads more, needs your key" checked={chosen === 'claude'} onSelect={pick('claude')}>
+          <TextSetting
+            label="Claude API key"
+            type="password"
+            value={settings.claudeApiKey}
+            onChange={(claudeApiKey) => update({ claudeApiKey })}
+            placeholder="sk-ant-…"
+          />
+          <Note>
+            From{' '}
             <a href="https://console.anthropic.com" target="_blank" rel="noreferrer">
               console.anthropic.com
             </a>
-            . There's no free tier: a scan costs roughly 1 to 3 cents, more for a very long receipt.
-          </p>
-          <label>
-            Claude API key
-            <input
-              type="password"
-              value={settings.claudeApiKey}
-              onChange={(e) => update({ claudeApiKey: e.target.value })}
-              placeholder="sk-ant-…"
-            />
-          </label>
-          <label>
-            Model (advanced)
-            <input
-              type="text"
-              value={settings.claudeModel}
-              onChange={(e) => update({ claudeModel: e.target.value })}
-              placeholder={DEFAULT_MODELS.claude}
-            />
-          </label>
-        </ProviderRow>
+            . It isn&rsquo;t free: a scan costs roughly 1 to 3 cents, more for a very long receipt.
+          </Note>
+          <TextSetting
+            label="Model"
+            value={settings.claudeModel}
+            onChange={(claudeModel) => update({ claudeModel })}
+            placeholder={DEFAULT_MODELS.claude}
+          />
+        </Reader>
 
-        <ProviderRow
-          id="ollama"
-          name="Local Ollama"
-          tagline="Self-hosted, your own hardware"
-          badge="network"
-          checked={settings.strategyId === 'ollama'}
-          onSelect={() => update({ strategyId: 'ollama' })}
+        <Reader
+          label="Your own computer"
+          hint="With Ollama, if you like tinkering"
+          checked={chosen === 'ollama'}
+          onSelect={pick('ollama')}
         >
-          <p className="muted">
-            Runs on a computer on your own network — nothing about the receipt ever leaves your house.
-            No cost, no account, but needs a decent computer and some setup.
-          </p>
-          <p className="status-error" role="alert">
-            Important: Ollama blocks requests from other origins by default. On the machine running
-            Ollama, set the environment variable <code>OLLAMA_ORIGINS</code> to include this app's
-            address (or <code>*</code> to allow anywhere), then restart Ollama — otherwise every scan
-            will fail with a network error even though Ollama is running fine.
-          </p>
-          <label>
-            Ollama server address
-            <input
-              type="text"
-              value={settings.ollamaUrl}
-              onChange={(e) => update({ ollamaUrl: e.target.value })}
-              placeholder="http://localhost:11434"
-            />
-          </label>
-          <p className="muted">
-            Use <code>http://localhost:11434</code> if Ollama runs on this same device, or a LAN
-            address like <code>http://192.168.1.20:11434</code> if it runs on another computer on your
-            network.
-          </p>
-          <label>
-            Model (must be a vision-capable model you've already pulled)
-            <input
-              type="text"
-              value={settings.ollamaModel}
-              onChange={(e) => update({ ollamaModel: e.target.value })}
-              placeholder="qwen2.5vl"
-            />
-          </label>
-          <p className="muted">
-            <code>qwen2.5vl</code> and <code>llama3.2-vision</code> are both solid choices — run{' '}
-            <code>ollama pull qwen2.5vl</code> on that machine first if you haven't already.
-          </p>
-        </ProviderRow>
-      </div>
-
-      <h2 className="settings-section-title">OCR language</h2>
-      <p className="muted">
-        Only used by the free OCR option. Tesseract language codes, joined with "+" for multiple —
-        e.g. <code>eng</code>, <code>ita</code>, or <code>eng+ita</code> for both.
-      </p>
-      <input
-        type="text"
-        value={settings.ocrLanguage}
-        onChange={(e) => update({ ocrLanguage: e.target.value })}
-        placeholder="eng+ita"
-      />
-
-      {saved && <p className="status-success" role="status">Saved</p>}
+          <TextSetting
+            label="Ollama server address"
+            value={settings.ollamaUrl}
+            onChange={(ollamaUrl) => update({ ollamaUrl })}
+            placeholder="http://localhost:11434"
+          />
+          <TextSetting
+            label="Model"
+            value={settings.ollamaModel}
+            onChange={(ollamaModel) => update({ ollamaModel })}
+            placeholder="qwen2.5vl"
+          />
+          <span className="set-sub">To set it up, on that computer:</span>
+          <ol className="set-steps">
+            <li>
+              Install Ollama, then get a model that can see pictures: <code>ollama pull qwen2.5vl</code>, or{' '}
+              <code>llama3.2-vision</code>.
+            </li>
+            <li>
+              Set <code>OLLAMA_ORIGINS</code> to this app&rsquo;s address (or <code>*</code> for any) and restart Ollama.
+              Without it, every scan fails with a network error.
+            </li>
+            <li>
+              Put its address above: <code>http://localhost:11434</code> on this same device, or one like{' '}
+              <code>http://192.168.1.20:11434</code> for another on your network.
+            </li>
+          </ol>
+        </Reader>
+      </Card>
+      <Note>Kept on this device only. A photo goes nowhere but to the service you choose.</Note>
+      <span className="visually-hidden" role="status">
+        {saved ? 'Saved' : ''}
+      </span>
     </>
   )
 }
 
-const BADGE_ICONS = { device: DeviceIcon, cloud: CloudIcon, network: NetworkIcon }
-
-// A single provider row: collapsed to a badge + name + tagline, expanding
-// in place to `children` (its full description and fields) once selected.
-// checked/onSelect drive a real <input type="radio"> rather than a plain
-// button, so the row keeps native radio-group semantics even though its
-// dot is visually hidden — see the .provider-radio comment in styles.css.
-function ProviderRow({ id, name, tagline, badge, checked, onSelect, children }) {
-  const Badge = BADGE_ICONS[badge]
+function Reader({ label, hint, checked, onSelect, children }) {
   return (
-    <div id={`scan-provider-${id}`} className={`provider-item${checked ? ' is-open' : ''}`}>
-      <label className="provider-head">
-        <input type="radio" name="strategy" className="provider-radio" checked={checked} onChange={onSelect} />
-        <span className="provider-badge">
-          <Badge size={18} />
+    <div>
+      <label className="set-line set-reader">
+        <input type="radio" name="strategy" checked={checked} onChange={onSelect} aria-label={label} />
+        <span className="set-ring" aria-hidden="true">
+          <span />
         </span>
-        <span className="provider-head-text">
-          <strong>{name}</strong>
-          <span>{tagline}</span>
-        </span>
-        {checked && <CheckIcon size={18} className="provider-check" />}
-        <ChevronIcon size={18} className="provider-chevron" />
+        <Words label={label} hint={hint} />
       </label>
-      <div className="provider-body-wrap">
-        <div className="provider-body-inner">
-          <div className="provider-body">{children}</div>
-        </div>
-      </div>
+      <Fold open={checked}>
+        <div className="set-under is-indented">{children}</div>
+      </Fold>
     </div>
+  )
+}
+
+function TextSetting({ label, type = 'text', value, onChange, placeholder }) {
+  return (
+    <label className="set-text">
+      <span className="set-sub">{label}</span>
+      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoComplete="off" />
+    </label>
   )
 }

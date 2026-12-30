@@ -1,39 +1,73 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import GroupDataSection from './GroupDataSection'
 
-const mockUseOnlineStatus = vi.fn()
+const { online, uncategorized, mockFetchDraft } = vi.hoisted(() => ({
+  online: { value: true },
+  uncategorized: { value: null },
+  mockFetchDraft: vi.fn(),
+}))
 
-vi.mock('react-router-dom', async (importOriginal) => {
-  const actual = await importOriginal()
-  return { ...actual, useParams: () => ({ groupId: 'g1' }) }
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useParams: () => ({ groupId: 'g1' }),
+}))
+vi.mock('../lib/onlineStatus', () => ({ useOnlineStatus: () => ({ isOnline: online.value }) }))
+vi.mock('../lib/bankImportDrafts', () => ({ fetchDraft: mockFetchDraft }))
+vi.mock('../lib/useUncategorizedCount', () => ({
+  useUncategorizedCount: () => uncategorized.value,
+  uncategorizedHint: (count) => (count === null ? 'Looking…' : `${count} without one`),
+}))
+
+const renderSection = (props) =>
+  render(
+    <MemoryRouter>
+      <GroupDataSection {...props} />
+    </MemoryRouter>
+  )
+
+beforeEach(() => {
+  online.value = true
+  uncategorized.value = 4
+  mockFetchDraft.mockReset().mockResolvedValue(null)
 })
-vi.mock('../lib/onlineStatus', () => ({ useOnlineStatus: () => mockUseOnlineStatus() }))
-vi.mock('../lib/bankImportDrafts', () => ({ fetchDraft: vi.fn().mockResolvedValue(null) }))
 
 describe('GroupDataSection', () => {
-  it('renders active links when online', () => {
-    mockUseOnlineStatus.mockReturnValue({ isOnline: true })
-    render(
-      <MemoryRouter>
-        <GroupDataSection isPersonal={false} />
-      </MemoryRouter>
-    )
-    expect(screen.getByRole('link', { name: /Import bills from Splitwise/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Categorize uncategorized bills/i })).toBeInTheDocument()
+  it('leads to Splitwise and to the older bills, saying how many there are', () => {
+    renderSection({ isPersonal: false })
+    expect(screen.getByRole('link', { name: /^Bring in bills from Splitwise/ })).toHaveAttribute('href', '/groups/g1/import')
+    const older = screen.getByRole('link', { name: /^Categorize older bills/ })
+    expect(older).toHaveAttribute('href', '/groups/g1/categorize')
+    expect(older).toHaveTextContent('4 without one')
+    expect(screen.queryByText(/bank statement/)).not.toBeInTheDocument()
+    expect(mockFetchDraft).not.toHaveBeenCalled()
   })
 
-  it('disables online-only action rows when offline', () => {
-    mockUseOnlineStatus.mockReturnValue({ isOnline: false })
-    render(
-      <MemoryRouter>
-        <GroupDataSection isPersonal />
-      </MemoryRouter>
+  it('offers a bank statement in the personal space', async () => {
+    renderSection({ isPersonal: true })
+    expect(await screen.findByRole('link', { name: /^Import a bank statement/ })).toHaveAttribute(
+      'href',
+      '/groups/g1/import-bank-statement'
     )
+  })
+
+  it('resumes one that was left half way, counting only the money that went out', async () => {
+    mockFetchDraft.mockResolvedValue({
+      transactions: [{ direction: 'debit' }, { direction: 'credit' }, { direction: 'debit' }, { direction: 'debit' }],
+      review: [{ reviewed: true }, { reviewed: true }, { reviewed: false }, { reviewed: false }],
+    })
+    renderSection({ isPersonal: true })
+    expect(await screen.findByRole('link', { name: /^Resume your bank statement/ })).toHaveTextContent(
+      '2 of 3 transactions left to review'
+    )
+  })
+
+  it('leads nowhere while offline, and says why', () => {
+    online.value = false
+    renderSection({ isPersonal: true })
     expect(screen.queryAllByRole('link')).toHaveLength(0)
-    expect(screen.getByText('Import bills from Splitwise').closest('[aria-disabled="true"]')).toHaveClass('is-disabled')
-    expect(screen.getByText('Categorize uncategorized bills').closest('[aria-disabled="true"]')).toHaveClass('is-disabled')
-    expect(screen.getByText('Import a bank statement').closest('[aria-disabled="true"]')).toHaveClass('is-disabled')
+    for (const button of screen.getAllByRole('button')) expect(button).toBeDisabled()
+    expect(screen.getByText('These need a connection.')).toBeInTheDocument()
   })
 })

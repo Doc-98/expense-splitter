@@ -96,15 +96,13 @@
    in whichever direction the control is smaller. It only helps where
    there's room — a neighbour closer than that would share the extra
    strip — so tight clusters get real 44px boxes instead (the avatar rows'
-   36px + 8px gap, the time-range arrows and the sign-in links below).
-   .input-submit-btn is absolutely positioned already, which is all the
-   ::after needs; the rest get position: relative for it. */
-.icon-btn, .btn-icon, .btn-link, .row-submit-btn, .install-banner-dismiss, .avatar-clash-dismiss,
-.account-chip, .app-header-brand, .tab, .avatar, .avatar-picker-option, .avatar-picker-trigger,
+   36px + 8px gap, the time-range arrows and the sign-in links below). */
+.icon-btn, .btn-icon, .btn-link, .install-banner-dismiss, .avatar-clash-dismiss,
+.account-chip, .app-header-brand, .tab, .avatar, .avatar-picker-option,
 .bill-menu-btn, .row-menu-btn, .item-remove-btn, .item-editable { position: relative; }
-.icon-btn::after, .btn-icon::after, .row-submit-btn::after, .input-submit-btn::after,
+.icon-btn::after, .btn-icon::after,
 .install-banner-dismiss::after, .avatar-clash-dismiss::after, .account-chip::after, .app-header-brand::after, .avatar::after,
-.avatar-picker-option::after, .avatar-picker-trigger::after,
+.avatar-picker-option::after,
 .bill-menu-btn::after, .row-menu-btn::after, .item-remove-btn::after {
   content: '';
   position: absolute;
@@ -124,76 +122,6 @@
   top: 50%;
   height: max(100%, 44px);
   transform: translateY(-50%);
-}
-
-.inline-form {
-  margin-bottom: var(--space-lg);
-}
-
-/* A text input with its own submit control living inside it, right-aligned
-   — for example "Create a new group" (Groups.jsx). The
-   button is genuinely `disabled` until the field holds at least one
-   non-whitespace character (callers wire that up themselves), and
-   that's the only state this needs: opacity/scale key off `:disabled`
-   directly, so "invisible and unclickable while empty" and "fades in once
-   you start typing" are the same rule, not two things kept in sync. */
-.input-with-submit { position: relative; }
-.input-with-submit input {
-  width: 100%;
-  padding-right: 44px;
-}
-.input-submit-btn {
-  position: absolute;
-  top: 50%;
-  right: 5px;
-  transform: translateY(-50%) scale(0.8);
-  width: 30px;
-  height: 30px;
-  border: none;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.22s ease, transform 0.22s ease;
-}
-.input-submit-btn:not(:disabled) { opacity: 1; transform: translateY(-50%) scale(1); }
-.input-submit-btn:disabled { pointer-events: none; }
-.input-submit-btn:active:not(:disabled) { transform: translateY(-50%) scale(0.9); }
-@media (prefers-reduced-motion: reduce) {
-  .input-submit-btn, .form-submit-btn { transition: none; }
-}
-
-/* Same circular fading-arrow button as .input-submit-btn above, for a form
-   with more than one field to gate on — the add-item row (Item/Price/Qty)
-   has no single input to anchor an absolutely-positioned button inside,
-   so this sits as a normal flex sibling at the end of the row instead. */
-.row-submit-btn {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border: none;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  cursor: pointer;
-  transform: scale(0.8);
-  opacity: 0;
-  transition: opacity 0.22s ease, transform 0.22s ease;
-}
-.row-submit-btn:not(:disabled) { opacity: 1; transform: scale(1); }
-.row-submit-btn:disabled { pointer-events: none; }
-.row-submit-btn:active:not(:disabled) { transform: scale(0.9); }
-@media (prefers-reduced-motion: reduce) {
-  .row-submit-btn { transition: none; }
 }
 
 .tab-row {

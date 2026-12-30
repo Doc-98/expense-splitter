@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { CurrencyProvider } from '../context/CurrencyProvider'
@@ -48,6 +48,9 @@ const DEFAULT_PREFS = {
   quiet_hours_start: '22:00',
   quiet_hours_end: '08:00',
 }
+
+const deviceSwitch = () => screen.findByRole('checkbox', { name: 'Notifications on this device' })
+const optionsAreOut = () => screen.getByText('Tell me about').closest('[inert]') === null
 
 function renderSection() {
   return render(
@@ -109,7 +112,7 @@ describe('SettingsNotificationsSection', () => {
     })
     renderSection()
     expect(await screen.findByText(/doesn’t support Web Push/i)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Enable notifications' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Notifications on this device' })).not.toBeInTheDocument()
   })
 
   it('shows blocked notice when browser permission is denied', async () => {
@@ -133,8 +136,9 @@ describe('SettingsNotificationsSection', () => {
     mockSendTestPush.mockResolvedValue({ ok: true, sent: 1 })
 
     renderSection()
-    const enableBtn = await screen.findByRole('button', { name: 'Enable notifications' })
-    expect(screen.getByText('New bill added')).toBeInTheDocument()
+    const device = await deviceSwitch()
+    expect(device).not.toBeChecked()
+    expect(optionsAreOut()).toBe(false)
 
     mockGetCurrentDeviceEndpoint.mockResolvedValue('https://push.example/dev-1')
     mockFetchNotificationSettings.mockResolvedValue({
@@ -149,19 +153,19 @@ describe('SettingsNotificationsSection', () => {
       ],
     })
 
-    await user.click(enableBtn)
-    expect(await screen.findByRole('button', { name: 'Turn off on this device' })).toBeInTheDocument()
-    expect(screen.getByText('Chrome on Android')).toBeInTheDocument()
-    expect(screen.getByText('(this device)', { selector: '.push-device-tag' })).toBeInTheDocument()
+    await user.click(device)
+    await waitFor(async () => expect(await deviceSwitch()).toBeChecked())
+    expect(optionsAreOut()).toBe(true)
+    expect(screen.getByText('New bill added')).toBeInTheDocument()
+    expect(screen.getByText('Chrome on Android').closest('li')).toHaveTextContent('This device')
 
-    await user.click(screen.getByRole('button', { name: 'Send test notification' }))
+    await user.click(screen.getByRole('button', { name: 'Send a test notification' }))
     expect(await screen.findByText(/Test notification sent/i)).toBeInTheDocument()
 
     const detailedBtn = screen.getByRole('button', { name: 'Detailed' })
     const privateBtn = screen.getByRole('button', { name: 'Private' })
-    expect(privateBtn).toHaveClass('tab', 'active')
-    expect(detailedBtn).toHaveClass('tab')
-    expect(detailedBtn).not.toHaveClass('active')
+    expect(privateBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(detailedBtn).toHaveAttribute('aria-pressed', 'false')
 
     await user.click(detailedBtn)
     await waitFor(() => {
@@ -171,10 +175,10 @@ describe('SettingsNotificationsSection', () => {
         expect.objectContaining({ content_privacy: 'detailed' })
       )
     })
-    expect(detailedBtn).toHaveClass('tab', 'active')
-    expect(screen.getByText('Marta added Lidl (€42.50) — your share €14.17')).toBeInTheDocument()
+    expect(detailedBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Marta added Lidl (€42.50), your share €14.17')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('checkbox', { name: 'Quiet hours' }))
+    await user.click(screen.getByRole('checkbox', { name: /^Quiet hours/ }))
     expect(await screen.findByLabelText('Quiet hours start')).toBeInTheDocument()
     expect(screen.getByLabelText('Quiet hours end')).toBeInTheDocument()
   })
@@ -279,6 +283,62 @@ describe('SettingsNotificationsSection', () => {
     expect(endInput).toHaveValue('06:45')
   })
 
+  it('ends up as the database has it when saves overlap and one fails', async () => {
+    mockFetchNotificationSettings.mockResolvedValue({ preferences: DEFAULT_PREFS, subscriptions: [] })
+    const saves = []
+    mockSaveNotificationPreferences.mockImplementation(
+      (_sb, _uid, next) => new Promise((resolve, reject) => saves.push({ resolve: () => resolve(next), reject }))
+    )
+    renderSection()
+    const bills = await screen.findByRole('checkbox', { name: /bill/i, hidden: true })
+    const payments = screen.getByRole('checkbox', { name: /payment/i, hidden: true })
+    await waitFor(() => expect(bills).toBeEnabled())
+    fireEvent.click(bills)
+    fireEvent.click(payments)
+    await waitFor(() => expect(saves).toHaveLength(2))
+
+    // The second had the first one's change in it too, so it's there after all.
+    saves[0].reject(new Error('Save failed'))
+    await waitFor(() => expect(bills).toBeChecked())
+    saves[1].resolve()
+    await waitFor(() => expect(bills).not.toBeChecked())
+    expect(payments).not.toBeChecked()
+
+    // Both fail: back to that, not to what the one before was after.
+    fireEvent.click(bills)
+    fireEvent.click(payments)
+    await waitFor(() => expect(saves).toHaveLength(4))
+    saves[2].reject(new Error('Save failed'))
+    saves[3].reject(new Error('Save failed'))
+    await waitFor(() => expect(bills).not.toBeChecked())
+    expect(payments).not.toBeChecked()
+  })
+
+  it('moves quiet hours an hour at a time, past midnight too, and saves once after a run of taps', async () => {
+    mockFetchNotificationSettings.mockResolvedValue({
+      preferences: { ...DEFAULT_PREFS, quiet_hours_enabled: true },
+      subscriptions: [],
+    })
+    const { unmount } = renderSection()
+    const start = await screen.findByLabelText('Quiet hours start')
+    const later = screen.getByLabelText('Quiet hours start, an hour later')
+    await waitFor(() => expect(later).toBeEnabled())
+    for (const time of ['23:00', '00:00', '01:00']) {
+      fireEvent.click(later)
+      expect(start).toHaveValue(time)
+    }
+    expect(mockSaveNotificationPreferences).not.toHaveBeenCalled()
+    await waitFor(() => expect(mockSaveNotificationPreferences).toHaveBeenCalledOnce())
+    expect(mockSaveNotificationPreferences.mock.calls[0][2]).toMatchObject({ quiet_hours_start: '01:00' })
+
+    // Left before it was saved: saved on the way out.
+    await waitFor(() => expect(later).toBeEnabled())
+    fireEvent.click(screen.getByLabelText('Quiet hours end, an hour earlier'))
+    unmount()
+    expect(mockSaveNotificationPreferences).toHaveBeenCalledTimes(2)
+    expect(mockSaveNotificationPreferences.mock.calls[1][2]).toMatchObject({ quiet_hours_end: '07:00' })
+  })
+
   it('reports sent: 0 honestly when no active device receives a test notification', async () => {
     const user = userEvent.setup()
     mockGetCurrentDeviceEndpoint.mockResolvedValue('https://push.example/dev-1')
@@ -289,7 +349,7 @@ describe('SettingsNotificationsSection', () => {
     mockSendTestPush.mockResolvedValue({ ok: true, sent: 0, claimed: 1 })
     renderSection()
 
-    await user.click(await screen.findByRole('button', { name: 'Send test notification' }))
+    await user.click(await screen.findByRole('button', { name: 'Send a test notification' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/No active device received/i)
   })
 
@@ -297,11 +357,12 @@ describe('SettingsNotificationsSection', () => {
     const user = userEvent.setup()
     mockSubscribeCurrentDevice.mockRejectedValue(new Error('Push service unreachable'))
     renderSection()
-    await user.click(await screen.findByRole('button', { name: 'Enable notifications' }))
+    await user.click(await deviceSwitch())
     expect(await screen.findByRole('alert')).toHaveTextContent(/Push service unreachable/i)
+    expect(await deviceSwitch()).not.toBeChecked()
   })
 
-  it('marks only the current device "(this device)", removes another device, and turns off this device', async () => {
+  it('marks only the current device, removes another device, and turns off this device', async () => {
     const user = userEvent.setup()
     mockGetCurrentDeviceEndpoint.mockResolvedValue('https://push.example/here')
     mockFetchNotificationSettings.mockResolvedValue({
@@ -316,12 +377,13 @@ describe('SettingsNotificationsSection', () => {
 
     renderSection()
     await screen.findByText('Old tablet')
-    expect(document.body.textContent.match(/\(this device\)/g)).toHaveLength(1)
+    expect(screen.getByText('Work laptop').closest('li')).toHaveTextContent('This device')
+    expect(screen.getByText('Old tablet').closest('li')).not.toHaveTextContent('This device')
 
     await user.click(screen.getByRole('button', { name: 'Remove Old tablet' }))
     await waitFor(() => expect(mockRemovePushSubscription).toHaveBeenCalledWith(expect.anything(), 'sub-2', expect.any(Object)))
 
-    await user.click(screen.getByRole('button', { name: 'Turn off on this device' }))
+    await user.click(await deviceSwitch())
     await waitFor(() => expect(mockUnsubscribeCurrentDevice).toHaveBeenCalledTimes(1))
   })
 
@@ -351,8 +413,8 @@ describe('SettingsNotificationsSection', () => {
       subscriptions: [],
     })
     const { unmount } = renderSection()
-    await screen.findByRole('checkbox', { name: 'Quiet hours' })
-    expect(document.querySelectorAll('input[type="time"]')).toHaveLength(0)
+    await deviceSwitch()
+    expect(screen.getByLabelText('Quiet hours start').closest('.set-fold')).toHaveAttribute('inert')
     unmount()
 
     mockFetchNotificationSettings.mockResolvedValue({
@@ -375,7 +437,7 @@ describe('SettingsNotificationsSection', () => {
     mockUseOnlineStatus.mockReturnValue({ isOnline: false })
     renderSection()
     expect(await screen.findByText(/reconnect to make changes/i)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Enable notifications' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Notifications on this device' })).not.toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'New bills' })).toBeDisabled()
   })
 

@@ -394,14 +394,6 @@ button.stats-row { cursor: pointer; }
 }
 
 .time-range { margin-bottom: var(--space-lg); }
-/* A little breathing room between period tabs, and a bit less margin below
-   than plain .tab-row's default — scoped to .time-range-tabs specifically
-   (not plain .tab-row, shared with the sign-in/sign-up toggle on the login
-   screen) so that page's tabs are unaffected. */
-.time-range-tabs { margin-bottom: var(--space-sm); gap: var(--space-xs); }
-/* Keep the longest one on one line down to 320px instead of stretching all four
-   period tabs to two lines. */
-.time-range-tabs .tab { flex: 1 1 auto; white-space: nowrap; padding-inline: var(--space-xs); }
 .time-range-nav {
   display: flex;
   align-items: center;

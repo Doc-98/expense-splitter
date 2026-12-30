@@ -1,6 +1,6 @@
 # CardListItem
 
-The row of every list in Spesa — groups, bills, payment history: a `surface-tint` card with a 1px `border`, `radius` corners and 14×16px padding, rows `space-sm` apart.
+The row of every list in Spesa — groups, bills: a `surface-tint` card with a 1px `border`, `radius` corners and 14×16px padding, rows `space-sm` apart.
 
 - Left: title (500 weight, wraps anywhere so a long merchant name never widens the page) and an optional one-line 12px `ink-soft` note that ellipsizes.
 - A bill row starts with its category's dot in a 36px `surface` tile (`.bill-tile`), and the note under the title starts with the category's name.

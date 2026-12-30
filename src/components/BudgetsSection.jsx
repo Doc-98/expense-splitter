@@ -1,18 +1,25 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { DEFAULT_CATEGORIES } from '../lib/categories'
-import { categoryColor } from '../lib/categoryPalette'
+import { currencySymbol, formatMoney } from '../lib/currency'
+import { useOwnSpend } from '../lib/settingsGlance'
 import { saveThreshold, deleteThreshold } from '../lib/thresholds'
 import { parseNumber } from '../lib/parseNumber'
 import { fetchBudgetsData } from '../lib/prefetchSettings'
+import { useOnLeave } from '../lib/useOnLeave'
 import { budgetsCache, BUDGETS_CACHE_KEY } from '../lib/budgetsCache'
 import { getStatsPreferences, setStatsPreferences } from '../lib/statsPreferences'
-import { BUDGET_PERIOD_OPTIONS, monthlyToDisplayAmount, displayToMonthlyAmount } from '../lib/budgetPeriod'
+import { monthlyToDisplayAmount, displayToMonthlyAmount } from '../lib/budgetPeriod'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { LoadingState, SkeletonLines } from './Skeleton'
+import BudgetLine from './BudgetLine'
+import { Cap, Card, Failed, Note, Segments } from './SettingsParts'
 
-const BUDGET_PERIOD_LABELS = { week: 'Week', month: 'Month' }
+const PERIODS = [
+  ['week', 'Week'],
+  ['month', 'Month'],
+]
 
 // The actual "budgets" (formerly "spending thresholds" — renamed in the UI,
 // see the Settings restructure) UI/logic. Used to also be reachable
@@ -93,6 +100,23 @@ export default function BudgetsSection() {
     setDrafts((d) => ({ ...d, [name.trim().toLowerCase()]: value }))
   }
 
+  // On screen, and in the cache, which the settings page reads.
+  function changeThresholds(change) {
+    const next = new Map(budgetsCache.get(BUDGETS_CACHE_KEY)?.thresholdByKey ?? thresholdByKey)
+    change(next)
+    budgetsCache.set(BUDGETS_CACHE_KEY, { customCategories, thresholdByKey: next })
+    setThresholdByKey(next)
+  }
+
+  // Category key -> what was typed, once it's on its way.
+  const sent = useRef({})
+  useOnLeave(() => {
+    for (const { name } of [...DEFAULT_CATEGORIES, ...customCategories]) {
+      const key = name.trim().toLowerCase()
+      if (key in drafts && sent.current[key] !== drafts[key]) saveRow(name)
+    }
+  })
+
   async function saveRow(name) {
     if (!isOnline) {
       setError(OFFLINE_READ_ONLY_MESSAGE)
@@ -101,6 +125,7 @@ export default function BudgetsSection() {
     const key = name.trim().toLowerCase()
     if (!(key in drafts)) return // untouched — nothing to save
     const raw = drafts[key]
+    sent.current[key] = raw
     setError(null)
 
     try {
@@ -108,12 +133,7 @@ export default function BudgetsSection() {
         const existing = thresholdByKey.get(key)
         if (existing) {
           await deleteThreshold(user.id, existing.category_name)
-          setThresholdByKey((m) => {
-            const next = new Map(m)
-            next.delete(key)
-            budgetsCache.set(BUDGETS_CACHE_KEY, { customCategories, thresholdByKey: next })
-            return next
-          })
+          changeThresholds((next) => next.delete(key))
         }
       } else {
         // What's typed is in whatever period this device currently shows
@@ -128,11 +148,7 @@ export default function BudgetsSection() {
           return
         }
         await saveThreshold(user.id, name, amount)
-        setThresholdByKey((m) => {
-          const next = new Map(m).set(key, { category_name: name, amount })
-          budgetsCache.set(BUDGETS_CACHE_KEY, { customCategories, thresholdByKey: next })
-          return next
-        })
+        changeThresholds((next) => next.set(key, { category_name: name, amount }))
       }
       setDrafts((d) => {
         const next = { ...d }
@@ -146,60 +162,37 @@ export default function BudgetsSection() {
     }
   }
 
+  const { currency, spentByKey } = useOwnSpend(user.id, period)
+
   function renderRow(cat) {
     const key = cat.name.trim().toLowerCase()
+    const saved = thresholdByKey.get(key)
     return (
-      <li key={key} className="member-list-item threshold-row">
-        <span className="category-label">
-          <span className="category-dot" style={{ background: categoryColor(cat.color) }} />
-          {cat.name}
-        </span>
-        <span className="threshold-input-wrap">
-          <input
-            value={draftValue(cat.name)}
-            onChange={(e) => updateDraft(cat.name, e.target.value)}
-            onBlur={() => saveRow(cat.name)}
-            placeholder="No budget"
-            inputMode="decimal"
-            disabled={!isOnline}
-          />
-          {savedKey === key && <span className="muted note-saved">Saved</span>}
-        </span>
-      </li>
+      <BudgetLine
+        key={key}
+        category={cat}
+        value={draftValue(cat.name)}
+        amount={saved ? monthlyToDisplayAmount(Number(saved.amount), period) : 0}
+        spent={spentByKey && (spentByKey[key]?.amount ?? 0)}
+        symbol={currencySymbol(currency)}
+        format={(amount) => formatMoney(amount, currency)}
+        label={`${cat.name} budget`}
+        saved={savedKey === key}
+        disabled={!isOnline}
+        onChange={(value) => updateDraft(cat.name, value)}
+        onSave={() => saveRow(cat.name)}
+      />
     )
   }
 
   return (
     <>
-      <div className="settings-row">
-        <span>Budget period</span>
-      </div>
-      <div className="tab-row">
-        {BUDGET_PERIOD_OPTIONS.map((p) => (
-          <button
-            key={p}
-            type="button"
-            className={`tab ${period === p ? 'active' : ''}`}
-            onClick={() => updatePeriod(p)}
-            aria-pressed={period === p}
-          >
-            {BUDGET_PERIOD_LABELS[p]}
-          </button>
-        ))}
-      </div>
+      <Card>
+        <Segments label="Every" options={PERIODS} value={period} onChange={updatePeriod} />
+      </Card>
       {period === 'week' && (
-        <p className="muted">
-          Weekly amounts here are your monthly ones divided by 4 — rounding logic might shift by a
-          cent or two when switching between month and week time ranges.
-        </p>
+        <Note>A week is a month&rsquo;s budget divided by 4, so switching between the two can round a cent or two.</Note>
       )}
-
-      <p className="muted">
-        A personal {period === 'week' ? 'weekly' : 'monthly'} budget per category — always compared
-        against {period === 'week' ? 'the current week (Monday–Sunday)' : 'this calendar month'},
-        and only your own share of what's been spent (not what you've fronted for others). Shown on
-        Your stats once set. Leave a category blank to stop tracking it.
-      </p>
 
       {loading ? (
         <LoadingState label="Loading budgets…">
@@ -207,24 +200,26 @@ export default function BudgetsSection() {
         </LoadingState>
       ) : (
         <>
-          <h2 className="settings-section-title">Default categories</h2>
-          <ul className="member-list">{DEFAULT_CATEGORIES.map(renderRow)}</ul>
+          <Cap>Your own share, each {period === 'week' ? 'week, Monday to Sunday' : 'month'}</Cap>
+          <Card as="ul">{DEFAULT_CATEGORIES.map(renderRow)}</Card>
+          <Failed>{error}</Failed>
+          <Note>
+            Compared with your share of the bills, not with what you&rsquo;ve paid for others. Your stats show how each
+            one is going.
+          </Note>
 
           {customCategories.length > 0 && (
             <>
-              <h2 className="settings-section-title">Your groups' custom categories</h2>
-              <p className="muted">
-                Combines every custom category across the groups you're in — a tag with the same
-                name in two different groups (or one shared with a default category's name) is
-                treated as one and the same budget here.
-              </p>
-              <ul className="member-list">{customCategories.map(renderRow)}</ul>
+              <Cap>From your groups</Cap>
+              <Card as="ul">{customCategories.map(renderRow)}</Card>
+              <Note>Categories with the same name in two groups share one budget.</Note>
             </>
           )}
-
-          {error && <p className="status-error" role="alert">{error}</p>}
         </>
       )}
+      <span className="visually-hidden" role="status">
+        {savedKey ? 'Saved' : ''}
+      </span>
     </>
   )
 }

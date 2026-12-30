@@ -274,6 +274,36 @@ describe('pushNotifications', () => {
     expect(saved.quiet_hours_start).toBe('23:00')
   })
 
+  it('saves preferences in the order they were asked for, and loads after them', async () => {
+    const events = []
+    let finish
+    const supabase = {
+      from: (table) => ({
+        upsert: (row) => {
+          events.push(`save ${row.content_privacy}`)
+          const saved = { select: () => ({ single: () => Promise.resolve({ data: row, error: null }) }) }
+          if (events.length > 1) return saved
+          return { select: () => ({ single: () => new Promise((resolve) => (finish = () => resolve({ data: row, error: null }))) }) }
+        },
+        select: () => {
+          events.push(`load ${table}`)
+          const none = Promise.resolve({ data: null, error: null })
+          return { eq: () => ({ maybeSingle: () => none, order: () => none }) }
+        },
+      }),
+    }
+    const prefs = (content_privacy) => ({ ...DEFAULT_NOTIFICATION_PREFERENCES, content_privacy })
+    const first = saveNotificationPreferences(supabase, 'u1', prefs('detailed'))
+    const second = saveNotificationPreferences(supabase, 'u1', prefs('private'))
+    const loaded = fetchNotificationSettings(supabase, 'u1')
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(events).toEqual(['save detailed'])
+    finish()
+    await Promise.all([first, second, loaded])
+    expect(events.slice(0, 2)).toEqual(['save detailed', 'save private'])
+    expect(events[2]).toMatch(/^load/)
+  })
+
   it('removes a subscription and unsubscribes browser when removing current device', async () => {
     const unsubscribe = vi.fn().mockResolvedValue(true)
     const swContainer = {

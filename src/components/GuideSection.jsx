@@ -24,7 +24,7 @@ function Glyph({ Icon }) {
 }
 
 // A pointer into one account Settings section ("Settings → Budgets") as a
-// link that opens it there (?section=, see useSectionParam.js) — works the
+// link that opens it there (?section=, see useSettingsPlace.js) — works the
 // same from /guide and from the guide inside Settings itself. Group
 // Settings mentions stay plain text: the guide isn't tied to a group, so
 // there's no group page for them to open.
@@ -112,10 +112,10 @@ const GROUPS = [
               choose <strong>New group</strong>. Or join an existing one via an invite link.
             </p>
             <p>
-              <strong>Invite</strong> lives in Group Settings, next to Members — a QR code for
-              someone standing next to you, or a <strong>Share invite link</strong> button that
-              opens your phone's own share menu (straight into WhatsApp, Messages, wherever), or
-              just copies the link if sharing isn't available.
+              To bring people in, open <strong>Group settings → People</strong>.{' '}
+              <strong>Share an invite link</strong> opens your phone's own share menu, or copies
+              the link where there isn't one, and <strong>QR code</strong> is for someone standing
+              next to you.
             </p>
           </>
         ),
@@ -143,7 +143,7 @@ const GROUPS = [
         body: (
           <>
             <p>
-              <strong>Group settings → Data → Import a bank statement</strong> turns a bank or
+              <strong>Group settings → Import and tidy up → Import a bank statement</strong> turns a bank or
               credit-card statement into bills, in either group or in your Personal space.
             </p>
             <ul>
@@ -155,7 +155,7 @@ const GROUPS = [
               </li>
               <li>
                 A <strong>PDF</strong>, read by whichever AI service you've set up in{' '}
-                <SettingsLink section="scan">Settings → Scan</SettingsLink>. Strip anything sensitive beyond the transactions
+                <SettingsLink section="scan">Settings → Receipt scan</SettingsLink>. Strip anything sensitive beyond the transactions
                 themselves first — it's sent to that provider to be read.
               </li>
             </ul>
@@ -215,7 +215,7 @@ const GROUPS = [
             <p>
               Every transaction becomes a real bill the moment you move past its card, not all at
               once at the end — closing the tab partway through loses nothing already confirmed.{' '}
-              <strong>Group settings → Data</strong> shows "Resume bank statement import" next time
+              <strong>Group settings → Import and tidy up</strong> shows "Resume your bank statement" next time
               you're ready to finish the rest.
             </p>
             <p>
@@ -234,14 +234,15 @@ const GROUPS = [
           <>
             <p>
               Not everyone splitting a bill wants to install an app and sign up. From{' '}
-              <strong>Group settings → Guests</strong>, add anyone by name — they can be assigned
+              <strong>Group settings → People</strong>, add anyone by name — they can be assigned
               to items, front a bill, and owe or be owed money exactly like a real account, with
               no login of their own. One person can run the whole group for a party of guests if
               needed.
             </p>
             <p>
-              Removing a guest just archives them — their history stays on old bills, and they can
-              be restored any time.
+              Tap a guest to rename them, choose their avatar, send them the link that turns them into a
+              real account, or remove them. Removing only archives them: their history stays on old
+              bills, and you can restore them any time.
             </p>
           </>
         ),
@@ -389,7 +390,7 @@ const GROUPS = [
               more than one bill adds a running total) and <strong>Delete selected</strong>{' '}
               (confirms the count first). Selection carries across pages. Selecting literally
               every bill and deleting them needs the group admin, same as{' '}
-              <strong>Delete all bills</strong> in <strong>Group Settings → Danger Zone</strong> —
+              <strong>Delete all bills</strong> in <strong>Group settings → Leave or delete</strong> —
               anyone can delete a smaller subset.
             </p>
           </>
@@ -418,7 +419,7 @@ const GROUPS = [
             </ul>
             <p>
               Normally, opening a bill and coming back resets the search box and filters. Turn on{' '}
-              <strong>Sticky filters</strong> (<SettingsLink section="groups">Settings → Groups → Display</SettingsLink>) to
+              <strong>Keep my search and filters</strong> (<SettingsLink section="groups">Settings → Groups</SettingsLink>) to
               keep them exactly as you left them instead — a real page refresh still clears them
               either way.
             </p>
@@ -462,17 +463,17 @@ const GROUPS = [
               </li>
               <li>
                 <strong>Google Gemini / Anthropic Claude</strong> — more accurate, reads a
-                text file too, needs your own API key (<SettingsLink section="scan">Settings → Scan</SettingsLink>).
+                text file too, needs your own API key (<SettingsLink section="scan">Settings → Receipt scan</SettingsLink>).
               </li>
               <li>
                 <strong>A local Ollama model</strong> — private, runs on your own computer, images
-                only, also set up in <SettingsLink section="scan">Settings → Scan</SettingsLink>.
+                only, also set up in <SettingsLink section="scan">Settings → Receipt scan</SettingsLink>.
               </li>
             </ul>
             <p>
               The one you used last is picked for you next time, on that device. Everyone in a
               group can use a different one. Scanning into a bill that already exists uses the
-              method set in <SettingsLink section="scan">Settings → Scan</SettingsLink>.
+              method set in <SettingsLink section="scan">Settings → Receipt scan</SettingsLink>.
             </p>
             <p>
               Receipts shorten names, so an AI service suggests a readable one. Suggested names are
@@ -521,9 +522,9 @@ const GROUPS = [
           <>
             <p>
               Every group starts with a small set — Groceries, Eating out, Household, Bills &
-              utilities, Transport, Health, Other. Add your own from <strong>Group
-              Settings → Categories</strong>; each existing one's <MenuGlyphDemo /> menu covers{' '}
-              <strong>Rename</strong> and <strong>Delete</strong>.
+              utilities, Transport, Health, Other. Add your own from{' '}
+              <strong>Group settings → Categories</strong>. Tap one there to change its name or
+              color, or to delete it.
             </p>
             <p>
               Tagging a bill's <strong>Category</strong> (next to "Paid by") covers the whole
@@ -560,7 +561,8 @@ const GROUPS = [
             <p>
               When money actually changes hands, hit <strong>Mark paid</strong> on a suggested
               payment, or record one manually (handy for a partial payment, or one that doesn't
-              match a suggestion). Made a mistake? Any payment can be deleted from the history.
+              match a suggestion). Made a mistake? Tap the payment in <strong>History</strong>, then{' '}
+              <strong>Undo</strong>.
             </p>
           </>
         ),
@@ -608,7 +610,7 @@ const GROUPS = [
           <p>
             Already tracking expenses in Splitwise? Export your group from Splitwise as a CSV,
             then use <strong>Import bills from Splitwise</strong> in that group's{' '}
-            <strong>Group settings → Data</strong> — realistically a one-time thing, so it isn't on
+            <strong>Group settings → Import and tidy up</strong> — realistically a one-time thing, so it isn't on
             the group page itself. Each Splitwise expense becomes one bill, dated to match the
             original, after matching each Splitwise name to an existing member or guest.
           </p>
@@ -723,18 +725,39 @@ const GROUPS = [
     sections: [
       {
         id: 'group-settings-nav',
-        title: "Group Settings: what's where",
-        keywords: 'group settings nav tabs general members guests categories subscriptions data danger zone',
+        title: "Group settings: what's where",
+        keywords: 'group settings nav tabs general name currency members guests people invite categories subscriptions budgets data import mute danger zone',
         body: (
-          <p>
-            <Glyph Icon={SettingsIcon} /> Tap the gear on a group's own page for the same side-nav
-            layout as the account Settings page: <strong>General</strong> (the group's name);{' '}
-            <strong>Members</strong> and <strong>Guests</strong> (real groups only — Personal has
-            just you, forever); <strong>Categories</strong>; <strong>Subscriptions</strong> (see
-            below); and <strong>Data</strong>, for bringing in history from elsewhere (Splitwise,
-            a bank statement, categorizing older bills). <strong>Danger Zone</strong> sits pinned
-            at the bottom, split off in warm red — same treatment the account page gives Sign Out.
-          </p>
+          <>
+            <p>
+              <Glyph Icon={SettingsIcon} /> The gear on a group's page opens its settings:
+            </p>
+            <ul>
+              <li>
+                <strong>Name and currency</strong>, and muting the group's notifications for
+                yourself.
+              </li>
+              <li>
+                <strong>People</strong>: the invite link, members and guests. Tap a face to see what
+                you can do with it.
+              </li>
+              <li>
+                <strong>Categories</strong>, <strong>Subscriptions</strong> and{' '}
+                <strong>Group budgets</strong>.
+              </li>
+              <li>
+                <strong>Import and tidy up</strong>: bills from Splitwise or a bank statement, and
+                categories for older bills.
+              </li>
+              <li>
+                <strong>Leave or delete</strong>.
+              </li>
+            </ul>
+            <p>
+              Your Personal space has no People and no Group budgets: it's only ever you. How the
+              page is laid out is up to you, see <em>The Settings page</em>.
+            </p>
+          </>
         ),
       },
       {
@@ -744,9 +767,9 @@ const GROUPS = [
         body: (
           <>
             <p>
-              Each group has one <strong>admin</strong> — whoever created it, marked "(admin)" in
-              the member list — unless handed to someone else via <strong>Make admin</strong> next
-              to their name. Only the admin can remove another real member; if the admin leaves,
+              Each group has one <strong>admin</strong> — whoever created it, marked "admin" under
+              their name in <strong>People</strong> — unless handed to someone else: tap a face,
+              then <strong>Make admin</strong>. Only the admin can remove another real member; if the admin leaves,
               the role passes automatically to whoever's been in the group longest.
             </p>
             <p>
@@ -758,20 +781,31 @@ const GROUPS = [
       },
       {
         id: 'danger-zone',
-        title: 'Danger Zone: leaving or deleting a group',
-        keywords: 'danger zone delete all bills delete group leave typed confirm',
+        title: 'Leaving or deleting a group',
+        keywords: 'danger zone delete all bills delete group leave hold confirm',
         body: (
-          <p>
-            <strong>Leave group</strong> is there for anyone, any time — a plain "are you sure,"
-            same confirm-sheet pattern as Sign Out. The other two are admin-only, and both need you
-            to type the group's exact name before the confirm button even enables:{' '}
-            <strong>Delete all bills</strong> wipes every bill at once (items and payer splits
-            included, with a checkbox to also clear payment history — members and categories stay
-            untouched), and <strong>Delete group</strong> goes further still — the group itself,
-            gone, along with every member, guest, category, subscription, bill, and payment.
-            Neither is offered on your Personal space; it isn't something you leave or delete, it's
-            recreated automatically next time you open that tab.
-          </p>
+          <>
+            <p>
+              Everything that can't be undone is in <strong>Group settings → Leave or delete</strong>
+              . Open one to read what it does, then <strong>press and hold</strong> its button until
+              it's full. Let go before that and nothing happens. With a keyboard or a screen reader,
+              the button asks you to confirm instead.
+            </p>
+            <ul>
+              <li>
+                <strong>Leave this group</strong>: for anyone, any time.
+              </li>
+              <li>
+                <strong>Delete all bills</strong> (admin only): every bill and its items, and
+                payments too if you tick that. Members and categories stay.
+              </li>
+              <li>
+                <strong>Delete this group</strong> (admin only): the group itself and all that's in
+                it.
+              </li>
+            </ul>
+            <p>Your Personal space can't be left or deleted, only emptied of its bills.</p>
+          </>
         ),
       },
       {
@@ -782,13 +816,13 @@ const GROUPS = [
           <>
             <p>
               Set up something that repeats — rent, a subscription, a utility bill — once, from{' '}
-              <strong>Group Settings → Subscriptions</strong>: a fixed amount, one payer, a fixed
+              <strong>Group settings → Subscriptions</strong>: a fixed amount, one payer, a fixed
               split, on a weekly/monthly/yearly schedule. Each occurrence lands as an ordinary bill
               the next time anyone opens the group on or after its due date — a group gone quiet
               for a while catches up on everything it missed, in order.
             </p>
             <p>
-              The <MenuGlyphDemo /> on any subscription opens <strong>Edit</strong> (title, amount,
+              Tap a subscription for <strong>Edit</strong> (title, amount,
               category, payer, split — not frequency or start date, locked in once created, since
               changing them risks throwing off which occurrences already happened),{' '}
               <strong>Pause</strong>/<strong>Resume</strong>, and <strong>Delete</strong> (asks
@@ -808,43 +842,50 @@ const GROUPS = [
         id: 'account-settings',
         title: 'The Settings page',
         keywords:
-          'currency dollar euro pound symbol dark mode light theme settings username display name rename profile budget threshold scan menu hamburger sign out leave group nav side quick stats lent borrowed sticky filters',
+          'currency dollar euro pound symbol dark mode light theme settings username display name rename profile avatar budget threshold scan menu overview strip tiles drawer look layout sign out leave group nav quick stats lent borrowed sticky filters notifications time zone',
         body: (
           <>
             <p>
               <Glyph Icon={ProfileIcon} /> Tapping your name (top right, anywhere in the app) opens{' '}
-              <strong>Settings</strong> — everything account-level, arranged down a side menu:
+              <strong>Settings</strong>:
             </p>
             <ul>
               <li>
-                <strong>Profile</strong> — display name and currency.
+                <strong>Profile</strong> — your name and avatar, the currency new groups start with,
+                and your time zone.
               </li>
               <li>
-                <strong>Layout</strong> — dark mode, the period the stats pages open on, whether
-                they show your budgets, and how group pages look.
+                <strong>Layout</strong> — light or dark, and how groups, bills and stats look. The
+                picture on top shows each change as you make it.
               </li>
               <li>
-                <strong>Groups</strong> — every group you're in, with a way to leave one directly,
-                plus display switches covering every group's page at once: Quick stats, each
-                bill's "You lent/borrowed" line, and <strong>Sticky filters</strong> (keeps a
-                group's search/filters intact after opening a bill and coming back).
+                <strong>Notifications</strong> — which ones you get, and quiet hours.
               </li>
               <li>
                 <strong>Budgets</strong> — a personal weekly or monthly limit per category.
               </li>
               <li>
-                <strong>Scan</strong> — how receipts get read.
+                <strong>Receipt scan</strong> — who reads your receipts.
               </li>
-              <li>This guide, plus Updates (what's new, check for a newer version) and About.</li>
+              <li>
+                <strong>Groups</strong> — a way into each group's own settings, and whether a group
+                keeps your search and filters.
+              </li>
+              <li>
+                <strong>Help and updates</strong> — this guide, what's new, and about Spesa.
+              </li>
             </ul>
             <p>
-              <strong>Sign Out</strong> sits at the very bottom, apart from the rest — an action,
-              not a section, and asks you to confirm first.
+              The settings pages, this one and every group's, can look three ways. Choose under{' '}
+              <strong>Settings pages</strong> in{' '}
+              <SettingsLink section="layout">Settings → Layout</SettingsLink>:{' '}
+              <strong>Overview</strong> lists everything with how it's set, <strong>Strip</strong>{' '}
+              puts the names in a row on top to tap or swipe through, and <strong>Tiles</strong>{' '}
+              shows small pictures that open from the bottom.
             </p>
             <p>
-              <Glyph Icon={MenuIcon} /> The menu starts as icons only — tap the menu button at the
-              top of the page to expand it with labels. Scan settings also still work as their own
-              direct link from wherever else the app already points at it.
+              <strong>Sign out</strong> is at the end of the page, or at the top right with Strip. It
+              asks you to confirm first.
             </p>
           </>
         ),
@@ -868,18 +909,11 @@ function Topic({ section, forceOpen }) {
 // for anyone browsing in from there instead — same pattern as
 // BudgetsSection.jsx/ScanSettingsSection.jsx/AboutSection.jsx.
 //
-// Browsing (no search query) is one group's topics at a time, picked via
-// `compact`:
-// - false (default, the standalone /guide page, which has the full page
-//   width to itself) — the same SettingsNav.jsx rail/visual language the
-//   account and Group Settings pages already use, so this reads as one
-//   more rail page rather than a new pattern of its own.
-// - true (Settings.jsx passes this for its own "How to Use" section) — a
-//   horizontally scrollable row of chips instead. A second full rail
-//   nested inside Settings' own already-narrow content column, on top of
-//   Settings' own rail right next to it, measured out to a genuinely
-//   cramped content width on a real phone — this avoids stacking two
-//   vertical rails for the sake of reusing the exact same component.
+// Browsing (no search query) is one group's topics at a time, picked from:
+// - a rail of icons (SettingsNav.jsx), on /guide, which has the page's full
+//   width to itself.
+// - a row of chips to scroll, with `compact`: inside Settings, where it's
+//   already in a column of its own.
 //
 // Searching bypasses both entirely and flattens every group's matching
 // topics into one list, force-opened — exactly what it already did

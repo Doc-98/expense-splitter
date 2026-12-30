@@ -12,7 +12,6 @@ const BASE_DEFAULTS = {
   stickyFilters: false,
   highlightFullBalanceLine: true,
   netBalanceStyle: 'top',
-  paymentFormLayout: 'dropdowns',
   itemCategoryDisplay: 'label',
 }
 
@@ -23,7 +22,7 @@ describe('getGroupViewPreferences', () => {
     expect(getGroupViewPreferences()).toEqual({ ...BASE_DEFAULTS, itemCategoryDisplay: 'grouped' })
   })
 
-  it('defaults both display preferences to visible, sticky filters off, small avatars, whole-line balance highlighting, and dropdown payment fields', () => {
+  it('defaults both display preferences to visible, sticky filters off, small avatars, and whole-line balance highlighting', () => {
     expect(getGroupViewPreferences()).toEqual(BASE_DEFAULTS)
   })
 
@@ -47,11 +46,6 @@ describe('getGroupViewPreferences', () => {
   it('persists the balance-line highlighting toggle independently of the others', () => {
     setGroupViewPreferences({ highlightFullBalanceLine: false })
     expect(getGroupViewPreferences()).toEqual({ ...BASE_DEFAULTS, highlightFullBalanceLine: false })
-  })
-
-  it('persists the payment-form layout independently of the others', () => {
-    setGroupViewPreferences({ paymentFormLayout: 'avatars' })
-    expect(getGroupViewPreferences()).toEqual({ ...BASE_DEFAULTS, paymentFormLayout: 'avatars' })
   })
 })
 
