@@ -29,14 +29,6 @@
 }
 .drawer-quiet:active { background: var(--accent-light); }
 .drawer-note, .drawer-field { display: block; width: 100%; margin-top: 6px; padding: 12px 14px; resize: vertical; }
-@media (prefers-reduced-motion: no-preference) {
-  .drawer-backdrop { animation: appear 0.2s ease backwards; }
-  .drawer { animation: drawer-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
-  .drawer-backdrop.is-leaving { animation: fade-away 0.24s ease both; }
-  .is-leaving > .drawer { animation: drawer-down 0.24s cubic-bezier(0.5, 0, 0.8, 0.5) both; }
-}
-@keyframes drawer-up { from { transform: translateY(100%); } }
-@keyframes drawer-down { to { transform: translateY(100%); } }
 
 /* ---------- The wheel (Wheel.jsx) ---------- */
 .wheel-window { position: relative; }

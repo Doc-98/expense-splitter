@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useTuckAway } from '../lib/useTuckAway'
 import AddReceiptButton from './AddReceiptButton'
 import { PencilIcon, PlusIcon, ScanIcon } from './icons'
 
@@ -7,7 +8,8 @@ const JUST_TURNED_MS = 400
 
 // What floats over a bill: a pencil that turns into the + once the bill is
 // being edited, with the camera beside it and Done under them. `pencil`
-// false where the way in is in the header instead.
+// false where the way in is in the header instead. The pencil is out of the
+// way while you scroll down.
 export default function BillTools({ editing, pencil, hint, disabled, onEdit, onDone, onAdd, onReceipt, onProblem }) {
   const turnedAtRef = useRef(0)
   const mainRef = useRef(null)
@@ -24,10 +26,11 @@ export default function BillTools({ editing, pencil, hint, disabled, onEdit, onD
       onEdit()
     } else if (e.timeStamp - turnedAtRef.current > JUST_TURNED_MS) onAdd()
   }
+  const tucked = useTuckAway() && !editing
   const label = editing ? 'Add an item' : 'Edit the bill'
 
   return (
-    <div className={`bill-tools ${editing ? 'is-editing' : ''}`}>
+    <div className={`bill-tools ${editing ? 'is-editing' : ''} ${tucked ? 'is-tucked' : ''}`}>
       <div className="bill-dock" inert={!editing}>
         <p className="save-note" role="status">
           {editing && hint}

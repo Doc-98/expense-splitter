@@ -72,7 +72,7 @@ function timeoutSignal(timeoutMs, signal) {
 }
 
 function describeTimeout(providerLabel, timeoutMs) {
-  return `${providerLabel} took too long to answer (over ${Math.round(timeoutMs / 1000)} seconds). Try again, or switch providers in Scan settings.`
+  return `${providerLabel} took too long to answer (over ${Math.round(timeoutMs / 1000)} seconds). Try again, or switch providers in Settings → Receipt scan.`
 }
 
 const describeDrop = (provider) => `The connection to ${provider} dropped before the answer was complete. Try again.`
@@ -112,7 +112,7 @@ async function postJson(url, { provider, headers, body, timeoutMs = DEFAULT_TIME
     return await (onData ? readStream(response, onData) : response.json())
   } catch (err) {
     const unreadable = err instanceof SyntaxError
-    const message = unreadable ? `What came back from ${provider} couldn't be read. Try again, or check it in Scan settings.` : describeDrop(provider)
+    const message = unreadable ? `What came back from ${provider} couldn't be read. Try again, or check it in Settings → Receipt scan.` : describeDrop(provider)
     throw describeFailure(err, provider, timeoutMs, message)
   }
 }
@@ -270,7 +270,7 @@ export async function callOllama({
     networkMessage:
       `Could not reach Ollama at ${baseUrl}. Make sure it's running, and that ` +
       `OLLAMA_ORIGINS is set to allow this app's address — Ollama blocks browser ` +
-      `requests from other origins by default. See Scan settings for details.`,
+      `requests from other origins by default. See Settings → Receipt scan for details.`,
   })
   if (onText && !streamed.done) throw new AiProviderError(describeDrop('Ollama'), { provider: 'Ollama' })
   const data = onText ? streamed : answer

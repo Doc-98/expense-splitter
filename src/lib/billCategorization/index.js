@@ -41,7 +41,7 @@ export const CLASSIFY_BATCH_SIZE = 150
 async function runBatches(entries, categoryNames, onProgress, extraContext, onBatch) {
   const strategy = resolveClassifyStrategy()
   if (!strategy) {
-    throw new Error('No AI service configured — set one up in Scan settings first, or skip the AI pass entirely.')
+    throw new Error('No AI service configured — set one up in Settings → Receipt scan first, or skip the AI pass entirely.')
   }
 
   let done = 0

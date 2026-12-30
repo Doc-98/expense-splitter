@@ -10,7 +10,7 @@ export const claudeColumnStrategy = {
   isConfigured: () => Boolean(getReceiptSettings().claudeApiKey),
   async detectColumns(header, sampleRows, heuristicColumns) {
     const { claudeApiKey, claudeModel } = getReceiptSettings()
-    if (!claudeApiKey) throw new Error('No Claude API key saved yet — add one in Scan settings.')
+    if (!claudeApiKey) throw new Error('No Claude API key saved yet — add one in Settings → Receipt scan.')
     const prompt = buildColumnPrompt(header, sampleRows, heuristicColumns)
     const raw = await callClaude({
       apiKey: claudeApiKey,

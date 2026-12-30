@@ -8,10 +8,9 @@ import {
   PieChartIcon,
   SettingsIcon,
   ProfileIcon,
-  MenuIcon,
   SearchIcon,
 } from './icons'
-import SettingsNav from './SettingsNav'
+import SectionStrip from './SectionStrip'
 import EmptyState from './EmptyState'
 
 // A small inline glyph dropped into a sentence right where it names a
@@ -910,8 +909,7 @@ function Topic({ section, forceOpen }) {
 // BudgetsSection.jsx/ScanSettingsSection.jsx/AboutSection.jsx.
 //
 // Browsing (no search query) is one group's topics at a time, picked from:
-// - a rail of icons (SettingsNav.jsx), on /guide, which has the page's full
-//   width to itself.
+// - a row of names (SectionStrip.jsx), on /guide, as in the settings.
 // - a row of chips to scroll, with `compact`: inside Settings, where it's
 //   already in a column of its own.
 //
@@ -922,7 +920,6 @@ function Topic({ section, forceOpen }) {
 export default function GuideSection({ compact = false }) {
   const [query, setQuery] = useState('')
   const [activeGroupId, setActiveGroupId] = useState(GROUPS[0].id)
-  const [expanded, setExpanded] = useState(false)
 
   const normalizedQuery = query.trim().toLowerCase()
   const isSearching = normalizedQuery.length > 0
@@ -950,17 +947,6 @@ export default function GuideSection({ compact = false }) {
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Search the guide"
         />
-        {!isSearching && !compact && (
-          <button
-            type="button"
-            className={`icon-btn${expanded ? ' active-toggle' : ''}`}
-            onClick={() => setExpanded((e) => !e)}
-            aria-label="Toggle guide menu"
-            aria-expanded={expanded}
-          >
-            <MenuIcon size={18} />
-          </button>
-        )}
       </div>
 
       {isSearching ? (
@@ -1006,19 +992,14 @@ export default function GuideSection({ compact = false }) {
           ))}
         </>
       ) : (
-        <div className={`settings-shell${expanded ? ' expanded' : ''}`}>
-          <SettingsNav
-            sections={GROUPS}
-            activeId={activeGroup.id}
-            onSelect={(id) => setActiveGroupId(id)}
-          />
-          <div className="settings-content">
-            <h2 className="settings-section-title">{activeGroup.label}</h2>
+        <>
+          <SectionStrip label="Guide" sections={GROUPS} activeId={activeGroup.id} onOpen={setActiveGroupId} />
+          <div key={activeGroup.id} className="guide-topics">
             {activeGroup.sections.map((section) => (
               <Topic key={section.id} section={section} />
             ))}
           </div>
-        </div>
+        </>
       )}
     </>
   )

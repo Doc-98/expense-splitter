@@ -86,17 +86,6 @@ export function ArrowRightIcon({ size = 20, ...props }) {
   )
 }
 
-// The plain three-bar "hamburger" — toggles the Settings page's own side
-// nav open/closed (see SettingsNav.jsx). Not reused for anything else; the
-// account menu this used to open no longer exists (see AppHeader.jsx).
-export function MenuIcon({ size = 20, ...props }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  )
-}
-
 // ---------- Settings nav icons ----------
 // One glyph per section in SettingsNav.jsx — grouped here together since
 // they only ever appear side by side in that one rail, and share a
@@ -345,7 +334,7 @@ export function DangerIcon({ size = 20, ...props }) {
   )
 }
 
-// ---------- Scan settings: provider picker ----------
+// ---------- Receipt scan: provider picker ----------
 // Three generic capability badges, not real provider logos — this app's
 // whole icon set is hand-drawn and logo-free (see the file's own header
 // comment), and imitating Google's or Anthropic's actual marks would both

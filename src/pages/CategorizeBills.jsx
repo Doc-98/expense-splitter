@@ -289,7 +289,7 @@ export default function CategorizeBills() {
                 <p className="muted">
                   No AI service configured, so only the free Splitwise-matching pass will run — the rest
                   will be listed as needing your own input rather than guessed at. Set one up in{' '}
-                  <Link to="/scan-settings">Scan settings</Link> (the exact same setup used for scanning
+                  <Link to="/scan-settings">Receipt scan</Link> (the exact same setup used for scanning
                   receipts) for AI help with the rest too.
                 </p>
               )}

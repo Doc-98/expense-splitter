@@ -50,6 +50,7 @@
 .is-editing.bill-tools { height: calc(144px + env(safe-area-inset-bottom, 0px)); }
 .bill-fabs { position: absolute; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 .is-editing > .bill-fabs { transform: translateY(-50px); }
+.is-tucked > .bill-fabs:not(:has(:focus-visible)) { transform: translateY(calc(100% + 40px + env(safe-area-inset-bottom, 0px) + var(--banner-lift, 0px))); opacity: 0; pointer-events: none; }
 .bill-fab { display: grid; place-items: center; }
 .bill-fab > svg { grid-area: 1 / 1; }
 .bill-fab > svg:last-child, .is-editing .bill-fab > svg:first-child { opacity: 0; transform: rotate(90deg) scale(0.4); }
@@ -62,7 +63,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .bill-fold { transition: grid-template-rows 0.36s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s, visibility 0.36s; }
   .bill-dock { transition: opacity 0.22s, visibility 0.22s; }
-  .bill-fabs { transition: transform 0.42s cubic-bezier(0.3, 1.25, 0.4, 1); }
+  .bill-fabs { transition: transform 0.42s cubic-bezier(0.3, 1.25, 0.4, 1), opacity 0.24s; }
   .bill-fab > svg { transition: transform 0.34s cubic-bezier(0.3, 1.3, 0.4, 1), opacity 0.2s; }
   .bill-fab-receipt { transition: transform 0.36s cubic-bezier(0.3, 1.25, 0.4, 1), opacity 0.2s, visibility 0.36s; }
 }

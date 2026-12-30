@@ -30,7 +30,7 @@ export async function parseBankStatementPdf(pdfBase64) {
   const strategy = resolveStrategy()
   if (!strategy) {
     throw new Error(
-      'No AI service configured for reading PDF statements — set up Claude or Gemini in Scan settings, or use a CSV export from your bank instead.'
+      'No AI service configured for reading PDF statements — set up Claude or Gemini in Settings → Receipt scan, or use a CSV export from your bank instead.'
     )
   }
   return strategy.parse(pdfBase64)

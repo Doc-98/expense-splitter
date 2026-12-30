@@ -38,7 +38,7 @@ export const geminiStrategy = {
   parse: (imageBase64, mediaType, onProgress, categoryNames = [], live = {}) => {
     const { geminiApiKey, geminiModel } = getReceiptSettings()
     if (!geminiApiKey) {
-      throw new Error('No Gemini API key saved yet — add one in Scan settings.')
+      throw new Error('No Gemini API key saved yet — add one in Settings → Receipt scan.')
     }
     return parseWithGemini(imageBase64, mediaType, geminiApiKey, geminiModel || DEFAULT_MODELS.gemini, categoryNames, live)
   },

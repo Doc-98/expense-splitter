@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { slideAway } from '../lib/slideAway'
 
 // The bottom-sheet equivalent of what used to be TypedConfirmModal — same
 // "type the exact word to confirm" gate (case-sensitive, no trimming; the
@@ -24,7 +25,7 @@ export default function TypedConfirmSheet({
   useEscapeKey(onCancel, !pending)
 
   return (
-    <div className="sheet-backdrop" onClick={(e) => !pending && e.target === e.currentTarget && onCancel()}>
+    <div className="sheet-backdrop" ref={slideAway} onClick={(e) => !pending && e.target === e.currentTarget && onCancel()}>
       <div className="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="typed-confirm-sheet-title">
         <div className="sheet-grabber" aria-hidden="true" />
         <h2 id="typed-confirm-sheet-title">{title}</h2>

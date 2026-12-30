@@ -10,7 +10,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-it('asks the service chosen in Scan settings, else one that is set up, else nobody', () => {
+it('asks the service chosen in Receipt scan, else one that is set up, else nobody', () => {
   expect(namingServiceName()).toBeNull()
   setReceiptSettings({ claudeApiKey: 'k' })
   expect(namingServiceName()).toBe('Anthropic Claude')

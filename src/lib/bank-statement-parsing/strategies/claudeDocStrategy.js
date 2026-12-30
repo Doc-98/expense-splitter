@@ -21,7 +21,7 @@ export const claudeDocStrategy = {
   parse: async (pdfBase64) => {
     const { claudeApiKey, claudeModel } = getReceiptSettings()
     if (!claudeApiKey) {
-      throw new Error('No Claude API key saved yet — add one in Scan settings.')
+      throw new Error('No Claude API key saved yet — add one in Settings → Receipt scan.')
     }
     const text = await callClaude({
       apiKey: claudeApiKey,

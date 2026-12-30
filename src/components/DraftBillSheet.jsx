@@ -13,6 +13,7 @@ import {
   useOutboxStatus,
 } from '../lib/offlineOutbox'
 import { useOnlineStatus } from '../lib/onlineStatus'
+import { slideAway } from '../lib/slideAway'
 import BuyerPicker from './BuyerPicker'
 import ConfirmSheet from './ConfirmSheet'
 
@@ -181,6 +182,7 @@ export default function DraftBillSheet({ entry, group, members = [], categories 
   return (
     <>
       <div
+        ref={slideAway}
         className="modal-backdrop"
         data-own-keys
         onClick={(e) => e.target === e.currentTarget && !isConfirming && onClose()}

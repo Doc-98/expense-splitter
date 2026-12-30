@@ -127,7 +127,7 @@ export const spatialStrategy = {
     // strategy's line-position heuristic can work with.
     if (kind === 'text') {
       throw new Error(
-        'Free OCR can only read a photo or a PDF, not a plain text/HTML file — take a photo instead, or add a Claude/Gemini API key in Scan settings to read documents directly.'
+        'Free OCR can only read a photo or a PDF, not a plain text/HTML file — take a photo instead, or add a Claude/Gemini API key in Settings → Receipt scan to read documents directly.'
       )
     }
     if (kind === 'document') {

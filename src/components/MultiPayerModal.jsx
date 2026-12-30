@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { parseNumber } from '../lib/parseNumber'
 import { validatePayerDraft } from '../lib/payerDraft'
 import { useCurrency } from '../context/CurrencyContext'
+import { slideAway } from '../lib/slideAway'
 
 // Everything here is draft state, local to this component — nothing is
 // written to the database until Confirm is clicked and passes validation.
@@ -44,7 +45,7 @@ export default function MultiPayerModal({ title = 'Multiple payers', members, bi
   }
 
   return (
-    <div className="modal-backdrop" onClick={onCancel}>
+    <div className="modal-backdrop" ref={slideAway} onClick={onCancel}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <h2>{title}</h2>
         {members.map((m) => (

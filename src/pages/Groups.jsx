@@ -23,6 +23,7 @@ import PageLink from '../components/PageLink'
 import HomeBalance from '../components/HomeBalance'
 import NewGroupSheet from '../components/NewGroupSheet'
 import MonthStoryInvite from '../components/MonthStoryInvite'
+import TabRow from '../components/TabRow'
 
 const GROUPS_PAGE_SIZE = 10
 
@@ -204,14 +205,14 @@ export default function Groups() {
         </PageLink>
       </div>
 
-      <div className="tab-row">
-        <button type="button" className="tab active">
+      <TabRow>
+        <button type="button" className={`tab ${openingPersonal ? '' : 'active'}`}>
           Your groups
         </button>
-        <button type="button" className="tab" onClick={openPersonal} disabled={openingPersonal}>
+        <button type="button" className={`tab ${openingPersonal ? 'active' : ''}`} onClick={openPersonal} disabled={openingPersonal}>
           {openingPersonal ? 'Opening…' : 'Personal'}
         </button>
-      </div>
+      </TabRow>
 
       {notice && <p className="status-success">{notice}</p>}
       {error && <p className="status-error">{error}</p>}

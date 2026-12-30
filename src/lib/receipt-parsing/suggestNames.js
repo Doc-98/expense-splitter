@@ -72,7 +72,7 @@ ${printed.map((text, i) => `${i}. ${JSON.stringify(text)}`).join('\n')}`
 export async function suggestNames(printed) {
   if (!printed.length) return []
   const service = namingService()
-  if (!service) throw new Error('No AI service is set up. Add one in Scan settings.')
+  if (!service) throw new Error('No AI service is set up. Add one in Settings → Receipt scan.')
   const { names } = parseJsonResponse(await service.ask(service.settings, buildNamesPrompt(printed), SCHEMA))
   const byIndex = new Map((Array.isArray(names) ? names : []).map((n) => [n?.index, n?.name]))
   return printed.map((text, i) => usableSuggestion(byIndex.get(i), text))

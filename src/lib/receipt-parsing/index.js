@@ -29,7 +29,7 @@ function resolveStrategy() {
 // caller with no group context, like the sample-receipt demo) just gets
 // plain item extraction, same as before this existed.
 // `strategyId` picks a service for this one scan (the new bill page asks
-// each time); without it, the one chosen in Scan settings reads it.
+// each time); without it, the one chosen in Receipt scan reads it.
 //
 // Resolves to { items, total }: each item is { name, quantity, unit_price,
 // total_price, category, printed, suggested }, and `total` is the one printed on the receipt, null
@@ -64,7 +64,7 @@ export async function parseReceipt(imageBase64, mediaType, onProgress, categoryN
   return { items: withPastCategories(named, await live.past), total, strategyLabel: strategy.label }
 }
 
-// The service chosen in Scan settings, which reads a receipt added to a bill
+// The service chosen in Receipt scan, which reads a receipt added to a bill
 // that's already saved (useBillScan.js).
 export function currentStrategySummary() {
   const { id, badge } = resolveStrategy()
@@ -88,7 +88,7 @@ export function listScanServices(mediaType = 'image/jpeg') {
 }
 
 // The service to preselect: the one used for the last scan on this device,
-// else the one chosen in Scan settings, else any that can read this file.
+// else the one chosen in Receipt scan, else any that can read this file.
 export function preferredScanServiceId(services) {
   const { lastScanStrategyId, strategyId } = getReceiptSettings()
   const usable = services.filter((s) => s.ready && !s.problem)

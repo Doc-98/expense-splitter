@@ -590,7 +590,9 @@ Two floating buttons (`FloatingBillButtons.jsx`) sit bottom right on the
 groups page and on every group page: the green **+** opens the new bill page,
 the grey camera above it opens the camera first and brings the photo along. On
 the groups page the + asks first, **New group** or **New bill**
-(`CreateMenu.jsx`), and a new bill then asks which group it's for.
+(`CreateMenu.jsx`), and a new bill then asks which group it's for. On a phone
+they're out of the way while you scroll down (`useTuckAway.js`), as is the
+pencil on a bill, and come back on the way up and at either end of the page.
 The page is `src/pages/NewBill.jsx`, at `/groups/:id/bills/new` (group already
 filled in) or `/bills/new` (you pick the group).
 
@@ -802,7 +804,7 @@ An earlier server-side approach (a `parse-receipt` edge function calling
 Claude on one shared key) has been retired: it wasn't wired up to anything,
 yet any signed-in user could still call it on the project's key.
 
-The same Scan settings/BYOK setup also powers a second, independent feature:
+The same Receipt scan/BYOK setup also powers a second, independent feature:
 [categorizing bills after an import](#categorizing-bills-after-an-import),
 by title alone, no image involved.
 </details>
@@ -976,6 +978,11 @@ own `window.confirm()` is never used):
 - The app's existing centered **`.modal-panel`** dialogs stay as they are
   for anything content-heavy rather than a confirmation as such (the
   multi-payer split, a bill's own delete-selected count).
+
+All of them slide away as they close, through one `ref={slideAway}` on the
+backdrop (`src/lib/slideAway.js`): the pop-up itself is gone at once and a
+picture of it leaves, so nothing that was asked waits for the animation. A
+`Drawer` waits by itself instead, since what's chosen counts when it closes.
 
 ## Opening animation
 
@@ -1756,7 +1763,7 @@ bank or credit-card statement into bills.
   is realistically a desktop-only step, and a bank that only offers
   PDF/Excel downloads would otherwise leave a mobile user stuck.
 
-  If Claude, Gemini, or Ollama is set up in Scan settings, the heuristic
+  If Claude, Gemini, or Ollama is set up in Settings → Receipt scan, the heuristic
   column match also gets a second opinion from that AI (`src/lib/
   bankStatementColumns/`, sent the header row plus a few sample rows, not
   the whole file) — useful for a header the alias list doesn't recognize
@@ -1810,7 +1817,7 @@ review entry records which one it was (`categorySource`, see
    same normalized description duplicate detection uses). A description
    that has been filed under several categories — a payment processor's
    direct debit, a transfer app — is remembered as nothing.
-2. **The AI** (`ai`), when one is set up in Scan settings. It is asked
+2. **The AI** (`ai`), when one is set up in Settings → Receipt scan. It is asked
    about more than the title (`classifierEntry` → `classifyEntries` →
    `buildClassifyPrompt`): the details text with every number taken out
    (`detailsForClassifier` drops any token with a digit in it, IBANs and
@@ -1910,9 +1917,9 @@ same `src/components/GuideSection.jsx`) is a searchable, topic-by-topic
 guide covering the whole app — worth keeping in sync as features land.
 Topics are grouped (Getting started, Bills & splitting, Settling up,
 Sharing & importing your data, Stats, Group management, Your account);
-browsing one group at a time uses a rail of icons (`SettingsNav.jsx`) on the
-standalone `/guide` page, and a horizontally scrollable row of chips when
-embedded in Settings (`compact` prop). Typing a search query bypasses both and flattens every group's
+browsing one group at a time uses the settings' strip of names
+(`SectionStrip.jsx`) on the standalone `/guide` page, and a horizontally
+scrollable row of chips when embedded in Settings (`compact` prop). Typing a search query bypasses both and flattens every group's
 matching topics into one force-opened list, same as before either
 existed. Each topic is still its own self-contained `<details>` entry —
 keep new/changed ones short enough to stay skimmable; split a topic that's
@@ -2019,7 +2026,7 @@ bill only changes once you review and confirm:
    names (exact match, then a small alias table for common near-misses like
    "Dining out" → "Eating out").
 2. **AI, for whatever's left** — classifies by title alone, using whichever
-   provider is already configured in Scan settings. Never invents a new
+   provider is already configured in Settings → Receipt scan. Never invents a new
    category (only ever chooses from the group's existing list). Favors
    guessing over `null`: since every suggestion is a pre-fill a person
    reviews and can correct before anything is saved (here and on a bank
@@ -2210,7 +2217,7 @@ project, built as time and interest allow.
   payment history (so shares are never silently dropped); any future
   self-serve account deletion will need an explicit anonymise/transfer step.
 - Each person's own Gemini/Claude API key (if they use one) lives only in
-  their browser's local storage, entered once in Scan settings — sent
+  their browser's local storage, entered once in Settings → Receipt scan — sent
   directly from their browser to that provider, never through Supabase,
   never shared with anyone else in the group.
 - Group names and invite codes are only visible to members; joining a group

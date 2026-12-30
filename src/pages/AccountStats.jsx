@@ -52,6 +52,7 @@ import { ArrowRightIcon, PieChartIcon } from '../components/icons'
 import { StatsSkeleton } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import BudgetBars from '../components/BudgetBars'
+import TabRow from '../components/TabRow'
 
 // The page's entrance, last row included (.is-opening in pages/stats.css).
 const OPENING_MS = 1400
@@ -489,7 +490,7 @@ export default function AccountStats() {
 
             <div className="stats-overview">
               {isMultiCurrency && (
-                <div className="tab-row stats-tabs" role="tablist" aria-label="Currency">
+                <TabRow className="stats-tabs" role="tablist" aria-label="Currency">
                   {currencies.map((cur) => (
                     <button
                       key={cur}
@@ -502,7 +503,7 @@ export default function AccountStats() {
                       {cur}
                     </button>
                   ))}
-                </div>
+                </TabRow>
               )}
               <SpendingStage key={activeCurrency} stage={stage} format={formatActive} onStart={endOpening} />
               <dl className="stats-pair">

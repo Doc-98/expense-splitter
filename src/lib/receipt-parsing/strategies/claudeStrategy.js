@@ -49,7 +49,7 @@ export const claudeStrategy = {
   parse: (imageBase64, mediaType, onProgress, categoryNames = [], live = {}) => {
     const { claudeApiKey, claudeModel } = getReceiptSettings()
     if (!claudeApiKey) {
-      throw new Error('No Claude API key saved yet — add one in Scan settings.')
+      throw new Error('No Claude API key saved yet — add one in Settings → Receipt scan.')
     }
     return parseWithClaude(imageBase64, mediaType, claudeApiKey, claudeModel || DEFAULT_MODELS.claude, categoryNames, live)
   },

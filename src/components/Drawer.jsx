@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { prefersReducedMotion } from '../lib/reducedMotion'
 import { useEscapeKey } from '../lib/useEscapeKey'
 
@@ -33,18 +33,26 @@ export default function Drawer({ title, aside, className = '', done = false, ret
     if (!panelRef.current?.querySelector('[role="dialog"]')) close()
   }, [close])
   useEscapeKey(escape, true)
-  useEffect(() => {
-    const opener = document.activeElement
+  const openerRef = useRef(null)
+  const giveBack = useRef((panel) => {
+    // Somebody quick is in a field already: what they type has to stay there.
+    const now = document.activeElement
+    if (now && now !== document.body && !panel.contains(now)) return
+    const opener = openerRef.current
+    ;(opener?.isConnected ? opener : returnToRef.current?.())?.focus?.({ preventScroll: true })
+  }).current
+  // As it goes, and once more after: what opened it may be going too, and
+  // what takes its place isn't there before.
+  useLayoutEffect(() => {
     const panel = panelRef.current
+    return () => giveBack(panel)
+  }, [giveBack])
+  useEffect(() => {
+    const panel = panelRef.current
+    openerRef.current = document.activeElement
     ;(panel.querySelector('[data-autofocus]') || panel).focus({ preventScroll: true })
-    return () => {
-      // This comes a moment after it's gone: somebody quick is in a field
-      // already, and what they type has to stay there.
-      const now = document.activeElement
-      if (now && now !== document.body && !panel.contains(now)) return
-      ;(opener?.isConnected ? opener : returnToRef.current?.())?.focus?.({ preventScroll: true })
-    }
-  }, [])
+    return () => giveBack(panel)
+  }, [giveBack])
   function keepFocus(e) {
     if (e.key !== 'Tab' || e.target.closest('[role="dialog"]') !== panelRef.current) return
     const stops = [...panelRef.current.querySelectorAll(CAN_FOCUS)]

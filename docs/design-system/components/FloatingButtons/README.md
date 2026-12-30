@@ -9,6 +9,7 @@ The round buttons in the bottom right corner, one green and one grey: they start
 - **On a bill the green button is a pencil** (`bill-tools`). Editing, it moves up and becomes the + that adds an item, the camera slides out from behind it, and a bar comes in under them with the number of items and **Done**. A new bill split by item has the same + and camera above its save button.
 - **The + opens into the new bill page**: a green circle grows from the button until it is the page, and closes back into it.
 - With a mouse or trackpad the grey button is **Upload a receipt**, an upload arrow opening a file picker, instead of the camera. A file that can't be a receipt gets a `status-error` above the buttons for 8 seconds.
+- **On a phone they get out of the way**: scrolling down sends them below the screen (0.34s), and they're back after 24px the other way, and at the top and the very end of the page. The pencil on a bill does the same; once editing, its buttons stay. The keyboard always finds them, and brings them back.
 - The page under them ends with 160px of room, so the last row scrolls clear of both.
 - They go away while a bill or the new bill page covers the list, which have their own. No other page gets a floating button: these are the app's most frequent actions.
 - Mostly icon only, so each always has an `aria-label` naming the action. The camera is disabled offline.

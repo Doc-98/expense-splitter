@@ -21,7 +21,7 @@ export function isColumnDetectionAvailable() {
 }
 
 // isColumnDetectionAvailable() plus the person hasn't turned this specific
-// check off in Scan settings — unlike the PDF import path, which needs AI
+// check off in Receipt scan — unlike the PDF import path, which needs AI
 // by design, CSV/Excel's own heuristic (bankStatementRows.js) already
 // works standalone, so this one AI use is opt-outable independently of
 // whichever service is configured for everything else.

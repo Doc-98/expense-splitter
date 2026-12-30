@@ -154,7 +154,7 @@ function NewBillStart({ queue, receipt, arrival, onStartOver }) {
   const { groupId: routeGroupId } = useParams()
   const location = useLocation()
   // What was carried here: receipts from the floating button, or everything
-  // filled in before a trip to Scan settings (see newBillHandoff.js).
+  // filled in before a trip to Receipt scan (see newBillHandoff.js).
   const [start] = useState(() => {
     if (receipt) return { ...queue.carry, ...receipt.draft, ...(arrival.receiptId === receipt.id && arrival) }
     const carried = peekHandoff(location.state?.handoff) || peekHandoff(location.key)
@@ -496,7 +496,7 @@ function NewBillPage({ start, queue, queued, groupId, setGroupId, groupData, onS
     return true
   }
 
-  // Scan settings is another page: keep everything for the way back.
+  // Receipt scan is another page: keep everything for the way back.
   function setUpService(serviceId) {
     holdHandoff(location.key, { ...filledIn, phase: 'choose', serviceId })
     if (queued) keepDraft(queued.id, { ...filledIn, serviceId })

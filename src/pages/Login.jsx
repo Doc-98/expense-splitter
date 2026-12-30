@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { emailRedirectUrl, peekPendingRedirect, pendingRedirectReason } from '../lib/pendingRedirect'
 import { OFFLINE_WIPED_NOTICE_MESSAGE, takeOfflineDraftsWipedNotice } from '../lib/offlineOutbox'
+import TabRow from '../components/TabRow'
 
 // Shown above the form when someone got here by opening an invite or
 // guest-claim link while signed out — once they're in, App.jsx's Shell
@@ -137,7 +138,7 @@ export default function Login() {
         )}
         {reason && <p className="auth-invite-note">{REASON_NOTES[reason]}</p>}
 
-        <div className="tab-row">
+        <TabRow>
           <button
             type="button"
             className={mode === 'magic' ? 'tab active' : 'tab'}
@@ -160,7 +161,7 @@ export default function Login() {
           >
             Password
           </button>
-        </div>
+        </TabRow>
 
         {mode === 'magic' ? (
           <form onSubmit={handleMagicLink} className="auth-form">

@@ -42,21 +42,21 @@ export function describeProviderError(providerLabel, status, bodyText) {
 
   // 529 is Claude's own.
   if (status === 503 || status === 529) {
-    return `${providerLabel} is overloaded right now — this happens sometimes, especially on a free-tier key. Wait a bit and try again, or switch providers in Scan settings.`
+    return `${providerLabel} is overloaded right now — this happens sometimes, especially on a free-tier key. Wait a bit and try again, or switch providers in Settings → Receipt scan.`
   }
   if (status === 429) {
-    return `You've hit ${providerLabel}'s rate limit for now. Wait a bit before trying again, or switch providers in Scan settings.`
+    return `You've hit ${providerLabel}'s rate limit for now. Wait a bit before trying again, or switch providers in Settings → Receipt scan.`
   }
   if (status === 401 || status === 403) {
-    return `${providerLabel} rejected your API key. Double-check it in Scan settings.`
+    return `${providerLabel} rejected your API key. Double-check it in Settings → Receipt scan.`
   }
   if (status === 404) {
-    return `${providerLabel} couldn't find the model you've got configured. Check the model name in Scan settings.`
+    return `${providerLabel} couldn't find the model you've got configured. Check the model name in Settings → Receipt scan.`
   }
 
   const message = extractProviderMessage(bodyText)
   if (message) return `${providerLabel} couldn't process this: ${message}`
-  return `${providerLabel} returned an unexpected error (status ${status}). Try again in a moment, or switch providers in Scan settings.`
+  return `${providerLabel} returned an unexpected error (status ${status}). Try again in a moment, or switch providers in Settings → Receipt scan.`
 }
 
 // Covers the other big failure mode Gemini/Claude calls never actually

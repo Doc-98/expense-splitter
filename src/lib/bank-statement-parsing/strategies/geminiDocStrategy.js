@@ -14,7 +14,7 @@ export const geminiDocStrategy = {
   parse: async (pdfBase64) => {
     const { geminiApiKey, geminiModel } = getReceiptSettings()
     if (!geminiApiKey) {
-      throw new Error('No Gemini API key saved yet — add one in Scan settings.')
+      throw new Error('No Gemini API key saved yet — add one in Settings → Receipt scan.')
     }
     const raw = await callGemini({
       apiKey: geminiApiKey,
