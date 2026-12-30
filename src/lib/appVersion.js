@@ -19,4 +19,7 @@ export const WHATS_NEW = [
   'On a phone, the + and camera buttons step aside while you scroll down, so they no longer cover the amounts',
   'Every pop-up slides away when you close it, and the highlight in a switch glides to what you choose',
   'The guide has its topics by name in a row at the top, and each one unfolds as you tap it',
+  'A new sign-in page: a receipt with everyone around it, and the empty place becomes you',
+  'Opening an invite link shows you taking your place, then welcomes you to the group. Wrong group? One tap takes you out',
+  'A link to take over a guest\'s history shows who else is in the group before you say yes',
 ]

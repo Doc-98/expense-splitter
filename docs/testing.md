@@ -341,7 +341,9 @@ after each write, so a stand-in that only recorded writes would have the
 reload quietly undo the optimistic change being tested. `App.test.jsx`
 renders the real routes, `AuthContext` and sign-in page (with the pages
 at either end stubbed) to cover the invite-link round trip through
-sign-in.
+sign-in. `Login.test.jsx`, `JoinGroup.test.jsx`, `ClaimGuest.test.jsx` and
+`WelcomeDrawer.test.jsx` cover those pages one by one, with fake timers for
+what plays by itself.
 
 **What isn't**: the remaining pages (the pattern extends the same way, just
 with more to mock), and most of the AI-calling strategy modules themselves

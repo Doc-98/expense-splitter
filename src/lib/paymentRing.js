@@ -1,10 +1,12 @@
-// Where everyone sits around Record a payment's circle, and the curved road
-// the money takes from one to another. In CSS pixels, from the ring's own
-// top left corner.
+// Where everyone sits around a circle (Record a payment's, a group's table),
+// and the curved road the money takes from one to another. In CSS pixels, from
+// the ring's own top left corner.
 
 // More than this and the names run into each other.
 export const RING_MOST_PEOPLE = 12
 const MOST_HEIGHT = 160
+// Half as high as what's written in the middle.
+const MIDDLE = 40
 
 // You (the first) sit at the bottom, and the others go round clockwise. The
 // ring is as wide as it can be, and taller where that's too narrow for what's
@@ -27,7 +29,12 @@ export function ringLayout(count, width = 358) {
   const spots = Array.from({ length: count }, (_, i) => {
     return { x: cx + rx * Math.cos(turn(i)), y: cy + ry * Math.sin(turn(i)) }
   })
-  return { width, height: Math.ceil(cy + ry + face / 2 + 42), face, seat, cx, cy, spots }
+  // `inner`: how wide something in the middle can be, clear of the faces beside
+  // it and of what's written under them.
+  const beside = spots.filter(({ y }) => y + face / 2 + 24 > cy - MIDDLE && y - face / 2 < cy + MIDDLE)
+  const room = beside.map(({ x, y }) => Math.abs(x - cx) - (y + face / 2 > cy + MIDDLE ? face / 2 : seat * 0.42))
+  const inner = 2 * Math.max(60, Math.min(rx - 24, ...room) - 6)
+  return { width, height: Math.ceil(cy + ry + face / 2 + 42), face, seat, cx, cy, inner, spots }
 }
 
 const at = (n) => n.toFixed(1)

@@ -92,6 +92,7 @@
   --text-4xl: 1.75rem;   /* 28px */
   --text-5xl: 2.125rem;  /* 34px */
   --text-6xl: 2.875rem;  /* 46px */
+  --text-7xl: 4rem;      /* 64px */
 
   /* Stacking order, lowest to highest. */
   --z-sticky: 5;      /* pagination, floating buttons, save bar */

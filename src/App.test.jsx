@@ -57,7 +57,7 @@ describe('opening an invite link while signed out', () => {
   it('asks them to sign in, saying why, then goes straight to the invite', async () => {
     await openAt('/join/abc123')
     expect(window.location.pathname).toBe('/login')
-    expect(screen.getByText(/to join the group you were invited to/)).toBeInTheDocument()
+    expect(screen.getByText(/You've been invited to a group/)).toBeInTheDocument()
 
     await signIn()
     expect(await screen.findByText('Join page')).toBeInTheDocument()
@@ -66,7 +66,7 @@ describe('opening an invite link while signed out', () => {
 
   it('works for a guest-claim link too', async () => {
     await openAt('/claim/tok-1')
-    expect(screen.getByText(/to claim your guest history/)).toBeInTheDocument()
+    expect(screen.getByText(/kept your place in a group/)).toBeInTheDocument()
     await signIn()
     expect(await screen.findByText('Claim page')).toBeInTheDocument()
   })
@@ -88,7 +88,7 @@ describe('confirming a new account from a different browser', () => {
   it("sends the confirmation email back to the invite, not the site's front page", async () => {
     const user = userEvent.setup({ delay: null })
     await openAt('/join/abc123')
-    await user.click(screen.getByRole('button', { name: 'New here? Create an account' }))
+    await user.click(screen.getByRole('button', { name: 'Create an account' }))
     await user.type(screen.getByLabelText('Your name'), 'Alex')
     await user.type(screen.getByLabelText('Email'), 'friend@example.com')
     await user.type(screen.getByLabelText('Password'), 'secret1')
@@ -99,7 +99,7 @@ describe('confirming a new account from a different browser', () => {
         options: expect.objectContaining({ emailRedirectTo: `${window.location.origin}/join/abc123` }),
       })
     )
-    expect(await screen.findByText(/open the confirmation link\. You'll be signed in/)).toBeInTheDocument()
+    expect(await screen.findByText(/Open it, and you go straight to your invite/)).toBeInTheDocument()
   })
 
   it('lands on the invite with nothing saved in that browser', async () => {
@@ -116,7 +116,7 @@ describe('confirming a new account from a different browser', () => {
 describe('signing in with nothing pending', () => {
   it('goes to the groups list, with no invite note on the sign-in screen', async () => {
     await openAt('/login')
-    expect(screen.queryByText(/you were invited to/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/You've been invited|kept your place/)).not.toBeInTheDocument()
     await signIn()
     expect(await screen.findByText('Groups page')).toBeInTheDocument()
     expect(window.location.pathname).toBe('/')

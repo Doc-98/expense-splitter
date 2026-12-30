@@ -3,7 +3,7 @@ import { prefersReducedMotion } from './reducedMotion'
 const LEAVE_MS = 240
 
 // A copy of what's going, to look at only.
-function pictureOf(node) {
+export function pictureOf(node) {
   const picture = node.cloneNode(true)
   for (const element of [picture, ...picture.querySelectorAll('*')])
     for (const name of ['id', 'name', 'role', 'aria-modal', 'data-own-keys', 'data-fly']) element.removeAttribute(name)

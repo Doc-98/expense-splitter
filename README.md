@@ -502,6 +502,7 @@ drop function if exists public.delete_group cascade;
 drop function if exists public.delete_guest_permanently cascade;
 drop function if exists public.claim_guest_profile cascade;
 drop function if exists public.get_claim_preview cascade;
+drop function if exists public.get_claim_people cascade;
 drop function if exists public.join_group_by_code cascade;
 drop function if exists public.set_group_currency cascade;
 drop function if exists public.get_or_create_personal_group_with_currency cascade;
@@ -996,7 +997,8 @@ Both last about 1.2 seconds. The choice is per device, in
 - **It hides real loading.** The animation holds in the middle while we don't
   know who's signed in, or while the page has a loading placeholder on screen:
   every `LoadingState` (`Skeleton.jsx`) registers with
-  `src/lib/launchGate.js`, so no page needs to know about it. After 2.5
+  `src/lib/launchGate.js`, so no page needs to know about it. A page with
+  something that plays only once waits for it (`onceUncovered()`). After 2.5
   seconds of the page loading it stops waiting and shows the placeholders.
 - **It plays once per opening**, never when moving between pages. A refresh,
   a device set to reduce motion, and a browser that can't animate get the
@@ -1638,7 +1640,7 @@ standing next to you) are in Group settings → **People** — both generated
 client-side, no third-party image service involved.
 
 Opening an invite (or a guest's claim link) while signed out goes to the
-sign-in screen, which says why, and back to the invite once you're in —
+sign-in page, which says why, and back to the invite once you're in —
 the link is remembered for a day in that browser (`src/lib/pendingRedirect.js`),
 so it survives a brand-new account's email confirmation opening in a new
 tab. The emailed link itself (a new account's confirmation, or a magic
@@ -1646,9 +1648,22 @@ link) also points back at the invite, so it still lands there when it
 opens in a *different* browser, such as a mail app's built-in one, where
 nothing was remembered. That needs the deployed site's `/**` on Supabase's
 Redirect URLs allowlist (Setup step 5); without it Supabase sends the link
-to the bare site instead, which still works in the same browser. A join
-link then joins straight away; a claim link still asks for one tap to
-confirm, since it takes over a guest's whole history.
+to the bare site instead, which still works in the same browser.
+
+- **The sign-in page** (`Login.jsx`, drawn by `FrontDoor.jsx`): a receipt with
+  people around it and one empty place. Creating an account, signing in, the
+  magic link and a forgotten password each open in a drawer, and the empty
+  place takes the initial of the name you type.
+- **An invite link** (`JoinGroup.jsx`) joins straight away and shows it: the
+  people around a table (`GroupTable.jsx`), you taking the empty place, then the
+  group. A tap skips it. Somebody already in the group just gets the group.
+  Joining asks nothing, so the group opens with a welcome
+  (`WelcomeDrawer.jsx`) that has the way out: **Not my group, take me out**
+  leaves it again. Somebody coming back to a group they had left gets a shorter
+  one, without that button, since there may be money open.
+- **A claim link** (`ClaimGuest.jsx`) asks first, since it takes over a guest's
+  whole history: "Are you Franco?", among the others of the group. Who they are
+  comes from `get_claim_people()`; without an answer it asks without them.
 
 ## Motion
 
@@ -1723,6 +1738,13 @@ book (**Motion**). There's no animation library.
   sides, a slip prints out of its slot, the ring's people pop up one by one. The
   few parts that move from a measured place (a swap, a coin along its line) go
   through `playMotion()` (`src/lib/playMotion.js`).
+
+- **Signing in** (`src/lib/takeSeat.js`): the circle with your initial flies to the
+  header and turns into the button with your name. The real button is hidden until
+  it lands, in the same spot. The sign-in page is only a picture by then, gone in
+  0.2s, and the home page comes in after it.
+- **Joining and claiming**: you arrive in the empty place, or the guest's circle
+  turns over into yours, and everybody else hops.
 
 All of it stops with the device's "reduce motion" setting
 (`prefersReducedMotion()`): final states at once, no ink. Windows calls it
@@ -2121,7 +2143,10 @@ silently drop their share off someone else's item.
 one-time link sent directly to that person (not posted where the group can
 see it); opening and confirming it (`claim_guest_profile()`) attaches their
 real account to that exact `group_members` row, so every bill, item, and
-payment they were ever part of is simply theirs — nothing to migrate.
+payment they were ever part of is simply theirs — nothing to migrate. Before
+that, the link shows the group's name and the guest's (`get_claim_preview()`),
+and the names and avatars of the active members (`get_claim_people()`): only to
+somebody signed in, with a link that hasn't been used.
 
 **Multiple payers** — "Multiple payers…" opens a modal where several people
 split fronting a bill, each with their own amount; nothing saves until the

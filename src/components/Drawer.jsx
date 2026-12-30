@@ -10,18 +10,23 @@ const CAN_FOCUS = 'button:not(:disabled), input:not(:disabled), textarea, select
 // if it's a function) gets `close`, to call once
 // something is chosen; `done` closes it from outside. Focus goes to the panel,
 // or to what has `data-autofocus` in it, stays inside, and goes back to what
-// opened it, or to `returnTo()` when that's gone.
-export default function Drawer({ title, aside, className = '', done = false, returnTo, onClose, children }) {
+// opened it, or to `returnTo()` when that's gone. `locked`: what was asked for is
+// under way, so nothing closes it.
+export default function Drawer({ title, aside, className = '', done = false, locked = false, returnTo, onClose, children }) {
   const titleId = useId()
   const panelRef = useRef(null)
   const [leaving, setLeaving] = useState(false)
   const onCloseRef = useRef(onClose)
   const returnToRef = useRef(returnTo)
+  const lockedRef = useRef(locked)
   useEffect(() => {
     onCloseRef.current = onClose
     returnToRef.current = returnTo
+    lockedRef.current = locked
   })
-  const close = useCallback(() => setLeaving(true), [])
+  const close = useCallback(() => {
+    if (!lockedRef.current) setLeaving(true)
+  }, [])
   useEffect(() => {
     if (!leaving && !done) return
     // Never at once: what was just chosen has to reach `onClose` first.

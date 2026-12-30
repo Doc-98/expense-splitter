@@ -1,223 +1,174 @@
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { emailRedirectUrl, peekPendingRedirect, pendingRedirectReason } from '../lib/pendingRedirect'
 import { OFFLINE_WIPED_NOTICE_MESSAGE, takeOfflineDraftsWipedNotice } from '../lib/offlineOutbox'
-import TabRow from '../components/TabRow'
+import Drawer from '../components/Drawer'
+import FrontDoor, { DoorPicture } from '../components/FrontDoor'
+import { KeyIcon, MailIcon } from '../components/icons'
 
-// Shown above the form when someone got here by opening an invite or
-// guest-claim link while signed out — once they're in, App.jsx's Shell
-// takes them straight back to it.
+// Shown when someone got here by opening an invite or guest-claim link while
+// signed out: once they're in, App.jsx's Shell takes them straight back to it.
 const REASON_NOTES = {
-  join: "Sign in — or create an account — to join the group you were invited to. You'll go straight to it afterwards.",
-  claim: "Sign in — or create an account — to claim your guest history. You'll go straight to it afterwards.",
+  join: "You've been invited to a group. You'll go straight to it.",
+  claim: "Someone kept your place in a group. You'll go straight to it.",
 }
 
-export default function Login() {
-  // Password first — most people landing here for the first time are
-  // looking for "sign in" / "register," not a magic link, which is the
-  // less familiar of the two options. Someone who does want it just
-  // switches tabs; nothing about the magic-link flow itself changes.
-  const [mode, setMode] = useState('password') // 'magic' | 'password'
-  const [isSignUp, setIsSignUp] = useState(false)
-  // A third state of the password tab, not a fourth top-level `mode` —
-  // "forgot password" only ever makes sense starting from password
-  // sign-in, never from magic link (which needs no password to begin
-  // with) or mid-signup (nothing to reset yet).
-  const [showForgotPassword, setShowForgotPassword] = useState(false)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [displayName, setDisplayName] = useState('')
-  const [status, setStatus] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const [reason] = useState(() => pendingRedirectReason(peekPendingRedirect()))
-  const [offlineWipedNotice] = useState(() => takeOfflineDraftsWipedNotice())
+const FORMS = {
+  up: { title: 'Take your place', submit: 'Create account' },
+  in: { title: 'Welcome back', submit: 'Sign in' },
+  link: { title: 'Sign in by email', submit: 'Email me a link' },
+  reset: { title: 'A new password', submit: 'Email me a reset link' },
+}
 
-  async function handleMagicLink(e) {
-    e.preventDefault()
-    setLoading(true)
-    setStatus(null)
-    // shouldCreateUser: false is the whole fix here — signInWithOtp
-    // defaults to creating a brand-new account for any email that isn't
-    // already registered, silently, with no display name and no chance
-    // to set one (the password tab's signUp is the only place that ever
-    // passes one). Someone who mistypes their email, or just wants to
-    // check whether an account exists, would otherwise get a fresh,
-    // half-set-up account for a stranger's inbox instead of a "no
-    // account" answer. Existing users are completely unaffected — this
-    // only changes what happens for an email Supabase doesn't recognize.
+// How far down the picture goes to meet a drawer that leaves it room.
+const MOST_DOWN = 56
+const GAP = 14
+
+// Each of these resolves to { error } or { sent }: what to say about the
+// email that's on its way. With neither, a session is coming, and App.jsx's
+// Shell takes it from there (back to the invite, or to the groups list).
+const ask = {
+  async up({ email, password, name, reason }) {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { display_name: name.trim() || email.split('@')[0] },
+        emailRedirectTo: emailRedirectUrl(window.location.origin),
+      },
+    })
+    if (error) return { error: error.message }
+    if (data.session) return {}
+    return {
+      sent: reason
+        ? `We sent a link to ${email}. Open it, and you go straight to your invite.`
+        : `We sent a link to ${email}. Open it and your account is ready.`,
+    }
+  },
+
+  async in({ email, password }) {
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    return error ? { error: error.message } : {}
+  },
+
+  // shouldCreateUser: false, or an email that isn't registered would silently
+  // get a new account with no name: a mistyped one would make an account for
+  // a stranger's inbox instead of saying there's none.
+  async link({ email }) {
     const { error } = await supabase.auth.signInWithOtp({
       email,
       options: { emailRedirectTo: emailRedirectUrl(window.location.origin), shouldCreateUser: false },
     })
-    setLoading(false)
-    // GoTrue's own message for this case ("Signups not allowed for otp")
-    // reads like a server error, not "no account with that email" — swap
-    // it for something that actually points at what to do next.
-    const noAccountError = error?.message?.toLowerCase().includes('signups not allowed')
-    setStatus(
-      error
-        ? {
-            type: 'error',
-            text: noAccountError
-              ? "No account found for that email. Switch to \"Password\" and use \"New here? Create an account\" to sign up first."
-              : error.message,
-          }
-        : { type: 'success', text: 'Check your email for a sign-in link.' }
-    )
-  }
+    if (!error) return { sent: `We sent a link to ${email}. Open it on this device and you're signed in.` }
+    // GoTrue's own words for this ("Signups not allowed for otp") read like a
+    // server error.
+    const noAccount = error.message?.toLowerCase().includes('signups not allowed')
+    return { error: noAccount ? 'No account found for that email. Close this and choose "Create an account".' : error.message }
+  },
 
-  // Sends a recovery email regardless of whether this account has ever had
-  // a password before — the same flow works for someone who forgot theirs
-  // and for an account that only ever existed via magic link (no password
-  // set at all, e.g. from before shouldCreateUser: false closed that gap;
-  // see handleMagicLink above). Confirming the emailed link lands on
-  // ResetPassword.jsx, which calls supabase.auth.updateUser({ password })
-  // — that sets a password whether or not one existed previously, so
-  // there's no separate "first-time set" path needed.
-  async function handleForgotPassword(e) {
-    e.preventDefault()
-    setLoading(true)
-    setStatus(null)
+  // Works for an account that never had a password too: the emailed link leads
+  // to ResetPassword.jsx, which sets one either way. Supabase doesn't say
+  // whether the email has an account, so an error here is a real problem.
+  async reset({ email }) {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/reset-password`,
     })
-    setLoading(false)
-    // Supabase itself already doesn't error out for an email with no
-    // account (avoids confirming whether one exists to whoever's typing) —
-    // so a real error here is a genuine operational problem (rate limit,
-    // network) worth actually showing, not something to mask.
-    setStatus(
-      error
-        ? { type: 'error', text: error.message }
-        : { type: 'success', text: "If that email has an account, we've sent a link to reset the password." }
-    )
-  }
+    if (error) return { error: error.message }
+    return { sent: `If ${email} has an account, there's a link in it to choose a new password.` }
+  },
+}
 
-  async function handlePassword(e) {
-    e.preventDefault()
-    setLoading(true)
-    setStatus(null)
+export default function Login() {
+  const [form, setForm] = useState(null)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [name, setName] = useState('')
+  const [error, setError] = useState(null)
+  const [sent, setSent] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [reason] = useState(() => pendingRedirectReason(peekPendingRedirect()))
+  const [offlineWipedNotice] = useState(() => takeOfflineDraftsWipedNotice())
+  const pictureRef = useRef(null)
+  const formRef = useRef(null)
+  const asked = useRef(0)
 
-    if (isSignUp) {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: { display_name: displayName || email.split('@')[0] },
-          emailRedirectTo: emailRedirectUrl(window.location.origin),
-        },
-      })
-      setLoading(false)
-      if (error) return setStatus({ type: 'error', text: error.message })
-      if (!data.session) {
-        setStatus({
-          type: 'success',
-          text: reason
-            ? "Account created — check your email and open the confirmation link. You'll be signed in and taken straight to your invite."
-            : 'Account created — check your email to confirm, then sign in.',
-        })
-      }
-      // With a session, App.jsx's Shell takes it from here (back to the
-      // invite, or to the groups list).
-    } else {
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
-      setLoading(false)
-      if (error) setStatus({ type: 'error', text: error.message })
+  // The empty place stays in sight, right above the drawer.
+  useLayoutEffect(() => {
+    const picture = pictureRef.current
+    const panel = form && formRef.current?.closest('.drawer')
+    if (!panel) {
+      picture.style.translate = ''
+      return undefined
     }
+    const place = () => {
+      const bottom = picture.offsetTop + picture.offsetHeight - window.scrollY
+      picture.style.translate = `0 ${Math.min(MOST_DOWN, panel.offsetTop - GAP - bottom)}px`
+    }
+    place()
+    window.addEventListener('resize', place)
+    const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null
+    watch?.observe(panel)
+    return () => {
+      window.removeEventListener('resize', place)
+      watch?.disconnect()
+    }
+  }, [form])
+
+  // One form giving way to another, or to "Check your email".
+  useEffect(() => {
+    if (form) formRef.current?.querySelector('[data-autofocus]')?.focus({ preventScroll: true })
+  }, [form, sent])
+
+  function open(next) {
+    asked.current += 1
+    setForm(next)
+    setError(null)
+    setSent(null)
+    setLoading(false)
   }
 
-  return (
-    <div className="auth-screen">
-      <div className="auth-card">
-        <h1 className="brand">Spesa</h1>
-        <p className="brand-sub">Split receipts with your people.</p>
-        {offlineWipedNotice && (
-          <p className="status-offline" role="status">
-            {OFFLINE_WIPED_NOTICE_MESSAGE}
-          </p>
-        )}
-        {reason && <p className="auth-invite-note">{REASON_NOTES[reason]}</p>}
+  async function submit(e) {
+    e.preventDefault()
+    if (loading) return
+    const mine = ++asked.current
+    setLoading(true)
+    setError(null)
+    let result
+    try {
+      result = await ask[form]({ email: email.trim(), password, name, reason })
+    } catch (err) {
+      result = { error: err.message }
+    }
+    // Closed, or on another form, by now.
+    if (mine !== asked.current) return
+    if (result.error || result.sent) setLoading(false)
+    setError(result.error ?? null)
+    setSent(result.sent ?? null)
+  }
 
-        <TabRow>
-          <button
-            type="button"
-            className={mode === 'magic' ? 'tab active' : 'tab'}
-            onClick={() => {
-              setMode('magic')
-              setShowForgotPassword(false)
-              setStatus(null)
-            }}
-          >
-            Magic link
-          </button>
-          <button
-            type="button"
-            className={mode === 'password' ? 'tab active' : 'tab'}
-            onClick={() => {
-              setMode('password')
-              setShowForgotPassword(false)
-              setStatus(null)
-            }}
-          >
-            Password
-          </button>
-        </TabRow>
-
-        {mode === 'magic' ? (
-          <form onSubmit={handleMagicLink} className="auth-form">
-            <label>
-              Email
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-              />
-            </label>
-            <button type="submit" className="btn-primary" disabled={loading}>
-              {loading ? 'Sending…' : 'Send magic link'}
+  const drawer = form && (
+    <Drawer title={sent ? 'Check your email' : FORMS[form].title} className="door-drawer" onClose={() => open(null)}>
+      {(close) =>
+        sent ? (
+          <div className="door-sent" ref={formRef}>
+            <MailPicture />
+            <p role="status" id="door-sent">{sent}</p>
+            <button type="button" className="btn-secondary" aria-describedby="door-sent" data-autofocus onClick={close}>
+              Done
             </button>
-            <p className="muted auth-magic-link-hint">
-              We'll email you a link — open it on this device and you're signed in, no password
-              needed. Only works for an email that already has an account.
-            </p>
-          </form>
-        ) : showForgotPassword ? (
-          <form onSubmit={handleForgotPassword} className="auth-form">
-            <label>
-              Email
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-              />
-            </label>
-            <button type="submit" className="btn-primary" disabled={loading}>
-              {loading ? 'Sending…' : 'Send reset link'}
-            </button>
-            <button
-              type="button"
-              className="btn-link"
-              onClick={() => {
-                setShowForgotPassword(false)
-                setStatus(null)
-              }}
-            >
-              ← Back to sign in
-            </button>
-          </form>
+          </div>
         ) : (
-          <form onSubmit={handlePassword} className="auth-form">
-            {isSignUp && (
+          <form onSubmit={submit} className="door-form" ref={formRef}>
+            {form === 'up' && (
               <label>
                 Your name
                 <input
                   required
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
+                  data-autofocus
+                  autoComplete="name"
+                  maxLength={80}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
                   placeholder="Alex"
                 />
               </label>
@@ -227,50 +178,94 @@ export default function Login() {
               <input
                 type="email"
                 required
+                data-autofocus={form === 'up' ? undefined : true}
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
               />
             </label>
-            <label>
-              Password
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-              />
-            </label>
-            {isSignUp && <p className="muted field-hint">At least 6 characters.</p>}
+            {(form === 'up' || form === 'in') && (
+              <label>
+                Password
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete={form === 'up' ? 'new-password' : 'current-password'}
+                  aria-describedby={form === 'up' ? 'door-password-hint' : undefined}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                />
+              </label>
+            )}
+            {form === 'up' && (
+              <p className="field-hint" id="door-password-hint">
+                At least 6 characters.
+              </p>
+            )}
+            {error && (
+              <p className="status-error" role="alert">
+                {error}
+              </p>
+            )}
             <button type="submit" className="btn-primary" disabled={loading}>
-              {loading ? 'Please wait…' : isSignUp ? 'Create account' : 'Sign in'}
+              {loading ? 'Please wait…' : FORMS[form].submit}
             </button>
-            <button type="button" className="btn-link" onClick={() => setIsSignUp((s) => !s)}>
-              {isSignUp ? 'Already have an account? Sign in' : 'New here? Create an account'}
-            </button>
-            {!isSignUp && (
-              <button
-                type="button"
-                className="btn-link"
-                onClick={() => {
-                  setShowForgotPassword(true)
-                  setStatus(null)
-                }}
-              >
-                Forgot password?
+            {form === 'in' && (
+              <div className="drawer-actions">
+                <button type="button" className="btn-secondary btn-with-icon" onClick={() => open('link')}>
+                  <MailIcon size={18} />
+                  Email me a link
+                </button>
+                <button type="button" className="btn-secondary btn-with-icon" onClick={() => open('reset')}>
+                  <KeyIcon size={18} />
+                  Forgot it?
+                </button>
+              </div>
+            )}
+            {(form === 'link' || form === 'reset') && (
+              <button type="button" className="drawer-quiet" onClick={() => open('in')}>
+                {form === 'link' ? 'Use my password instead' : 'Back to signing in'}
               </button>
             )}
           </form>
-        )}
+        )
+      }
+    </Drawer>
+  )
 
-        {status && (
-          <p className={status.type === 'error' ? 'status-error' : 'status-success'} role={status.type === 'error' ? 'alert' : 'status'}>
-            {status.text}
-          </p>
-        )}
+  return (
+    <FrontDoor
+      away={Boolean(form)}
+      drawer={drawer}
+      picture={<DoorPicture ref={pictureRef} name={form === 'up' ? name : ''} asking={form === 'up'} />}
+    >
+      <p className="door-more">Photograph one, say who had what, and Spesa does the sums.</p>
+      {offlineWipedNotice && (
+        <p className="status-offline" role="status">
+          {OFFLINE_WIPED_NOTICE_MESSAGE}
+        </p>
+      )}
+      {reason && <p className="door-note">{REASON_NOTES[reason]}</p>}
+      <div className="door-actions">
+        <button type="button" className="btn-primary" aria-haspopup="dialog" onClick={() => open('up')}>
+          Create an account
+        </button>
+        <button type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => open('in')}>
+          I already have one
+        </button>
       </div>
-    </div>
+    </FrontDoor>
+  )
+}
+
+function MailPicture() {
+  return (
+    <svg className="door-mail" width="72" height="72" viewBox="0 0 72 72" fill="none" aria-hidden="true">
+      <rect x="8" y="18" width="56" height="40" rx="6" />
+      <path d="M10 22l26 20 26-20" />
+    </svg>
   )
 }

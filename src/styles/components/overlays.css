@@ -103,6 +103,8 @@
   .is-leaving > .modal-panel { animation: modal-out 0.2s ease-in both; }
 }
 .is-picture > * * { animation: none !important; transition: none !important; }
+/* The sign-in page's, once you're in: its drawer goes down as the page fades. */
+.door.is-picture.is-leaving .door-drawer { animation: drawer-down 0.2s cubic-bezier(0.5, 0, 0.8, 0.5) both !important; }
 @keyframes drawer-up { from { transform: translateY(100%); } }
 @keyframes drawer-down { to { transform: translateY(100%); } }
 @keyframes modal-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } }
