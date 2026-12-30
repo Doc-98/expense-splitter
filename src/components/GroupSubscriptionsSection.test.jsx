@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import GroupSubscriptionsSection from './GroupSubscriptionsSection'
 import { CurrencyProvider } from '../context/CurrencyProvider'
@@ -79,6 +79,20 @@ function dataFixture(overrides = {}) {
   return { members: MEMBERS, categories: CATEGORIES, templates: [templateFixture()], isPersonal: false, ...overrides }
 }
 
+// Unfolds a subscription, and gives back its line.
+async function openRow(user, title = 'Rent') {
+  const row = (await screen.findByText(title)).closest('li')
+  await user.click(row.querySelector('.set-line'))
+  return row
+}
+// The form is in a drawer, there once it's asked for.
+async function openNew(user) {
+  await screen.findByText('Rent')
+  await user.click(screen.getByRole('button', { name: 'New subscription' }))
+  return screen.getByRole('dialog', { name: 'New subscription' })
+}
+const formGone = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
 beforeEach(() => {
   mockFetchGroupSubscriptionsData.mockReset().mockResolvedValue(dataFixture())
   mockAddRecurringBill.mockReset().mockResolvedValue(undefined)
@@ -86,10 +100,6 @@ beforeEach(() => {
   mockSetRecurringBillActive.mockReset().mockResolvedValue(undefined)
   mockDeleteRecurringBill.mockReset().mockResolvedValue(undefined)
   mockCountRecurringBillOccurrences.mockReset().mockResolvedValue({ count: 0, total: 0 })
-  // jsdom doesn't implement scrollIntoView at all — startEdit() calls it
-  // unconditionally on a real element (formRef.current), so without this
-  // stub clicking "Edit" throws "scrollIntoView is not a function".
-  window.HTMLElement.prototype.scrollIntoView = vi.fn()
   // This component seeds its initial state straight from the shared,
   // module-level groupSubscriptionsCache — cleared here so a previous
   // test's load() can't leak into the next one's first render, same
@@ -122,13 +132,13 @@ describe('GroupSubscriptionsSection — loading', () => {
     expect(mockFetchGroupSubscriptionsData).toHaveBeenCalledWith('group-1')
   })
 
-  it('marks a paused template and hides no actions, just the row styling', async () => {
+  it('says a paused template is paused', async () => {
     mockFetchGroupSubscriptionsData.mockResolvedValue(dataFixture({ templates: [templateFixture({ active: false })] }))
     renderSection()
 
     const row = (await screen.findByText('Rent')).closest('li')
-    expect(row).toHaveClass('former')
-    expect(row).toHaveTextContent('paused')
+    expect(row).toHaveTextContent('Paused')
+    expect(row).toHaveTextContent('It was next due on')
   })
 
   it("omits the payer segment for a personal space's subscriptions", async () => {
@@ -144,7 +154,7 @@ describe('GroupSubscriptionsSection — adding a subscription', () => {
   it('disables submit until a title and a positive amount are given', async () => {
     const user = userEvent.setup({ delay: null })
     renderSection()
-    await screen.findByText('Rent')
+    await openNew(user)
 
     expect(screen.getByRole('button', { name: 'Add subscription' })).toBeDisabled()
     await user.type(screen.getByPlaceholderText('Title (e.g. Rent)'), 'Gym')
@@ -157,8 +167,9 @@ describe('GroupSubscriptionsSection — adding a subscription', () => {
   })
 
   it('defaults a new subscription to splitting with every current member', async () => {
+    const user = userEvent.setup({ delay: null })
     renderSection()
-    await screen.findByText('Rent')
+    await openNew(user)
 
     // The default itself comes from a *second* effect, one keyed on
     // `members` rather than running inline with the load — so it lands in
@@ -176,7 +187,7 @@ describe('GroupSubscriptionsSection — adding a subscription', () => {
   it('submits a new subscription with the entered fields, then reloads', async () => {
     const user = userEvent.setup({ delay: null })
     renderSection()
-    await screen.findByText('Rent')
+    await openNew(user)
 
     await user.type(screen.getByPlaceholderText('Title (e.g. Rent)'), 'Gym')
     await user.type(screen.getByPlaceholderText('Amount'), '45')
@@ -202,12 +213,14 @@ describe('GroupSubscriptionsSection — adding a subscription', () => {
   it('clears the title and amount on success, but keeps category/payer/split as they were', async () => {
     const user = userEvent.setup({ delay: null })
     renderSection()
-    await screen.findByText('Rent')
+    await openNew(user)
 
     await user.type(screen.getByPlaceholderText('Title (e.g. Rent)'), 'Gym')
     await user.type(screen.getByPlaceholderText('Amount'), '45')
     await user.selectOptions(screen.getByLabelText('Category'), 'cat-housing')
     await user.click(screen.getByRole('button', { name: 'Add subscription' }))
+    await formGone()
+    await openNew(user)
 
     expect(screen.getByPlaceholderText('Title (e.g. Rent)')).toHaveValue('')
     expect(screen.getByPlaceholderText('Amount')).toHaveValue('')
@@ -218,7 +231,7 @@ describe('GroupSubscriptionsSection — adding a subscription', () => {
     const user = userEvent.setup({ delay: null })
     mockAddRecurringBill.mockRejectedValue(new Error('could not add subscription'))
     renderSection()
-    await screen.findByText('Rent')
+    await openNew(user)
 
     await user.type(screen.getByPlaceholderText('Title (e.g. Rent)'), 'Gym')
     await user.type(screen.getByPlaceholderText('Amount'), '45')
@@ -226,31 +239,68 @@ describe('GroupSubscriptionsSection — adding a subscription', () => {
 
     expect(await screen.findByText('could not add subscription')).toBeInTheDocument()
   })
+
+  it('adds one, however fast the button is tapped', async () => {
+    const user = userEvent.setup({ delay: null })
+    let added
+    mockAddRecurringBill.mockReturnValue(new Promise((resolve) => (added = resolve)))
+    renderSection()
+    await openNew(user)
+    await user.type(screen.getByPlaceholderText('Title (e.g. Rent)'), 'Gym')
+    await user.type(screen.getByPlaceholderText('Amount'), '45{Enter}{Enter}')
+    expect(screen.getByRole('button', { name: 'Add subscription' })).toBeDisabled()
+    added()
+    await formGone()
+    expect(mockAddRecurringBill).toHaveBeenCalledOnce()
+  })
+
+  it('stays closed when closed while saving, and is blank for the next one', async () => {
+    const user = userEvent.setup({ delay: null })
+    let added
+    mockAddRecurringBill.mockReturnValue(new Promise((resolve) => (added = resolve)))
+    renderSection()
+    await openNew(user)
+    await user.type(screen.getByPlaceholderText('Title (e.g. Rent)'), 'Gym')
+    await user.type(screen.getByPlaceholderText('Amount'), '45{Enter}')
+    await user.keyboard('{Escape}')
+    await formGone()
+    await act(async () => added())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await openNew(user)
+    expect(screen.getByPlaceholderText('Title (e.g. Rent)')).toHaveValue('')
+  })
+
+  it('keeps what was typed when the drawer is closed half way', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderSection()
+    await openNew(user)
+    await user.type(screen.getByPlaceholderText('Title (e.g. Rent)'), 'Gym')
+    await user.keyboard('{Escape}')
+    await formGone()
+    await openNew(user)
+    expect(screen.getByPlaceholderText('Title (e.g. Rent)')).toHaveValue('Gym')
+  })
 })
 
 describe('GroupSubscriptionsSection — editing', () => {
-  it('pre-fills the form from the template, switches the heading, and hides frequency/start date', async () => {
+  it('pre-fills the form from the template, names the drawer, and hides frequency/start date', async () => {
     const user = userEvent.setup({ delay: null })
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Edit' }))
 
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Edit'))
-
-    expect(screen.getByRole('heading', { name: 'Edit subscription' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Edit subscription' })).toBeInTheDocument()
     expect(screen.getByPlaceholderText('Title (e.g. Rent)')).toHaveValue('Rent')
     expect(screen.getByPlaceholderText('Amount')).toHaveValue('1200')
     expect(screen.queryByLabelText('Repeats')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Starting')).not.toBeInTheDocument()
   })
 
-  it('submits the edited fields via updateRecurringBill, then reloads and returns to "New subscription"', async () => {
+  it('submits the edited fields via updateRecurringBill, then reloads and closes', async () => {
     const user = userEvent.setup({ delay: null })
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Edit'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Edit' }))
 
     const titleInput = screen.getByPlaceholderText('Title (e.g. Rent)')
     await user.clear(titleInput)
@@ -265,20 +315,19 @@ describe('GroupSubscriptionsSection — editing', () => {
       splitMemberIds: ['member-alice', 'member-bob'],
     })
     await waitFor(() => expect(mockFetchGroupSubscriptionsData).toHaveBeenCalledTimes(2))
-    expect(await screen.findByRole('heading', { name: 'New subscription' })).toBeInTheDocument()
+    await formGone()
   })
 
-  it('cancelling an edit resets the form and the heading, without calling updateRecurringBill', async () => {
+  it('closing an edit saves nothing, and leaves a new one blank', async () => {
     const user = userEvent.setup({ delay: null })
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Edit'))
-    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Edit' }))
+    await user.keyboard('{Escape}')
+    await formGone()
 
     expect(mockUpdateRecurringBill).not.toHaveBeenCalled()
-    expect(screen.getByRole('heading', { name: 'New subscription' })).toBeInTheDocument()
+    await openNew(user)
     expect(screen.getByPlaceholderText('Title (e.g. Rent)')).toHaveValue('')
   })
 
@@ -286,10 +335,8 @@ describe('GroupSubscriptionsSection — editing', () => {
     const user = userEvent.setup({ delay: null })
     mockUpdateRecurringBill.mockRejectedValue(new Error('could not save changes'))
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Edit'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Edit' }))
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
 
     expect(await screen.findByText('could not save changes')).toBeInTheDocument()
@@ -300,10 +347,8 @@ describe('GroupSubscriptionsSection — pause/resume', () => {
   it('pauses an active template', async () => {
     const user = userEvent.setup({ delay: null })
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Pause'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Pause' }))
 
     expect(mockSetRecurringBillActive).toHaveBeenCalledWith({}, 'template-rent', false)
   })
@@ -312,11 +357,9 @@ describe('GroupSubscriptionsSection — pause/resume', () => {
     const user = userEvent.setup({ delay: null })
     mockFetchGroupSubscriptionsData.mockResolvedValue(dataFixture({ templates: [templateFixture({ active: false })] }))
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
+    const row = await openRow(user)
     expect(within(row).queryByText('Pause')).not.toBeInTheDocument()
-    await user.click(within(row).getByText('Resume'))
+    await user.click(within(row).getByRole('button', { name: 'Resume' }))
 
     expect(mockSetRecurringBillActive).toHaveBeenCalledWith({}, 'template-rent', true)
   })
@@ -325,10 +368,8 @@ describe('GroupSubscriptionsSection — pause/resume', () => {
     const user = userEvent.setup({ delay: null })
     mockSetRecurringBillActive.mockRejectedValue(new Error('could not pause subscription'))
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Pause'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Pause' }))
 
     expect(await screen.findByText('could not pause subscription')).toBeInTheDocument()
   })
@@ -339,10 +380,8 @@ describe('GroupSubscriptionsSection — deleting', () => {
     const user = userEvent.setup({ delay: null })
     mockCountRecurringBillOccurrences.mockResolvedValue({ count: 3, total: 3600 })
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Delete'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
 
     expect(mockCountRecurringBillOccurrences).toHaveBeenCalledWith({}, 'template-rent')
     expect(await screen.findByText(/already created 3 bills \(totaling €3600.00\)/)).toBeInTheDocument()
@@ -352,10 +391,8 @@ describe('GroupSubscriptionsSection — deleting', () => {
   it("says a subscription hasn't created any bills yet, and hides the delete-bills-too option", async () => {
     const user = userEvent.setup({ delay: null })
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Delete'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
 
     expect(await screen.findByText("This subscription hasn't created any bills yet.")).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete the bills too' })).not.toBeInTheDocument()
@@ -364,10 +401,8 @@ describe('GroupSubscriptionsSection — deleting', () => {
   it('cancels without deleting anything', async () => {
     const user = userEvent.setup({ delay: null })
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Delete'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
     await user.click(await screen.findByRole('button', { name: 'Cancel' }))
 
     expect(mockDeleteRecurringBill).not.toHaveBeenCalled()
@@ -377,10 +412,8 @@ describe('GroupSubscriptionsSection — deleting', () => {
   it('deletes just the template on "Keep the bills", then reloads', async () => {
     const user = userEvent.setup({ delay: null })
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Delete'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
     await user.click(await screen.findByRole('button', { name: 'Keep the bills' }))
 
     expect(mockDeleteRecurringBill).toHaveBeenCalledWith({}, 'template-rent', false)
@@ -391,39 +424,19 @@ describe('GroupSubscriptionsSection — deleting', () => {
     const user = userEvent.setup({ delay: null })
     mockCountRecurringBillOccurrences.mockResolvedValue({ count: 3, total: 3600 })
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Delete'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
     await user.click(await screen.findByRole('button', { name: 'Delete the bills too' }))
 
     expect(mockDeleteRecurringBill).toHaveBeenCalledWith({}, 'template-rent', true)
-  })
-
-  it('cancels the edit in progress when deleting the template currently being edited', async () => {
-    const user = userEvent.setup({ delay: null })
-    renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Edit'))
-    expect(screen.getByRole('heading', { name: 'Edit subscription' })).toBeInTheDocument()
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Delete'))
-    await user.click(await screen.findByRole('button', { name: 'Keep the bills' }))
-
-    expect(await screen.findByRole('heading', { name: 'New subscription' })).toBeInTheDocument()
   })
 
   it('shows an error when the occurrence count lookup fails, without opening the modal', async () => {
     const user = userEvent.setup({ delay: null })
     mockCountRecurringBillOccurrences.mockRejectedValue(new Error('could not check bills'))
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Delete'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
 
     expect(await screen.findByText('could not check bills')).toBeInTheDocument()
     expect(screen.queryByText(/hasn't created any bills yet/)).not.toBeInTheDocument()
@@ -433,13 +446,11 @@ describe('GroupSubscriptionsSection — deleting', () => {
     const user = userEvent.setup({ delay: null })
     mockDeleteRecurringBill.mockRejectedValue(new Error('could not delete subscription'))
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Delete'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
     await user.click(await screen.findByRole('button', { name: 'Keep the bills' }))
 
-    expect(await screen.findByText('could not delete subscription')).toBeInTheDocument()
+    expect(await within(screen.getByRole('dialog')).findByText('could not delete subscription')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Keep the bills' })).toBeInTheDocument() // modal still open
   })
 })
@@ -454,37 +465,36 @@ describe('GroupSubscriptionsSection — payer who has left', () => {
     renderSection()
     const row = (await screen.findByText('Rent')).closest('li')
     expect(row).toHaveTextContent('paid by someone who has left')
-    expect(row).toHaveTextContent('paused because its payer left the group. Choose a new payer, then resume.')
+    expect(row).toHaveTextContent('Paused because its payer left the group. Choose a new payer, then resume.')
   })
 
   it('warns that an active one will pause when next due', async () => {
     mockFetchGroupSubscriptionsData.mockResolvedValue(leftFixture({ active: true }))
     renderSection()
     const row = (await screen.findByText('Rent')).closest('li')
-    expect(row).toHaveTextContent('will pause when it’s next due')
-    expect(row).not.toHaveTextContent('paused because')
+    expect(row).toHaveTextContent('it will pause when it’s next due')
+    expect(row).not.toHaveTextContent('Paused because')
   })
 
   it("doesn't flag anything while the payer is still in the group", async () => {
     mockFetchGroupSubscriptionsData.mockResolvedValue(dataFixture({ templates: [templateFixture({ active: false })] }))
     renderSection()
     const row = (await screen.findByText('Rent')).closest('li')
-    expect(row).not.toHaveTextContent('left the group')
+    expect(row).not.toHaveTextContent(/left/)
   })
 
   it('asks for a new payer instead of resuming, and needs one picked before saving', async () => {
     const user = userEvent.setup({ delay: null })
     mockFetchGroupSubscriptionsData.mockResolvedValue(leftFixture({ active: false }))
     renderSection()
-    const row = (await screen.findByText('Rent')).closest('li')
-
-    await user.click(within(row).getByRole('button', { name: 'Actions for Rent' }))
-    await user.click(within(row).getByText('Resume'))
+    const row = await openRow(user)
+    await user.click(within(row).getByRole('button', { name: 'Resume' }))
 
     expect(mockSetRecurringBillActive).not.toHaveBeenCalled()
     expect(screen.getByText(/paused because the person paying for it left the group/)).toBeInTheDocument()
     const save = screen.getByRole('button', { name: 'Save changes' })
     expect(save).toBeDisabled()
+    expect(screen.getByText('Choose who pays and who splits it to continue')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: /Paid by/ })).toHaveValue('')
 
     await user.selectOptions(screen.getByRole('combobox', { name: /Paid by/ }), 'member-bob')

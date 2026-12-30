@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom'
 import Settings from './Settings'
 import { isSecretUnlocked } from '../lib/secretSettings'
+import { getSettingsLook, setSettingsLook, SETTINGS_LOOKS } from '../lib/settingsLook'
 
 vi.mock('../supabaseClient', () => {
   const chain = new Proxy(
@@ -19,19 +20,40 @@ vi.mock('../context/CurrencyContext', () => ({
   useCurrency: () => ({ code: 'EUR', setCurrency: vi.fn() }),
   CURRENCIES: [{ code: 'EUR', symbol: '€', name: 'Euro' }],
 }))
-// Section bodies are stubbed: this file only tests which section is active.
-vi.mock('../components/BudgetsSection', () => ({ default: () => <div /> }))
-vi.mock('../components/ScanSettingsSection', () => ({ default: () => <div /> }))
-vi.mock('../components/GuideSection', () => ({ default: () => <div /> }))
-vi.mock('../components/AboutSection', () => ({ default: () => <div /> }))
-vi.mock('../components/SettingsGroupsSection', () => ({ default: () => <div /> }))
-vi.mock('../components/SettingsLayoutSection', () => ({ default: () => <div /> }))
+vi.mock('../context/ThemeContext', () => ({ useTheme: () => ({ mode: 'dark', theme: 'dark', setMode: vi.fn() }) }))
+// Section bodies are stubbed: this file only tests which section is open.
+vi.mock('../components/SettingsProfileSection', () => ({ default: () => <div>profile body</div> }))
+vi.mock('../components/BudgetsSection', () => ({ default: () => <div>budgets body</div> }))
+vi.mock('../components/ScanSettingsSection', () => ({ default: () => <div>scan body</div> }))
+vi.mock('../components/GuideSection', () => ({ default: () => <div>guide body</div> }))
+vi.mock('../components/SettingsGroupsSection', () => ({ default: () => <div>groups body</div> }))
 vi.mock('../components/SettingsNotificationsSection', () => ({ default: () => <div>notifications body</div> }))
-vi.mock('../components/SettingsUpdatesSection', () => ({ default: () => <div /> }))
+vi.mock('../components/SettingsUpdatesSection', () => ({ default: () => <div>updates body</div> }))
+vi.mock('../components/SettingsLayoutSection', async () => {
+  const { setSettingsLook } = await import('../lib/settingsLook')
+  return {
+    default: ({ onLookChange }) => (
+      <div>
+        layout body
+        <button type="button" onClick={() => onLookChange(setSettingsLook('tiles'))}>
+          to tiles
+        </button>
+      </div>
+    ),
+  }
+})
 
 function Where() {
   const loc = useLocation()
-  return <div data-testid="where">{loc.pathname + loc.search}</div>
+  const navigate = useNavigate()
+  return (
+    <>
+      <div data-testid="where">{loc.pathname + loc.search}</div>
+      <button type="button" onClick={() => navigate(-1)}>
+        phone back
+      </button>
+    </>
+  )
 }
 
 function renderAt(url, { entries } = {}) {
@@ -49,255 +71,321 @@ function renderAt(url, { entries } = {}) {
 
 const heading = () => screen.getByRole('heading', { level: 1 })
 const where = () => screen.getByTestId('where').textContent
+const press = (name) => fireEvent.click(screen.getByRole('button', { name }))
+// A row or a tile says its name and how it's set.
+const open = (label) => press(new RegExp(`^${label}`))
 
 beforeEach(() => {
+  localStorage.clear()
   window.history.replaceState(null, '', '/')
 })
 
-describe('Settings ?section= sync', () => {
-  it('opens the section named in ?section=', async () => {
-    renderAt('/settings?section=budgets')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Budgets' })).toBeInTheDocument()
+describe.each(SETTINGS_LOOKS)('the %s look', (look) => {
+  beforeEach(() => {
+    setSettingsLook(look)
   })
 
-  it('deep-links to the Notifications section via ?section=notifications', async () => {
-    renderAt('/settings?section=notifications')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Notifications' })).toBeInTheDocument()
-    expect(await screen.findByText('notifications body')).toBeInTheDocument()
+  it.each([
+    ['profile', 'profile body'],
+    ['layout', 'layout body'],
+    ['notifications', 'notifications body'],
+    ['budgets', 'budgets body'],
+    ['scan', 'scan body'],
+    ['groups', 'groups body'],
+    ['help', 'What’s new'],
+    ['guide', 'guide body'],
+    ['updates', 'updates body'],
+    ['about', 'Spesa'],
+  ])('opens ?section=%s', (id, body) => {
+    renderAt(`/settings?section=${id}`)
+    expect(screen.getAllByText(body).length).toBeGreaterThan(0)
   })
 
-  it('shows the default (Profile) section with no ?section=', () => {
+  it('opens a section, puts it in the address and keeps what else is there', () => {
+    renderAt('/settings?foo=bar')
+    open('Budgets')
+    expect(screen.getByText('budgets body')).toBeInTheDocument()
+    expect(where()).toBe('/settings?foo=bar&section=budgets')
+  })
+
+  it('goes from Help to one of its pages and back with the phone', () => {
     renderAt('/settings')
-    expect(heading()).toHaveTextContent('Profile')
+    open('Help and updates')
+    open('What’s new')
+    expect(screen.getByText('updates body')).toBeInTheDocument()
+    press('phone back')
+    expect(where()).toBe('/settings?section=help')
+    expect(screen.queryByText('updates body')).not.toBeInTheDocument()
   })
 
-  it('shows the default section for an unknown ?section= value', () => {
-    renderAt('/settings?section=nonsense')
-    expect(heading()).toHaveTextContent('Profile')
-  })
-
-  it('selecting a section updates ?section= in the URL', async () => {
-    const user = userEvent.setup({ delay: null })
+  it('asks before signing out', async () => {
     renderAt('/settings')
-    await user.click(screen.getByRole('button', { name: 'Layout' }))
-    expect(heading()).toHaveTextContent('Layout')
-    expect(where()).toBe('/settings?section=layout')
+    press('Sign out')
+    const sheet = await screen.findByRole('dialog', { name: 'Sign out of Spesa?' })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('preserves other query params when changing section', async () => {
-    const user = userEvent.setup({ delay: null })
-    renderAt('/settings?foo=bar&section=budgets')
-    await user.click(screen.getByRole('button', { name: 'Layout' }))
-    expect(where()).toContain('foo=bar')
-    expect(where()).toContain('section=layout')
-    expect(where()).not.toContain('section=budgets')
-  })
-
-  it('replaces the history entry instead of pushing a new one', async () => {
-    const user = userEvent.setup({ delay: null })
+  it('goes back to where the page was opened from', () => {
+    window.history.replaceState({ idx: 3 }, '')
     renderAt('/settings', { entries: ['/other', '/settings'] })
-    await user.click(screen.getByRole('button', { name: 'Layout' }))
-    await user.click(screen.getByRole('button', { name: 'Budgets' }))
-    expect(where()).toBe('/settings?section=budgets')
-    // Going back one entry must leave Settings entirely (to /other).
-    window.history.replaceState({ idx: 5 }, '')
-    await user.click(screen.getByRole('button', { name: 'Back' }))
+    press('Back')
+    expect(where()).toBe('/other')
+  })
+
+  it('goes to the groups when the page is the first in the history', () => {
+    window.history.replaceState({ idx: 0 }, '')
+    renderAt('/settings', { entries: ['/other', '/settings'] })
+    press('Back')
+    expect(where()).toBe('/')
+  })
+})
+
+describe('the overview', () => {
+  it('is what there is without a choice, and says how things are set', async () => {
+    expect(getSettingsLook()).toBe('list')
+    renderAt('/settings')
+    expect(heading()).toHaveTextContent('Settings')
+    expect(screen.getByRole('button', { name: /^Marco/ })).toHaveTextContent('EUR for new groups')
+    expect(screen.getByRole('button', { name: /^Layout/ })).toHaveTextContent('Dark theme')
+    expect(screen.getByRole('button', { name: /^Receipt scan/ })).toHaveTextContent('Read by this device')
+    expect(await screen.findByText('None yet')).toBeInTheDocument()
+  })
+
+  it('shows itself for a section there isn’t', () => {
+    renderAt('/settings?section=nonsense')
+    expect(heading()).toHaveTextContent('Settings')
+  })
+
+  it('gives each section a step in the history: the phone goes back to the overview, then out', () => {
+    renderAt('/settings', { entries: ['/other', '/settings'] })
+    open('Layout')
+    expect(heading()).toHaveTextContent('Layout')
+    press('phone back')
+    expect(heading()).toHaveTextContent('Settings')
+    press('phone back')
+    expect(where()).toBe('/other')
+  })
+
+  it('takes that same step back with the arrow, and puts the focus where it was', () => {
+    renderAt('/settings', { entries: ['/other', '/settings'] })
+    const row = screen.getByRole('button', { name: /^Layout/ })
+    row.focus()
+    fireEvent.click(row)
+    expect(heading()).toHaveFocus()
+    press('Back')
+    expect(screen.getByRole('button', { name: /^Layout/ })).toHaveFocus()
+    press('phone back')
+    expect(where()).toBe('/other')
+  })
+
+  it('leaves, with the arrow, a section a link opened', () => {
+    window.history.replaceState({ idx: 3 }, '')
+    renderAt('/settings', { entries: ['/other', '/settings?section=budgets'] })
+    press('Back')
+    expect(where()).toBe('/other')
+  })
+
+  it('goes up to Help from a page of it a link opened', () => {
+    renderAt('/settings?section=guide')
+    press('Back')
+    expect(heading()).toHaveTextContent('Help and updates')
+  })
+})
+
+describe('the strip', () => {
+  beforeEach(() => {
+    setSettingsLook('strip')
+  })
+  const tab = (name) => within(screen.getByRole('navigation')).getByRole('button', { name })
+
+  it('starts on Profile, with only its name marked', () => {
+    renderAt('/settings')
+    expect(tab('Profile')).toHaveAttribute('aria-current', 'page')
+    expect(document.querySelectorAll('[aria-current]')).toHaveLength(1)
+    expect(screen.getByText('profile body')).toBeInTheDocument()
+  })
+
+  it('takes one step in the history, however many sections were looked at', () => {
+    renderAt('/settings', { entries: ['/other', '/settings'] })
+    fireEvent.click(tab('Layout'))
+    fireEvent.click(tab('Budgets'))
+    press('phone back')
+    expect(where()).toBe('/other')
+  })
+
+  it('marks Help for the pages in it', () => {
+    renderAt('/settings?section=guide')
+    expect(tab('Help and updates')).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('heading', { level: 2, name: 'How to use Spesa' })).toBeInTheDocument()
+  })
+
+  function swipe(from, to, element = screen.getByText(/ body$/)) {
+    fireEvent.touchStart(element, { touches: [{ clientX: from[0], clientY: from[1] }] })
+    fireEvent.touchEnd(element, { changedTouches: [{ clientX: to[0], clientY: to[1] }] })
+  }
+
+  it('goes to the next or the one before with a swipe', () => {
+    renderAt('/settings?section=budgets')
+    swipe([300, 200], [180, 210])
+    expect(screen.getByText('scan body')).toBeInTheDocument()
+    swipe([180, 200], [300, 210])
+    expect(screen.getByText('budgets body')).toBeInTheDocument()
+  })
+
+  it('stays for a short swipe, a slanted one, one from the edge, and before the first', () => {
+    renderAt('/settings')
+    swipe([300, 200], [250, 200])
+    swipe([300, 200], [200, 300])
+    swipe([10, 200], [200, 200])
+    swipe([180, 200], [300, 200])
+    expect(screen.getByText('profile body')).toBeInTheDocument()
+  })
+})
+
+describe('the tiles', () => {
+  beforeEach(() => {
+    setSettingsLook('tiles')
+  })
+
+  it('opens a section in a drawer over them, which the phone closes', async () => {
+    renderAt('/settings', { entries: ['/other', '/settings'] })
+    open('Budgets')
+    const drawer = screen.getByRole('dialog', { name: 'Budgets' })
+    expect(within(drawer).getByText('budgets body')).toBeInTheDocument()
+    expect(heading()).toHaveTextContent('Settings')
+    press('phone back')
+    expect(where()).toBe('/settings')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('closes with Escape, one step back', async () => {
+    renderAt('/settings', { entries: ['/other', '/settings'] })
+    open('Budgets')
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    await waitFor(() => expect(where()).toBe('/settings'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    press('phone back')
     expect(where()).toBe('/other')
   })
 })
 
-describe('Settings back arrow', () => {
-  it('goes to / when the page is the first history entry', async () => {
-    const user = userEvent.setup({ delay: null })
-    window.history.replaceState({ idx: 0 }, '')
-    renderAt('/settings', { entries: ['/other', '/settings'] })
-    await user.click(screen.getByRole('button', { name: 'Back' }))
-    expect(where()).toBe('/')
-  })
+it('changes look at once, with the same section open, and remembers it', async () => {
+  const user = userEvent.setup({ delay: null })
+  renderAt('/settings')
+  open('Layout')
+  await user.click(screen.getByRole('button', { name: 'to tiles' }))
+  expect(within(screen.getByRole('dialog', { name: 'Layout' })).getByText(/layout body/)).toBeInTheDocument()
+  expect(getSettingsLook()).toBe('tiles')
+})
 
-  it('goes back one entry when there is history', async () => {
-    const user = userEvent.setup({ delay: null })
-    window.history.replaceState({ idx: 3 }, '')
-    renderAt('/settings', { entries: ['/other', '/settings'] })
-    await user.click(screen.getByRole('button', { name: 'Back' }))
-    expect(where()).toBe('/other')
-    expect(screen.getByText('Other page')).toBeInTheDocument()
-  })
+it('has the page to go back to after changing look from the strip', async () => {
+  const user = userEvent.setup({ delay: null })
+  setSettingsLook('strip')
+  renderAt('/settings', { entries: ['/other', '/settings?section=layout'] })
+  await user.click(screen.getByRole('button', { name: 'to tiles' }))
+  expect(screen.getByRole('dialog', { name: 'Layout' })).toBeInTheDocument()
+  press('phone back')
+  expect(where()).toBe('/settings')
+  press('phone back')
+  expect(where()).toBe('/other')
 })
 
 describe('the secret section', () => {
-  const JUST_FOUND_TEXT = 'You found the secret settings. They stay in the menu on this device.'
+  const JUST_FOUND_TEXT = 'You found the secret settings. They stay under Help and updates on this device.'
   const SECRET_KEY = 'spesa-secret-settings'
   const LOOK_KEY = 'spesa-launch-look'
 
-  function tapAbout(times, gapMs = 100) {
-    const aboutBtn = screen.getByRole('button', { name: 'About' })
+  function tapName(times, gapMs = 100) {
     for (let i = 0; i < times; i++) {
-      fireEvent.click(aboutBtn)
-      if (i < times - 1 && gapMs > 0) vi.advanceTimersByTime(gapMs)
+      fireEvent.click(document.querySelector('.set-mark'))
+      if (i < times - 1) vi.advanceTimersByTime(gapMs)
     }
-  }
-
-  function blockStorage() {
-    const refuse = () => {
-      throw new DOMException('The operation is insecure.', 'SecurityError')
-    }
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse)
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse)
-    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(refuse)
   }
 
   beforeEach(() => {
     vi.useFakeTimers()
-    localStorage.clear()
   })
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
-  it('chooses the opening animation and plays it', async () => {
-    vi.useRealTimers()
-    localStorage.setItem(SECRET_KEY, 'on')
-    const user = userEvent.setup({ delay: null })
+  it('isn’t there before it’s found', () => {
     renderAt('/settings?section=secret')
-    expect(screen.getByRole('button', { name: 'The split' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(screen.getByRole('button', { name: 'The name' }))
-    expect(screen.getByRole('button', { name: 'The name' })).toHaveAttribute('aria-pressed', 'true')
-    expect(localStorage.getItem(LOOK_KEY)).toBe('name')
-    await waitFor(() => expect(document.querySelector('.launch')).toBeNull())
+    expect(heading()).toHaveTextContent('Settings')
+    open('Help and updates')
+    expect(screen.queryByRole('button', { name: /^Secret/ })).not.toBeInTheDocument()
   })
 
-  it('hides "Secret" from the menu and falls back /settings?section=secret to Profile before unlock', () => {
-    renderAt('/settings?section=secret')
-    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
-    expect(heading()).toHaveTextContent('Profile')
-  })
-
-  it('does not unlock after 6 taps on About', () => {
-    renderAt('/settings')
-    tapAbout(6, 200)
-    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
-    expect(heading()).toHaveTextContent('About')
+  it.each(SETTINGS_LOOKS)('opens on the 7th tap on the name in About (%s)', (look) => {
+    setSettingsLook(look)
+    renderAt('/settings?section=about')
+    tapName(6, 200)
     expect(isSecretUnlocked()).toBe(false)
-  })
-
-  it('unlocks on the 7th tap on About, inserts "Secret" after "About", opens it, and shows the message', () => {
-    renderAt('/settings')
-    tapAbout(7, 200)
-
-    const aboutBtn = screen.getByRole('button', { name: 'About' })
-    const secretBtn = screen.getByRole('button', { name: 'Secret' })
-    expect(secretBtn).toBeInTheDocument()
-    expect(aboutBtn.compareDocumentPosition(secretBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(heading()).toHaveTextContent('Secret')
+    vi.advanceTimersByTime(200)
+    tapName(1)
+    act(() => vi.advanceTimersByTime(10))
     expect(where()).toBe('/settings?section=secret')
     expect(screen.getByText(JUST_FOUND_TEXT)).toBeInTheDocument()
     expect(localStorage.getItem(SECRET_KEY)).toBe('on')
   })
 
-  it('counts taps exactly 1 second apart as in a row', () => {
-    renderAt('/settings')
-    tapAbout(7, 1000)
-    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
-    expect(heading()).toHaveTextContent('Secret')
-  })
-
-  it('starts over after a pause longer than 1 second between taps', () => {
-    renderAt('/settings')
-    tapAbout(6, 200)
+  it('counts taps a second apart as in a row, and starts over after a longer pause', () => {
+    renderAt('/settings?section=about')
+    tapName(6, 1000)
     vi.advanceTimersByTime(1001)
-    fireEvent.click(screen.getByRole('button', { name: 'About' }))
-
-    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
-    expect(heading()).toHaveTextContent('About')
-
-    // 6 more taps after that reset tap complete the new run of 7
-    vi.advanceTimersByTime(200)
-    tapAbout(6, 200)
-    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
-    expect(heading()).toHaveTextContent('Secret')
+    tapName(6, 1000)
+    expect(isSecretUnlocked()).toBe(false)
+    vi.advanceTimersByTime(1000)
+    tapName(1)
+    expect(isSecretUnlocked()).toBe(true)
   })
 
-  it('starts over when another section is chosen between taps', () => {
-    renderAt('/settings')
-    tapAbout(4, 100)
-    vi.advanceTimersByTime(100)
-    fireEvent.click(screen.getByRole('button', { name: 'Layout' }))
-    vi.advanceTimersByTime(100)
-    tapAbout(6, 100)
-
-    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
-    expect(heading()).toHaveTextContent('About')
-
-    vi.advanceTimersByTime(100)
-    fireEvent.click(screen.getByRole('button', { name: 'About' }))
-    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
-    expect(heading()).toHaveTextContent('Secret')
-  })
-
-  it('clears the just-found message once another section is chosen', () => {
-    renderAt('/settings')
-    tapAbout(7, 100)
-    expect(screen.getByText(JUST_FOUND_TEXT)).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Layout' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Secret' }))
+  it('is under Help from then on, without saying again that it was found', () => {
+    renderAt('/settings?section=about')
+    tapName(7)
+    press('Back')
+    expect(heading()).toHaveTextContent('Help and updates')
+    open('Secret')
     expect(heading()).toHaveTextContent('Secret')
     expect(screen.queryByText(JUST_FOUND_TEXT)).not.toBeInTheDocument()
   })
 
-  it('stays in the menu across reloads and allows /settings?section=secret once unlocked', () => {
+  it('stays across reloads, and more taps on the name do nothing', () => {
     localStorage.setItem(SECRET_KEY, 'on')
-    renderAt('/settings?section=secret')
-
-    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
-    expect(heading()).toHaveTextContent('Secret')
-    expect(screen.queryByText(JUST_FOUND_TEXT)).not.toBeInTheDocument()
-  })
-
-  it('does nothing special when tapping About 7 more times after already unlocked', () => {
-    localStorage.setItem(SECRET_KEY, 'on')
-    renderAt('/settings')
-
-    tapAbout(7, 100)
-    expect(screen.getAllByRole('button', { name: 'Secret' })).toHaveLength(1)
+    renderAt('/settings?section=about')
+    tapName(7)
     expect(heading()).toHaveTextContent('About')
-    expect(screen.queryByText(JUST_FOUND_TEXT)).not.toBeInTheDocument()
   })
 
-  it('hiding removes the entry, opens About, keeps the chosen animation, and lets 7 taps bring it back', () => {
-    renderAt('/settings')
-    tapAbout(7, 100)
-    fireEvent.click(screen.getByRole('button', { name: 'The name' }))
+  it('goes away when hidden, keeps what was chosen, and can be found again', () => {
+    renderAt('/settings?section=about')
+    tapName(7)
+    press('The name')
     expect(localStorage.getItem(LOOK_KEY)).toBe('name')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Hide secret settings' }))
-    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
-    expect(heading()).toHaveTextContent('About')
+    press('Hide secret settings')
     expect(where()).toBe('/settings?section=about')
     expect(localStorage.getItem(SECRET_KEY)).toBeNull()
     expect(localStorage.getItem(LOOK_KEY)).toBe('name')
-
-    // Bring it back with 7 taps — chosen look is preserved
     vi.advanceTimersByTime(1500)
-    tapAbout(7, 100)
-    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
+    tapName(7)
     expect(heading()).toHaveTextContent('Secret')
-    expect(screen.getByText(JUST_FOUND_TEXT)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'The name' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('lasts until the page is left when storage is blocked', () => {
-    blockStorage()
-    const { unmount } = renderAt('/settings')
-    tapAbout(7, 100)
+    const refuse = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError')
+    }
+    for (const method of ['getItem', 'setItem', 'removeItem']) vi.spyOn(Storage.prototype, method).mockImplementation(refuse)
+    const { unmount } = renderAt('/settings?section=about')
+    tapName(7)
     expect(heading()).toHaveTextContent('Secret')
-    fireEvent.click(screen.getByRole('button', { name: 'Layout' }))
-    expect(screen.getByRole('button', { name: 'Secret' })).toBeInTheDocument()
+    press('Back')
+    expect(screen.getByRole('button', { name: /^Secret/ })).toBeInTheDocument()
     unmount()
-
-    renderAt('/settings')
-    expect(screen.queryByRole('button', { name: 'Secret' })).not.toBeInTheDocument()
+    renderAt('/settings?section=help')
+    expect(screen.queryByRole('button', { name: /^Secret/ })).not.toBeInTheDocument()
   })
 })

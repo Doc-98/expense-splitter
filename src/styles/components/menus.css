@@ -24,9 +24,6 @@
 }
 .dropdown-item:first-of-type { border-top: none; }
 .dropdown-item-warn { color: var(--warn); }
-/* GroupGuestsSection's "Get claim link…" while its token is still being
-   fetched (see ensureClaimToken) — muted and inert rather than hidden, so
-   the menu's layout doesn't jump the instant it opens. */
 .dropdown-item:disabled { color: var(--ink-soft); cursor: default; }
 
 .bill-menu-wrap { position: relative; display: flex; align-items: center; }
@@ -55,11 +52,6 @@
   box-shadow: var(--shadow-popover);
   z-index: var(--z-popover);
 }
-
-/* Same "⋮" pattern as .bill-menu-* above, under its own name rather than
-   reused directly — this one's on the Settings page's Groups list (see
-   SettingsGroupsSection.jsx), not a bill row. */
-.row-menu-wrap { position: relative; }
 .row-menu-btn {
   background: none;
   border: none;
@@ -73,48 +65,6 @@
   .row-menu-btn:hover { color: var(--ink); }
 }
 .row-menu-btn:active { color: var(--ink); }
-.row-menu-popover {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 4px var(--space-md);
-  min-width: 140px;
-  box-shadow: var(--shadow-popover);
-  z-index: var(--z-popover);
-}
-
-.invite-menu-wrap { position: relative; }
-.invite-menu-popover {
-  /* Anchored to the button's right edge: the Invite button sits at the
-     right of the Members header, so opening rightwards (left: 0) pushed
-     most of the menu off-screen on a phone. */
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  max-width: calc(100vw - 2 * var(--space-md));
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-md);
-  min-width: 220px;
-  box-shadow: var(--shadow-popover);
-  z-index: var(--z-popover);
-  text-align: center;
-}
-.invite-qr {
-  display: block;
-  width: 160px;
-  height: 160px;
-  margin: 0 auto var(--space-sm);
-  border-radius: var(--radius-sm);
-  background: #fff;
-  padding: 8px;
-  border: 1px solid var(--border);
-}
-.invite-hint { margin: 0 0 var(--space-sm); font-size: var(--text-sm); }
 
 .share-button-wrap { position: relative; display: flex; align-items: center; gap: 10px; margin-top: var(--space-sm); }
 /* Icon mode (GroupView.jsx's header, alongside the plain .icon-btn Stats/

@@ -1,9 +1,8 @@
 import { CATEGORY_COLORS, categoryColor } from '../lib/categoryPalette'
 
 // One row of preset color swatches plus a native color picker for anything
-// outside that small palette — shared by the "add category" form and, via
-// CategoryColorButton, editing an existing category's color from its dot,
-// so the two never drift into two different-looking pickers over time.
+// outside that small palette — the same when adding a category and when
+// changing one.
 export default function ColorSwatchPicker({ value, onChange }) {
   const isCustom = !CATEGORY_COLORS.includes(String(value).toLowerCase())
 
@@ -25,7 +24,7 @@ export default function ColorSwatchPicker({ value, onChange }) {
       <input
         type="color"
         className={`color-swatch color-swatch-custom ${isCustom ? 'selected' : ''}`}
-        value={value}
+        value={value ?? CATEGORY_COLORS.at(-1)}
         onChange={(e) => onChange(e.target.value)}
         aria-label="Choose a custom color"
         title="Custom color"

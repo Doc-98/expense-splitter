@@ -42,50 +42,6 @@
 }
 .avatar-picker-option.is-selected { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
-/* Settings > Profile's collapsed "Choose your avatar" row. The trigger's
-   own circle is styled exactly like
-   .avatar-picker-option.is-selected at the same 34px/19px proportions —
-   it's always showing "the current pick," so it always reads as
-   selected, never as the neutral unselected tile. Expands the grid in
-   place via .xwrap/.xinner (the same generic collapse pair Scan
-   Settings' provider list and every item row already use) rather than a
-   bottom sheet — that's reserved for confirming something destructive
-   elsewhere in this app, and reusing it here for a plain "pick one"
-   choice would blur that meaning. */
-.avatar-picker-trigger {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  background: none;
-  border: none;
-  padding: 2px;
-  border-radius: var(--radius-pill);
-  cursor: pointer;
-  color: var(--ink-soft);
-  font-family: inherit;
-}
-@media (hover: hover) and (pointer: fine) {
-  .avatar-picker-trigger:hover { color: var(--ink); }
-}
-.avatar-picker-trigger:active { color: var(--ink); }
-.avatar-picker-current {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent);
-  border: 1px solid var(--accent);
-  color: var(--on-accent);
-  font-size: var(--text-xs);
-  font-weight: 600;
-}
-.avatar-picker-trigger-chevron { flex: none; transition: transform 0.2s ease; }
-.is-open .avatar-picker-trigger-chevron { transform: rotate(90deg); color: var(--accent); }
-.avatar-picker-panel-inner { padding: var(--space-sm) 0 4px; }
-
 /* Still used by ImportBills.jsx's own review-wizard chips (see the
    .paid-by-row comment above) and Group View's category filter — not by
    item rows or the bill summary above anymore, which use .avatar instead. */

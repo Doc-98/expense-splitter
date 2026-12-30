@@ -48,5 +48,5 @@ export function useMemberAvatars({ groupId, members, setMembers, myUserId, isAdm
     }
   }
 
-  return { openId, toggle, canChange, pick }
+  return { openId, show: setOpenId, toggle, canChange, pick }
 }

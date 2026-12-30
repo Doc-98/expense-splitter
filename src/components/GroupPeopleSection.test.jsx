@@ -1,14 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import GroupMembersSection from './GroupMembersSection'
+import GroupPeopleSection from './GroupPeopleSection'
 import { groupRosterCache } from '../lib/groupRosterCache'
 
 
-// Picks an action from a member's ⋮ menu.
-async function chooseFromMenu(user, name, action) {
-  await user.click(await screen.findByRole('button', { name: `Actions for ${name}` }))
-  await user.click(screen.getByRole('button', { name: action }))
+// A person's face, a button only when there's something to do for them.
+const face = (name) => screen.queryByRole('button', { name: new RegExp(`^${name}`) })
+const findFace = (name) => screen.findByRole('button', { name: new RegExp(`^${name}`) })
+// What opens under a row of faces.
+const opened = () => document.querySelector('.set-person-more [data-open]')
+
+async function choose(user, name, action) {
+  await user.click(await findFace(name))
+  await user.click(within(opened()).getByRole('button', { name: action }))
 }
 
 // Answers the app's own confirm sheet (see useConfirm).
@@ -18,13 +23,14 @@ const answerSheet = (user, name) => user.click(within(screen.getByRole('dialog')
 // factories are hoisted above ordinary variable declarations, so each
 // mock function has to be created inside the hoisted block to be safely
 // referenced both there and in the test bodies below.
-const { mockFetchGroupRosterData, mockRpc, mockFetchCategories, mockSnapshotAndRemoveMember, mockSetMemberAvatar } =
+const { mockFetchGroupRosterData, mockRpc, mockFetchCategories, mockSnapshotAndRemoveMember, mockSetMemberAvatar, search } =
   vi.hoisted(() => ({
     mockFetchGroupRosterData: vi.fn(),
     mockRpc: vi.fn(),
     mockFetchCategories: vi.fn(),
     mockSnapshotAndRemoveMember: vi.fn(),
     mockSetMemberAvatar: vi.fn(),
+    search: { value: '' },
   }))
 
 // Unlike GroupGeneralSection, this component never builds a Supabase query
@@ -38,18 +44,20 @@ vi.mock('../lib/prefetchGroupSettings', () => ({ fetchGroupRosterData: mockFetch
 vi.mock('../lib/categories', () => ({ fetchCategories: mockFetchCategories }))
 vi.mock('../lib/leaveGroup', () => ({ snapshotAndRemoveMember: mockSnapshotAndRemoveMember }))
 vi.mock('../supabaseClient', () => ({ supabase: { rpc: mockRpc } }))
-vi.mock('../lib/members', () => ({ setMemberAvatar: mockSetMemberAvatar }))
+vi.mock('../lib/members', () => ({
+  setMemberAvatar: mockSetMemberAvatar,
+  requestClaimLink: () => new Promise(() => {}),
+}))
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ groupId: 'group-1' }),
-  useSearchParams: () => [new URLSearchParams()],
+  useSearchParams: () => [new URLSearchParams(search.value)],
 }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-me' } }) }))
 
 // Reused across most tests, with only adminId varying — Marco ('user-me')
 // is the signed-in account throughout; which member row adminId points at
 // is what flips isAdmin. Guest Gary (userId: null) exercises the "guests
-// excluded entirely" filter — GroupGuestsSection.jsx is where a guest
-// actually gets managed — and Carol (active: false) exercises the Former
+// excluded entirely" filter — GroupGuests.test.jsx has those — and Carol (active: false) exercises the Former
 // members split.
 function membersFixture() {
   return [
@@ -68,6 +76,7 @@ function rosterAsMember() {
 }
 
 beforeEach(() => {
+  search.value = ''
   mockFetchGroupRosterData.mockReset().mockResolvedValue(rosterAsMember())
   mockRpc.mockReset().mockResolvedValue({ error: null })
   mockFetchCategories.mockReset().mockResolvedValue([])
@@ -80,80 +89,81 @@ beforeEach(() => {
   groupRosterCache.clear()
 })
 
-describe('GroupMembersSection', () => {
-  it('loads and shows active real members, excluding guests', async () => {
-    render(<GroupMembersSection />)
+describe('GroupPeopleSection', () => {
+  it('counts the members apart from the guests', async () => {
+    render(<GroupPeopleSection />)
 
-    expect(await screen.findByText('Alice')).toBeInTheDocument()
-    expect(screen.getByText('Bob')).toBeInTheDocument()
-    expect(screen.getByText('Members (3)')).toBeInTheDocument() // Alice, Marco, Bob — not the guest
-    expect(screen.queryByText('Guest Gary')).not.toBeInTheDocument()
+    expect(await screen.findByText('Members (3)')).toBeInTheDocument() // Alice, Marco, Bob
+    expect(screen.getByText('Guests, without an account (1)')).toBeInTheDocument()
+    const members = document.querySelector('.set-people')
+    expect(members).toHaveTextContent('Alice')
+    expect(members).toHaveTextContent('Bob')
+    expect(members).not.toHaveTextContent('Guest Gary')
   })
 
-  it('tags the signed-in member as "(you)" and the admin as "(admin)"', async () => {
-    render(<GroupMembersSection />) // rosterAsMember: Alice is admin, Marco is "you"
+  it('says who is you and who is the admin', async () => {
+    render(<GroupPeopleSection />) // Alice is the admin, Marco is "you"
 
-    const marcoRow = (await screen.findByText('Marco')).closest('li')
-    const aliceRow = screen.getByText('Alice').closest('li')
-    expect(marcoRow).toHaveTextContent('(you)')
-    expect(marcoRow).not.toHaveTextContent('(admin)')
-    expect(aliceRow).toHaveTextContent('(admin)')
+    const personOf = (name) => screen.getByText(name).closest('.set-person')
+    await screen.findByText('Alice')
+    expect(personOf('Marco')).toHaveTextContent(/^MMarcoyou$/)
+    expect(personOf('Alice')).toHaveTextContent(/admin$/)
+    expect(personOf('Bob')).toHaveTextContent(/^BBob$/)
   })
 
-  it('paints from groupRosterCache before the fetch even resolves', () => {
+  it('is there at once when the roster was fetched before', () => {
     groupRosterCache.set('group-1', rosterAsMember())
-    mockFetchGroupRosterData.mockReturnValue(new Promise(() => {})) // never resolves this test
-
-    render(<GroupMembersSection />)
-
-    // No `await`/`findBy` — this asserts the *first* render already has
-    // it, seeded straight from the cache, not from the (still-pending)
-    // fetch above.
+    mockFetchGroupRosterData.mockReturnValue(new Promise(() => {}))
+    render(<GroupPeopleSection />)
     expect(screen.getByText('Alice')).toBeInTheDocument()
   })
 
-  it('hides Make admin/Remove for a non-admin, and shows the admin-only note', async () => {
-    render(<GroupMembersSection />) // rosterAsMember: Marco isn't the admin
+  it('leaves only your own face to tap when you are not the admin, for its avatar', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<GroupPeopleSection />)
 
-    await screen.findByText('Alice')
-    // Only your own row has a menu, and only to choose your avatar.
-    expect(screen.queryByRole('button', { name: 'Actions for Alice' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for Marco' }))
-    expect(screen.getByRole('button', { name: 'Choose avatar' })).toBeInTheDocument()
-    expect(screen.queryByText('Make admin')).not.toBeInTheDocument()
-    expect(screen.queryByText('Remove')).not.toBeInTheDocument()
+    await user.click(await findFace('Marco'))
+    expect(face('Alice')).not.toBeInTheDocument()
+    expect(within(opened()).getByRole('button', { name: 'Bee' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Make admin' })).not.toBeInTheDocument()
+    expect(within(opened()).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
     expect(screen.getByText(/Only the group admin can remove other members/)).toBeInTheDocument()
   })
 
-  it("shows Make admin/Remove for others, but not for the admin's own row", async () => {
-    mockFetchGroupRosterData.mockResolvedValue(rosterAsAdmin()) // Marco is the admin here
-    render(<GroupMembersSection />)
-
+  it('gives the admin Make admin and Remove for the others, not for themselves', async () => {
     const user = userEvent.setup({ delay: null })
-    await user.click(await screen.findByRole('button', { name: 'Actions for Alice' }))
-    expect(screen.getByRole('button', { name: 'Make admin' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Actions for Marco' }))
-    // Admin's own row: never a target for its own actions, but your avatar.
-    const marcoMenu = screen.getByText('Marco').closest('li').querySelector('.row-menu-popover')
-    expect(marcoMenu).toHaveTextContent('Choose avatar')
-    expect(marcoMenu).not.toHaveTextContent('Make admin')
+    mockFetchGroupRosterData.mockResolvedValue(rosterAsAdmin())
+    render(<GroupPeopleSection />)
+
+    await user.click(await findFace('Alice'))
+    expect(within(opened()).getByRole('button', { name: 'Make admin' })).toBeInTheDocument()
+    expect(within(opened()).getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+    await user.click(face('Marco'))
+    expect(face('Alice')).toHaveAttribute('aria-expanded', 'false')
+    expect(within(opened()).queryByRole('button', { name: 'Make admin' })).not.toBeInTheDocument()
+    expect(within(opened()).getByRole('button', { name: 'Bee' })).toBeInTheDocument()
+    expect(screen.queryByText(/Only the group admin/)).not.toBeInTheDocument()
   })
 
-  it('lists an inactive real member under Former members, with no actions', async () => {
-    render(<GroupMembersSection />)
+  it('opens the avatars of whoever the link names', async () => {
+    search.value = 'section=members&avatar=member-me'
+    render(<GroupPeopleSection />)
+    expect(await findFace('Marco')).toHaveAttribute('aria-expanded', 'true')
+    expect(within(opened()).getByRole('button', { name: 'Bee' })).toBeInTheDocument()
+  })
 
+  it('lists a member who left under Former members, with nothing to do for them', async () => {
+    render(<GroupPeopleSection />)
     expect(await screen.findByText('Former members')).toBeInTheDocument()
-    const carolRow = screen.getByText('Carol').closest('li')
-    expect(carolRow).not.toHaveTextContent('Make admin')
-    expect(carolRow).not.toHaveTextContent('Remove')
+    expect(within(screen.getByText('Carol').closest('li')).queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('transfers admin on confirm, with the right ids, then reloads', async () => {
     const user = userEvent.setup({ delay: null })
     mockFetchGroupRosterData.mockResolvedValue(rosterAsAdmin())
-    render(<GroupMembersSection />)
+    render(<GroupPeopleSection />)
 
-    await chooseFromMenu(user, 'Bob', 'Make admin')
+    await choose(user, 'Bob', 'Make admin')
     await answerSheet(user, 'Make admin')
 
     expect(mockRpc).toHaveBeenCalledWith('transfer_admin', {
@@ -166,9 +176,9 @@ describe('GroupMembersSection', () => {
   it('does not transfer admin when the sheet is cancelled', async () => {
     const user = userEvent.setup({ delay: null })
     mockFetchGroupRosterData.mockResolvedValue(rosterAsAdmin())
-    render(<GroupMembersSection />)
+    render(<GroupPeopleSection />)
 
-    await chooseFromMenu(user, 'Bob', 'Make admin')
+    await choose(user, 'Bob', 'Make admin')
     await answerSheet(user, 'Cancel')
 
     expect(mockRpc).not.toHaveBeenCalled()
@@ -178,9 +188,9 @@ describe('GroupMembersSection', () => {
     const user = userEvent.setup({ delay: null })
     mockFetchGroupRosterData.mockResolvedValue(rosterAsAdmin())
     mockRpc.mockResolvedValue({ error: { message: 'transfer failed' } })
-    render(<GroupMembersSection />)
+    render(<GroupPeopleSection />)
 
-    await chooseFromMenu(user, 'Bob', 'Make admin')
+    await choose(user, 'Bob', 'Make admin')
     await answerSheet(user, 'Make admin')
 
     expect(await screen.findByText('transfer failed')).toBeInTheDocument()
@@ -191,9 +201,9 @@ describe('GroupMembersSection', () => {
     const categories = [{ id: 'cat-1', name: 'Groceries' }]
     mockFetchGroupRosterData.mockResolvedValue(rosterAsAdmin())
     mockFetchCategories.mockResolvedValue(categories)
-    render(<GroupMembersSection />)
+    render(<GroupPeopleSection />)
 
-    await chooseFromMenu(user, 'Bob', 'Remove')
+    await choose(user, 'Bob', 'Remove')
     await answerSheet(user, 'Remove')
 
     expect(mockFetchCategories).toHaveBeenCalledWith('group-1')
@@ -209,9 +219,9 @@ describe('GroupMembersSection', () => {
   it('does not remove a member when the sheet is cancelled', async () => {
     const user = userEvent.setup({ delay: null })
     mockFetchGroupRosterData.mockResolvedValue(rosterAsAdmin())
-    render(<GroupMembersSection />)
+    render(<GroupPeopleSection />)
 
-    await chooseFromMenu(user, 'Bob', 'Remove')
+    await choose(user, 'Bob', 'Remove')
     await answerSheet(user, 'Cancel')
 
     expect(mockFetchCategories).not.toHaveBeenCalled()
@@ -222,9 +232,9 @@ describe('GroupMembersSection', () => {
     const user = userEvent.setup({ delay: null })
     mockFetchGroupRosterData.mockResolvedValue(rosterAsAdmin())
     mockSnapshotAndRemoveMember.mockRejectedValue(new Error('could not remove member'))
-    render(<GroupMembersSection />)
+    render(<GroupPeopleSection />)
 
-    await chooseFromMenu(user, 'Bob', 'Remove')
+    await choose(user, 'Bob', 'Remove')
     await answerSheet(user, 'Remove')
 
     expect(await screen.findByText('could not remove member')).toBeInTheDocument()
@@ -232,43 +242,40 @@ describe('GroupMembersSection', () => {
 
   it('shows an error when the initial load fails', async () => {
     mockFetchGroupRosterData.mockRejectedValue(new Error('could not load members'))
-    render(<GroupMembersSection />)
+    render(<GroupPeopleSection />)
 
     expect(await screen.findByText('could not load members')).toBeInTheDocument()
   })
 
-  it("shows each member's avatar; the admin can change anyone's, leaving out ones already taken", async () => {
+  it("lets the admin change anyone's avatar, leaving out the ones already taken", async () => {
     const user = userEvent.setup({ delay: null })
     const roster = rosterAsAdmin()
     roster.members[0] = { ...roster.members[0], avatarIcon: 'cat', groupAvatarIcon: null, defaultAvatarIcon: 'cat' }
     mockFetchGroupRosterData.mockResolvedValue(roster)
-    render(<GroupMembersSection />)
+    render(<GroupPeopleSection />)
 
-    await user.click(await screen.findByRole('button', { name: "Choose Bob's avatar" }))
-    const bobRow = within(screen.getByText('Bob').closest('li'))
-    expect(bobRow.queryByRole('button', { name: 'Cat' })).not.toBeInTheDocument() // Alice's
-    await user.click(bobRow.getByRole('button', { name: 'Duck' }))
+    await choose(user, 'Bob', 'Change avatar')
+    expect(within(opened()).queryByRole('button', { name: 'Cat' })).not.toBeInTheDocument() // Alice's
+    await user.click(within(opened()).getByRole('button', { name: 'Duck' }))
     expect(mockSetMemberAvatar).toHaveBeenCalledWith('member-bob', 'duck', { asAdmin: true })
   })
 
-  it('lets a member change only their own avatar', async () => {
+  it('saves your own avatar, then folds away', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<GroupMembersSection />) // Marco isn't the admin
-    await screen.findByText('Alice')
-    expect(screen.queryByRole('button', { name: "Choose Alice's avatar" })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: "Choose Marco's avatar" }))
-    await user.click(within(screen.getByText('Marco').closest('li')).getByRole('button', { name: 'Bee' }))
+    render(<GroupPeopleSection />)
+    await user.click(await findFace('Marco'))
+    await user.click(within(opened()).getByRole('button', { name: 'Bee' }))
     expect(mockSetMemberAvatar).toHaveBeenCalledWith('member-me', 'bee', { asAdmin: false })
+    await waitFor(() => expect(face('Marco')).toHaveAttribute('aria-expanded', 'false'))
   })
 
   it('puts the avatar back and says so when saving it fails', async () => {
     const user = userEvent.setup({ delay: null })
     mockSetMemberAvatar.mockRejectedValue(new Error('offline'))
-    render(<GroupMembersSection />)
-    await user.click(await screen.findByRole('button', { name: "Choose Marco's avatar" }))
-    const marcoRow = within(screen.getByText('Marco').closest('li'))
-    await user.click(marcoRow.getByRole('button', { name: 'Bee' }))
+    render(<GroupPeopleSection />)
+    await user.click(await findFace('Marco'))
+    await user.click(within(opened()).getByRole('button', { name: 'Bee' }))
     expect(await screen.findByText("Couldn't change Marco's avatar: offline")).toBeInTheDocument()
-    expect(marcoRow.getByRole('button', { name: 'Bee' })).not.toHaveClass('is-selected')
+    expect(groupRosterCache.get('group-1').members.find((m) => m.id === 'member-me').avatarIcon ?? null).toBeNull()
   })
 })

@@ -36,6 +36,7 @@ vi.mock('../supabaseClient', () => ({
   },
 }))
 
+vi.mock('../context/ThemeContext', () => ({ useTheme: () => ({ mode: 'system', theme: 'light', setMode: vi.fn() }) }))
 vi.mock('./SettingsUpdatesSection', () => ({ default: () => <div /> }))
 
 const TEST_USER = { id: 'user-me', email: 'alice@example.com' }
@@ -238,7 +239,7 @@ describe('the pages with floating buttons', () => {
 
   it('does not show the floating buttons on Settings or Stats', async () => {
     const settings = renderAt('/settings', '/settings', <Settings />)
-    await screen.findByRole('heading', { level: 1, name: 'Profile' })
+    await screen.findByRole('heading', { level: 1, name: 'Settings' })
     expect(screen.queryByRole('button', { name: 'New bill' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Scan a receipt' })).toBeNull()
     settings.unmount()

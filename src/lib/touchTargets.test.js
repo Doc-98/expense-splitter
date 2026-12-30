@@ -41,14 +41,16 @@ describe('icon button touch targets', () => {
     expect(gap).toBeGreaterThanOrEqual(2 * ((44 - 32) / 2))
   })
 
-  it('keeps selects, settings nav items, empty-state buttons, and avatar picker trigger at >= 44px', () => {
+  it('keeps selects, settings nav items, and empty-state buttons at >= 44px', () => {
     expect(ruleFor('select')).toMatch(/min-height:\s*44px/)
     expect(ruleFor('.nav-item')).toMatch(/min-height:\s*44px/)
     expect(ruleFor('.empty-card-action .btn-primary')).toMatch(/min-height:\s*44px/)
-    expect(ruleFor('.avatar-picker-trigger')).toMatch(/position:\s*relative/)
-    const after = ruleFor('.avatar-picker-trigger::after')
-    expect(after).toMatch(/width:\s*max\(100%,\s*44px\)/)
-    expect(after).toMatch(/height:\s*max\(100%,\s*44px\)/)
+  })
+
+  it('keeps everything to tap in the settings pages at >= 44px', () => {
+    const heightOf = (sel) => Number(ruleFor(sel).match(/(?:min-)?height:\s*(\d+)px/)?.[1])
+    for (const sel of ['.set-line', '.set-seg > button', '.set-chip', '.set-field-save', '.set-small', '.set-main', '.set-hold'])
+      expect(heightOf(sel), sel).toBeGreaterThanOrEqual(44)
   })
 
   it('keeps the dots under the stats figure, and the link that undoes a touch on it, at 44px', () => {
@@ -80,7 +82,6 @@ describe('icon button touch targets', () => {
       '.settle-actions .btn-primary',
       '.guide-group-tab',
       '.bank-tx-card-include',
-      '.settings-row-label-btn',
     ]) {
       expect(ruleFor(sel)).toMatch(/min-height:\s*44px/)
     }

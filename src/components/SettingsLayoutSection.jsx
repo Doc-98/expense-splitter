@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTheme } from '../context/ThemeContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { getStatsPreferences, setStatsPreferences } from '../lib/statsPreferences'
@@ -9,584 +9,157 @@ import {
   ITEM_CATEGORY_DISPLAY_OPTIONS,
   UNINVOLVED_BILL_DISPLAY_OPTIONS,
 } from '../lib/groupViewPreferences'
-import { GRANULARITIES, granularityLabel } from '../lib/granularity'
-import { DEFAULT_CATEGORIES } from '../lib/categories'
-import { categoryColor } from '../lib/categoryPalette'
+import { GRANULARITIES } from '../lib/granularity'
 import { getColorBlindPalette, setColorBlindPalette } from '../lib/colorBlindPalette'
-import BudgetBars from './BudgetBars'
-import { ChevronIcon } from './icons'
-import NetBalanceLine from './NetBalanceLine'
+import { getSettingsLook, setSettingsLook, SETTINGS_LOOKS } from '../lib/settingsLook'
+import LayoutPicture from './LayoutPicture'
+import { Cap, Card, Note, Segments, Toggle } from './SettingsParts'
 
-const THEME_MODES = ['light', 'dark', 'system']
-const THEME_MODE_LABELS = { light: 'Light', dark: 'Dark', system: 'System' }
-const NET_BALANCE_STYLE_LABELS = { top: 'Above', total: 'Total', note: 'Footnote', off: 'Off' }
-const UNINVOLVED_BILL_DISPLAY_LABELS = { dash: 'Dash', amount: 'Grey amount' }
-const ITEM_CATEGORY_DISPLAY_LABELS = { label: 'Under each item', grouped: 'Grouped' }
+const named = (options, labels) => options.map((option) => [option, labels[option]])
+const THEMES = [
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+  ['system', 'System'],
+]
+const SETTINGS_LOOK_LABELS = { list: 'Overview', strip: 'Strip', tiles: 'Tiles' }
+const SETTINGS_LOOK_NOTES = {
+  list: 'Everything at a glance, each thing on a page of its own.',
+  strip: 'A row of names on top, to tap or swipe through.',
+  tiles: 'Small pictures of how things are, each opening from the bottom.',
+}
+const NET_BALANCE_LABELS = { top: 'Above', total: 'Total', note: 'Footnote', off: 'Off' }
+const UNINVOLVED_LABELS = { dash: 'Dash', amount: 'Grey amount' }
+const ITEM_CATEGORY_LABELS = { label: 'Under each', grouped: 'Grouped' }
+const PERIOD_LABELS = { week: 'Week', month: 'Month', year: 'Year', all: 'All' }
 
-// Dummy figures for the previews below — never real user data, just
-// standing in for it (see each preview's own comment for why those
-// particular numbers/names). Picked once, outside the component, rather
-// than computed on every render.
-const PREVIEW_GROCERIES = DEFAULT_CATEGORIES.find((c) => c.name === 'Groceries')
-const PREVIEW_TRANSPORT = DEFAULT_CATEGORIES.find((c) => c.name === 'Transport')
-const PREVIEW_HOUSEHOLD = DEFAULT_CATEGORIES.find((c) => c.name === 'Household')
+// Set by the switch itself: picking another look puts this section in new
+// surroundings, and the switch should still be under your finger there.
+let justSwitched = false
 
-// Every per-device "how things are laid out" preference in the app,
-// pulled into one place — previously scattered across Profile
-// (Appearance, Stats) and Groups (its own Display heading). None of that
-// moved storage-wise (theme still lives in ThemeContext's own
-// localStorage key, Stats prefs in statsPreferences.js, the rest in
-// groupViewPreferences.js) — only where the *controls* live moved, same
-// as Split-with avatar size did a couple of rounds ago. Genuinely
-// self-contained like every other Settings section: reads each
-// preference fresh via useState(getter), writes straight back through
-// each one's own setter.
-//
-// Some of the rows below (the switches, Record a payment layout) can reveal a live preview of what the setting
-// actually changes — this component's own idea of what a settings page
-// should do, not something these particular controls needed on their
-// own. `openPreview` is deliberately a single key, not a set: only one
-// preview is ever open at once (opening a new one closes whichever was
-// open), so the page never turns into a wall of expanded examples. A
-// row's own label toggles its preview open/closed; changing the row's
-// value (flipping the switch, tapping a tab) always opens it, on the
-// theory that seeing the effect of the change you just made is more
-// useful than requiring a second tap for it. Each preview is real
-// markup/CSS this app already uses elsewhere (.stats-summary.is-slim,
-// .balance-line, .card-list-item, .avatar) with a couple of exceptions
-// noted at each one, not a separate mini design system of its own.
-export default function SettingsLayoutSection() {
+// Settings > Layout: every "how things look" choice there is, all per device,
+// each kept by its own module in lib/. On top, a small made-up group, stats
+// page and bill show what the last change did.
+export default function SettingsLayoutSection({ onLookChange }) {
   const { mode, setMode } = useTheme()
   const { format } = useCurrency()
-  const [statsPrefs, setStatsPrefsState] = useState(getStatsPreferences)
-  const [groupPrefs, setGroupPrefsState] = useState(getGroupViewPreferences)
-  const [colorBlind, setColorBlindState] = useState(getColorBlindPalette)
-  const [openPreview, setOpenPreview] = useState(null)
-  const showStatsBudgets = statsPrefs.thresholdsPosition !== 'hidden'
+  const [stats, setStats] = useState(getStatsPreferences)
+  const [group, setGroup] = useState(getGroupViewPreferences)
+  const [colorBlind, setColorBlind] = useState(getColorBlindPalette)
+  const [look, setLook] = useState(getSettingsLook)
+  // What was changed last, and how many times something was: the picture turns
+  // to it and lights it up.
+  const [changed, setChanged] = useState({ what: null, times: 0 })
+  const lookRef = useRef(null)
 
-  function updateStatsPref(partial) {
-    setStatsPrefsState(setStatsPreferences(partial))
-  }
-
-  function updateGroupPref(partial) {
-    setGroupPrefsState(setGroupViewPreferences(partial))
-  }
-
-  function toggleLabel(key) {
-    setOpenPreview((cur) => (cur === key ? null : key))
-  }
-
-  return (
-    <>
-      <h2 className="settings-section-title">Appearance</h2>
-      <div className="settings-row">
-        <span>Theme</span>
-      </div>
-      <div className="tab-row">
-        {THEME_MODES.map((m) => (
-          <button
-            key={m}
-            type="button"
-            className={`tab ${mode === m ? 'active' : ''}`}
-            onClick={() => setMode(m)}
-            aria-pressed={mode === m}
-          >
-            {THEME_MODE_LABELS[m]}
-          </button>
-        ))}
-      </div>
-      <p className="muted">"System" follows your device's own light/dark setting, live.</p>
-
-      <div className={openPreview === 'colorBlind' ? 'is-open' : ''}>
-        <div className="settings-row">
-          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('colorBlind')}>
-            Color-blind friendly category colors
-            <ChevronIcon size={14} className="settings-row-chevron" />
-          </button>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={colorBlind}
-              onChange={(e) => {
-                setColorBlindState(setColorBlindPalette(e.target.checked))
-                setOpenPreview('colorBlind')
-              }}
-              aria-label="Color-blind friendly category colors"
-            />
-            <span className="switch-slider" />
-          </label>
-        </div>
-        <div className="xwrap">
-          <div className="xinner">
-            <div className="settings-preview-box">
-              <p className="settings-preview-eyebrow">Preview</p>
-              {/* The seven default category colours, painted through
-                  categoryColor() like everywhere else, so this follows
-                  the switch (and the theme) live. */}
-              <ul className="settings-preview-categories">
-                {DEFAULT_CATEGORIES.map((c) => (
-                  <li key={c.name}>
-                    <span className="category-dot" style={{ background: categoryColor(c.color) }} />
-                    {c.name}
-                  </li>
-                ))}
-              </ul>
-              <p className="settings-preview-empty-note">
-                Tells the default category colors apart by lightness, not just hue. Custom colors stay as chosen. Only on this device.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <h2 className="settings-section-title">Stats</h2>
-      <div className="settings-row">
-        <span>Default period</span>
-      </div>
-      <div className="tab-row time-range-tabs">
-        {GRANULARITIES.map((g) => (
-          <button
-            key={g}
-            type="button"
-            className={`tab ${statsPrefs.defaultGranularity === g ? 'active' : ''}`}
-            onClick={() => updateStatsPref({ defaultGranularity: g })}
-            aria-pressed={statsPrefs.defaultGranularity === g}
-          >
-            {granularityLabel(g)}
-          </button>
-        ))}
-      </div>
-
-      <div className={openPreview === 'statsBudgets' ? 'is-open' : ''}>
-        <div className="settings-row">
-          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('statsBudgets')}>
-            Show your budgets on the stats pages
-            <ChevronIcon size={14} className="settings-row-chevron" />
-          </button>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={showStatsBudgets}
-              onChange={(e) => {
-                updateStatsPref({ thresholdsPosition: e.target.checked ? 'top' : 'hidden' })
-                setOpenPreview('statsBudgets')
-              }}
-              aria-label="Show your budgets on the stats pages"
-            />
-            <span className="switch-slider" />
-          </label>
-        </div>
-        <div className="xwrap">
-          <div className="xinner">
-            <div className="settings-preview-box">
-              <p className="settings-preview-eyebrow">Preview</p>
-              <StatsBudgetsPreview shown={showStatsBudgets} format={format} />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <h2 className="settings-section-title">Group pages</h2>
-
-      <div className={openPreview === 'quickStats' ? 'is-open' : ''}>
-        <div className="settings-row">
-          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('quickStats')}>
-            Show Quick stats on the group page
-            <ChevronIcon size={14} className="settings-row-chevron" />
-          </button>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={groupPrefs.showQuickStats}
-              onChange={(e) => {
-                updateGroupPref({ showQuickStats: e.target.checked })
-                setOpenPreview('quickStats')
-              }}
-              aria-label="Show Quick stats on the group page"
-            />
-            <span className="switch-slider" />
-          </label>
-        </div>
-        <div className="xwrap">
-          <div className="xinner">
-            <div className="settings-preview-box">
-              <p className="settings-preview-eyebrow">Preview</p>
-              {groupPrefs.showQuickStats ? (
-                <div className="stats-summary is-slim">
-                  <div className="stats-summary-item">
-                    <span className="stats-summary-value mono">{format(42)}</span>
-                    <span className="muted">this week</span>
-                  </div>
-                  <div className="stats-summary-item">
-                    <span className="stats-summary-value mono">{format(186.5)}</span>
-                    <span className="muted">this month</span>
-                  </div>
-                </div>
-              ) : (
-                <p className="settings-preview-empty-note">
-                  Hidden — the group page goes straight from the balance to the action buttons.
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className={openPreview === 'lentBorrowed' ? 'is-open' : ''}>
-        <div className="settings-row">
-          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('lentBorrowed')}>
-            Show "You lent/borrowed" on each bill
-            <ChevronIcon size={14} className="settings-row-chevron" />
-          </button>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={groupPrefs.showLentBorrowedStatus}
-              onChange={(e) => {
-                updateGroupPref({ showLentBorrowedStatus: e.target.checked })
-                setOpenPreview('lentBorrowed')
-              }}
-              aria-label="Show 'You lent' or 'You borrowed' status on each bill"
-            />
-            <span className="switch-slider" />
-          </label>
-        </div>
-        <div className="xwrap">
-          <div className="xinner">
-            <div className="settings-preview-box">
-              <p className="settings-preview-eyebrow">Preview</p>
-              <LentBorrowedPreview on={groupPrefs.showLentBorrowedStatus} format={format} />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className={openPreview === 'uninvolvedBills' ? 'is-open' : ''}>
-        <div className="settings-row">
-          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('uninvolvedBills')}>
-            Bills you're not in
-            <ChevronIcon size={14} className="settings-row-chevron" />
-          </button>
-        </div>
-        <div className="tab-row">
-          {UNINVOLVED_BILL_DISPLAY_OPTIONS.map((o) => (
-            <button
-              key={o}
-              type="button"
-              className={`tab ${groupPrefs.uninvolvedBillDisplay === o ? 'active' : ''}`}
-              onClick={() => {
-                updateGroupPref({ uninvolvedBillDisplay: o })
-                setOpenPreview('uninvolvedBills')
-              }}
-              aria-pressed={groupPrefs.uninvolvedBillDisplay === o}
-            >
-              {UNINVOLVED_BILL_DISPLAY_LABELS[o]}
-            </button>
-          ))}
-        </div>
-        <div className="xwrap">
-          <div className="xinner">
-            <div className="settings-preview-box">
-              <p className="settings-preview-eyebrow">Preview</p>
-              <UninvolvedBillPreview
-                display={groupPrefs.uninvolvedBillDisplay}
-                showStatus={groupPrefs.showLentBorrowedStatus}
-                format={format}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-      <p className="muted">
-        What a bill shows in the list when you didn't pay for it and aren't sharing it. Dash leaves
-        the amount out; you can still see it by opening the bill.
-      </p>
-
-      <div className={openPreview === 'highlightBalance' ? 'is-open' : ''}>
-        <div className="settings-row">
-          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('highlightBalance')}>
-            Highlight the whole balance line
-            <ChevronIcon size={14} className="settings-row-chevron" />
-          </button>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={groupPrefs.highlightFullBalanceLine}
-              onChange={(e) => {
-                updateGroupPref({ highlightFullBalanceLine: e.target.checked })
-                setOpenPreview('highlightBalance')
-              }}
-              aria-label="Highlight the whole balance line red or green, not just the amount"
-            />
-            <span className="switch-slider" />
-          </label>
-        </div>
-        <div className="xwrap">
-          <div className="xinner">
-            <div className="settings-preview-box">
-              <p className="settings-preview-eyebrow">Preview</p>
-              <BalanceLinePreview on={groupPrefs.highlightFullBalanceLine} format={format} />
-            </div>
-          </div>
-        </div>
-      </div>
-      <p className="muted">
-        Applies to the "You owe…" / "…owes you" lines under a group's title. On (the default) colors
-        the whole line; off leaves the line in the ordinary text color and colors only the amount.
-      </p>
-
-      <div className={openPreview === 'netBalance' ? 'is-open' : ''}>
-        <div className="settings-row">
-          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('netBalance')}>
-            Net balance
-            <ChevronIcon size={14} className="settings-row-chevron" />
-          </button>
-        </div>
-        <div className="tab-row">
-          {NET_BALANCE_STYLE_OPTIONS.map((o) => (
-            <button
-              key={o}
-              type="button"
-              className={`tab ${groupPrefs.netBalanceStyle === o ? 'active' : ''}`}
-              onClick={() => {
-                updateGroupPref({ netBalanceStyle: o })
-                setOpenPreview('netBalance')
-              }}
-              aria-pressed={groupPrefs.netBalanceStyle === o}
-            >
-              {NET_BALANCE_STYLE_LABELS[o]}
-            </button>
-          ))}
-        </div>
-        <div className="xwrap">
-          <div className="xinner">
-            <div className="settings-preview-box">
-              <p className="settings-preview-eyebrow">Preview</p>
-              <NetBalancePreview
-                layout={groupPrefs.netBalanceStyle}
-                highlight={groupPrefs.highlightFullBalanceLine}
-                format={format}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-      <p className="muted">
-        What you're owed minus what you owe in a group, once there are two or more debts to add up.
-        Above puts it first; Total puts it under a thin line after the debts; Footnote is one small
-        line after them.
-      </p>
-
-      <div className={openPreview === 'itemCategories' ? 'is-open' : ''}>
-        <div className="settings-row">
-          <button type="button" className="settings-row-label-btn" onClick={() => toggleLabel('itemCategories')}>
-            Item categories on a bill
-            <ChevronIcon size={14} className="settings-row-chevron" />
-          </button>
-        </div>
-        <div className="tab-row">
-          {ITEM_CATEGORY_DISPLAY_OPTIONS.map((o) => (
-            <button
-              key={o}
-              type="button"
-              className={`tab ${groupPrefs.itemCategoryDisplay === o ? 'active' : ''}`}
-              onClick={() => {
-                updateGroupPref({ itemCategoryDisplay: o })
-                setOpenPreview('itemCategories')
-              }}
-              aria-pressed={groupPrefs.itemCategoryDisplay === o}
-            >
-              {ITEM_CATEGORY_DISPLAY_LABELS[o]}
-            </button>
-          ))}
-        </div>
-        <div className="xwrap">
-          <div className="xinner">
-            <div className="settings-preview-box">
-              <p className="settings-preview-eyebrow">Preview</p>
-              <ItemCategoriesPreview display={groupPrefs.itemCategoryDisplay} format={format} />
-            </div>
-          </div>
-        </div>
-      </div>
-      <p className="muted">
-        Under each item shows every item's category on a small line beneath it, in receipt order.
-        Grouped lists the items under one heading per category, with what each category came to.
-      </p>
-    </>
-  )
-}
-
-// A bill's receipt in miniature, with the bill page's own rows. Three made-up
-// items, one of them not in the bill's category (Groceries), so there's a
-// name to show under it, or a group of its own.
-function ItemCategoriesPreview({ display, format }) {
-  const items = [
-    { name: 'Milk', price: 1.29, category: PREVIEW_GROCERIES },
-    { name: 'Dish soap', price: 2.15, category: PREVIEW_HOUSEHOLD },
-    { name: 'Pasta', price: 2.58, category: PREVIEW_GROCERIES },
-  ]
-  const row = (it, named) => (
-    <div key={it.name} className="slip-item-row">
-      <span className="category-dot" style={{ background: categoryColor(it.category.color) }} />
-      <span className="slip-item-words">
-        <span className="slip-item-name">{it.name}</span>
-        {named && it.category !== PREVIEW_GROCERIES && <span className="slip-item-note">{it.category.name}</span>}
-      </span>
-      <span className="slip-item-dots" aria-hidden="true" />
-      <span className="slip-item-price mono">{format(it.price)}</span>
-    </div>
-  )
-  if (display === 'grouped') {
-    const groups = [PREVIEW_GROCERIES, PREVIEW_HOUSEHOLD].map((category) => {
-      const its = items.filter((it) => it.category === category)
-      return { category, items: its, total: its.reduce((sum, it) => sum + it.price, 0) }
+  useEffect(() => {
+    if (!justSwitched) return
+    // After the shell has put the page where it starts.
+    const frame = requestAnimationFrame(() => {
+      justSwitched = false
+      lookRef.current?.scrollIntoView?.({ block: 'center' })
+      lookRef.current?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true })
     })
-    return (
-      <div className="settings-preview-items">
-        {groups.map((g) => (
-          <div key={g.category.name}>
-            <div className="item-group-head">
-              <span className="category-dot" style={{ background: categoryColor(g.category.color) }} />
-              {g.category.name}
-              <span className="item-group-total mono">{format(g.total)}</span>
-            </div>
-            {g.items.map((it) => row(it, false))}
-          </div>
-        ))}
-      </div>
-    )
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
+  const changes = (what, change) => (value) => {
+    change(value)
+    setChanged(({ times }) => ({ what, times: times + 1 }))
   }
-  return <div className="settings-preview-items">{items.map((it) => row(it, true))}</div>
-}
+  const changesStats = (what, partial) => changes(what, (value) => setStats(setStatsPreferences(partial(value))))
+  const changesGroup = (what) => changes(what, (value) => setGroup(setGroupViewPreferences({ [what]: value })))
 
-// "Batman"/"Robin" rather than a real member's name, for the same reason
-// every other preview here uses obviously-fake data — this is a demo of
-// the setting, never anything that could be mistaken for this account's
-// own balance. Two lines, one each way, so both colors
-// (balance-negative/balance-positive) show regardless of which one this
-// account would actually see more often.
-function BalanceLinePreview({ on, format }) {
+  function pickLook(next) {
+    if (next === look) return
+    setLook(setSettingsLook(next))
+    justSwitched = Boolean(onLookChange)
+    onLookChange?.(next)
+  }
+
   return (
     <>
-      <p className={`balance-line ${on ? 'balance-negative' : ''}`}>
-        You owe <strong>Batman</strong>{' '}
-        <span className={`mono ${on ? '' : 'balance-negative'}`}>{format(1.41)}</span>
-      </p>
-      <p className={`balance-line ${on ? 'balance-positive' : ''}`}>
-        <strong>Robin</strong> owes you{' '}
-        <span className={`mono ${on ? '' : 'balance-positive'}`}>{format(26.9)}</span>
-      </p>
-    </>
-  )
-}
+      <LayoutPicture stats={stats} group={group} changed={changed} format={format} />
 
-// The same three made-up debts in every layout, so switching between them
-// shows only what the setting changes: one each way, netting to "owed".
-function NetBalancePreview({ layout, highlight, format }) {
-  const lines = [
-    { name: 'Robin', amount: 26.9, iOwe: false },
-    { name: 'Alfred', amount: 8.4, iOwe: false },
-    { name: 'Batman', amount: 1.41, iOwe: true },
-  ]
-  const net = Math.round(lines.reduce((sum, l) => sum + (l.iOwe ? -l.amount : l.amount), 0) * 100) / 100
-  return (
-    <div className="balance-summary">
-      {layout === 'top' && <NetBalanceLine net={net} layout="top" highlight={highlight} />}
-      {lines.map((l) => {
-        const colorClass = l.iOwe ? 'balance-negative' : 'balance-positive'
-        return (
-          <p key={l.name} className={`balance-line ${highlight ? colorClass : ''}`}>
-            {l.iOwe ? (
-              <>
-                You owe <strong>{l.name}</strong>{' '}
-              </>
-            ) : (
-              <>
-                <strong>{l.name}</strong> owes you{' '}
-              </>
-            )}
-            <span className={`mono ${highlight ? '' : colorClass}`}>{format(l.amount)}</span>
-          </p>
-        )
-      })}
-      {(layout === 'total' || layout === 'note') && <NetBalanceLine net={net} layout={layout} highlight={highlight} />}
-    </div>
-  )
-}
-
-// Same real .card-list-item/.bill-amount-* markup a bill row renders with
-// — just two standing examples instead of this group's actual bills, one
-// lent (green) and one borrowed (red) so both colors show up regardless
-// of which way this account usually leans.
-function LentBorrowedPreview({ on, format }) {
-  const bills = [
-    { title: 'Dinner at Luigi’s', total: 42, net: 14 },
-    { title: 'Movie night', total: 18.5, net: -9.25 },
-  ]
-  return (
-    <ul className="card-list">
-      {bills.map((b) => (
-        <li key={b.title}>
-          <div className="card-list-item">
-            <span className="card-list-item-main">
-              <span className="card-list-item-title">{b.title}</span>
-            </span>
-            <span className="bill-amount-block">
-              <span className="mono bill-amount-total">{format(b.total)}</span>
-              {on &&
-                (b.net < 0 ? (
-                  <span className="bill-amount-status balance-negative">You borrowed <span className="balance-amount">{format(-b.net)}</span></span>
-                ) : (
-                  <span className="bill-amount-status balance-positive">You lent <span className="balance-amount">{format(b.net)}</span></span>
-                ))}
-            </span>
-          </div>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-// The same row for a bill you're not part of, as GroupBillList draws it.
-function UninvolvedBillPreview({ display, showStatus, format }) {
-  return (
-    <div className="card-list-item">
-      <span className="card-list-item-main">
-        <span className="card-list-item-title">Concert tickets</span>
-      </span>
-      <span className="bill-amount-block">
-        <span className="mono bill-amount-total is-uninvolved">{display === 'amount' ? format(124) : '–'}</span>
-        {showStatus && <span className="bill-amount-status bill-amount-status-neutral">You are not involved</span>}
-      </span>
-    </div>
-  )
-}
-
-// The Budgets tab of the stats pages as it would look, one category within
-// its budget and one over; or the tabs without it.
-function StatsBudgetsPreview({ shown, format }) {
-  const tabs = ['Categories', 'Groups', ...(shown ? ['Budgets'] : [])]
-  return (
-    <>
-      <div className="tab-row stats-tabs" aria-hidden="true">
-        {tabs.map((name) => (
-          <span key={name} className={`tab ${name === (shown ? 'Budgets' : 'Categories') ? 'active' : ''}`}>
-            {name}
-          </span>
-        ))}
-      </div>
-      {shown ? (
-        <BudgetBars
-          rows={[
-            { ...PREVIEW_GROCERIES, key: 'groceries', color: categoryColor(PREVIEW_GROCERIES.color), spent: 180, amount: 250, over: false },
-            { ...PREVIEW_TRANSPORT, key: 'transport', color: categoryColor(PREVIEW_TRANSPORT.color), spent: 96, amount: 80, over: true },
-          ]}
-          format={format}
+      <Cap>Appearance</Cap>
+      <Card>
+        <Segments label="Theme" options={THEMES} value={mode} onChange={setMode} />
+        <Toggle
+          label="Color-blind friendly colors"
+          hint="For the default categories"
+          name="Color-blind friendly category colors"
+          checked={colorBlind}
+          onChange={changes('palette', (on) => setColorBlind(setColorBlindPalette(on)))}
         />
-      ) : (
-        <p className="settings-preview-empty-note">No Budgets tab, unless a group has budgets of its own.</p>
-      )}
+        <div ref={lookRef}>
+          <Segments
+            label="Settings pages"
+            options={named(SETTINGS_LOOKS, SETTINGS_LOOK_LABELS)}
+            value={look}
+            onChange={pickLook}
+          >
+            <span className="set-sub set-swap" key={look}>
+              {SETTINGS_LOOK_NOTES[look]}
+            </span>
+          </Segments>
+        </div>
+      </Card>
+
+      <Cap>Group page</Cap>
+      <Card>
+        <Segments
+          label="Overall balance"
+          options={named(NET_BALANCE_STYLE_OPTIONS, NET_BALANCE_LABELS)}
+          value={group.netBalanceStyle}
+          onChange={changesGroup('netBalanceStyle')}
+        >
+          <span className="set-sub">What you&rsquo;re owed minus what you owe, once there are two debts or more.</span>
+        </Segments>
+        <Toggle
+          label="Color the whole balance line"
+          hint="Not just the amount"
+          checked={group.highlightFullBalanceLine}
+          onChange={changesGroup('highlightFullBalanceLine')}
+        />
+        <Toggle label="Quick stats" checked={group.showQuickStats} onChange={changesGroup('showQuickStats')} />
+        <Toggle
+          label="“You lent” and “You borrowed” on bills"
+          checked={group.showLentBorrowedStatus}
+          onChange={changesGroup('showLentBorrowedStatus')}
+        />
+        <Segments
+          label="Bills you're not in"
+          options={named(UNINVOLVED_BILL_DISPLAY_OPTIONS, UNINVOLVED_LABELS)}
+          value={group.uninvolvedBillDisplay}
+          onChange={changesGroup('uninvolvedBillDisplay')}
+        />
+      </Card>
+
+      <Cap>A bill</Cap>
+      <Card>
+        <Segments
+          label="Item categories"
+          options={named(ITEM_CATEGORY_DISPLAY_OPTIONS, ITEM_CATEGORY_LABELS)}
+          value={group.itemCategoryDisplay}
+          onChange={changesGroup('itemCategoryDisplay')}
+        />
+      </Card>
+
+      <Cap>Stats</Cap>
+      <Card>
+        <Segments
+          label="Opens on"
+          options={named(GRANULARITIES, PERIOD_LABELS)}
+          value={stats.defaultGranularity}
+          onChange={changesStats('period', (defaultGranularity) => ({ defaultGranularity }))}
+        />
+        <Toggle
+          label="Show your budgets"
+          name="Show your budgets on the stats pages"
+          checked={stats.thresholdsPosition !== 'hidden'}
+          onChange={changesStats('budgets', (on) => ({ thresholdsPosition: on ? 'top' : 'hidden' }))}
+        />
+      </Card>
+      <Note>All of these are for this device only.</Note>
     </>
   )
 }

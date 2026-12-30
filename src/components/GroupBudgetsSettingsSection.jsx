@@ -1,24 +1,32 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { fetchGroupRole } from '../lib/groupRole'
 import { fetchCategories } from '../lib/categories'
-import { categoryColor } from '../lib/categoryPalette'
+import { currencySymbol } from '../lib/currency'
+import { groupStatsForRange } from '../lib/statsPayload'
+import { useStatsPayload } from '../lib/useStatsPayload'
 import { fetchGroupBudgets, saveGroupBudget, deleteGroupBudget, setGroupBudgetsEnabled } from '../lib/groupBudgets'
 import { groupBudgetsCache } from '../lib/groupBudgetsCache'
+import { useOnLeave } from '../lib/useOnLeave'
 import { getStatsPreferences, setStatsPreferences } from '../lib/statsPreferences'
-import { BUDGET_PERIOD_OPTIONS, monthlyToDisplayAmount, displayToMonthlyAmount } from '../lib/budgetPeriod'
+import { budgetComparisonRange, monthlyToDisplayAmount, displayToMonthlyAmount } from '../lib/budgetPeriod'
 import { parseNumber } from '../lib/parseNumber'
 import { isNotFoundError } from '../lib/notFound'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { LoadingState, SkeletonLines } from './Skeleton'
 import EmptyState from './EmptyState'
+import BudgetLine from './BudgetLine'
+import { Cap, Card, Failed, Note, Segments, Toggle } from './SettingsParts'
 import { BudgetIcon } from './icons'
 
-const BUDGET_PERIOD_LABELS = { week: 'Week', month: 'Month' }
+const PERIODS = [
+  ['week', 'Week'],
+  ['month', 'Month'],
+]
 
 // Group Settings → Budgets (?section=budgets):
 // - Admin sees an opt-in switch (off by default) to turn shared group budgets
@@ -29,7 +37,7 @@ const BUDGET_PERIOD_LABELS = { week: 'Week', month: 'Month' }
 export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
   const { groupId } = useParams()
   const { user } = useAuth()
-  const { format } = useCurrency()
+  const { code, format } = useCurrency()
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
 
@@ -126,6 +134,22 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
     setDrafts((d) => ({ ...d, [categoryId]: value }))
   }
 
+  // On screen, and in the cache, which the settings page reads.
+  function changeBudgets(change) {
+    const current = groupBudgetsCache.get(groupId)
+    const next = new Map(current ? current.budgets.map((b) => [b.category_id, Number(b.amount)]) : budgetByCatId)
+    change(next)
+    const budgets = [...next].map(([category_id, amount]) => ({ category_id, amount }))
+    if (current) groupBudgetsCache.set(groupId, { ...current, budgets })
+    setBudgetByCatId(next)
+  }
+
+  // Category id -> what was typed, once it's on its way.
+  const sent = useRef({})
+  useOnLeave(() => {
+    for (const { id } of categories) if (id in drafts && sent.current[id] !== drafts[id]) saveRow(id)
+  })
+
   async function saveRow(categoryId) {
     if (!isAdmin) return
     if (!isOnline) {
@@ -134,17 +158,14 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
     }
     if (!(categoryId in drafts)) return
     const raw = drafts[categoryId]
+    sent.current[categoryId] = raw
     setError(null)
 
     try {
       if (raw.trim() === '') {
         if (budgetByCatId.has(categoryId)) {
           await deleteGroupBudget(groupId, categoryId)
-          setBudgetByCatId((prev) => {
-            const next = new Map(prev)
-            next.delete(categoryId)
-            return next
-          })
+          changeBudgets((next) => next.delete(categoryId))
         }
       } else {
         const monthlyAmount = displayToMonthlyAmount(parseNumber(raw), period)
@@ -153,7 +174,7 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
           return
         }
         await saveGroupBudget(groupId, categoryId, monthlyAmount)
-        setBudgetByCatId((prev) => new Map(prev).set(categoryId, monthlyAmount))
+        changeBudgets((next) => next.set(categoryId, monthlyAmount))
       }
       setDrafts((d) => {
         const next = { ...d }
@@ -167,6 +188,12 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
     }
   }
 
+  const payload = useStatsPayload({ userId: user.id, groupId, enabled })
+  const spentById = useMemo(
+    () => payload && groupStatsForRange(payload, budgetComparisonRange(period)).categories,
+    [payload, period]
+  )
+
   if (loading) {
     return (
       <LoadingState label="Loading group budgets…">
@@ -175,117 +202,71 @@ export default function GroupBudgetsSettingsSection({ onEnabledChange }) {
     )
   }
 
-  const configuredRows = categories
-    .filter((c) => budgetByCatId.has(c.id))
-    .map((c) => ({
-      ...c,
-      displayAmount: monthlyToDisplayAmount(budgetByCatId.get(c.id), period),
-    }))
+  const rows = isAdmin ? categories : categories.filter((c) => budgetByCatId.has(c.id))
 
   return (
     <>
-      <h2 className="settings-section-title">Shared group budgets</h2>
-      <p className="muted">
-        Track spending limits against the group&rsquo;s total spending (all members combined), separate from your
-        personal budgets in Settings.
-      </p>
+      {isAdmin ? (
+        <Card>
+          <Toggle
+            label="Shared group budgets"
+            hint="Limits on what the whole group spends"
+            name="Enable shared group budgets"
+            checked={enabled}
+            disabled={toggling || !isOnline}
+            onChange={handleToggle}
+          />
+        </Card>
+      ) : (
+        !enabled && <Note>Shared group budgets are turned off. Only the group admin can enable them.</Note>
+      )}
+      <Failed>{error}</Failed>
 
-      {isAdmin && (
-        <div className="settings-row">
-          <span>Enable shared group budgets</span>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={enabled}
-              disabled={toggling || !isOnline}
-              onChange={(e) => handleToggle(e.target.checked)}
-              aria-label="Enable shared group budgets"
-            />
-            <span className="switch-slider" />
-          </label>
+      {enabled && (
+        <div className="set-swap">
+          <Card className="is-apart">
+            <Segments label="Every" options={PERIODS} value={period} onChange={updatePeriod} />
+          </Card>
+          <Cap>Every {period}, all together</Cap>
+          {rows.length === 0 ? (
+            <EmptyState icon={BudgetIcon} title="No category budgets set yet">
+              {isAdmin
+                ? 'Add a category first, then give it a limit here.'
+                : 'Ask the group admin to add category limits in this group’s settings.'}
+            </EmptyState>
+          ) : (
+            <Card as="ul">
+              {rows.map((cat) => {
+                const monthly = budgetByCatId.get(cat.id)
+                return (
+                  <BudgetLine
+                    key={cat.id}
+                    category={cat}
+                    value={draftValue(cat.id)}
+                    amount={monthly == null ? 0 : monthlyToDisplayAmount(monthly, period)}
+                    spent={spentById && Number(spentById[cat.id] || 0)}
+                    symbol={currencySymbol(code)}
+                    format={format}
+                    label={`${cat.name} group budget`}
+                    saved={savedKey === cat.id}
+                    disabled={!isOnline}
+                    onChange={isAdmin ? (value) => updateDraft(cat.id, value) : undefined}
+                    onSave={() => saveRow(cat.id)}
+                  />
+                )
+              })}
+            </Card>
+          )}
+          <Note>
+            {isAdmin
+              ? 'Everyone in the group sees these, and how they’re going, on Group stats.'
+              : 'Only the group admin can edit group budgets.'}
+          </Note>
         </div>
       )}
-
-      {error && <p className="status-error">{error}</p>}
-
-      {!enabled ? (
-        <p className="muted">
-          {isAdmin
-            ? 'Shared group budgets are off. Turn them on to set category limits visible to everyone in the group.'
-            : 'Shared group budgets are turned off. Only the group admin can enable them.'}
-        </p>
-      ) : (
-        <>
-          <div className="settings-row">
-            <span>Budget period</span>
-          </div>
-          <div className="tab-row">
-            {BUDGET_PERIOD_OPTIONS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                className={`tab ${period === p ? 'active' : ''}`}
-                aria-pressed={period === p}
-                onClick={() => updatePeriod(p)}
-              >
-                {BUDGET_PERIOD_LABELS[p]}
-              </button>
-            ))}
-          </div>
-
-          {isAdmin ? (
-            <>
-              <p className="muted">
-                Enter a {period === 'week' ? 'weekly' : 'monthly'} limit for any category. Leave blank to remove a
-                budget. Everyone in the group sees these budgets and their progress on Group stats.
-              </p>
-              <ul className="member-list">
-                {categories.map((cat) => (
-                  <li key={cat.id} className="member-list-item threshold-row">
-                    <span className="category-label">
-                      <span className="category-dot" style={{ background: categoryColor(cat.color) }} />
-                      {cat.name}
-                    </span>
-                    <span className="threshold-input-wrap">
-                      <input
-                        value={draftValue(cat.id)}
-                        onChange={(e) => updateDraft(cat.id, e.target.value)}
-                        onBlur={() => saveRow(cat.id)}
-                        placeholder="No budget"
-                        inputMode="decimal"
-                        aria-label={`${cat.name} group budget`}
-                        disabled={!isOnline}
-                      />
-                      {savedKey === cat.id && <span className="muted note-saved">Saved</span>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <>
-              <p className="muted">Only the group admin can edit group budgets.</p>
-              {configuredRows.length === 0 ? (
-                <EmptyState icon={BudgetIcon} title="No category budgets set yet">
-                  Ask the group admin to add category limits in this group&rsquo;s settings.
-                </EmptyState>
-              ) : (
-                <ul className="member-list">
-                  {configuredRows.map((cat) => (
-                    <li key={cat.id} className="member-list-item threshold-row">
-                      <span className="category-label">
-                        <span className="category-dot" style={{ background: categoryColor(cat.color) }} />
-                        {cat.name}
-                      </span>
-                      <span className="mono">{format(cat.displayAmount)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )}
-        </>
-      )}
+      <span className="visually-hidden" role="status">
+        {savedKey ? 'Saved' : ''}
+      </span>
     </>
   )
 }

@@ -77,12 +77,7 @@ export function BackArrowIcon({ size = 20, ...props }) {
   )
 }
 
-// Mirrors BackArrowIcon's shaft-plus-arrowhead, pointed the other way —
-// the inline submit glyph for "Create a new group" (see the
-// `.input-with-submit` pattern in styles.css). A directional "go" glyph
-// rather than a checkmark: that form navigates you straight into
-// what you just created, so "submit and go" is the more honest read than
-// "confirm."
+// BackArrowIcon, pointed the other way.
 export function ArrowRightIcon({ size = 20, ...props }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>

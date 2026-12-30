@@ -2,31 +2,22 @@ import { useCallback, useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
-import { ArrowRightIcon } from './icons'
 import GroupNotificationToggle from './GroupNotificationToggle'
+import { Card, Failed, NameField, Note, Pick, Words } from './SettingsParts'
 import { isNotFoundError } from '../lib/notFound'
 import { groupViewCache } from '../lib/groupViewCache'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { CURRENCIES, DEFAULT_CURRENCY, currencyLabel, currencySymbol, normalizeCurrencyCode } from '../lib/currency'
 import { getCachedGroupCurrency, setCachedGroupCurrency } from '../lib/groupCurrencyCache'
 
-// Lifted as-is from what used to be GroupSettings.jsx's own top section —
-// self-contained (own fetch, own save) same as every other Group Settings
-// section now, rather than reading group data a parent shell already
-// loaded. `name` (what's actually saved) and `nameDraft` (the input) stay
-// separate so an unsaved in-progress edit here can't leak into anything
-// elsewhere that trusts the group's *real* current name (Members' invite
-// text, Danger Zone's typed-name confirmations) — those each read the
-// group's name fresh themselves rather than through this component, so
-// there's nothing to keep in sync here beyond this one field.
-export default function GroupGeneralSection({ isPersonal = false } = {}) {
+// Group settings > Name and currency.
+export default function GroupGeneralSection({ isPersonal = false, onRenamed } = {}) {
   const { groupId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
   const cachedName = groupViewCache.get(groupId)?.group?.name || ''
   const [name, setName] = useState(cachedName)
-  const [nameDraft, setNameDraft] = useState(cachedName)
   const [currencyCode, setCurrencyCode] = useState(() => getCachedGroupCurrency(groupId) || DEFAULT_CURRENCY)
   const [isAdmin, setIsAdmin] = useState(false)
   const [savingCurrency, setSavingCurrency] = useState(false)
@@ -53,16 +44,12 @@ export default function GroupGeneralSection({ isPersonal = false } = {}) {
         navigate('/', { state: { notice: 'This group is no longer available.' } })
         return
       }
-      // Leaves name/nameDraft alone rather than blanking a real group name
-      // to empty string on a transient network failure — that would read
-      // as "this group got renamed to nothing" rather than "the fetch
-      // failed."
+      // The cached name stays: a passing network failure isn't "no name".
       setError(loadError.message)
       return
     }
     const nextCurrency = normalizeCurrencyCode(data?.currency_code)
     setName(data?.name || '')
-    setNameDraft(data?.name || '')
     setCurrencyCode(nextCurrency)
     setCachedGroupCurrency(groupId, nextCurrency)
     setIsAdmin(Boolean(memberResult?.data?.id && memberResult.data.id === data?.admin_id))
@@ -73,21 +60,19 @@ export default function GroupGeneralSection({ isPersonal = false } = {}) {
     loadGroup()
   }, [isOnline, loadGroup])
 
-  async function saveName(e) {
-    e.preventDefault()
+  async function saveName(next) {
     if (!isOnline) {
       setError(OFFLINE_READ_ONLY_MESSAGE)
       return
     }
-    const trimmed = nameDraft.trim()
-    if (!trimmed || trimmed === name) return
     setError(null)
-    const { error: renameError } = await supabase.from('groups').update({ name: trimmed }).eq('id', groupId)
+    const { error: renameError } = await supabase.from('groups').update({ name: next }).eq('id', groupId)
     if (renameError) {
       setError(renameError.message)
-    } else {
-      setName(trimmed)
+      return
     }
+    setName(next)
+    onRenamed?.(next)
   }
 
   async function saveCurrency(nextCode) {
@@ -122,55 +107,32 @@ export default function GroupGeneralSection({ isPersonal = false } = {}) {
 
   return (
     <>
-      <h2 className="settings-section-title">Group name</h2>
-      <form onSubmit={saveName} className="inline-form">
-        <div className="input-with-submit">
-          <input
-            value={nameDraft}
-            onChange={(e) => setNameDraft(e.target.value)}
-            placeholder="Group name"
-            disabled={!isOnline}
-          />
-          <button
-            type="submit"
-            className="input-submit-btn"
-            disabled={!isOnline || !nameDraft.trim() || nameDraft.trim() === name}
-            aria-label="Save group name"
-          >
-            <ArrowRightIcon size={16} />
-          </button>
-        </div>
-      </form>
-      {error && <p className="status-error">{error}</p>}
-
-      <h2 className="settings-section-title">Group currency</h2>
-      <div className="settings-row">
-        <span>Currency</span>
+      <Card>
+        <NameField label="Group name" saveLabel="Save group name" saved={name} disabled={!isOnline} onSave={saveName} />
         {isAdmin ? (
-          <select
-            aria-label="Group currency"
+          <Pick
+            label="Currency"
+            name="Group currency"
+            options={currencyOptions.map((c) => [c.code, `${c.symbol} ${c.code}`])}
             value={currencyCode}
             disabled={!isOnline || savingCurrency}
-            onChange={(e) => saveCurrency(e.target.value)}
-          >
-            {currencyOptions.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.symbol} {c.code} — {c.label}
-              </option>
-            ))}
-          </select>
+            onChange={saveCurrency}
+          />
         ) : (
-          <span className="mono">
-            {currencySymbol(currencyCode)} {currencyCode}
-          </span>
+          <div className="set-line">
+            <Words label="Currency" />
+            <span className="set-now">
+              {currencySymbol(currencyCode)} {currencyCode}
+            </span>
+          </div>
         )}
-      </div>
-      <p className="muted">
+      </Card>
+      <Failed>{error || currencyError}</Failed>
+      <Note>
         {isAdmin
-          ? 'Shown on all bills, balances, and stats in this group. Changing currency updates the symbol only — amounts are not converted.'
+          ? 'Changing the currency changes the symbol only: amounts aren’t converted.'
           : 'Only the group admin can change the group currency.'}
-      </p>
-      {currencyError && <p className="status-error">{currencyError}</p>}
+      </Note>
 
       {!isPersonal && <GroupNotificationToggle groupId={groupId} />}
     </>

@@ -4,6 +4,6 @@ Inputs, date fields, selects and the note box: 1px `border-strong` (3:1: the out
 
 - Wrap every input in a `label` — the label text sits above in 13px `ink-soft`.
 - `.field-hint` (12px, muted) for a one-line caption directly under a field.
-- `.input-with-submit` puts a 30px `accent` circle with an arrow inside the field's right edge ("New category"). The button is `disabled` until the field has non-whitespace text; while disabled it is invisible (opacity 0, scale 0.8) and fades in as you type.
+- A name that saves on its own, in the settings, is a line in a card instead (`set-field`, in `SettingsParts`): no outline, and a round `accent` button that shows once it has changed.
 - Placeholders are examples, not instructions.
 - A borderless field inside a styled strip (the guide's search) keeps `outline: none` on the input but rings the strip with `:focus-within`, same colour and width.

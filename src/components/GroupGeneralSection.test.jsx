@@ -49,10 +49,9 @@ describe('GroupGeneralSection currency', () => {
     mockRpc.mockResolvedValue({ data: 'JPY', error: null })
 
     render(<GroupGeneralSection />)
-    const select = await screen.findByLabelText('Group currency')
-    expect(select).toHaveValue('EUR')
-
-    await user.selectOptions(select, 'JPY')
+    await user.click(await screen.findByRole('button', { name: 'Group currency: € EUR' }))
+    expect(screen.getByRole('button', { name: '€ EUR' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: '¥ JPY' }))
     await waitFor(() =>
       expect(mockRpc).toHaveBeenCalledWith('set_group_currency', {
         target_group_id: 'group-1',
@@ -60,6 +59,23 @@ describe('GroupGeneralSection currency', () => {
       })
     )
     await waitFor(() => expect(getCachedGroupCurrency('group-1')).toBe('JPY'))
+    expect(screen.getByRole('button', { name: 'Group currency: ¥ JPY' })).toBeInTheDocument()
+  })
+
+  it('puts the currency back and says why when it can’t be changed', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockFrom.mockImplementation((table) =>
+      query({
+        data: table === 'groups' ? { name: 'Tokyo Trip', admin_id: 'm-admin', currency_code: 'EUR' } : { id: 'm-admin' },
+        error: null,
+      })
+    )
+    mockRpc.mockResolvedValue({ data: null, error: { message: 'not now' } })
+    render(<GroupGeneralSection />)
+    await user.click(await screen.findByRole('button', { name: 'Group currency: € EUR' }))
+    await user.click(screen.getByRole('button', { name: '¥ JPY' }))
+    expect(await screen.findByText('not now')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Group currency: € EUR' })).toBeInTheDocument()
   })
 
   it('shows read-only currency for non-admin members', async () => {
@@ -71,9 +87,9 @@ describe('GroupGeneralSection currency', () => {
 
     render(<GroupGeneralSection />)
     expect(await screen.findByText(/¥ JPY/)).toBeInTheDocument()
-    expect(screen.queryByLabelText('Group currency')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Group currency/ })).not.toBeInTheDocument()
     expect(screen.getByText(/Only the group admin can change the group currency/)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'For you only' })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Mute notifications for this group' })).toBeInTheDocument()
   })
 
@@ -86,7 +102,47 @@ describe('GroupGeneralSection currency', () => {
 
     render(<GroupGeneralSection isPersonal />)
     await screen.findByDisplayValue('Personal')
-    expect(screen.queryByRole('heading', { name: 'Notifications' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'For you only' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: 'Mute notifications for this group' })).not.toBeInTheDocument()
+  })
+})
+
+describe('GroupGeneralSection name', () => {
+  const asMember = (update) =>
+    mockFrom.mockImplementation((table) =>
+      table === 'groups'
+        ? {
+            select: () => query({ data: { name: 'Tokyo Trip', admin_id: 'm-other', currency_code: 'JPY' }, error: null }),
+            update,
+          }
+        : query({ data: { id: 'm-me' }, error: null })
+    )
+
+  it('is changed by anyone, and the page hears about it', async () => {
+    const user = userEvent.setup({ delay: null })
+    const update = vi.fn(() => query({ error: null }))
+    const onRenamed = vi.fn()
+    asMember(update)
+    render(<GroupGeneralSection onRenamed={onRenamed} />)
+    const field = await screen.findByDisplayValue('Tokyo Trip')
+    expect(screen.getByRole('button', { name: 'Save group name' })).toBeDisabled()
+    await user.clear(field)
+    await user.type(field, 'Kyoto Trip')
+    await user.click(screen.getByRole('button', { name: 'Save group name' }))
+    expect(update).toHaveBeenCalledWith({ name: 'Kyoto Trip' })
+    await waitFor(() => expect(onRenamed).toHaveBeenCalledWith('Kyoto Trip'))
+    expect(screen.getByRole('button', { name: 'Save group name' })).toBeDisabled()
+  })
+
+  it('says why, and keeps what was typed, when it can’t be saved', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onRenamed = vi.fn()
+    asMember(() => query({ error: { message: 'no connection' } }))
+    render(<GroupGeneralSection onRenamed={onRenamed} />)
+    const field = await screen.findByDisplayValue('Tokyo Trip')
+    await user.type(field, ' 2{Enter}')
+    expect(await screen.findByText('no connection')).toBeInTheDocument()
+    expect(field).toHaveValue('Tokyo Trip 2')
+    expect(onRenamed).not.toHaveBeenCalled()
   })
 })

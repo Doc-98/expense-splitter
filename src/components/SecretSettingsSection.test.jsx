@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import SecretSettingsSection from './SecretSettingsSection'
 
 const LOOK_KEY = 'spesa-launch-look'
-const JUST_FOUND_TEXT = 'You found the secret settings. They stay in the menu on this device.'
+const JUST_FOUND_TEXT = 'You found the secret settings. They stay under Help and updates on this device.'
 const REDUCED_MOTION_TEXT = 'Your device is set to reduce motion, so Spesa opens with the still logo instead.'
 
 function mockReducedMotion(reduced) {

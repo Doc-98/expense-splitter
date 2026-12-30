@@ -12,6 +12,7 @@ import { getPageOpening, PAGE_OPENINGS, setPageOpening } from '../lib/pageOpenin
 import { RING_MOST_PEOPLE } from '../lib/paymentRing'
 import { prefersReducedMotion } from '../lib/launchAnimations'
 import LaunchAnimation from './LaunchAnimation'
+import { Cap, Card, Note, Segments } from './SettingsParts'
 
 const LOOK_LABELS = { split: 'The split', name: 'The name' }
 const OPENING_LABELS = { along: 'Comes along', sheet: 'Sheet', side: 'Slide' }
@@ -33,8 +34,10 @@ const HISTORY_NOTES = {
   roll: 'One long receipt with every payment on it.',
 }
 
+const named = (options, labels) => options.map((option) => [option, labels[option]])
+
 // Settings > Secret: small extras that don't need a place in the everyday
-// settings. Only in the nav once it's been found (lib/secretSettings.js).
+// settings. Only there once it's been found (lib/secretSettings.js).
 // Everything here is per device, like Layout.
 export default function SecretSettingsSection({ justFound = false, onHide }) {
   const [look, setLook] = useState(getLaunchLook)
@@ -51,70 +54,69 @@ export default function SecretSettingsSection({ justFound = false, onHide }) {
   return (
     <>
       <div role="status">
-        {announced && <p className="status-success">You found the secret settings. They stay in the menu on this device.</p>}
+        {announced && (
+          <p className="status-success">You found the secret settings. They stay under Help and updates on this device.</p>
+        )}
       </div>
 
-      <h2 className="settings-section-title">Opening animation</h2>
-      <p className="muted">What plays when you open Spesa. Pick one to see it.</p>
-      <Tabs
-        options={LAUNCH_LOOKS}
-        labels={LOOK_LABELS}
-        value={look}
-        onChange={(l) => {
-          setLook(setLaunchLook(l))
-          setPlay((p) => ({ count: p.count + 1, on: true }))
-        }}
-      />
+      <Cap>Opening animation</Cap>
+      <Card>
+        <Segments
+          label="What plays when you open Spesa. Pick one to see it."
+          options={named(LAUNCH_LOOKS, LOOK_LABELS)}
+          value={look}
+          onChange={(l) => {
+            setLook(setLaunchLook(l))
+            setPlay((p) => ({ count: p.count + 1, on: true }))
+          }}
+        />
+      </Card>
       {prefersReducedMotion() && (
-        <p className="muted">Your device is set to reduce motion, so Spesa opens with the still logo instead.</p>
+        <Note>Your device is set to reduce motion, so Spesa opens with the still logo instead.</Note>
       )}
 
-      <h2 className="settings-section-title">Moving between pages</h2>
-      <p className="muted">How a group, and the pages inside it, open and close.</p>
-      <Tabs options={PAGE_OPENINGS} labels={OPENING_LABELS} value={opening} onChange={(o) => setOpening(setPageOpening(o))} />
-      <p className="muted" role="status">
+      <Cap>Moving between pages</Cap>
+      <Card>
+        <Segments
+          label="How a group, and the pages inside it, open and close."
+          options={named(PAGE_OPENINGS, OPENING_LABELS)}
+          value={opening}
+          onChange={(o) => setOpening(setPageOpening(o))}
+        />
+      </Card>
+      <Note role="status">
         {prefersReducedMotion() ? 'Your device is set to reduce motion, so pages just change.' : OPENING_NOTES[opening]}
-      </p>
+      </Note>
 
-      <h2 className="settings-section-title">Record a payment</h2>
-      <p className="muted">How the page looks. All three record the same payment.</p>
-      <Tabs options={PAYMENT_LOOKS} labels={PAYMENT_LABELS} value={paymentLook} onChange={(l) => choosePaymentLook(setPaymentLook(l))} />
-      <p className="muted" role="status">
-        {PAYMENT_NOTES[paymentLook]}
-      </p>
+      <Cap>Record a payment</Cap>
+      <Card>
+        <Segments
+          label="How the page looks. All three record the same payment."
+          options={named(PAYMENT_LOOKS, PAYMENT_LABELS)}
+          value={paymentLook}
+          onChange={(l) => choosePaymentLook(setPaymentLook(l))}
+        />
+      </Card>
+      <Note role="status">{PAYMENT_NOTES[paymentLook]}</Note>
 
-      <h2 className="settings-section-title">History</h2>
-      <p className="muted">How a group's payments are shown.</p>
-      <Tabs options={HISTORY_LOOKS} labels={HISTORY_LABELS} value={historyLook} onChange={(l) => chooseHistoryLook(setHistoryLook(l))} />
-      <p className="muted" role="status">
-        {HISTORY_NOTES[historyLook]}
-      </p>
+      <Cap>History</Cap>
+      <Card>
+        <Segments
+          label="How a group's payments are shown."
+          options={named(HISTORY_LOOKS, HISTORY_LABELS)}
+          value={historyLook}
+          onChange={(l) => chooseHistoryLook(setHistoryLook(l))}
+        />
+      </Card>
+      <Note role="status">{HISTORY_NOTES[historyLook]}</Note>
 
-      <h2 className="settings-section-title">This section</h2>
-      <p className="muted">Hiding it keeps your choices. Tap About 7 times to bring it back.</p>
-      <button type="button" className="btn-secondary" onClick={onHide}>
+      <Cap>This section</Cap>
+      <button type="button" className="set-main is-quiet" onClick={onHide}>
         Hide secret settings
       </button>
+      <Note>Hiding it keeps your choices. To bring it back, tap the name Spesa in About 7 times.</Note>
 
       {play.on && <LaunchAnimation key={play.count} look={look} onDone={() => setPlay((p) => ({ ...p, on: false }))} />}
     </>
-  )
-}
-
-function Tabs({ options, labels, value, onChange }) {
-  return (
-    <div className="tab-row">
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          className={`tab ${value === option ? 'active' : ''}`}
-          onClick={() => onChange(option)}
-          aria-pressed={value === option}
-        >
-          {labels[option]}
-        </button>
-      ))}
-    </div>
   )
 }

@@ -1,14 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom'
 import GroupSettings from './GroupSettings'
 import { AuthContext } from '../context/AuthContext'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { groupBudgetsCache } from '../lib/groupBudgetsCache'
+import { groupCategoriesCache } from '../lib/groupCategoriesCache'
+import { groupRosterCache } from '../lib/groupRosterCache'
+import { groupSubscriptionsCache } from '../lib/groupSubscriptionsCache'
+import { setSettingsLook, SETTINGS_LOOKS } from '../lib/settingsLook'
 
-const { mockIsPersonal, db, rpcCalls, writes, mockFetchMembers, mockFetchCategories } = vi.hoisted(() => ({
-  mockIsPersonal: { value: false },
+const { db, rpcCalls, writes, mockFetchMembers, mockFetchCategories } = vi.hoisted(() => ({
   db: { tables: {}, rpc: {} },
   rpcCalls: [],
   writes: [],
@@ -71,12 +74,13 @@ vi.mock('../lib/members', async (orig) => ({
 }))
 vi.mock('../lib/categories', async (orig) => ({ ...(await orig()), fetchCategories: mockFetchCategories }))
 vi.mock('../components/GroupGeneralSection', () => ({ default: () => <div /> }))
-vi.mock('../components/GroupMembersSection', () => ({ default: () => <div /> }))
-vi.mock('../components/GroupGuestsSection', () => ({ default: () => <div /> }))
+vi.mock('../components/GroupPeopleSection', () => ({ default: () => <div>people body</div> }))
 vi.mock('../components/GroupCategoriesSection', () => ({ default: () => <div /> }))
 vi.mock('../components/GroupSubscriptionsSection', () => ({ default: () => <div /> }))
 vi.mock('../components/GroupDataSection', () => ({ default: () => <div /> }))
 vi.mock('../components/GroupDangerZoneSection', () => ({ default: () => <div /> }))
+
+const AUTH = { user: { id: 'user-me' }, session: { user: { id: 'user-me' } }, loading: false }
 
 function Where() {
   const loc = useLocation()
@@ -90,13 +94,17 @@ function Where() {
 }
 function renderAt(entries) {
   return render(
-    <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
-      <Where />
-      <Routes>
-        <Route path="/groups/:groupId/settings" element={<GroupSettings />} />
-        <Route path="*" element={<div>Elsewhere</div>} />
-      </Routes>
-    </MemoryRouter>
+    <AuthContext.Provider value={AUTH}>
+      <CurrencyProvider>
+        <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+          <Where />
+          <Routes>
+            <Route path="/groups/:groupId/settings" element={<GroupSettings />} />
+            <Route path="*" element={<div>Elsewhere</div>} />
+          </Routes>
+        </MemoryRouter>
+      </CurrencyProvider>
+    </AuthContext.Provider>
   )
 }
 const heading = () => screen.getByRole('heading', { level: 1 })
@@ -104,64 +112,111 @@ const where = () => screen.getByTestId('where').textContent
 const BASE = '/groups/g1/settings'
 
 beforeEach(() => {
-  mockIsPersonal.value = false
   rpcCalls.length = 0
   writes.length = 0
   db.rpc = {}
   db.tables = { groups: { is_personal: false } }
-  groupBudgetsCache.clear()
+  for (const cache of [groupBudgetsCache, groupCategoriesCache, groupRosterCache, groupSubscriptionsCache]) cache.clear()
+  localStorage.clear()
   mockFetchMembers.mockReset().mockResolvedValue([])
   mockFetchCategories.mockReset().mockResolvedValue([])
 })
 
-describe('GroupSettings ?section= sync', () => {
-  it('opens the section named in ?section=', () => {
-    renderAt([`${BASE}?section=guests`])
-    expect(heading()).toHaveTextContent('Guests')
+describe.each(SETTINGS_LOOKS)('GroupSettings, the %s look', (look) => {
+  beforeEach(() => {
+    setSettingsLook(look)
   })
 
-  it('defaults to General when missing', () => {
-    renderAt([BASE])
-    expect(heading()).toHaveTextContent('General')
+  it.each(['people', 'members', 'guests'])('opens People for ?section=%s', (id) => {
+    renderAt([`${BASE}?section=${id}`])
+    expect(screen.getByText('people body')).toBeInTheDocument()
   })
 
-  it('defaults to General for an unknown value', () => {
-    renderAt([`${BASE}?section=bogus`])
-    expect(heading()).toHaveTextContent('General')
-  })
-
-  it('selecting a section updates ?section= and keeps other params', async () => {
+  it('opens a section and keeps what else is in the address', async () => {
     const user = userEvent.setup({ delay: null })
     renderAt([`${BASE}?foo=bar`])
-    await user.click(screen.getByRole('button', { name: 'Categories' }))
-    expect(heading()).toHaveTextContent('Categories')
-    expect(where()).toContain('foo=bar')
-    expect(where()).toContain('section=categories')
+    await user.click(screen.getByRole('button', { name: /^Leave or delete/ }))
+    expect(where()).toBe(`${BASE}?foo=bar&section=danger`)
   })
 
-  it('selecting the Danger zone updates ?section=danger', async () => {
-    const user = userEvent.setup({ delay: null })
+  it('has nothing about others on a personal space', async () => {
+    db.tables.groups = { is_personal: true, name: 'Personal' }
+    renderAt([`${BASE}?section=members`])
+    await waitFor(() => expect(screen.queryByText('people body')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /^People/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Group budgets/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  })
+})
+
+describe('GroupSettings', () => {
+  it('says how the group is set', async () => {
+    db.tables = {
+      groups: { name: 'Casa', is_personal: false, admin_id: 'member-me' },
+      recurring_bills: [
+        { id: 'r1', title: 'Internet', active: true, next_due_date: '2027-02-05' },
+        { id: 'r2', title: 'Rent', active: true, next_due_date: '2027-02-01' },
+        { id: 'r3', title: 'Gym', active: false, next_due_date: '2027-01-01' },
+      ],
+    }
+    mockFetchMembers.mockResolvedValue([
+      { id: 'a', name: 'Alice', active: true, isGuest: false },
+      { id: 'b', name: 'Bob', active: true, isGuest: false },
+      { id: 'c', name: 'Cleo', active: true, isGuest: true },
+      { id: 'd', name: 'Dan', active: false, isGuest: false },
+    ])
+    mockFetchCategories.mockResolvedValue([{ id: 'c1', name: 'Food', color: '#aa0000' }])
     renderAt([BASE])
-    await user.click(screen.getByRole('button', { name: 'Danger zone' }))
-    expect(where()).toContain('section=danger')
+    expect(await screen.findByRole('button', { name: /^Casa/ })).toHaveTextContent('Name and currency, EUR')
+    expect(await screen.findByText('2 members, 1 guest')).toBeInTheDocument()
+    expect(await screen.findByText('1 category')).toBeInTheDocument()
+    expect(await screen.findByText(/^Next: Rent, /)).toBeInTheDocument()
   })
 
-  it('replaces rather than pushes history entries', async () => {
+  it('opens each section a step further than the overview, and tabs in the same place', async () => {
     const user = userEvent.setup({ delay: null })
+    const back = () => user.click(screen.getByRole('button', { name: 'history-back' }))
+    const { unmount } = renderAt(['/elsewhere', BASE])
+    await user.click(screen.getByRole('button', { name: /^Categories/ }))
+    await back()
+    expect(where()).toBe(BASE)
+    await back()
+    expect(where()).toBe('/elsewhere')
+    unmount()
+
+    setSettingsLook('strip')
     renderAt(['/elsewhere', BASE])
     await user.click(screen.getByRole('button', { name: 'Categories' }))
-    await user.click(screen.getByRole('button', { name: 'Data' }))
+    await user.click(screen.getByRole('button', { name: 'Import and tidy up' }))
     expect(where()).toContain('section=data')
-    await user.click(screen.getByRole('button', { name: 'history-back' }))
+    await back()
     expect(where()).toBe('/elsewhere')
   })
 
-  it('falls back to General on a personal space when ?section=members is requested', async () => {
-    mockIsPersonal.value = true
-    db.tables.groups = { is_personal: true }
-    renderAt([`${BASE}?section=members`])
-    await waitFor(() => expect(heading()).toHaveTextContent('General'))
-    expect(screen.queryByRole('button', { name: /^members$/i })).not.toBeInTheDocument()
+  it('goes back to your own settings when it was opened from there', async () => {
+    const user = userEvent.setup({ delay: null })
+    window.history.replaceState({ idx: 2 }, '')
+    renderAt(['/settings?section=groups', { pathname: BASE, state: { fromYourSettings: true } }])
+    await user.click(screen.getByRole('button', { name: /^Categories/ }))
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(where()).toBe(BASE)
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(where()).toBe('/settings?section=groups')
+  })
+
+  it('goes back to the group otherwise', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderAt([BASE])
+    await user.click(screen.getByRole('link', { name: /back/i }))
+    await waitFor(() => expect(where()).toBe('/groups/g1'))
+  })
+
+  it('shows the group’s name over the strip', async () => {
+    db.tables.groups = { name: 'Casa', is_personal: false }
+    setSettingsLook('strip')
+    renderAt([BASE])
+    await waitFor(() => expect(heading()).toHaveTextContent('Casa'))
+    expect(within(screen.getByRole('navigation')).getByRole('button', { name: 'Name and currency' })).toHaveAttribute('aria-current', 'page')
   })
 })
 
@@ -202,9 +257,8 @@ describe('GroupSettings → Budgets', () => {
   }
 
   function renderBudgets(search = '?section=budgets') {
-    const auth = { user: { id: 'user-me' }, session: { user: { id: 'user-me' } }, loading: false }
     return render(
-      <AuthContext.Provider value={auth}>
+      <AuthContext.Provider value={AUTH}>
         <CurrencyProvider>
           <MemoryRouter initialEntries={[`${BASE}${search}`]}>
             <Routes>
@@ -269,12 +323,12 @@ describe('GroupSettings → Budgets', () => {
     expect(screen.queryAllByRole('spinbutton')).toHaveLength(0)
   })
 
-  it('a non-admin with budgets off has no Budgets tab in the nav', async () => {
+  it('a non-admin with budgets off has no Group budgets in the overview', async () => {
     setupBudgets({ admin: false, enabled: false })
     renderBudgets('')
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('General'))
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Group settings'))
     await new Promise((r) => setTimeout(r, 50))
-    expect(screen.queryByRole('button', { name: /^budgets$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^group budgets/i })).not.toBeInTheDocument()
   })
 
   it('a non-admin with budgets off who opens ?section=budgets sees a read-only "turned off" note', async () => {
@@ -284,17 +338,17 @@ describe('GroupSettings → Budgets', () => {
     expect(screen.queryAllByRole('textbox')).toHaveLength(0)
   })
 
-  it('a non-admin with budgets on does get the Budgets tab', async () => {
+  it('a non-admin with budgets on does get Group budgets', async () => {
     setupBudgets({ admin: false, enabled: true, budgets: BUDGET_ROWS })
     renderBudgets('')
-    expect(await screen.findByRole('button', { name: /^budgets$/i })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^group budgets/i })).toBeInTheDocument()
   })
 
-  it('a personal group has no Budgets section or tab', async () => {
+  it('a personal group has no Group budgets', async () => {
     setupBudgets({ admin: true, enabled: false, personal: true })
     renderBudgets()
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('General'))
-    expect(screen.queryByRole('button', { name: /^budgets$/i })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Group settings'))
+    expect(screen.queryByRole('button', { name: /^group budgets/i })).not.toBeInTheDocument()
     expect(switchEl()).not.toBeInTheDocument()
   })
 

@@ -7,4 +7,4 @@ Pill toggles for choosing people or categories (`.buyer-chip`), and their compac
 - Disabled avatars drop to 0.3 opacity.
 - Lay chips out in `.chip-row` with a 6px (`space-xs`) gap, and avatars in `.avatar-row` with an 8px gap: 36px + 8px is a 44px pitch, so each avatar's invisible 44px tap area meets its neighbour's exactly. Double-tapping an avatar means "only this person".
 - 36px everywhere, with 19px icons.
-- In Group settings, each Members and Guests row starts with that person's 36px avatar in the group (`.member-row-avatar`): a button that opens the icon picker under the row when you may change it (ringed in `accent` while open, `.is-editing`), a plain circle (`.is-static`) when you may not. A group's pickers leave out icons someone else there already shows.
+- In Group settings, people are larger faces with their names (`SettingsParts`). A group's avatar pickers leave out icons someone else there already shows.

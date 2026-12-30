@@ -1,169 +1,183 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { useSectionParam } from '../lib/useSectionParam'
-import { usePageArrived } from '../lib/usePageArrived'
+import { useCallback, useEffect, useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
+import { useCurrency } from '../context/CurrencyContext'
+import { getCachedGroupCurrency } from '../lib/groupCurrencyCache'
 import { fetchGroupRole } from '../lib/groupRole'
-import GroupGeneralSection from '../components/GroupGeneralSection'
-import GroupMembersSection from '../components/GroupMembersSection'
-import GroupGuestsSection from '../components/GroupGuestsSection'
-import GroupCategoriesSection from '../components/GroupCategoriesSection'
-import GroupBudgetsSettingsSection from '../components/GroupBudgetsSettingsSection'
-import GroupSubscriptionsSection from '../components/GroupSubscriptionsSection'
-import GroupDataSection from '../components/GroupDataSection'
-import GroupDangerZoneSection from '../components/GroupDangerZoneSection'
-import SettingsNav from '../components/SettingsNav'
-import BackButton from '../components/BackButton'
-import {
-  MenuIcon,
-  SettingsIcon,
-  GroupsNavIcon,
-  GuestIcon,
-  TagIcon,
-  BudgetIcon,
-  SubscriptionIcon,
-  ImportIcon,
-  DangerIcon,
-} from '../components/icons'
-import { isNotFoundError } from '../lib/notFound'
 import { groupViewCache } from '../lib/groupViewCache'
+import { isNotFoundError } from '../lib/notFound'
 import { useOnlineStatus } from '../lib/onlineStatus'
+import { useGroupGlance } from '../lib/settingsGlance'
+import { getSettingsLook } from '../lib/settingsLook'
+import { usePageArrived } from '../lib/usePageArrived'
+import { useSafeBack } from '../lib/useSafeBack'
+import { useSettingsPlace } from '../lib/useSettingsPlace'
+import { useUncategorizedCount } from '../lib/useUncategorizedCount'
+import GroupBudgetsSettingsSection from '../components/GroupBudgetsSettingsSection'
+import GroupCategoriesSection from '../components/GroupCategoriesSection'
+import GroupDangerZoneSection from '../components/GroupDangerZoneSection'
+import GroupDataSection from '../components/GroupDataSection'
+import GroupGeneralSection from '../components/GroupGeneralSection'
+import GroupNotificationToggle from '../components/GroupNotificationToggle'
+import GroupPeopleSection from '../components/GroupPeopleSection'
+import GroupSubscriptionsSection from '../components/GroupSubscriptionsSection'
+import SettingsShell from '../components/SettingsShell'
+import { Leads, PlaceIcon } from '../components/SettingsParts'
+import { BarsPicture, DayLeaf, DotsPicture, FacesPicture } from '../components/SettingsPictures'
+import {
+  BudgetIcon,
+  DangerIcon,
+  GroupsNavIcon,
+  ImportIcon,
+  SettingsIcon,
+  SubscriptionIcon,
+  TagIcon,
+} from '../components/icons'
 
-// Same left-rail shell as the account Settings page (SettingsNav.jsx) —
-// this is Group Settings' turn to get it, replacing what used to be one
-// long scroll of every section stacked on top of each other. Members and
-// Guests are the two sections that only mean anything once there's a group
-// of more than one — a personal space has exactly one member (you)
-// forever, with no invite code ever surfaced to change that (see
-// is_personal on the groups table) — so those two tabs simply aren't
-// offered there at all, rather than existing but showing nothing.
-const ALL_SECTIONS = [
-  { id: 'general', label: 'General', Icon: SettingsIcon, fly: 'settings.gear' },
-  { id: 'members', label: 'Members', Icon: GroupsNavIcon, hideWhenPersonal: true },
-  { id: 'guests', label: 'Guests', Icon: GuestIcon, hideWhenPersonal: true },
+// In the order the strip has them. A Personal space is only ever you, so
+// nothing about others is there.
+const SECTIONS = [
+  { id: 'general', label: 'Name and currency', Icon: SettingsIcon, fly: 'settings.gear' },
+  { id: 'people', label: 'People', Icon: GroupsNavIcon, sharedOnly: true },
   { id: 'categories', label: 'Categories', Icon: TagIcon },
-  { id: 'budgets', label: 'Budgets', Icon: BudgetIcon, hideWhenPersonal: true },
   { id: 'subscriptions', label: 'Subscriptions', Icon: SubscriptionIcon },
-  { id: 'data', label: 'Data', Icon: ImportIcon },
-  { id: 'danger', label: 'Danger zone', Icon: DangerIcon },
+  { id: 'budgets', label: 'Group budgets', Icon: BudgetIcon, sharedOnly: true },
+  { id: 'data', label: 'Import and tidy up', Icon: ImportIcon },
+  { id: 'danger', label: 'Leave or delete', Icon: DangerIcon, tone: 'warn' },
 ]
+// Links from before members and guests were on one page.
+const ALIASES = { members: 'people', guests: 'people' }
 
-const CONTENT = {
-  general: GroupGeneralSection,
-  members: GroupMembersSection,
-  guests: GroupGuestsSection,
-  categories: GroupCategoriesSection,
-  budgets: GroupBudgetsSettingsSection,
-  subscriptions: GroupSubscriptionsSection,
-  data: GroupDataSection,
-  danger: GroupDangerZoneSection,
-}
-
+// A group's own settings. What it's laid out like is lib/settingsLook.js's,
+// and each section looks after itself.
 export default function GroupSettings() {
   usePageArrived()
   const { groupId } = useParams()
-  const auth = useAuth()
-  const user = auth?.user ?? null
+  const { user } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const { isOnline } = useOnlineStatus()
-  // ?section=guests (etc.) opens on that section — the group page's "look
-  // the same" notice links straight to wherever the clash can be fixed.
-  // Kept in the URL (see useSectionParam.js), so a refresh keeps the tab.
-  const [activeId, setActiveId] = useSectionParam(ALL_SECTIONS.map((s) => s.id), 'general')
-  const [expanded, setExpanded] = useState(false)
-  // Defaults to false (show every tab) rather than null/"loading" — a
-  // brief flash of Members/Guests being offered then disappearing, on the
-  // rare visit to a personal space's settings, beats gating the whole nav
-  // rail's first paint on this one query.
-  const [isPersonal, setIsPersonal] = useState(() => groupViewCache.get(groupId)?.group?.is_personal || false)
+  const { code } = useCurrency()
+  const [look] = useState(getSettingsLook)
+  const goBack = useSafeBack(`/groups/${groupId}`)
+  const cached = groupViewCache.get(groupId)?.group
+  const [name, setName] = useState(cached?.name ?? '')
+  const [isPersonal, setIsPersonal] = useState(cached?.is_personal || false)
   const [isAdmin, setIsAdmin] = useState(false)
   const [groupBudgetsEnabled, setGroupBudgetsEnabled] = useState(false)
 
   const loadGroupMeta = useCallback(async () => {
     try {
-      if (user?.id) {
-        const role = await fetchGroupRole(supabase, groupId, user.id)
-        setIsPersonal(role.isPersonal)
-        setIsAdmin(role.isAdmin)
-        setGroupBudgetsEnabled(role.groupBudgetsEnabled)
-        return
-      }
-      const { data, error } = await supabase
-        .from('groups')
-        .select('is_personal, group_budgets_enabled')
-        .eq('id', groupId)
-        .single()
-      if (error) throw error
-      setIsPersonal(data?.is_personal || false)
-      setGroupBudgetsEnabled(Boolean(data?.group_budgets_enabled))
+      const role = await fetchGroupRole(supabase, groupId, user.id)
+      setName(role.name)
+      setIsPersonal(role.isPersonal)
+      setIsAdmin(role.isAdmin)
+      setGroupBudgetsEnabled(role.groupBudgetsEnabled)
     } catch (error) {
-      // Already gone (deleted from its own Danger Zone in another tab, or
-      // by someone else in it, before this page ever got a chance to
-      // render) — bounce back rather than let every section underneath
-      // independently discover the same thing and show its own inline
-      // error.
+      // Already gone: every section would find out, and say so, by itself.
       if (isNotFoundError(error)) {
         navigate('/', { state: { notice: 'This group is no longer available.' } })
         return
       }
-      // Keeps the existing safe default (show every tab) rather than
-      // inventing new fallback behavior for the error case — just makes a
-      // genuine failure (not just still-loading) visible somewhere.
       console.error('Failed to load group type:', error.message)
     }
-  }, [groupId, user?.id, navigate])
+  }, [groupId, user.id, navigate])
 
   useEffect(() => {
     if (!isOnline) return
     loadGroupMeta()
   }, [isOnline, loadGroupMeta])
 
-  const sections = useMemo(
-    () =>
-      ALL_SECTIONS.filter((s) => {
-        if (s.hideWhenPersonal && isPersonal) return false
-        // Non-admins only see the Budgets tab once the admin has turned group
-        // budgets on; direct ?section=budgets navigation still renders the
-        // section's own read-only message below.
-        if (s.id === 'budgets' && !isAdmin && !groupBudgetsEnabled) return false
-        return true
-      }),
-    [isPersonal, isAdmin, groupBudgetsEnabled]
-  )
+  const place = useSettingsPlace({
+    ids: SECTIONS.filter((s) => !(isPersonal && s.sharedOnly)).map((s) => s.id),
+    aliases: ALIASES,
+    stacked: look !== 'strip',
+  })
+  const onOverview = place.activeId === null && look !== 'strip'
+  const glance = useGroupGlance({
+    groupId,
+    userId: user.id,
+    isPersonal,
+    on: onOverview,
+    withPictures: look === 'tiles',
+  })
+  const uncategorized = useUncategorizedCount(groupId, onOverview)
 
-  // A personal-space visit deep-linked (or left over from a previous
-  // visit's state) at "members"/"guests"/"budgets" falls back to General.
-  // A non-admin deep-linking directly to ?section=budgets on a shared group
-  // still gets GroupBudgetsSettingsSection's own read-only notice.
-  const activeSection =
-    sections.find((s) => s.id === activeId) ||
-    (!isPersonal && activeId === 'budgets' ? ALL_SECTIONS.find((s) => s.id === 'budgets') : null) ||
-    sections[0]
-  const Content = CONTENT[activeSection.id]
+  const status = {
+    people: glance.peopleSay,
+    categories: glance.categoriesSay,
+    subscriptions: glance.subscriptionsSay,
+    budgets: glance.budgetsSay,
+    data: uncategorized > 0 ? `${uncategorized} ${uncategorized === 1 ? 'bill' : 'bills'} without a category` : 'From Splitwise, and older bills',
+    danger: isPersonal ? 'Delete all bills' : 'Leaving, deleting',
+  }
+  const sections = SECTIONS.filter((s) => {
+    if (s.sharedOnly && isPersonal) return false
+    // Members see them once the admin has turned them on. A link there still
+    // opens them, and they say so.
+    return s.id !== 'budgets' || isAdmin || groupBudgetsEnabled || place.activeId === 'budgets'
+  }).map((s) => ({ ...s, status: status[s.id] }))
 
+  function content(id) {
+    switch (id) {
+      case 'people':
+        return <GroupPeopleSection />
+      case 'categories':
+        return <GroupCategoriesSection />
+      case 'subscriptions':
+        return <GroupSubscriptionsSection />
+      case 'budgets':
+        return <GroupBudgetsSettingsSection onEnabledChange={setGroupBudgetsEnabled} />
+      case 'data':
+        return <GroupDataSection isPersonal={isPersonal} />
+      case 'danger':
+        return <GroupDangerZoneSection />
+      default:
+        return <GroupGeneralSection isPersonal={isPersonal} onRenamed={setName} />
+    }
+  }
+
+  const mute = !isPersonal && [{ content: <GroupNotificationToggle groupId={groupId} bare /> }]
   return (
     <div className="page settings-page">
-      <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} page="settings" />
-        <button
-          type="button"
-          className={`icon-btn${expanded ? ' active-toggle' : ''}`}
-          onClick={() => setExpanded((e) => !e)}
-          aria-label="Toggle menu"
-          aria-expanded={expanded}
-        >
-          <MenuIcon size={19} />
-        </button>
-        <h1>{activeSection.label}</h1>
-      </header>
-
-      <div className={`settings-shell${expanded ? ' expanded' : ''}`}>
-        <SettingsNav sections={sections} activeId={activeSection.id} onSelect={setActiveId} dangerId="danger" />
-        <div className="settings-content">
-          <Content isPersonal={isPersonal} onEnabledChange={setGroupBudgetsEnabled} />
-        </div>
-      </div>
+      <SettingsShell
+        look={look}
+        title="Group settings"
+        heading={name || undefined}
+        place={place}
+        homeId="general"
+        sections={sections}
+        hero={{
+          picture: <PlaceIcon Icon={SettingsIcon} data-fly="settings.gear" />,
+          name,
+          status: `Name and currency, ${getCachedGroupCurrency(groupId) || code}`,
+        }}
+        cards={[
+          { ids: ['people', 'categories', 'subscriptions', 'budgets'] },
+          ...(mute || []),
+          { ids: ['data', 'danger'] },
+        ]}
+        tiles={[
+          { id: 'people', wide: true, picture: <FacesPicture people={glance.people} max={7} big /> },
+          { id: 'categories', picture: <DotsPicture categories={glance.categories ?? []} /> },
+          { id: 'subscriptions', picture: <DayLeaf date={glance.next?.next_due_date} /> },
+          { id: 'budgets', picture: <BarsPicture bars={glance.budgetBars} /> },
+          { id: 'data', picture: <PlaceIcon Icon={ImportIcon} /> },
+          ...(mute || []),
+          {
+            content: (
+              <Leads Icon={DangerIcon} tone="warn" label="Leave or delete" hint={status.danger} onClick={() => place.open('danger')} />
+            ),
+          },
+        ]}
+        back={
+          // Opened from your own settings, it goes back there.
+          location.state?.fromYourSettings ? { onClick: goBack } : { to: `/groups/${groupId}`, page: 'settings' }
+        }
+      >
+        {content}
+      </SettingsShell>
     </div>
   )
 }

@@ -63,10 +63,6 @@
 .bill-row-label { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .bill-tile { display: flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .bill-tile .category-dot { width: 12px; height: 12px; margin: 0; }
-/* "(admin)" next to a group's name in Settings' Groups list — same idea as
-   GroupSettings.jsx's own member-list admin label, just inline with a
-   title instead of a whole row. */
-.role-tag { font-size: var(--text-xs); font-weight: 500; color: var(--accent-dark); }
 
 /* Right side of a bill row: the total/personal-status block, then
    whichever trailing control the row actually has (the chevron, or the
@@ -121,8 +117,7 @@
    <li>) is left as an ordinary block box precisely so its one child
    (.bill-row-outer normally, or .card-list-item.bill-select-row in
    select mode — always exactly one, never both) fills its full width
-   for free, the same way GroupGuestsSection's plain (non-flex) .guest-row
-   lets .guest-row-outer fill it. This used to be `display: flex;
+   for free. This used to be `display: flex;
    align-items: center; gap: 8px`, back when this <li> really did lay out
    two flex siblings side by side: .card-list-item (given flex: 1 to
    claim the remaining width) and a separate .bill-menu-wrap floating
@@ -168,8 +163,7 @@
    to hide the reveal strip off-screen until dragged into view); the
    outer rectangle itself doesn't, so the menu's popover — a fixed
    sibling of the shell, not nested inside it — is never at risk of
-   being clipped along with the sliding content next to it (same
-   reasoning as GroupGuestsSection's .guest-row-outer). */
+   being clipped along with the sliding content next to it. */
 .bill-row-outer {
   display: flex;
   align-items: stretch;
@@ -217,11 +211,7 @@
 }
 
 /* The ⋮ menu's own "Rename" (GroupView.jsx) swaps a bill row for this
-   form entirely rather than editing in place — same choice
-   GroupCategoriesSection/GroupGuestsSection already made for their own
-   rename, and .guest-rename-form itself is exactly the class Categories
-   already reuses for its own version, so this is a third reuse, not a
-   new one. Its own border/background/radius/padding here matches
+   form entirely rather than editing in place. Its own border/background/radius/padding here matches
    .bill-row-outer/.card-list-item exactly (down to the same padding) so
    a row swapping into "renaming" and back doesn't change size against
    its still-normal siblings in the same list. */
@@ -316,68 +306,9 @@
   padding: var(--space-sm) 14px;
   font-size: var(--text-md);
 }
-.member-list-item.former { border-style: dashed; }
-/* Members and Guests rows that start with the person's avatar in this
-   group (MemberAvatar.jsx). The row card holds the row itself and, folded
-   underneath (.xwrap, opened by .is-open), the avatar picker. */
-.member-list-item.has-avatar { display: block; padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm); }
-.member-row { display: flex; align-items: center; gap: 12px; }
-.member-row-name { flex: 1; min-width: 0; }
-.member-row-avatar.is-static { cursor: default; }
-.member-row-avatar.is-editing { border-color: var(--accent); color: var(--accent-dark); box-shadow: 0 0 0 2px var(--accent-light); }
-.member-avatar-panel { padding: 4px 4px var(--space-xs); }
-.member-avatar-panel .avatar-picker { margin: 4px 0 var(--space-xs); }
-.member-avatar-hint { font-size: var(--text-xs); margin: 0; }
 .member-list-actions { display: flex; gap: var(--space-sm); }
 .guest-rename-form { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
 .guest-rename-form input { flex: 1; min-width: 0; }
-/* Active guest rows (GroupGuestsSection.jsx) — swipe-to-delete, same red
-   strip/width as .item-row-delete-action (reused verbatim). This list
-   isn't tapped the way an item row is, so nothing here is a <button> —
-   but it does have something an item row never had to deal with: a "⋮" menu whose popover needs to escape this
-   row's own bounds. That can't live inside the swipe shell — overflow:
-   hidden, needed to clip the sliding name/delete-strip pair — or the
-   popover would get clipped right along with them. So .guest-row-shell
-   only wraps the part that actually slides (the delete strip + name);
-   .guest-row-outer is the real card (background/border/radius) and the
-   actual flex row, with the menu as a fixed sibling next to the shell,
-   immune to its clipping and never itself sliding. The editing (rename)
-   state bypasses both entirely — needs its own border/padding
-   here since .member-list-item no longer styles these rows (only the
-   *other* lists that don't swipe: Members, Categories, archived guests
-   below). */
-.guest-row-outer {
-  display: flex;
-  align-items: stretch;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding-right: 6px;
-}
-.guest-row-shell { position: relative; overflow: hidden; flex: 1; min-width: 0; border-radius: var(--radius-md) 0 0 var(--radius-md); }
-.guest-row-name {
-  position: relative;
-  height: 100%;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  background: var(--surface);
-  padding: var(--space-sm) 14px;
-  font-size: var(--text-md);
-  touch-action: pan-y;
-}
-/* With the avatar first: a little less padding, more room between it and
-   the name. The picker folds out under the row card. */
-.guest-row-name.has-avatar { gap: 12px; padding: var(--space-xs) 14px var(--space-xs) var(--space-sm); }
-.guest-row-outer > .row-menu-wrap { align-self: center; }
-.guest-row > .xwrap .member-avatar-panel { padding: 4px 4px 2px; }
-.guest-row > .guest-rename-form {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-sm) 14px;
-}
 
 /* Sticky to the bottom of the viewport rather than sitting inline at the
    end of the list — a page's worth of bills can run from a couple of rows
@@ -427,8 +358,3 @@
 .pagination-inline { position: static; margin: var(--space-md) auto 0; }
 
 /* ---------- Recurring bills ---------- */
-/* The row currently populating the form below — an accent outline, same
-   idea as GroupSettings.jsx's own "this row is mid-action" treatments,
-   so it's obvious at a glance which template "Edit recurring bill" is
-   actually pointed at once you've scrolled down to the form itself. */
-.member-list-item.row-editing { outline: 2px solid var(--accent); outline-offset: -1px; }

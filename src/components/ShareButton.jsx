@@ -5,7 +5,7 @@ import { ShareIcon } from './icons'
 
 // One button standing in for what used to be up to three side by side
 // ("Share recap" / "Download PDF" / "Export CSV") — opens a small menu
-// with whichever of those actually apply here, same pattern InviteMenu
+// with whichever of those actually apply here, same pattern InviteLink
 // already uses for its own button-that-opens-a-menu. PDF export still goes
 // through the browser's print dialog (see the .print-only element the
 // caller renders alongside this), so this component only needs to trigger

@@ -27,7 +27,11 @@ export default function Drawer({ title, aside, className = '', done = false, ret
     const timer = setTimeout(() => onCloseRef.current(), prefersReducedMotion() ? 0 : LEAVE_MS)
     return () => clearTimeout(timer)
   }, [leaving, done])
-  useEscapeKey(close, true)
+  // What's asked on top of it (a confirm sheet) goes first.
+  const escape = useCallback(() => {
+    if (!panelRef.current?.querySelector('[role="dialog"]')) close()
+  }, [close])
+  useEscapeKey(escape, true)
   useEffect(() => {
     const opener = document.activeElement
     const panel = panelRef.current
@@ -35,7 +39,7 @@ export default function Drawer({ title, aside, className = '', done = false, ret
     return () => (opener?.isConnected ? opener : returnToRef.current?.())?.focus?.({ preventScroll: true })
   }, [])
   function keepFocus(e) {
-    if (e.key !== 'Tab') return
+    if (e.key !== 'Tab' || e.target.closest('[role="dialog"]') !== panelRef.current) return
     const stops = [...panelRef.current.querySelectorAll(CAN_FOCUS)]
     const [from, to] = e.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]]
     if (document.activeElement !== from && !(e.shiftKey && document.activeElement === panelRef.current)) return

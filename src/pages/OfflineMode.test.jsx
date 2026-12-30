@@ -60,6 +60,7 @@ vi.mock('../supabaseClient', () => ({
   },
 }))
 
+vi.mock('../context/ThemeContext', () => ({ useTheme: () => ({ mode: 'system', theme: 'light', setMode: vi.fn() }) }))
 vi.mock('../components/SettingsUpdatesSection', () => ({ default: () => <div /> }))
 
 const originalOnLine = Object.getOwnPropertyDescriptor(window.navigator, 'onLine')
@@ -435,10 +436,12 @@ describe('Read-only offline mode across pages', () => {
   })
 
   it('Settings disables server-backed profile edits offline while keeping Sign out enabled', () => {
-    renderAt('/settings', '/settings', <Settings />)
+    const overview = renderAt('/settings', '/settings', <Settings />)
+    expect(screen.getByRole('button', { name: /Sign out/i })).toBeEnabled()
+    overview.unmount()
+    renderAt('/settings?section=profile', '/settings', <Settings />)
     expect(screen.getByLabelText('Save name')).toBeDisabled()
     expect(screen.getByLabelText('Choose your avatar')).toBeDisabled()
-    expect(screen.getByRole('button', { name: /Sign out/i })).toBeEnabled()
     expect(mockFrom).not.toHaveBeenCalled()
   })
 

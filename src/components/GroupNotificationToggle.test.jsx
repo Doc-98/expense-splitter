@@ -46,7 +46,7 @@ describe('GroupNotificationToggle', () => {
       expect(mockSetGroupMuted).toHaveBeenCalledWith(expect.anything(), 'u1', 'g1', true)
     })
     expect(toggle).toBeChecked()
-    expect(screen.getByText(/Only affects your account — other members won.t see this\./)).toBeInTheDocument()
+    expect(screen.getByText('Muted, for you only')).toBeInTheDocument()
     expect(screen.getByRole('link')).toHaveAttribute('href', '/settings?section=notifications')
     expect(document.querySelector('.switch')).not.toBeNull()
   })
@@ -91,7 +91,7 @@ describe('GroupNotificationToggle', () => {
     expect(mockSetGroupMuted).not.toHaveBeenCalled()
   })
 
-  it('disables toggle and shows offline message when offline', async () => {
+  it('is disabled offline, saying why', async () => {
     mockUseOnlineStatus.mockReturnValue({ isOnline: false })
     render(
       <MemoryRouter>
@@ -100,6 +100,6 @@ describe('GroupNotificationToggle', () => {
     )
 
     expect(screen.getByRole('checkbox', { name: 'Mute notifications for this group' })).toBeDisabled()
-    expect(screen.getByText(/reconnect to make changes/i)).toBeInTheDocument()
+    expect(screen.getByText('Needs a connection')).toBeInTheDocument()
   })
 })

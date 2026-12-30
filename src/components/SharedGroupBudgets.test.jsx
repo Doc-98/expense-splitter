@@ -98,6 +98,14 @@ describe('GroupBudgetsSettingsSection', () => {
     await waitFor(() => expect(mockDeleteGroupBudget).toHaveBeenCalledWith('g1', 'c1'))
   })
 
+  it('saves what is still being typed when the page is left', async () => {
+    mockFetchGroupRole.mockResolvedValue({ name: 'Flat 3B', isPersonal: false, isAdmin: true, groupBudgetsEnabled: true })
+    const { unmount } = wrap(<GroupBudgetsSettingsSection />)
+    fireEvent.change(await screen.findByLabelText('Groceries group budget'), { target: { value: '300' } })
+    unmount()
+    expect(mockSaveGroupBudget).toHaveBeenCalledExactlyOnceWith('g1', 'c1', 300)
+  })
+
   it('never shows the switch or edit inputs to a non-admin member, showing read-only amounts when enabled', async () => {
     mockFetchGroupRole.mockResolvedValue({
       name: 'Flat 3B',

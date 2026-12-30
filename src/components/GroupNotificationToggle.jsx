@@ -4,12 +4,14 @@ import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { fetchGroupMuted, setGroupMuted } from '../lib/pushNotifications'
-import { OfflineIcon } from './icons'
+import { Cap, Card, Failed, Note, Toggle } from './SettingsParts'
 
-// Per-user mute toggle inside Group Settings -> General (shared groups only).
+// The switch that mutes a group for you alone (shared groups only): with its
+// heading in Group settings > Name and currency, `bare` as a line of a card on
+// the overview.
 // Stored in group_notification_settings under (user.id, groupId) — strictly
 // private to the signed-in member; other members and admins never see it.
-export default function GroupNotificationToggle({ groupId }) {
+export default function GroupNotificationToggle({ groupId, bare = false }) {
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
   const [muted, setMuted] = useState(null)
@@ -79,37 +81,32 @@ export default function GroupNotificationToggle({ groupId }) {
     }
   }
 
+  const line = (
+    <Toggle
+      label="Mute this group"
+      hint={!isOnline ? 'Needs a connection' : loaded && muted ? 'Muted, for you only' : 'Nobody else sees it'}
+      name="Mute notifications for this group"
+      checked={loaded && Boolean(muted)}
+      disabled={!isOnline || !loaded || saving}
+      onChange={toggleMute}
+    />
+  )
+  if (bare)
+    return (
+      <>
+        {line}
+        <Failed>{error}</Failed>
+      </>
+    )
   return (
     <>
-      <h2 className="settings-section-title">Notifications</h2>
-      {!isOnline && (
-        <div className="status-offline" role="status">
-          <OfflineIcon size={16} className="status-offline-icon" />
-          <span>{OFFLINE_READ_ONLY_MESSAGE}</span>
-        </div>
-      )}
-      <div className="settings-row" aria-busy={loading && !loaded && isOnline ? 'true' : undefined}>
-        <span>Mute notifications for this group</span>
-        <label className="switch">
-          <input
-            type="checkbox"
-            aria-label="Mute notifications for this group"
-            checked={loaded ? Boolean(muted) : false}
-            disabled={!isOnline || !loaded || saving}
-            onChange={(e) => toggleMute(e.target.checked)}
-          />
-          <span className="switch-slider" />
-        </label>
-      </div>
-      <p className="muted">
-        Only affects your account — other members won&rsquo;t see this. Manage all alerts in{' '}
+      <Cap>For you only</Cap>
+      <Card aria-busy={loading && !loaded && isOnline ? 'true' : undefined}>{line}</Card>
+      <Failed>{error}</Failed>
+      <Note>
+        What Spesa tells you about, in every group, is in{' '}
         <Link to="/settings?section=notifications">Settings &rarr; Notifications</Link>.
-      </p>
-      {error && (
-        <p className="status-error" role="alert">
-          {error}
-        </p>
-      )}
+      </Note>
     </>
   )
 }

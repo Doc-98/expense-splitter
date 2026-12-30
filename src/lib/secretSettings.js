@@ -1,5 +1,6 @@
-// The hidden Settings section: seven quick taps on About show it in the nav,
-// on this device, until it's hidden again from inside.
+// The hidden Settings section: seven quick taps on the app's name in About show
+// it under Help and updates, on this device, until it's hidden again from
+// inside.
 const STORAGE_KEY = 'spesa-secret-settings'
 
 export const SECRET_TAPS = 7
