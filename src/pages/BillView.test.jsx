@@ -41,18 +41,36 @@ function apply({ table, op, payload, filters }) {
   }
 }
 
+// What the database functions do to `db` (supabase/schema.sql).
+const functions = {
+  set_bill_payers: ({ single_paid_by, payers }) => Object.assign(db.bill, { paid_by: single_paid_by, bill_payers: payers }),
+  set_items_aside({ buyer_ids }) {
+    if (db.items.length < 2) return
+    const sum = db.items.reduce((total, it) => total + Number(it.total_price), 0)
+    const set_aside = db.items.map(({ item_shares, ...it }) => ({ ...it, shares: item_shares }))
+    const item_shares = buyer_ids.map((member_id) => ({ member_id, shares: 1 }))
+    db.items = [{ id: `amount-${rpcCalls.length}`, name: db.bill.title, unit_price: sum, quantity: 1, total_price: sum, category_id: null, item_shares, set_aside }]
+  },
+  bring_items_back({ target_item_id }) {
+    const amount = db.items.find((it) => it.id === target_item_id)
+    if (!amount?.set_aside) return
+    const back = amount.set_aside.map(({ shares: item_shares, ...it }) => ({ ...it, id: `back-${it.id}`, item_shares }))
+    db.items = [...back, ...db.items.filter((it) => it !== amount)]
+  },
+}
+
 // A small stand-in for supabase-js's query builder: records every write
 // (table, operation, payload, filters) and answers reads from `db`.
 function query(table) {
   const q = { table, op: 'select', payload: null, filters: [] }
   const result = () => {
+    // Those named in `db.fail` don't go through, once each.
+    const failing = db.fail.indexOf(`${q.op} ${q.table}`)
+    if (failing >= 0) {
+      db.fail.splice(failing, 1)
+      return { data: null, error: { message: 'Not saved' } }
+    }
     if (q.op !== 'select') {
-      // Those named in `db.fail` don't go through, once each.
-      const failing = db.fail.indexOf(`${q.op} ${q.table}`)
-      if (failing >= 0) {
-        db.fail.splice(failing, 1)
-        return { data: null, error: { message: 'Not saved' } }
-      }
       writes.push({ table: q.table, op: q.op, payload: q.payload, filters: q.filters })
       const added = structuredClone(apply(q) ?? null)
       return { data: q.single ? (added?.[0] ?? null) : added, error: null }
@@ -86,6 +104,7 @@ vi.mock('../supabaseClient', () => {
         rpcCalls.push({ fn, args })
         const error = db.fail.includes(fn) ? { message: 'Not saved' } : null
         db.fail = db.fail.filter((name) => name !== fn)
+        if (!error) functions[fn]?.(args)
         return Promise.resolve({ data: null, error })
       },
       channel: () => channel,
@@ -357,6 +376,21 @@ describe('scanning onto a bill', () => {
     expect(screen.queryByText(/items add up to/)).toBeNull()
   })
 
+  it("doesn't keep the amount's people for the next items when the receipt couldn't take its place", async () => {
+    db.items[0].item_shares = shares('m-alice', 'm-carl')
+    mockRead.mockResolvedValue({ items: [MILK], total: 4 })
+    const { user } = await editBill()
+    await scanOnto(user)
+    db.fail = ['insert items']
+    await user.click(await screen.findByRole('button', { name: 'Use the receipt' }))
+    expect(await screen.findByText('Not saved')).toBeInTheDocument()
+    expect(db.bill.default_buyer_ids).toBeNull()
+    // Once one goes through, it does.
+    await scanOnto(user)
+    await user.click(await screen.findByRole('button', { name: 'Use the receipt' }))
+    await waitFor(() => expect(db.bill.default_buyer_ids).toEqual(['m-alice', 'm-carl']))
+  })
+
   it('says why it could not be read, leaving the bill alone', async () => {
     mockRead.mockRejectedValue(new Error('Too blurry'))
     const { user } = await editBill()
@@ -472,6 +506,17 @@ describe('editing one amount', () => {
     await waitFor(() => expect(person('You')).toHaveAccessibleName('You, €10.00, paid'))
   })
 
+  it('shows what somebody else changed meanwhile when a change fails', async () => {
+    const { user } = await editBill()
+    db.fail = ['update bills']
+    db.bill = { ...db.bill, title: 'Dinner at Bob’s', paid_by: 'm-bob' }
+    await user.clear(screen.getByLabelText('Bill name'))
+    await user.type(screen.getByLabelText('Bill name'), 'Supper{Enter}')
+    await waitFor(() => expect(screen.getByLabelText('Bill name')).toHaveValue('Dinner at Bob’s'))
+    expect(screen.getByText('Not saved')).toBeInTheDocument()
+    expect(person('Bob')).toHaveAccessibleName('Bob, €10.00, paid')
+  })
+
   it('keeps the last of two quick changes when only the first one fails', async () => {
     const { user } = await editBill()
     db.fail = ['update bills']
@@ -536,34 +581,161 @@ describe('one amount into items, and back', () => {
     expect(db.bill.default_buyer_ids).toBeNull()
   })
 
-  it.each([['insert items'], ['insert item_shares'], ['delete items']])('keeps the items when "%s" fails', async (step) => {
+  it('keeps the items when they couldn’t be set aside', async () => {
     db.items = [item('item-1', 'Pasta', '30.00', 'm-alice'), item('item-2', 'Wine', '12.00', 'm-bob')]
     const { user } = await editBill()
-    db.fail = [step]
+    db.fail = ['set_items_aside']
     await user.click(screen.getByRole('button', { name: 'Split the total' }))
-    await user.click(screen.getByRole('button', { name: 'Remove the items' }))
-    expect(await screen.findByText(/Not saved|Couldn't remove the items/)).toBeInTheDocument()
-    await waitFor(() =>
-      expect(itemsLeft()).toEqual([
-        ['Pasta', 30, ['m-alice']],
-        ['Wine', 12, ['m-bob']],
-      ])
-    )
+    expect(await screen.findByText('Not saved')).toBeInTheDocument()
+    expect(itemsLeft()).toEqual([
+      ['Pasta', 30, ['m-alice']],
+      ['Wine', 12, ['m-bob']],
+    ])
     expect(screen.getByRole('button', { name: 'Split by item' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('asks before several items become one amount', async () => {
-    db.items = [item('item-1', 'Pasta', '30.00', 'm-alice'), item('item-2', 'Wine', '12.00', 'm-bob')]
+  it("doesn't keep the first item's people when the next one couldn't be added", async () => {
+    db.items[0].item_shares = shares('m-alice', 'm-carl')
     const { user } = await editBill()
-    await user.click(screen.getByRole('button', { name: 'Split the total' }))
-    const sheet = screen.getByRole('dialog', { name: 'Split the total instead?' })
-    expect(sheet).toHaveTextContent('The 2 items are removed, and €42.00 is shared equally by everyone who had something.')
-    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    db.fail = ['insert items']
+    await addItem(user, 'Wine', '8')
+    expect(await screen.findByText('Not saved')).toBeInTheDocument()
     expect(writes).toEqual([])
-    await user.click(screen.getByRole('button', { name: 'Split the total' }))
-    await user.click(screen.getByRole('button', { name: 'Remove the items' }))
-    await waitFor(() => expect(itemsLeft()).toEqual([['Dinner', 42, ['m-alice', 'm-bob']]]))
-    expect(await screen.findByLabelText('Amount')).toHaveValue('42.00')
+  })
+
+  describe('going from items to one amount and back', () => {
+    const inTotal = () => screen.findByLabelText('Amount')
+    const toTotal = async (user) => {
+      await user.click(screen.getByRole('button', { name: 'Split the total' }))
+      await inTotal()
+    }
+    const before = [
+      ['Pasta', 30, ['m-alice']],
+      ['Wine', 12, ['m-bob']],
+    ]
+    beforeEach(() => {
+      db.items = [item('item-1', 'Pasta', '30.00', 'm-alice'), item('item-2', 'Wine', '12.00', 'm-bob')]
+      db.items[1].category_id = 'c1'
+    })
+
+    it('keeps the items aside, and brings them back as they were', async () => {
+      const { user } = await editBill()
+      await toTotal(user)
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(itemsLeft()).toEqual([['Dinner', 42, ['m-alice', 'm-bob']]])
+      expect(await inTotal()).toHaveValue('42.00')
+      expect(screen.getByText('One amount, 2 items kept aside')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Split by item' }))
+      expect(await screen.findByRole('button', { name: /^Wine/ })).toBeInTheDocument()
+      expect(itemsLeft()).toEqual(before)
+      expect(db.items[1].category_id).toBe('c1')
+      // The same amount as before: nothing to remind anybody of.
+      expect(screen.queryByText(/you typed/)).toBeNull()
+    })
+
+    it('says how far they are from an amount changed meanwhile', async () => {
+      const { user } = await editBill()
+      await toTotal(user)
+      await user.clear(await inTotal())
+      await user.type(await inTotal(), '50')
+      await user.click(screen.getByRole('button', { name: 'Split by item' }))
+      expect(await screen.findByText('€8.00 of the €50.00 you typed is still to add.')).toBeInTheDocument()
+      expect(itemsLeft()).toEqual(before)
+    })
+
+    it('says so when only looking at it, on a bill opened later', async () => {
+      functions.set_items_aside({ buyer_ids: everyone })
+      const { user } = await renderBill()
+      expect(await screen.findByText('One amount. Its 2 items are kept aside.')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Edit the bill' }))
+      await user.click(screen.getByRole('button', { name: 'Split by item' }))
+      await waitFor(() => expect(itemsLeft()).toEqual(before))
+    })
+
+    it('stays one amount when they couldn’t be brought back', async () => {
+      const { user } = await editBill()
+      await toTotal(user)
+      db.fail = ['bring_items_back']
+      await user.click(screen.getByRole('button', { name: 'Split by item' }))
+      expect(await screen.findByText('Not saved')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Split the total' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByText('One amount, 2 items kept aside')).toBeInTheDocument()
+      // And again, now that it works.
+      await user.click(screen.getByRole('button', { name: 'Split by item' }))
+      await waitFor(() => expect(itemsLeft()).toEqual(before))
+      await waitFor(() => expect(screen.queryByText('Not saved')).toBeNull())
+    })
+
+    it('adds a new item to those set aside, not to the amount', async () => {
+      const { user } = await editBill()
+      await toTotal(user)
+      await addItem(user, 'Milk', '4')
+      await waitFor(() => expect(itemsLeft()).toEqual([...before, ['Milk', 4, everyone]]))
+    })
+
+    it.each([[true], [false]])('adds to items somebody else set aside a moment ago, or not at all (they come back: %s)', async (works) => {
+      const { user } = await editBill()
+      const sheet = await openAdd(user)
+      await user.type(sheet.getByLabelText('Item'), 'Milk')
+      await user.type(sheet.getByLabelText('Price'), '4')
+      functions.set_items_aside({ buyer_ids: ['m-bob'] })
+      if (!works) db.fail = ['bring_items_back']
+      await user.click(sheet.getByRole('button', { name: /^Add · / }))
+      if (works) return waitFor(() => expect(itemsLeft()).toEqual([...before, ['Milk', 4, everyone]]))
+      expect(await screen.findByText('Not saved')).toBeInTheDocument()
+      expect(itemsLeft()).toEqual([['Dinner', 42, ['m-bob']]])
+    })
+
+    it("doesn't get stuck when the items can't be loaded after switching", async () => {
+      const { user } = await editBill()
+      db.fail = ['select items']
+      await user.click(screen.getByRole('button', { name: 'Split the total' }))
+      expect(await screen.findByText('Not saved')).toBeInTheDocument()
+      await toTotal(user)
+      expect(itemsLeft()).toEqual([['Dinner', 42, ['m-alice', 'm-bob']]])
+      expect(db.items[0].set_aside).toHaveLength(2)
+    })
+
+    it('still says what amount was typed when the receipt to add to them fails', async () => {
+      mockRead.mockResolvedValue({ items: [{ name: 'Milk', unit_price: 4, quantity: 1, total_price: 4 }], total: 4 })
+      const { user } = await editBill()
+      await toTotal(user)
+      await user.clear(await inTotal())
+      await user.type(await inTotal(), '50{Enter}')
+      await waitFor(() => expect(db.items[0].total_price).toBe(50))
+      await scanOnto(user)
+      db.fail = ['insert items']
+      await user.click(await screen.findByRole('button', { name: 'Keep both' }))
+      expect(await screen.findByText('€8.00 of the €50.00 you typed is still to add.')).toBeInTheDocument()
+      expect(itemsLeft()).toEqual(before)
+    })
+
+    it.each([
+      ['Use the receipt', ['Milk', 'Bread']],
+      ['Keep both', ['Pasta', 'Wine', 'Milk', 'Bread']],
+    ])('asks what to do with a scanned receipt: %s', async (answer, names) => {
+      const read = (name, price) => ({ name, unit_price: price, quantity: 1, total_price: price })
+      mockRead.mockResolvedValue({ items: [read('Milk', 4), read('Bread', 2)], total: 6 })
+      const { user } = await editBill()
+      await toTotal(user)
+      await scanOnto(user)
+      const sheet = await screen.findByRole('dialog', { name: 'Use the receipt instead of €42.00?' })
+      expect(sheet).toHaveTextContent('The 2 items kept aside go with the amount: keep both to have them back.')
+      await user.click(within(sheet).getByRole('button', { name: answer }))
+      await waitFor(() => expect(db.items.map((it) => it.name)).toEqual(names))
+      // What the scan adds is what the receipt says, whatever comes back with it.
+      expect(await screen.findByRole('button', { name: /^Milk/ })).toBeInTheDocument()
+      expect(screen.queryByText(/items add up to/)).toBeNull()
+    })
+
+    it('waits for a change still being saved', async () => {
+      const { user } = await editBill()
+      await user.click(person('Carl'))
+      await toTotal(user)
+      expect(itemsLeft()).toEqual([['Dinner', 42, everyone]])
+      await user.click(screen.getByRole('button', { name: 'Split by item' }))
+      await waitFor(() => expect(itemsLeft().map((it) => it[2])).toEqual([['m-alice', 'm-carl'], ['m-bob', 'm-carl']]))
+    })
   })
 
   it('puts somebody on every item, or takes them off all', async () => {

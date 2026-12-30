@@ -18,8 +18,9 @@ import { useOnlineStatus } from './onlineStatus'
 // members and categories, and the bill's items, refreshed by realtime
 // changes and after a dropped connection. A bill (or group) that's gone
 // sends you back with a notice. Item edits (useBillItemActions.js) share
-// deletingIdsRef and itemWritesPendingRef with the item loader here, so
-// a reload never undoes an edit still on its way to the server.
+// deletingIdsRef and itemWritesPendingRef with the item loader here, and the
+// bill's own (BillView.jsx) billWritesPendingRef with the bill loaders, so a
+// reload never undoes an edit still on its way to the server.
 export function useBillData({ groupId, billId }) {
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
@@ -49,11 +50,15 @@ export function useBillData({ groupId, billId }) {
     setConfirmedKey(key)
   }, [])
   const [error, setError] = useState(null)
+  // How often the items couldn't be loaded, for what waits for them.
+  const [failedLoads, setFailedLoads] = useState(0)
   // Ids removed optimistically; a deleted UUID never legitimately comes back.
   const deletingIdsRef = useRef(new Set())
   // How many writes are still pending per item — see useBillItemActions'
   // writeItem.
   const itemWritesPendingRef = useRef(new Map())
+  // The same for the bill itself, its payers included.
+  const billWritesPendingRef = useRef(0)
   // Which realtime events concern this bill — see realtimeRelevance.js.
   const relevanceRef = useRef(createRealtimeRelevance())
   // The bill (and group) the async work in flight belongs to — null between
@@ -80,6 +85,7 @@ export function useBillData({ groupId, billId }) {
       // otherwise be an easy way to make a real receipt look empty.
       setError(loadErrorMessage(loadError))
       setItemsStatus((status) => (status === 'ready' ? 'ready' : 'error'))
+      setFailedLoads((n) => n + 1)
       return
     }
     // A load that started before an optimistic delete landed would otherwise
@@ -94,6 +100,13 @@ export function useBillData({ groupId, billId }) {
     setItemsStatus('ready')
     relevanceRef.current.learn([{ id: billId, items: data || [] }])
   }, [groupId, billId, isCurrent])
+
+  // Not over changes still being saved: the bill reloads once they're done.
+  const showBill = useCallback((loaded) => {
+    if (billWritesPendingRef.current) return
+    setBill(loaded)
+    setBillPayers(loaded?.bill_payers || [])
+  }, [])
 
   const loadWholeBill = useCallback(async () => {
     const key = `${groupId}:${billId}`
@@ -136,9 +149,7 @@ export function useBillData({ groupId, billId }) {
       }
       if (billResult.error) throw billResult.error
       if (groupResult.error) throw groupResult.error
-      const billData = billResult.data
-      setBill(billData)
-      setBillPayers(billData?.bill_payers || [])
+      showBill(billResult.data)
       setAllMembers(allMembersData)
       setCategories(categoriesData)
       setGroup(groupResult.data)
@@ -146,10 +157,10 @@ export function useBillData({ groupId, billId }) {
     } catch (err) {
       if (isCurrent(key)) setError(loadErrorMessage(err))
     }
-  }, [groupId, billId, navigate, isCurrent, confirm])
+  }, [groupId, billId, navigate, isCurrent, confirm, showBill])
 
   const loadBill = useCallback(async () => {
-    // Used for realtime updates only. What's being typed lives in
+    // For realtime updates, and after the bill's own writes. What's being typed lives in
     // its own field (BillView, BillTiles), so a reload never clobbers it.
     const key = `${groupId}:${billId}`
     // Nothing whole to update yet: the first load is still on its way, or
@@ -177,18 +188,18 @@ export function useBillData({ groupId, billId }) {
       setError(loadErrorMessage(loadError))
       return
     }
-    setBill(billData)
-    setBillPayers(billData?.bill_payers || [])
-  }, [billId, groupId, navigate, isCurrent, loadWholeBill])
+    showBill(billData)
+  }, [billId, groupId, navigate, isCurrent, loadWholeBill, showBill])
 
   // See coalescedRunner.js — realtime handlers schedule(), this page's own
-  // writes call refreshItems().
+  // writes call refreshItems() and refreshBill().
   // One pair of runners per bill (see useCoalescedRunner's resetKey), so a
   // load still in flight for the previous bill can't hold this one's up.
   const runnerKey = `${groupId}:${billId}`
   const itemsRunner = useCoalescedRunner(loadItems, undefined, runnerKey)
   const billRunner = useCoalescedRunner(loadBill, undefined, runnerKey)
   const refreshItems = itemsRunner.now
+  const refreshBill = billRunner.now
 
   // Catches whatever realtime didn't deliver — see realtimeResync.js.
   const resyncBill = useCallback(() => {
@@ -277,7 +288,7 @@ export function useBillData({ groupId, billId }) {
     // without it, any change to any bill in any group you're a member of
     // (RLS already limits it to those, but not to the one bill you're
     // actually looking at) triggers a refetch here. Only possible where
-    // the table has its own bill_id column: items/bill_payers both do.
+    // the table says which bill it is: bills, items and bill_payers all do.
     // item_shares doesn't (it only carries item_id, one join step further
     // from bill_id), and Realtime's filter can't express a join — that one
     // stays unfiltered at the source, and relevance.isRelevant() drops the
@@ -291,6 +302,10 @@ export function useBillData({ groupId, billId }) {
     const billFilter = `bill_id=eq.${billId}`
     const channel = supabase
       .channel(`bill-${billId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bills', filter: `id=eq.${billId}` }, (payload) => {
+        // The filter doesn't hold for deletes: those come for any bill.
+        if (payload.eventType !== 'DELETE' || payload.old?.id === billId) billRunner.schedule()
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'items', filter: billFilter }, onItemChange('items'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'item_shares' }, onItemChange('item_shares'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bill_payers', filter: billFilter }, () =>
@@ -315,12 +330,15 @@ export function useBillData({ groupId, billId }) {
     categories,
     items,
     setItems,
+    failedLoads,
     itemsStatus,
     expected,
     error,
     setError,
     refreshItems,
+    refreshBill,
     deletingIdsRef,
     itemWritesPendingRef,
+    billWritesPendingRef,
   }
 }

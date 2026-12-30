@@ -52,7 +52,8 @@ sentence and reduced motion mean.
 10. **The browser's own back and forward** (the phone's gesture or button) play the movement of the page being closed or
     opened. What counts is which page is inside which, not the direction: forward into a bill opens it. From one bill to
     another in the same group opens the one you reach. Between pages where neither is inside the other, nothing moves.
-11. When the browser says it already showed a movement of its own (`hasUAVisualTransition`, iPhones for one), ours is left out.
+11. When the browser says it already showed a movement of its own (`hasUAVisualTransition`: iPhones, and Chrome on newer Androids), ours is left out.
+    A site can't turn the phone's own off (confirmed on the owner's Android phone, 2026-12-29: it stays at that).
 12. **The back arrow** goes back to the last place in this tab's history where the page it names was on screen, even several pages
     back. When it isn't behind this page (opened from a notification or a link), the page it names takes this one's place.
     So the phone's back after the arrow never reopens the page just left.

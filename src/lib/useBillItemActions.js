@@ -1,16 +1,16 @@
 import { itemFieldPatch, scannedItemFields } from './itemMath'
 import { keptName, printedNameBack } from './itemNames'
 import { saveRenames } from './itemRenames'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { loadErrorMessage } from './loadErrorMessage'
 import { createOptimisticWrites } from './optimisticWrites'
 
 // Every change the bill page makes to its items: adding one (by hand or a
 // whole scanned receipt), editing it, who shares it, removing it, and
-// putting one amount in place of all of them. Takes what useBillData returns
-// plus who new items are split with (`defaultBuyerIds`), and the bill's own
-// category, which scanned items fall back to.
+// putting one amount in place of all of them and back. Takes what useBillData
+// returns plus who new items are split with (`defaultBuyerIds`), and the
+// bill's own category, which scanned items fall back to.
 export function useBillItemActions({
   groupId,
   billId,
@@ -26,10 +26,14 @@ export function useBillItemActions({
   categories,
 }) {
   const [write] = useState(createOptimisticWrites)
+  // Done once every change to an item so far is.
+  const lastWritesRef = useRef(Promise.resolve())
+  // Who shares an item, as last shown, while its changes are being saved: the
+  // page may not have caught up with the last tap yet.
+  const sharesRef = useRef(new Map())
 
   // Resolves to the new item, or null (the error is on the page by then).
-  // `whole`: not without its people either.
-  async function insertItem({ buyerIds, ...fields }, { whole = false } = {}) {
+  async function insertItem({ buyerIds, ...fields }) {
     const { data: inserted, error: insertError } = await supabase
       .from('items')
       .insert({ category_id: null, ...fields, bill_id: billId })
@@ -45,32 +49,50 @@ export function useBillItemActions({
         .insert(buyerIds.map((id) => ({ item_id: inserted.id, member_id: id, shares: 1 })))
       // The item itself exists either way: a failure here just leaves it
       // with nobody, fixable from its own sheet, not worth losing it over.
-      if (sharesError) {
-        setError(sharesError.message)
-        if (whole) {
-          await takeBack([inserted])
-          return null
-        }
-      }
+      if (sharesError) setError(sharesError.message)
     }
     return inserted
   }
 
   // `item`: its own fields, and `buyerIds`, whoever new ones default to
-  // when left out.
+  // when left out. Resolves to whether it was added.
   async function addItem(item) {
-    if (await insertItem({ buyerIds: defaultBuyerIds, ...item })) refreshItems()
+    const inserted = (await makeWayForMore()) && (await insertItem({ buyerIds: defaultBuyerIds, ...item }))
+    refreshItems()
+    return Boolean(inserted)
   }
 
-  // One amount instead of everything listed. The new one goes in first, so
-  // nothing is lost if the rest fails. Resolves to whether it did.
-  async function replaceWithOne({ name, amount, buyerIds }) {
-    const before = items
-    const inserted = await insertItem({ name, unit_price: amount, quantity: 1, total_price: amount, buyerIds }, { whole: true })
-    const replaced = Boolean(inserted) && (await removeItems(before))
-    if (inserted && !replaced) await takeBack([inserted])
+  // The one amount the bill's items were set aside for, if that's what it is.
+  const standIn = items.length === 1 && items[0].set_aside?.length ? items[0] : null
+
+  // Both all or nothing, in the database. Resolve to whether it worked.
+  async function swap(fn, args) {
+    await lastWritesRef.current
+    const { error: swapError } = await supabase.rpc(fn, args)
+    if (swapError) setError(loadErrorMessage(swapError))
+    return !swapError
+  }
+  // One amount instead of everything listed, which is kept on it.
+  async function setItemsAside(buyerIds) {
+    const done = await swap('set_items_aside', { target_bill_id: billId, buyer_ids: buyerIds })
     refreshItems()
-    return replaced
+    return done
+  }
+  async function bringItemsBack() {
+    const done = await swap('bring_items_back', { target_item_id: standIn.id })
+    refreshItems()
+    return done
+  }
+  // More items go with those set aside, not with the amount in their place.
+  // Looked up rather than taken from the page: somebody else may have set
+  // them aside a moment ago.
+  async function makeWayForMore() {
+    const { data, error: lookupError } = await supabase.from('items').select('id, set_aside').eq('bill_id', billId)
+    if (lookupError) setError(loadErrorMessage(lookupError))
+    for (const it of data || []) {
+      if (it.set_aside?.length && !(await swap('bring_items_back', { target_item_id: it.id }))) return false
+    }
+    return !lookupError
   }
 
   // What was just added, when what it was to replace has to stay.
@@ -92,7 +114,8 @@ export function useBillItemActions({
   }
 
   // Resolves to whether they were added. With `replacing` it's all or
-  // nothing: they take the place of those items, or the bill stays as it was.
+  // nothing: they take the place of those items (and of any set aside for
+  // them), or the bill stays as it was.
   async function addScannedItems(parsedItems, { replacing = null } = {}) {
     // One bulk insert for every item, then one bulk insert for every item's
     // shares — not a sequential per-item await loop (that used to mean up
@@ -115,15 +138,27 @@ export function useBillItemActions({
       return { bill_id: billId, ...fields, category_id: fields.category_id || billCategoryId || null }
     })
     if (!itemRows.length) return false
+    if (!replacing && !(await makeWayForMore())) {
+      refreshItems()
+      return false
+    }
 
-    const { data: inserted, error: insertError } = await supabase.from('items').insert(itemRows).select()
+    const { data, error: insertError } = await supabase.from('items').insert(itemRows).select()
     if (insertError) {
       setError(insertError.message)
+      refreshItems()
+      return false
+    }
+    const inserted = data || []
+    // Nothing goes for items that may not be there.
+    if (replacing && !inserted.length) {
+      setError("Couldn't tell whether the receipt's items were saved, so nothing was removed. Check the items and the total.")
+      refreshItems()
       return false
     }
 
     if (defaultBuyerIds.length) {
-      const shareRows = (inserted || []).flatMap((item) =>
+      const shareRows = inserted.flatMap((item) =>
         defaultBuyerIds.map((id) => ({ item_id: item.id, member_id: id, shares: 1 }))
       )
       // The items themselves exist either way — a failure here just leaves
@@ -154,17 +189,24 @@ export function useBillItemActions({
   async function writeItem(item, { patch, send, problem }) {
     const pending = itemWritesPendingRef.current
     pending.set(item.id, (pending.get(item.id) || 0) + 1)
-    const { idle, error: writeError } = await write(item.id, {
+    const writing = write(item.id, {
       before: item,
       patch,
-      show: (fields) => setItems((current) => current.map((it) => (it.id === item.id ? { ...it, ...fields } : it))),
+      show: (fields) => {
+        if (fields.item_shares) sharesRef.current.set(item.id, fields.item_shares)
+        setItems((current) => current.map((it) => (it.id === item.id ? { ...it, ...fields } : it)))
+      },
       send,
     })
+    lastWritesRef.current = Promise.all([lastWritesRef.current, writing])
+    const { idle, error: writeError } = await writing
     const left = pending.get(item.id) - 1
     if (left > 0) pending.set(item.id, left)
     else pending.delete(item.id)
     if (writeError) setError(problem(writeError))
-    if (idle) refreshItems()
+    if (!idle) return
+    sharesRef.current.delete(item.id)
+    refreshItems()
   }
 
   // Whoever stays keeps their share count (imported bills have uneven ones).
@@ -173,8 +215,11 @@ export function useBillItemActions({
     const gone = before.filter((id) => !ids.includes(id))
     const added = ids.filter((id) => !before.includes(id)).map((id) => ({ member_id: id, shares: 1 }))
     if (!gone.length && !added.length) return
+    const shown = sharesRef.current.get(item.id) ?? item.item_shares
+    const joining = added.filter((a) => !shown.some((s) => s.member_id === a.member_id))
+    const item_shares = [...shown.filter((s) => !gone.includes(s.member_id)), ...joining]
     writeItem(item, {
-      patch: { item_shares: [...item.item_shares.filter((s) => !gone.includes(s.member_id)), ...added] },
+      patch: { item_shares },
       send: async () => {
         if (gone.length) {
           const { error: deleteError } = await supabase.from('item_shares').delete().eq('item_id', item.id).in('member_id', gone)
@@ -277,5 +322,5 @@ export function useBillItemActions({
   const suggestNames = (suggestions) =>
     patchNames(suggestions.map(({ item, name }) => ({ item, patch: { name, name_suggested: true } })))
 
-  return { addItem, addScannedItems, replaceWithOne, setBuyers, deleteItem, updateItem, setAmount, keepNames, putPrintedBack, suggestNames }
+  return { addItem, addScannedItems, setItemsAside, bringItemsBack, setBuyers, deleteItem, updateItem, setAmount, keepNames, putPrintedBack, suggestNames }
 }

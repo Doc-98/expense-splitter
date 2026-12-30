@@ -1339,3 +1339,67 @@ out=$(as_user $B "$RENAME; delete from item_renames;" "")
 expect "nobody deletes one directly" "$out" "permission denied"
 out=$(as_postgres "$RENAME; set local role anon; select count(*) from item_renames;")
 expect "signed out can't read them" "$out" "permission denied"
+
+echo "== items set aside"
+SA_BILL=70000000-0000-0000-0000-0000000000a1; SA_CAT=70000000-0000-0000-0000-0000000000c1; SA_GONE=70000000-0000-0000-0000-0000000000c2
+SA_SETUP="insert into categories (id, group_id, name) values ('$SA_CAT', '$G', 'Set-aside cat'), ('$SA_GONE', '$G', 'Set-aside gone');
+insert into bills (id, group_id, title, paid_by, created_by) values ('$SA_BILL', '$G', 'Shop', '$MA', '$A');
+insert into items (id, bill_id, name, unit_price, quantity, total_price, category_id, printed_name, name_suggested) values
+  ('70000000-0000-0000-0000-000000000001', '$SA_BILL', 'Milk', 1.25, 2, 2.50, '$SA_CAT', 'LATTE', true),
+  ('70000000-0000-0000-0000-000000000002', '$SA_BILL', 'Wine', 8, 1, 8, '$SA_GONE', null, false),
+  ('70000000-0000-0000-0000-000000000003', '$SA_BILL', 'Bag', 0.10, 1, 0.10, null, null, false);
+insert into item_shares (item_id, member_id, shares) values
+  ('70000000-0000-0000-0000-000000000001', '$MA', 1), ('70000000-0000-0000-0000-000000000001', '$MB', 2),
+  ('70000000-0000-0000-0000-000000000002', '$GUEST', 1);"
+SA_LIST="select 'items=' || coalesce(string_agg(i.name || ':' || i.unit_price || 'x' || i.quantity || '=' || i.total_price || ':' || coalesce(c.name, '-') || ':' || coalesce(i.printed_name, '-') || ':' || i.name_suggested || ':'
+  || coalesce((select string_agg(right(s.member_id::text, 1) || '*' || s.shares, '+' order by s.member_id) from item_shares s where s.item_id = i.id), 'nobody'), ' | ' order by i.created_at, i.ctid), 'none')
+  from items i left join categories c on c.id = i.category_id where i.bill_id = '$SA_BILL';"
+SA_ASIDE="select public.set_items_aside('$SA_BILL', array['$MA','$GUEST','$ME']::uuid[]);"
+SA_BACK="select public.bring_items_back((select id from items where bill_id = '$SA_BILL' limit 1));"
+
+out=$(as_user $B "$SA_SETUP $SA_ASIDE" "$SA_LIST
+select 'aside=' || jsonb_array_length(set_aside) from items where bill_id = '$SA_BILL';")
+expect "several items become one amount, shared by the group's own people only" "$out" "items=Shop:10.60x1.00=10.60:-:-:false:a\*1.00\+9\*1.00$"
+expect "  ...with the items set aside on it" "$out" "aside=3"
+out=$(as_user $B "$SA_SETUP $SA_ASIDE select 'total=' || (bool_or(b::text ~ 'set_aside') || ' listed=' || bool_or(b::text ~ '10.6')) from public.get_group_bills('$G') b;" "")
+expect "  ...and not in the group's list, which has the amount" "$out" "total=false listed=true"
+
+out=$(as_user $B "$SA_SETUP $SA_ASIDE update items set total_price = 12, unit_price = 12 where bill_id = '$SA_BILL';
+delete from categories where id = '$SA_GONE'; $SA_BACK" "$SA_LIST")
+expect "they come back as they were, without a category deleted meanwhile" "$out" \
+  "items=Milk:1.25x2.00=2.50:Set-aside cat:LATTE:true:a\*1.00\+b\*2.00 \| Wine:8.00x1.00=8.00:-:-:false:9\*1.00 \| Bag:0.10x1.00=0.10:-:-:false:nobody$"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(as_user $B "$SA_SETUP $SA_ASIDE $SA_ASIDE $SA_BACK $SA_BACK" "select 'n=' || count(*) from items where bill_id = '$SA_BILL';")
+expect "asking twice, either way, changes nothing more" "$out" "n=3$"
+out=$(as_user $B "$SA_SETUP $SA_ASIDE insert into items (bill_id, name, total_price) values ('$SA_BILL', 'Later', 1); $SA_ASIDE $SA_BACK
+select public.bring_items_back((select id from items where bill_id = '$SA_BILL' and name = 'Shop'));" "select 'n=' || count(*) || ' sum=' || sum(total_price) from items where bill_id = '$SA_BILL';")
+expect "an amount set aside itself keeps what it stood in for" "$out" "n=4 sum=11.60$"
+
+for who in "$CU removed-member" "$D stranger" "$E other-group"; do
+  set -- $who
+  out=$(as_user $1 "reset role; $SA_SETUP set local role authenticated; savepoint s; $SA_ASIDE rollback to savepoint s;" "$SA_LIST")
+  expect "$2 can't set a bill's items aside" "$out" "Bill not found"
+  expect "  ...so they stay" "$out" "items=Milk.*Wine.*Bag"
+  out=$(as_user $1 "reset role; $SA_SETUP $SA_ASIDE create temp table sa as select id from items where bill_id = '$SA_BILL'; grant select on sa to authenticated; set local role authenticated;
+select public.bring_items_back((select id from sa));" "$SA_LIST")
+  expect "  ...or bring them back" "$out" "items=Shop"
+  reject "  ...without an error" "$out" "ERROR"
+done
+out=$(as_postgres "set local role anon; $SA_ASIDE")
+expect "signed out can't call it" "$out" "permission denied"
+out=$(as_postgres "set local role anon; select public.bring_items_back('70000000-0000-0000-0000-000000000001');")
+expect "  ...nor the way back" "$out" "permission denied"
+# A new column of items has to go into bring_items_back() too, or it's lost there.
+out=$(as_postgres "select 'missing=' || coalesce(string_agg(column_name, ','), 'none') from information_schema.columns
+where table_schema = 'public' and table_name = 'items' and column_name not in ('id', 'bill_id')
+  and pg_get_functiondef('public.bring_items_back(uuid)'::regprocedure) !~ ('entry->>?''' || column_name || '''');")
+expect "every column of an item comes back" "$out" "missing=none"
+out=$(as_postgres "$SA_SETUP savepoint s; update items set set_aside = '{}' where bill_id = '$SA_BILL';")
+expect "set_aside only takes a list" "$out" "items_set_aside_is_list"
+
+SA_ONLY_ASIDE="$SA_SETUP select public.set_items_aside('$SA_BILL', array['$MA']::uuid[]); update group_members set active = false where id = '$GUEST';"
+out=$(as_user $A "$SA_ONLY_ASIDE savepoint s; select public.delete_guest_permanently('$GUEST'); rollback to savepoint s;" "select 'guest=' || count(*) from group_members where id = '$GUEST';")
+expect "a guest on an item set aside can't be deleted for good" "$out" "still on at least one bill"
+out=$(as_user $A "$SA_ONLY_ASIDE delete from bills where id = '$SA_BILL'; select public.delete_guest_permanently('$GUEST');" "select 'guest=' || count(*) from group_members where id = '$GUEST';")
+expect "  ...until the bill is gone" "$out" "guest=0"
