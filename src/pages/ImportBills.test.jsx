@@ -11,12 +11,14 @@ const api = vi.hoisted(() => ({
   fetchLastImport: vi.fn(),
   fetchWhatsHere: vi.fn(),
   fetchAllGroupMembers: vi.fn(),
+  fetchCategories: vi.fn(),
   navigate: vi.fn(),
   online: { isOnline: true },
 }))
 vi.mock('../supabaseClient', () => ({ supabase: {} }))
 vi.mock('../lib/imports', () => api)
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: api.fetchAllGroupMembers }))
+vi.mock('../lib/categories', () => ({ fetchCategories: api.fetchCategories }))
 vi.mock('../lib/onlineStatus', async (original) => ({ ...(await original()), useOnlineStatus: () => api.online }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-me' } }) }))
 vi.mock('react-router-dom', () => ({
@@ -34,11 +36,16 @@ const MEMBERS = [
   { id: 'b', userId: 'user-bob', name: 'Bob', avatarIcon: null, active: true },
   { id: 'd', userId: null, name: 'Dora', avatarIcon: null, active: false },
 ]
+const CATEGORIES = [
+  { id: 'eat', name: 'Eating out', color: '#c77510' },
+  { id: 'fun', name: 'Fun', color: '#123456' },
+]
 const HEADER = 'Date,Description,Category,Cost,Currency,Alice,Bob,Carol'
 const DINNER = '2026-03-05,Dinner,Dining out,30,EUR,20,-10,-10'
 const PAID = '2026-03-06,Bob paid Alice,Payment,10,EUR,-10,10,0'
 const SIENA = '2026-03-07,Siena,General,240,EUR,40,40,-80'
 const HAIRCUT = '2026-03-08,Haircut,General,22,EUR,0,0,0'
+const CIRCUS = '2026-03-09,Travelling circus,Movies,12,EUR,6,-6,0'
 const NOTHING = { byKey: new Map(), bills: [], payments: [] }
 
 async function choose(user, ...rows) {
@@ -69,6 +76,7 @@ beforeEach(() => {
   api.fetchLastImport.mockReset().mockResolvedValue(null)
   api.fetchWhatsHere.mockReset().mockResolvedValue(NOTHING)
   api.fetchAllGroupMembers.mockReset().mockResolvedValue(MEMBERS)
+  api.fetchCategories.mockReset().mockResolvedValue(CATEGORIES)
   api.navigate.mockReset()
   // Straight to the end of every movement.
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
@@ -267,6 +275,62 @@ describe('what may be here twice', () => {
     await user.click(drawer().getByRole('checkbox', { name: /Add Dinner/ }))
     await user.click(drawer().getByRole('button', { name: 'Done' }))
     expect(await screen.findByRole('button', { name: 'Add 2 bills' })).toBeInTheDocument()
+  })
+})
+
+describe('categories', () => {
+  const line = () => button(/^Categories/)
+  const sent = () => api.addImport.mock.calls.at(-1)[0].new_bills.map((b) => [b.title, b.category_id])
+
+  it('come along where the group has one like it, without being asked', async () => {
+    const user = await start(DINNER, CIRCUS, '2026-03-10,Stuff,General,10,EUR,5,-5,0')
+    expect(line()).toHaveTextContent('1 of 3 comes in sorted')
+    await user.click(button('Add 3 bills'))
+    await user.click(await screen.findByRole('button', { name: 'Sort the other 2' }))
+    expect(sent()).toEqual([['Dinner', 'eat'], ['Travelling circus', null], ['Stuff', null]])
+    expect(api.navigate).toHaveBeenCalledWith('/groups/group-1/categorize')
+  })
+
+  it('can be chosen, changed and taken away', async () => {
+    const user = await start(DINNER, CIRCUS)
+    await user.click(line())
+    const names = () => drawer().getAllByRole('listitem').map((li) => within(li).getAllByRole('button')[0].getAttribute('aria-label'))
+    expect(names()).toEqual(['Choose a category for Movies', 'Dining out is Eating out here. Change'])
+
+    await user.click(drawer().getByRole('button', { name: 'Choose a category for Movies' }))
+    await user.click(within(drawer().getByRole('group', { name: 'Movies is' })).getByRole('button', { name: 'Fun' }))
+    const changed = await drawer().findByRole('button', { name: 'Movies is Fun here. Change' })
+    await waitFor(() => expect(changed).toHaveFocus())
+    expect(changed).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(drawer().getByRole('button', { name: 'Dining out is Eating out here. Change' }))
+    await user.click(within(drawer().getByRole('group', { name: 'Dining out is' })).getByRole('button', { name: 'Eating out', pressed: true }))
+    await waitFor(() => expect(names()).toEqual(['Movies is Fun here. Change', 'Choose a category for Dining out']))
+    await user.click(drawer().getByRole('button', { name: 'Done' }))
+
+    await user.click(button('Add 2 bills'))
+    await screen.findByText("They're in")
+    expect(sent()).toEqual([['Dinner', null], ['Travelling circus', 'fun']])
+  })
+
+  it('leave nothing to sort when every bill has one', async () => {
+    const user = await start(DINNER)
+    expect(line()).toHaveTextContent('Comes in sorted')
+    await user.click(button('Add 1 bill'))
+    await screen.findByText("They're in")
+    expect(screen.queryByRole('button', { name: /^Sort/ })).not.toBeInTheDocument()
+  })
+
+  it('say how many have none on Splitwise, and have no line when none has', async () => {
+    const user = await start(DINNER, SIENA)
+    expect(line()).toHaveTextContent('1 of 2 comes in sorted')
+    await user.click(line())
+    expect(drawer().getByText('1 bill has none on Splitwise. You can sort it afterwards.')).toBeInTheDocument()
+  })
+
+  it('are not mentioned when Splitwise has none', async () => {
+    await start(SIENA)
+    expect(screen.queryByRole('button', { name: /^Categories/ })).not.toBeInTheDocument()
   })
 })
 

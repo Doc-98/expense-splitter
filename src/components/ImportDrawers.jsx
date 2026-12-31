@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCurrency } from '../context/CurrencyContext'
 import { formatShortDate } from '../lib/billDate'
+import { categoryColor } from '../lib/categoryPalette'
 import { byName } from '../lib/handedMoney'
 import { listNames } from '../lib/listNames'
+import { prefersReducedMotion } from '../lib/reducedMotion'
 import { answered, isOwn, likelyAnswer, likelyPayers } from '../lib/splitwisePlan'
 import Drawer from './Drawer'
 import { PersonFace } from './ImportSlip'
-import { Toggle } from './SettingsParts'
-import { BackArrowIcon, CheckIcon, ChevronIcon, PlusIcon } from './icons'
+import { Card, Fold, Toggle } from './SettingsParts'
+import { ArrowRightIcon, BackArrowIcon, CheckIcon, ChevronIcon, PlusIcon } from './icons'
 
 // What the lines of an import's receipt open (ImportSlip.jsx). `personOf`
 // gives who a name in the file is: { id, name, avatarIcon, active }, no id
@@ -263,6 +265,88 @@ export function MoneyDrawer({ handed, asPayments, onToggle, onClose }) {
               />
             ))}
           </div>
+          <Done close={close} />
+        </>
+      )}
+    </Drawer>
+  )
+}
+
+// ---- Categories -------------------------------------------------------------
+
+// Long enough to see what was picked before it folds away.
+const FOLDS_AFTER_MS = 260
+
+// "TV/Phone/Internet" may go on to a next line after each slash.
+export function CategoriesDrawer({ sorting, categories, onPick, onClose }) {
+  const [open, setOpen] = useState(null)
+  // As they were when it opened: a row doesn't move because of what's picked.
+  const [order] = useState(() => sorting.rows.map((row) => row.key))
+  const rows = order.map((key) => sorting.rows.find((row) => row.key === key))
+  const { without } = sorting
+  const buttons = useRef({})
+  const timer = useRef(null)
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  // Picking the one it has takes it away again.
+  function pick(row, category) {
+    onPick(row.key, category.id === row.category?.id ? null : category.id)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(
+      () => {
+        buttons.current[row.key]?.focus({ preventScroll: true })
+        setOpen((now) => (now === row.key ? null : now))
+      },
+      prefersReducedMotion() ? 0 : FOLDS_AFTER_MS
+    )
+  }
+
+  return (
+    <Drawer title="Categories" className="import-drawer" onClose={onClose}>
+      {(close) => (
+        <>
+          <p>What each one on Splitwise is called here.</p>
+          <Card as="ul" className="import-categories">
+            {rows.map((row, i) => (
+              <li key={row.key}>
+                <div className="import-category">
+                  <span className="import-row-words">
+                    {row.name.replaceAll('/', '/\u200b')} <span className="import-owes">{row.bills === 1 ? '1 bill' : `${row.bills.toLocaleString()} bills`}</span>
+                  </span>
+                  <ArrowRightIcon size={16} aria-hidden="true" />
+                  <button
+                    ref={(node) => {
+                      buttons.current[row.key] = node
+                    }}
+                    type="button"
+                    className={row.category ? 'import-person' : 'btn-secondary'}
+                    aria-expanded={open === row.key}
+                    aria-controls={`import-category-${i}`}
+                    aria-label={row.category ? `${row.name} is ${row.category.name} here. Change` : `Choose a category for ${row.name}`}
+                    onClick={() => setOpen(open === row.key ? null : row.key)}
+                  >
+                    {row.category && <span className="category-dot" style={{ background: categoryColor(row.category.color) }} aria-hidden="true" />}
+                    <span>{row.category?.name ?? 'Choose'}</span>
+                  </button>
+                </div>
+                <Fold open={open === row.key} id={`import-category-${i}`}>
+                  <div className="category-grid" role="group" aria-label={`${row.name} is`}>
+                    {categories.map((category) => (
+                      <button key={category.id} type="button" aria-pressed={category.id === row.category?.id} onClick={() => pick(row, category)}>
+                        <span className="category-dot" style={{ background: categoryColor(category.color) }} aria-hidden="true" />
+                        <span>{category.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </Fold>
+              </li>
+            ))}
+          </Card>
+          {without > 0 && (
+            <p className="import-after-rows">
+              {without === 1 ? '1 bill has' : `${without.toLocaleString()} bills have`} none on Splitwise. You can sort {without === 1 ? 'it' : 'those by name'} afterwards.
+            </p>
+          )}
           <Done close={close} />
         </>
       )}

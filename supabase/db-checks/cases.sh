@@ -1452,6 +1452,13 @@ reject "  ...without an error" "$out" "ERROR"
 
 out=$(as_user $B "select public.add_import('$G', '$IM', '$IM_GUESTS', '[${IM_BILL1/\"paid_by\"/\"payers\":null,\"paid_by\"}]', '[]');" "$IM_STATE")
 expect "a list of payers may be null" "$out" "b=1 p=0 g=1 i=1 e=1$"
+IMC1=80000000-0000-0000-0000-0000000000c1; IMC2=80000000-0000-0000-0000-0000000000c2
+out=$(as_postgres "insert into categories (id, group_id, name) values ('$IMC1', '$G', 'Trips'), ('$IMC2', '$G2', 'Elsewhere');
+select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \g /dev/null
+set local role authenticated; select public.add_import('$G', '$IM', '$IM_GUESTS', '[${IM_BILL1/\"paid_by\"/\"category_id\":\"$IMC1\",\"paid_by\"},${IM_BILL2/\"paid_by\"/\"category_id\":\"$IMC2\",\"paid_by\"}]', '[]');
+reset role; select 'cats=' || string_agg(coalesce(c.name, '-'), '+' order by b.id) from bills b left join categories c on c.id = b.category_id where b.id in ('$IB1','$IB2');")
+expect "a bill comes in with its category, but never another group's" "$out" "cats=Trips\+-$"
+reject "  ...without an error" "$out" "ERROR"
 out=$(as_user $B "$IM_ADD $IM_ADD" "$IM_STATE")
 expect "the same request again adds nothing" "$out" "b=2 p=1 g=1 i=1 e=3$"
 reject "  ...without an error" "$out" "ERROR"

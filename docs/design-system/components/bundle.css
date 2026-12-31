@@ -2559,6 +2559,12 @@ button.set-person { cursor: pointer; }
 .face.is-small { width: 36px; height: 36px; font-size: var(--text-base); }
 .face.is-guest { border-style: dashed; }
 .set-add > input { flex: 1; min-width: 0; min-height: 44px; font-size: var(--text-lg); }
+/* A group's categories to choose one from, two in a row. */
+.category-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; background: var(--accent-light); }
+.category-grid > button { display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 4px 11px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 500; line-height: 1.2; text-align: left; cursor: pointer; }
+.category-grid > button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.category-grid > button > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.category-grid .category-dot { width: 12px; height: 12px; margin: 0; }
 .set-under .color-swatch-row { justify-content: space-between; gap: 4px 0; container-type: inline-size; }
 .set-under .color-swatch { position: relative; width: 30px; height: 30px; border: none; }
 /* Up to 44px wide, and never over the next one: the eight share the row. */
@@ -2868,6 +2874,8 @@ button.set-person { cursor: pointer; }
 .is-off:is(.import-line-says, .import-says, .import-owes) { color: var(--negative); }
 .import-faces { display: flex; flex-wrap: wrap; row-gap: 4px; padding: 6px 0 4px; }
 .import-faces > .face { width: 34px; height: 34px; margin-right: -4px; font-size: var(--text-sm); }
+.import-bar { display: flex; gap: 2px; height: 10px; margin-top: 8px; border-radius: var(--radius-pill); overflow: hidden; }
+.import-bar > span { flex: 1 0 0; min-width: 3px; background: var(--border); }
 .import-slip .pay-stamp { left: 50%; bottom: auto; top: 104px; margin-left: -62px; font-size: var(--text-4xl); }
 
 /* ---------- Its drawers ---------- */
@@ -2889,6 +2897,14 @@ button.set-person { cursor: pointer; }
 .import-drawer .payer-face-note { min-height: 16px; }
 .is-on > button > .payer-face-note { color: var(--accent-dark); }
 .set-card.import-twice { margin-top: 14px; }
+.set-card.import-categories { margin: 14px 0 0; padding: 0; list-style: none; }
+.import-category { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 6px 8px 6px 14px; }
+.import-category > svg { flex: none; color: var(--ink-soft); }
+.import-category > button { flex: none; width: auto; min-height: 44px; }
+.import-category > .import-person { max-width: 50%; padding: 0 12px; }
+.import-category > .import-person > span:last-child { line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
+.import-category .category-dot { width: 12px; height: 12px; margin: 0; }
+.import-drawer .import-after-rows { margin-top: 12px; }
 .import-owes { display: block; font-size: var(--text-sm); color: var(--ink-soft); }
 .import-owes.is-plus { color: var(--accent-dark); }
 .import-gap { font-size: var(--text-sm); color: var(--negative); }
@@ -2906,6 +2922,7 @@ button.set-person { cursor: pointer; }
   .import-stack > span:not(.import-stack-tick) { animation: import-drop 0.5s calc(var(--order) * 0.1s) cubic-bezier(0.3, 1.2, 0.4, 1) backwards; }
   .import-stack-tick { animation: person-in 0.4s 0.62s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
   .import-tick { animation: person-in 0.4s calc(0.15s + var(--order) * 0.07s) cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
+  .import-bar > span { transition: flex-grow 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .import-next { animation: import-next 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
 }
 @keyframes import-next { from { opacity: 0; transform: translateX(36px); } }

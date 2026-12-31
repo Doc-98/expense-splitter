@@ -2033,6 +2033,11 @@ adds everything, and it can all be taken back.
   owed whole by one other, can come in as payments, one name at a time. Splitwise's
   own settle-up entries always do. See
   [Payments among your bills](#payments-among-your-bills).
+- **Categories come along** (`sortIntoCategories()` in `src/lib/splitwiseCategories.js`).
+  Each category in the file goes to the group's own one it's most likely to be, and
+  the "Categories" line shows them all to check, change or take away. "General" is what
+  Splitwise files a bill under when nobody chose, so those come in without one, and can be
+  sorted by name [afterwards](#categorizing-bills-after-an-import).
 - **The balances** are compared to the cent with the file's own "Total balance"
   row, counting only what's in the file. A difference is shown with what may
   explain it, and never blocks: the button says "Add them anyway".
@@ -2054,6 +2059,7 @@ Either can be left out.
 transaction, so a lost connection never leaves half of it. The page makes the
 import's id: asking again with the same one adds nothing. It checks that
 everybody belongs to the group and that each bill is paid and shared in full,
+leaves out a category that isn't the group's (any more),
 and it doesn't announce the bills one by one to the group. `undo_import()` takes
 back what one import added, including what was changed on it since, and the
 guests who came with it unless they're on something else by then. Whoever
@@ -2102,8 +2108,9 @@ bill only changes once you review and confirm:
 
 1. **Free and instant** — reads Splitwise's own original category back out
    of each bill's note and matches it against the group's own category
-   names (exact match, then a small alias table for common near-misses like
-   "Dining out" → "Eating out").
+   names (`matchCategoryByName()`, which the import uses too: the same name, then what
+   it may be called here, like "Dining out" → "Eating out", then the part of Splitwise's
+   list it's in, like "Bus/train" → "Transport"; "General" counts as no category).
 2. **AI, for whatever's left** — classifies by title alone, using whichever
    provider is already configured in Settings → Receipt scan. Never invents a new
    category (only ever chooses from the group's existing list). Favors

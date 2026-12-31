@@ -16,10 +16,8 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Bringing in your Splitwise history is new: one receipt with everything in it, and one button to add it all',
-  'It works out who\'s who, and leaves alone what is already here, so you can bring in a newer file later',
-  'Where the file doesn\'t say who paid, it suggests the answer that makes the balances match',
-  'You can take a whole Splitwise import back, right away or later',
-  'Money you just handed over can stop counting as spending: Payments among your bills finds debts and loans written down as bills',
-  'A bill called something like "Debt" asks if it was only a payment, and any payment made that way can go back to being a bill',
+  'Categories come along from Splitwise: each one goes to yours, and you can check and change them before anything is added',
+  'Older bills under Splitwise\'s "General" are no longer taken for "Other" when you sort them into categories',
+  'A group you left stays in your stats even when all you had there was a refund',
+  'Going from one group\'s stats to another\'s no longer shows the first one\'s figures for a moment',
 ]

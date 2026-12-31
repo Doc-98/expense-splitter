@@ -1489,9 +1489,10 @@ $$;
 --
 -- add_import takes ids made by the client (new_import_id, and each bill's and
 -- guest's), so asking again after a lost answer adds nothing. new_bills are
--- [{ id, key, title, note, at, paid_by, payers: [{ member_id, amount }],
--- shares: [{ member_id, amount }] }], with either paid_by or payers; each
--- share becomes an item of its own, for that person. new_payments are
+-- [{ id, key, title, note, at, category_id, paid_by,
+-- payers: [{ member_id, amount }], shares: [{ member_id, amount }] }], with
+-- either paid_by or payers; each share becomes an item of its own, for that
+-- person. A category that isn't the group's, or not any more, is left out. new_payments are
 -- [{ id, key, from_member, to_member, amount, at }]. `key` is import_entries'.
 --
 -- Nobody is told about each of them: the pushes the triggers queue for bills
@@ -1579,9 +1580,11 @@ begin
       array(select g.id from jsonb_to_recordset(guests) g(id uuid))
     );
 
-  insert into bills (id, group_id, title, note, paid_by, created_by, created_at)
-    select b.id, target_group_id, b.title, b.note, b.paid_by, uid, coalesce(b.at, now())
-    from jsonb_to_recordset(new_bills) b(id uuid, title text, note text, paid_by uuid, at timestamptz);
+  insert into bills (id, group_id, title, note, category_id, paid_by, created_by, created_at)
+    select b.id, target_group_id, b.title, b.note,
+      (select c.id from categories c where c.id = b.category_id and c.group_id = target_group_id),
+      b.paid_by, uid, coalesce(b.at, now())
+    from jsonb_to_recordset(new_bills) b(id uuid, title text, note text, category_id uuid, paid_by uuid, at timestamptz);
 
   insert into bill_payers (bill_id, member_id, amount)
     select b.id, p.member_id, p.amount

@@ -1,4 +1,5 @@
 import { formatShortDate } from '../lib/billDate'
+import { categoryColor } from '../lib/categoryPalette'
 import { listNames } from '../lib/listNames'
 import AvatarGlyph from './AvatarGlyph'
 import ReceiptSlip from './ReceiptSlip'
@@ -10,7 +11,7 @@ const count = (n) => n.toLocaleString()
 // Everything a Splitwise file would add, on one receipt. Its lines open what
 // they're about (ImportDrawers.jsx). `stamped` once it's in, `gone` as the
 // receipt rolls back up.
-export default function ImportSlip({ groupName, parsed, plan, twice, also, asPayments, sawMoney, personOf, stamped, gone, disabled, onOpen }) {
+export default function ImportSlip({ groupName, parsed, plan, twice, also, asPayments, sawMoney, sorting, personOf, stamped, gone, disabled, onOpen }) {
   const days = parsed.entries.map((e) => e.day).sort()
   const [first, last] = [formatShortDate(days[0]), formatShortDate(days.at(-1))]
   const elsewhere = Object.entries(parsed.elsewhere)
@@ -31,6 +32,11 @@ export default function ImportSlip({ groupName, parsed, plan, twice, also, asPay
   if (turned > 0) money = handed.length === 1 ? 'Comes in as a payment' : `${turned} of ${handed.length} come in as payments`
   else if (sawMoney) money = handed.length === 1 ? 'Stays a bill' : `All ${handed.length} stay bills`
 
+  const comeIn = plan.bills.length + toLookAt.length
+  let sorted = `${count(sorting.sorted)} of ${count(comeIn)} ${sorting.sorted === 1 ? 'comes' : 'come'} in sorted`
+  if (sorting.sorted === comeIn) sorted = comeIn === 1 ? 'Comes in sorted' : 'All come in sorted'
+  else if (sorting.sorted === 0) sorted = 'None come in sorted yet'
+
   const lines = { disabled, onOpen }
 
   return (
@@ -43,7 +49,7 @@ export default function ImportSlip({ groupName, parsed, plan, twice, also, asPay
         </div>
         <div className="import-counts">
           <p>
-            <span>{plan.alreadyHere > 0 ? 'New bills' : 'Bills'}</span> <Count n={plan.bills.length + toLookAt.length} />
+            <span>{plan.alreadyHere > 0 ? 'New bills' : 'Bills'}</span> <Count n={comeIn} />
           </p>
           <p>
             <span>{plan.alreadyHere > 0 ? 'New payments' : 'Payments'}</span> <Count n={plan.payments.length} />
@@ -85,6 +91,11 @@ export default function ImportSlip({ groupName, parsed, plan, twice, also, asPay
           />
         )}
         {handed.length > 0 && <Line {...lines} label="Money, not spending" says={money} tone={sawMoney ? '' : 'is-asking'} opens="money" />}
+        {sorting.rows.length > 0 && (
+          <Line {...lines} label="Categories" says={sorted} opens="categories">
+            <CategoryBar rows={sorting.rows} left={comeIn - sorting.sorted} />
+          </Line>
+        )}
         {parsed.unread.length > 0 && (
           <Line {...lines} label="Couldn't be read" says={`${parsed.unread.length} ${parsed.unread.length === 1 ? 'row' : 'rows'}, left out`} tone="is-off" opens="unread" />
         )}
@@ -112,6 +123,22 @@ function Count({ n }) {
   return (
     <span className="mono">
       <RollingAmount text={count(n)} />
+    </span>
+  )
+}
+
+// How much goes where, the biggest first, and what has no category last.
+function CategoryBar({ rows, left }) {
+  const parts = new Map()
+  for (const { category, bills } of rows) {
+    if (category) parts.set(category.id, { color: categoryColor(category.color), bills: bills + (parts.get(category.id)?.bills ?? 0) })
+  }
+  return (
+    <span className="import-bar" aria-hidden="true">
+      {[...parts].sort(([, a], [, b]) => b.bills - a.bills).map(([id, { color, bills }]) => (
+        <span key={id} style={{ flexGrow: bills, background: color }} />
+      ))}
+      {left > 0 && <span style={{ flexGrow: left }} />}
     </span>
   )
 }

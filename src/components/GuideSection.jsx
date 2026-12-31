@@ -604,7 +604,7 @@ const GROUPS = [
       {
         id: 'splitwise-import',
         title: 'Importing from Splitwise',
-        keywords: 'splitwise import migrate csv export spreadsheet bring in history guest member name take back undo',
+        keywords: 'splitwise import category categories migrate csv export spreadsheet bring in history guest member name take back undo',
         body: (
           <>
             <p>
@@ -614,7 +614,8 @@ const GROUPS = [
             </p>
             <p>
               You get one receipt with everything in it: bills, payments, and who's who. Tap the people to
-              change who a name is; anybody new joins as a guest. Nothing is added until you tap the button
+              change who a name is; anybody new joins as a guest. Categories come along too: tap{' '}
+              <strong>Categories</strong> to see what each one on Splitwise is called here. Nothing is added until you tap the button
               at the bottom, and then it all goes in at once.
             </p>
             <p>
