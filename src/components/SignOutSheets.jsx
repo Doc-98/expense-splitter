@@ -5,6 +5,7 @@ import { useOnlineStatus } from '../lib/onlineStatus'
 import { useOutboxStatus } from '../lib/offlineOutbox'
 import { signOutAndClearCaches } from '../lib/signOut'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { slideAway } from '../lib/slideAway'
 import ConfirmSheet from './ConfirmSheet'
 
 // What Sign out asks first: whether you're sure, or, with drafts that never
@@ -88,7 +89,7 @@ function SignOutWithDraftsSheet({
   useEffect(() => panelRef.current?.focus(), [])
 
   return (
-    <div className="sheet-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
+    <div className="sheet-backdrop" ref={slideAway} data-own-keys onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
       <div
         className="sheet-panel"
         role="dialog"

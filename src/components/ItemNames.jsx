@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { couldBeClearer } from '../lib/itemNames'
 import { namingServiceName, suggestNames } from '../lib/receipt-parsing/suggestNames'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { slideAway } from '../lib/slideAway'
 import { SuggestedIcon } from './icons'
 
 // Above a bill's items: the names an AI suggested, to check together (each
@@ -100,7 +101,7 @@ function NamesSheet({ items, onKeep, onPrinted, onClose, disabled }) {
   useEffect(() => panelRef.current?.focus(), [items.length])
 
   return (
-    <div className="sheet-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="sheet-backdrop" ref={slideAway} data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet-panel names-sheet" role="dialog" aria-modal="true" aria-labelledby="names-sheet-title" tabIndex={-1} ref={panelRef}>
         <div className="sheet-grabber" aria-hidden="true" />
         <h2 id="names-sheet-title">Check the names</h2>

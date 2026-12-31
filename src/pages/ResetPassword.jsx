@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
+import FrontDoor from '../components/FrontDoor'
 import { LoadingState, SkeletonLines } from '../components/Skeleton'
 
 // Landed on from the link in a password-reset email (Login.jsx's "Forgot
-// password?" → supabase.auth.resetPasswordForEmail). Confirming that link
+// it?" → supabase.auth.resetPasswordForEmail). Confirming that link
 // establishes a temporary "recovery" session before this page ever
 // mounts — supabase-js parses it straight out of the URL on load — which
 // is exactly what session (from AuthContext, the same one every other
@@ -19,7 +20,7 @@ import { LoadingState, SkeletonLines } from '../components/Skeleton'
 // this account already had a password or never did — the same flow that
 // fixes "forgot my password" also fixes "this account only ever existed
 // via magic link and has no password to forget" (see the comment on
-// handleForgotPassword in Login.jsx).
+// `reset` in Login.jsx).
 export default function ResetPassword() {
   const { session } = useAuth()
   const navigate = useNavigate()
@@ -52,15 +53,13 @@ export default function ResetPassword() {
   }
 
   return (
-    <div className="auth-screen">
-      <div className="auth-card">
-        <h1 className="brand">Spesa</h1>
-        <p className="brand-sub">Split receipts with your people.</p>
-
+    <FrontDoor>
+      <div className="door-panel">
+        <h2>{done ? 'All set' : 'Choose a new password'}</h2>
         {done ? (
           <>
             <p className="status-success" role="status">Password updated — you're signed in.</p>
-            <button type="button" className="btn-primary confirm-btn" onClick={() => navigate('/', { replace: true })}>
+            <button type="button" className="btn-primary" onClick={() => navigate('/', { replace: true })}>
               Continue
             </button>
           </>
@@ -78,11 +77,12 @@ export default function ResetPassword() {
             </button>
           </>
         ) : (
-          <form onSubmit={handleSubmit} className="auth-form">
+          <form onSubmit={handleSubmit} className="door-form">
             <label>
               New password
               <input
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={6}
                 autoFocus
@@ -95,6 +95,7 @@ export default function ResetPassword() {
               Confirm new password
               <input
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={6}
                 value={confirmPassword}
@@ -102,7 +103,7 @@ export default function ResetPassword() {
                 placeholder="••••••••"
               />
             </label>
-            <p className="muted field-hint">At least 6 characters.</p>
+            <p className="field-hint">At least 6 characters.</p>
             <button type="submit" className="btn-primary" disabled={loading}>
               {loading ? 'Saving…' : 'Set new password'}
             </button>
@@ -115,6 +116,6 @@ export default function ResetPassword() {
           </p>
         )}
       </div>
-    </div>
+    </FrontDoor>
   )
 }

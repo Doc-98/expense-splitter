@@ -32,6 +32,42 @@ it('closes what is asked on top of it before itself, with Escape', async () => {
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
 })
 
+it('stays open while it is locked, and closes again afterwards', async () => {
+  const onClose = vi.fn()
+  const drawer = (locked) => (
+    <Drawer title="Household" onClose={onClose} locked={locked}>
+      {() => <p>Leaving the group</p>}
+    </Drawer>
+  )
+  const { rerender } = render(drawer(true))
+  const escape = () => fireEvent.keyDown(screen.getByRole('dialog', { name: 'Household' }), { key: 'Escape' })
+  escape()
+  fireEvent.click(document.querySelector('.drawer-backdrop'))
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(onClose).not.toHaveBeenCalled()
+  rerender(drawer(false))
+  escape()
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+})
+
+it('gives the focus back in the same step it goes in, to its replacement when what opened it goes too', () => {
+  const page = (isOpen, isThere = isOpen) => (
+    <>
+      {isThere ? <button key="old">Old</button> : <button key="new">New</button>}
+      {isOpen && (
+        <Drawer title="Choose" onClose={() => {}} returnTo={() => screen.queryByRole('button', { name: 'New' })}>
+          {() => null}
+        </Drawer>
+      )}
+    </>
+  )
+  const { rerender } = render(page(false, true))
+  screen.getByRole('button', { name: 'Old' }).focus()
+  rerender(page(true))
+  rerender(page(false))
+  expect(screen.getByRole('button', { name: 'New' })).toHaveFocus()
+})
+
 it('gives the focus back to what opened it, unless it is somewhere else already', () => {
   const page = (isOpen) => (
     <>

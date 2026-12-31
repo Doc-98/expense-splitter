@@ -383,7 +383,7 @@ Date,Description,Amount,Category`
       // "Uncategorized," pickable by hand — same as having no AI
       // configured at all. Not worth a page-level error over what's
       // otherwise a successful import. The one exception: a failure that
-      // will repeat on every import until Scan settings change (a rejected
+      // will repeat on every import until its settings change (a rejected
       // key, an unknown model, a rate limit — isFatalAiError) gets a quiet
       // notice above the card, or the suggestions would just never appear
       // with no hint why.
@@ -556,7 +556,7 @@ Date,Description,Amount,Category`
     }
     if (isPdf && !pdfConfigured) {
       setError(
-        'No AI service set up for reading PDF statements — add a Claude or Gemini key in Scan settings, or use a CSV export from your bank instead.'
+        'No AI service set up for reading PDF statements — add a Claude or Gemini key in Settings → Receipt scan, or use a CSV export from your bank instead.'
       )
       return
     }
@@ -891,7 +891,7 @@ Date,Description,Amount,Category`
           <p className="muted">
             Import transactions from a bank or credit-card statement — a CSV or Excel export from your
             bank if it offers one (matched against a header row locally, most reliable), or a PDF
-            statement read by whichever AI service you've set up in Scan settings. CSV and Excel exports
+            statement read by whichever AI service you've set up in Settings → Receipt scan. CSV and Excel exports
             need a header row with recognizable date/description/amount columns.
           </p>
           <p className="status-error">
@@ -902,11 +902,11 @@ Date,Description,Amount,Category`
           <p className="muted">
             {pdfConfigured
               ? `PDF statements will be read using: ${currentBankStatementStrategyLabel()}.`
-              : 'No AI service configured for PDF statements — set one up in Scan settings, or use a CSV or Excel export instead.'}
+              : 'No AI service configured for PDF statements — set one up in Settings → Receipt scan, or use a CSV or Excel export instead.'}
           </p>
           {classifyStrategy && (
             <p className="muted">
-              {classifyStrategy.label} is also set up in Scan settings, so a CSV or Excel import will use
+              {classifyStrategy.label} is also set up in Settings → Receipt scan, so a CSV or Excel import will use
               it too. To suggest a category it is sent each transaction's description, your bank's own
               category for it, and the statement's details text with every number taken out — so no card,
               account or reference numbers, but a name written there (a shop, or the person a transfer

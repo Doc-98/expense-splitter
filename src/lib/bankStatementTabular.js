@@ -24,7 +24,7 @@ function columnsMatch(a, b) {
 // array. Runs bankStatementRows.js's free heuristic first — that alone is
 // enough to import a CSV/Excel statement with zero setup, same as before
 // Excel support or AI double-checking existed — then, only if an AI
-// service is configured in Scan settings, asks it to independently look at
+// service is configured in Receipt scan, asks it to independently look at
 // the header and a few sample rows and propose its own column mapping.
 //
 // The AI opinion is trusted over the heuristic's only when the two

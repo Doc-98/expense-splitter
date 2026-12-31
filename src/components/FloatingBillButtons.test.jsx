@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthContext } from '../context/AuthContext'
@@ -12,6 +12,7 @@ import { clearCachedPersonalGroupId, setCachedPersonalGroupId } from '../lib/per
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
 import { clearAllOfflineData, setActiveOfflineUser } from '../lib/offlineDb'
 import { clearOutboxMemoryState } from '../lib/offlineOutbox'
+import FloatingBillButtons from './FloatingBillButtons'
 import Groups from '../pages/Groups'
 import GroupSplit from '../pages/GroupSplit'
 import Settings from '../pages/Settings'
@@ -247,6 +248,29 @@ describe('the pages with floating buttons', () => {
     renderAt('/stats', '/stats', <AccountStats />)
     expect(screen.queryByRole('button', { name: 'New bill' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Scan a receipt' })).toBeNull()
+  })
+
+  it('puts the buttons out of the way while the page scrolls down', () => {
+    vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(3000)
+    vi.stubGlobal('scrollY', 0)
+    const scrollTo = (...places) =>
+      act(() => {
+        for (const y of places) {
+          vi.stubGlobal('scrollY', y)
+          window.dispatchEvent(new Event('scroll'))
+        }
+      })
+    try {
+      render(<FloatingBillButtons />, { wrapper: MemoryRouter })
+      const buttons = screen.getByRole('button', { name: 'New bill' }).closest('.fab-group')
+      scrollTo(10, 100, 200)
+      expect(buttons).toHaveClass('is-tucked')
+      scrollTo(120)
+      expect(buttons).not.toHaveClass('is-tucked')
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
   })
 
   it('disables scanning offline while keeping New bill available', async () => {

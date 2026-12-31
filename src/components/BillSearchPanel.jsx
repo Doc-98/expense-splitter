@@ -1,6 +1,7 @@
 import { categoryColor } from '../lib/categoryPalette'
 import { useCurrency } from '../context/CurrencyContext'
 import RangeSlider from './RangeSlider'
+import TabRow from './TabRow'
 
 // The group page's search box and, below it, its filters panel (tags,
 // match any/all, amount range). `filters` is what useBillFilters returns.
@@ -60,7 +61,7 @@ export default function BillSearchPanel({ filters, categories }) {
             <div className="bill-filters-group">
               <div className="bill-filters-group-header">
                 <span className="muted">Tags</span>
-                <div className="tab-row bill-filters-tag-mode">
+                <TabRow className="bill-filters-tag-mode">
                   <button
                     type="button"
                     className={`tab ${tagMatchMode === 'any' ? 'active' : ''}`}
@@ -75,7 +76,7 @@ export default function BillSearchPanel({ filters, categories }) {
                   >
                     Match all
                   </button>
-                </div>
+                </TabRow>
               </div>
               <div className="chip-row">
                 {categories.map((cat) => (

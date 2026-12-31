@@ -3,7 +3,7 @@ import { currentStrategySummary } from './receipt-parsing'
 import { readReceipt, serviceName } from './readReceipt'
 
 // Reads a receipt onto a bill that's already saved, with the service chosen
-// in Scan settings. `reading` is null, or { service, progress, found } while
+// in Receipt scan. `reading` is null, or { service, progress, found } while
 // it does. `onScanned(items, total, onDevice)`.
 export function useBillScan({ groupId, title, categories, onScanned }) {
   const [reading, setReading] = useState(null)

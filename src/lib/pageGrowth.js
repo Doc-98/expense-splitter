@@ -350,6 +350,8 @@ export const openPage = (page, changePage, id) =>
   travel({ direction: 'open', style: getPageOpening(), page, id, changePage })
 export const closePage = (page, changePage, id) =>
   travel({ direction: 'close', style: getPageOpening(), page, id, changePage })
+// From a page of its own, with the group's name on it (joining, claiming).
+export const enterGroup = (id, changePage) => travel({ direction: 'open', style: 'along', page: 'group', id, changePage })
 export const growIntoBill = (id, changePage) => travel({ direction: 'open', style: 'line', page: 'bill', id, changePage })
 export const shrinkIntoRow = (id, changePage) => travel({ direction: 'close', style: 'line', page: 'bill', id, changePage })
 export const openNewBill = (changePage) => travel({ direction: 'open', style: 'bloom', page: 'new-bill', changePage })

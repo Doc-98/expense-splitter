@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { prefersReducedMotion } from '../lib/reducedMotion'
+import { useLayoutEffect, useRef, useState } from 'react'
 import BackButton from './BackButton'
 import Drawer from './Drawer'
+import SectionStrip from './SectionStrip'
 import { Cap, Card, Leads } from './SettingsParts'
 import { BackArrowIcon, ChevronIcon, CloseIcon } from './icons'
 
@@ -149,39 +149,6 @@ function ListLook({ title, sections, subpages = [], place, homeId, hero, cards, 
   )
 }
 
-// Moves the pill under the tab that's on, and brings that tab to the middle.
-function useGlide(activeId) {
-  const stripRef = useRef(null)
-  const glideRef = useRef(null)
-  const place = useCallback((glides) => {
-    const strip = stripRef.current
-    const glide = glideRef.current
-    const tab = strip?.querySelector('[aria-current]')
-    if (!tab) return
-    glide.classList.toggle('is-still', !glides)
-    glide.style.width = `${tab.offsetWidth}px`
-    glide.style.transform = `translate(${tab.offsetLeft}px, ${tab.offsetTop}px)`
-    strip.scrollTo?.({
-      left: tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2,
-      behavior: glides && !prefersReducedMotion() ? 'smooth' : 'auto',
-    })
-  }, [])
-  const started = useRef(false)
-  useLayoutEffect(() => {
-    place(started.current)
-    started.current = true
-  }, [activeId, place])
-  // The names change width once their font is there, or the window is resized.
-  useEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return
-    const watching = new ResizeObserver(() => place(false))
-    for (const tab of stripRef.current.querySelectorAll('button')) watching.observe(tab)
-    watching.observe(stripRef.current)
-    return () => watching.disconnect()
-  }, [place])
-  return { stripRef, glideRef }
-}
-
 const SWIPE_PX = 60
 // Where the phone's own back starts.
 const EDGE_PX = 24
@@ -225,7 +192,6 @@ function StripLook({ heading, title, sections, subpages = [], place, homeId, bac
   const shownId = place.activeId ?? homeId
   const tabId = place.parent ?? shownId
   const at = sections.findIndex((section) => section.id === tabId)
-  const { stripRef, glideRef } = useGlide(tabId)
   const topRef = useRef(null)
 
   const [seen, setSeen] = useState({ id: shownId, at, deep: Boolean(place.parent), way: '' })
@@ -258,20 +224,12 @@ function StripLook({ heading, title, sections, subpages = [], place, homeId, bac
     <>
       <Header back={<BackButton {...back} />} title={heading ?? title} aside={aside} />
       <div ref={topRef} />
-      <nav className="set-strip" aria-label={title} ref={stripRef}>
-        <span className="set-glide" aria-hidden="true" ref={glideRef} />
-        {sections.map(({ id, label, Icon, fly }) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={id === tabId ? 'page' : undefined}
-            onClick={() => (id === tabId && place.parent ? place.close() : place.open(id))}
-          >
-            <Icon size={18} data-fly={fly} />
-            {label}
-          </button>
-        ))}
-      </nav>
+      <SectionStrip
+        label={title}
+        sections={sections}
+        activeId={tabId}
+        onOpen={(id) => (id === tabId && place.parent ? place.close() : place.open(id))}
+      />
       <div className="set-swipes" {...swipes}>
         <div className={`set-under-strip ${way && `is-${way}`}`} key={shownId}>
           {subpage && (

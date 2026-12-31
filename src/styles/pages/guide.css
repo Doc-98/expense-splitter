@@ -57,6 +57,14 @@
 }
 .guide-group-tab.active { background: var(--accent-light); border-color: var(--accent); color: var(--accent-dark); }
 
+/* A topic opens instead of appearing, where the browser can. */
+@media (prefers-reduced-motion: no-preference) {
+  .guide-topics { animation: set-swap 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .guide-section { interpolate-size: allow-keywords; }
+  .guide-section::details-content { height: 0; overflow: clip; transition: height 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), content-visibility 0.3s allow-discrete; }
+  .guide-section[open]::details-content { height: auto; }
+}
+
 .guide-group { margin-bottom: var(--space-lg); }
 .guide-group-label {
   font-family: var(--font-display);

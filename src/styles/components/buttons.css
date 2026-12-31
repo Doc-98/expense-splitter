@@ -125,6 +125,7 @@
 }
 
 .tab-row {
+  position: relative;
   display: flex;
   background: var(--bg);
   border-radius: var(--radius-md);
@@ -142,7 +143,13 @@
   color: var(--ink-soft);
   cursor: pointer;
 }
-.tab.active { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border), var(--shadow-tab); }
+.tab.active { color: var(--ink); font-weight: 600; }
+/* What the active one lies on (TabRow.jsx puts it there). */
+.tab-glide { position: absolute; left: 0; top: 0; border-radius: var(--radius-sm); background: var(--surface); box-shadow: inset 0 0 0 1px var(--border), var(--shadow-tab); }
+@media (prefers-reduced-motion: no-preference) {
+  .tab { transition: color 0.2s; }
+  .tab-glide:not(.is-still) { transition: transform 0.34s cubic-bezier(0.3, 1.2, 0.4, 1), width 0.34s cubic-bezier(0.3, 1.2, 0.4, 1); }
+}
 .tab:disabled { opacity: 0.55; cursor: default; }
 
 /* ---------- Floating buttons ----------
@@ -223,6 +230,14 @@
 @keyframes veil-in { from { opacity: 0; } }
 @keyframes fan-in { from { opacity: 0; transform: translateY(40px) scale(0.7); } }
 @keyframes fan-out { to { opacity: 0; transform: translateY(24px) scale(0.85); } }
+/* Out of the way while the page is scrolled down (useTuckAway.js), unless the
+   keyboard is on them. Only where they lie over the page. */
+@media (max-width: 743px) {
+  .fab-group.is-tucked:not(:has(:focus-visible)) { transform: translateY(calc(100% + 40px + var(--banner-lift, 0px))); opacity: 0; pointer-events: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fab-group { transition: transform 0.34s cubic-bezier(0.3, 1.1, 0.4, 1), opacity 0.24s; }
+}
 /* Room to scroll the last row clear of both buttons. */
 .page.has-fab { padding-bottom: 160px; }
 /* The install banner takes the same corner: everything stuck to the bottom

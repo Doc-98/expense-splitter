@@ -775,7 +775,7 @@ describe('New bill: scanning', () => {
     expect(screen.queryByText('Milk')).toBeNull()
   })
 
-  it('remembers the service without touching the one in Scan settings', async () => {
+  it('remembers the service without touching the one in Receipt scan', async () => {
     setReceiptSettings({ strategyId: 'spatial' })
     const user = userEvent.setup()
     await openGroup()

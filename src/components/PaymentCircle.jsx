@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { focusNext } from '../lib/focusNext'
 import { ringLayout, ringRoad } from '../lib/paymentRing'
+import { useWidth } from '../lib/useWidth'
 import { PaymentAmount, PaymentNote, PersonFace } from './PaymentParts'
 
 const DRAG_FROM = 8
@@ -12,13 +13,7 @@ const LABEL_HEIGHT = 34
 export default function PaymentCircle({ form }) {
   const { people, from, to, me, nameOf, settlement } = form
   const ringRef = useRef(null)
-  const [width, setWidth] = useState(358)
-  useLayoutEffect(() => {
-    const measure = () => ringRef.current?.clientWidth && setWidth(ringRef.current.clientWidth)
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [])
+  const width = useWidth(ringRef, 358)
 
   // You first, so you're always at the bottom.
   const seated = [...people].sort((a, b) => (b.id === me) - (a.id === me))

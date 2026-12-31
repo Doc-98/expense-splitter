@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { slideAway } from '../lib/slideAway'
 
 // A bottom-sheet confirm dialog: every yes/no confirmation in the app uses
 // this, never the browser's own window.confirm() — Sign Out, Leave group,
@@ -21,7 +22,7 @@ export default function ConfirmSheet({ title, body, confirmLabel, cancelLabel = 
   useEffect(() => panelRef.current?.focus(), [])
 
   return (
-    <div className="sheet-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && onCancel()}>
+    <div className="sheet-backdrop" ref={slideAway} data-own-keys onClick={(e) => e.target === e.currentTarget && onCancel()}>
       <div
         className="sheet-panel"
         role="dialog"

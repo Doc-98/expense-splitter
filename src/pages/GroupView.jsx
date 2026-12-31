@@ -33,6 +33,7 @@ import EmptyState from '../components/EmptyState'
 import ConfirmedStatus from '../components/ConfirmedStatus'
 import ConfirmSheet from '../components/ConfirmSheet'
 import DraftBillSheet from '../components/DraftBillSheet'
+import WelcomeDrawer from '../components/WelcomeDrawer'
 import { useInk } from '../context/InkContext'
 import { expireAddedBill, rememberListVisit, useAddedBill } from '../lib/addedBill'
 import { closePage, growsOn, pageArrived } from '../lib/pageGrowth'
@@ -145,9 +146,11 @@ export default function GroupView({ activeBillId = null, printable = true, place
   const [notice, setNotice] = useState(() =>
     location.state?.notice ? { text: location.state.notice, confirmed: Boolean(location.state.confirmed) } : null
   )
+  // The same way in for somebody who has just joined (JoinGroup.jsx).
+  const [welcome, setWelcome] = useState(() => location.state?.welcome ?? null)
   useEffect(() => {
-    if (!location.state?.notice) return
-    setNotice({ text: location.state.notice, confirmed: Boolean(location.state.confirmed) })
+    if (!location.state?.notice && !location.state?.welcome) return
+    if (location.state.notice) setNotice({ text: location.state.notice, confirmed: Boolean(location.state.confirmed) })
     navigate(location.pathname, { replace: true, state: {} })
   }, [location.state, location.pathname, navigate])
   // ...and it's about the bill that was open, so it goes once another is.
@@ -699,6 +702,16 @@ export default function GroupView({ activeBillId = null, printable = true, place
         <PrintableSettlementRecap groupName={group?.name} transactions={settlement} members={allMembers} />
       )}
       {confirmSheet && <ConfirmSheet {...confirmSheet} />}
+      {welcome && group && bills && myParticipantId && (
+        <WelcomeDrawer
+          group={group}
+          member={allMembers.find((m) => m.id === myParticipantId)}
+          categories={categories}
+          names={welcome.names}
+          back={welcome.back}
+          onClose={() => setWelcome(null)}
+        />
+      )}
       {editingDraft && (
         <DraftBillSheet
           entry={editingDraft}

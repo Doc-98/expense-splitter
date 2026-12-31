@@ -10,7 +10,7 @@ export const ollamaTextStrategy = {
   // classification prompt is plain text and would work with a
   // non-vision model as well — asking for a second, separate model
   // choice just for this one occasional wizard wasn't worth the extra
-  // Scan settings field.
+  // Receipt scan field.
   isConfigured: () => true,
   async classify(titles, categoryNames, extraContext) {
     const { ollamaUrl, ollamaModel } = getReceiptSettings()

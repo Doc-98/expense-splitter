@@ -229,7 +229,7 @@ button.set-person { cursor: pointer; }
 .set-strip > button[aria-current] { color: var(--on-accent); }
 .set-strip > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
 .set-strip > button[aria-current]:focus-visible { outline-color: var(--on-accent); }
-.set-glide { position: absolute; left: 0; top: 0; height: 44px; border-radius: var(--radius-pill); background: var(--accent); }
+.set-glide { position: absolute; left: 0; top: 0; border-radius: var(--radius-pill); background: var(--accent); }
 /* No finger to scroll it with: every name shows. */
 @media (hover: hover) and (pointer: fine) {
   .set-strip { flex-wrap: wrap; overflow-x: visible; }

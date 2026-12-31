@@ -200,7 +200,7 @@ describe('ImportBankStatement', () => {
 
     describe('when the AI pass fails', () => {
       const FALLBACK = 'No categories were suggested this time — pick them by hand as you go.'
-      const KEY_REJECTED = 'Claude rejected your API key. Double-check it in Scan settings.'
+      const KEY_REJECTED = 'Claude rejected your API key. Double-check it in Settings → Receipt scan.'
       const notices = (container) => [...container.querySelectorAll('p.status-error')]
 
       beforeEach(() =>
@@ -213,8 +213,8 @@ describe('ImportBankStatement', () => {
       it.each([
         [401, KEY_REJECTED],
         [403, KEY_REJECTED],
-        [404, "Claude couldn't find the model you've got configured. Check the model name in Scan settings."],
-        [429, "You've hit Claude's rate limit for now. Wait a bit before trying again, or switch providers in Scan settings."],
+        [404, "Claude couldn't find the model you've got configured. Check the model name in Settings → Receipt scan."],
+        [429, "You've hit Claude's rate limit for now. Wait a bit before trying again, or switch providers in Settings → Receipt scan."],
       ])('says why no categories were suggested on a %i, and the review carries on', async (status, message) => {
         mockClassifyEntries.mockRejectedValue(new AiProviderError(message, { provider: 'Claude', status }))
         const { container } = await pasteStatement()

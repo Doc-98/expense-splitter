@@ -19,6 +19,7 @@ import { getLaunchLook } from './lib/launchPreference'
 import { pageChunks } from './lib/pageChunks'
 import { isPageLoading, MAX_PAGE_WAIT_MS } from './lib/launchGate'
 import { savePendingRedirect, takePendingRedirect } from './lib/pendingRedirect'
+import { takeSeat } from './lib/takeSeat'
 import { sanitizeNotificationUrl } from './swPush'
 // The core of the app — signing in, the groups list, a group and its bills
 // (GroupSplit lays the bill out beside the list), adding one — stays in the main bundle
@@ -146,6 +147,7 @@ function Shell() {
   // get to actually set their new password.
   useEffect(() => {
     if (!session || location.pathname === '/reset-password') return
+    if (location.pathname === '/login') takeSeat()
     const next = takePendingRedirect()
     if (next) navigate(next, { replace: true })
     else if (location.pathname === '/login') navigate('/', { replace: true })

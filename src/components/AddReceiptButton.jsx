@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { RECEIPT_FILE_ACCEPT, pickReceiptFiles } from '../lib/receiptFile'
 import { COMPUTER_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { slideAway } from '../lib/slideAway'
 import { PhotoButtons } from './PhotoSources'
 
 // Adds more receipts to the ones already there: the file picker on a
@@ -60,7 +61,7 @@ function AddReceiptsSheet({ room, onFiles, onProblem, onClose }) {
     return () => opener?.focus()
   }, [])
   return (
-    <div className="sheet-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="sheet-backdrop" ref={slideAway} data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet-panel add-receipts" role="dialog" aria-modal="true" aria-labelledby="add-receipts-title" tabIndex={-1} ref={panelRef}>
         <div className="sheet-grabber" aria-hidden="true" />
         <h2 id="add-receipts-title">{room > 1 ? 'Add receipts' : 'Add a receipt'}</h2>

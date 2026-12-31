@@ -71,6 +71,18 @@ out=$(as_user $D "select (public.claim_guest_profile('30000000-0000-0000-0000-00
 expect "claiming a guest profile works" "$out" "claimed=true active=true"
 reject "  ...without an error" "$out" "ERROR"
 
+people="select 'people=' || coalesce(string_agg(name, ',' order by name), 'none') from public.get_claim_people('30000000-0000-0000-0000-000000000099');"
+out=$(as_user $D "$people" "")
+expect "a claim link shows who's in the group, without the guest or people who left" "$out" "people=alice,bob\$"
+out=$(as_user $D "select 'people=' || count(*) from public.get_claim_people('30000000-0000-0000-0000-0000000000ff');" "")
+expect "  ...a made-up link shows nobody" "$out" "people=0"
+out=$(as_user $D "select public.claim_guest_profile('30000000-0000-0000-0000-000000000099'); $people" "")
+expect "  ...nor does one that's been used" "$out" "people=none"
+out=$(as_postgres "$people")
+expect "  ...nor without somebody signed in" "$out" "people=none"
+out=$(as_postgres "select 'anon=' || has_function_privilege('anon', 'public.get_claim_people(uuid)', 'execute');")
+expect "  ...and signed out it can't be called" "$out" "anon=f"
+
 out=$(as_postgres "update group_members set active = false where id = '$MB'; select 'active=' || active from group_members where id = '$MB';")
 expect "the table owner (service/maintenance) isn't blocked" "$out" "active=f"
 

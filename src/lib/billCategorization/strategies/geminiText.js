@@ -10,7 +10,7 @@ export const geminiTextStrategy = {
   isConfigured: () => Boolean(getReceiptSettings().geminiApiKey),
   async classify(titles, categoryNames, extraContext) {
     const { geminiApiKey, geminiModel } = getReceiptSettings()
-    if (!geminiApiKey) throw new Error('No Gemini API key saved yet — add one in Scan settings.')
+    if (!geminiApiKey) throw new Error('No Gemini API key saved yet — add one in Settings → Receipt scan.')
     const prompt = buildClassifyPrompt(categoryNames, titles, extraContext)
     const raw = await callGemini({ apiKey: geminiApiKey, model: geminiModel || DEFAULT_MODELS.gemini, parts: [{ text: prompt }] })
     return parseClassifyResponse(raw, titles, categoryNames)

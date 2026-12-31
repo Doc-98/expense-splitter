@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import TabRow from './TabRow'
 
 // The tabs under a stats page's ring. `tabs` are { key, name, content };
 // one that has nothing to show is left out by the page (Months outside a
@@ -9,7 +10,7 @@ export default function StatsTabs({ tabs, open, onOpen }) {
   const [switched, setSwitched] = useState(false)
   return (
     <>
-      <div className="tab-row stats-tabs" role="group" aria-label="Show">
+      <TabRow className="stats-tabs" role="group" aria-label="Show">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -24,7 +25,7 @@ export default function StatsTabs({ tabs, open, onOpen }) {
             {t.name}
           </button>
         ))}
-      </div>
+      </TabRow>
       <section key={current.key} className={`stats-panel ${switched ? 'is-coming-in' : ''}`} aria-label={current.name}>
         {current.content}
       </section>

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import { growsOn, openNewBill } from '../lib/pageGrowth'
 import { RECEIPT_FILE_ACCEPT, pickReceiptFiles } from '../lib/receiptFile'
+import { useTuckAway } from '../lib/useTuckAway'
 import { COMPUTER_QUERY, SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { newBillPath, useStartBillFromReceipts } from '../lib/useStartBillFromReceipt'
 import CreateMenu from './CreateMenu'
@@ -23,7 +24,8 @@ import { PlusIcon, ScanIcon, UploadIcon } from './icons'
 // receipt only gets a message, gone after a while since it covers the page.
 //
 // A wide screen has room for words on them, except beside an open bill,
-// where they'd cover its prices (`billOpen`).
+// where they'd cover its prices (`billOpen`). On a phone, where they cover
+// amounts, they're out of the way while you scroll down.
 export default function FloatingBillButtons({ groupId = null, billOpen = false, onNewGroup }) {
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
@@ -33,6 +35,7 @@ export default function FloatingBillButtons({ groupId = null, billOpen = false, 
   const inputRef = useRef(null)
   const [problem, setProblem] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const tucked = useTuckAway() && !menuOpen && !problem
   const path = newBillPath(groupId)
 
   useEffect(() => {
@@ -69,7 +72,7 @@ export default function FloatingBillButtons({ groupId = null, billOpen = false, 
   const ReceiptButtonIcon = computer ? UploadIcon : ScanIcon
 
   return (
-    <div className={`fab-group ${words ? 'has-words' : ''} ${menuOpen ? 'has-menu' : ''}`} data-fly="fabs">
+    <div className={`fab-group ${words ? 'has-words' : ''} ${menuOpen ? 'has-menu' : ''} ${tucked ? 'is-tucked' : ''}`} data-fly="fabs">
       {problem && (
         <p className="status-error" role="alert">
           {problem}

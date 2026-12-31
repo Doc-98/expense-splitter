@@ -15,6 +15,7 @@ import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 import { groupViewCache } from '../lib/groupViewCache'
 import { getCachedGroupCurrency } from '../lib/groupCurrencyCache'
 import { formatMoney } from '../lib/currency'
+import { slideAway } from '../lib/slideAway'
 import { DangerIcon, OfflineIcon } from './icons'
 import ConfirmSheet from './ConfirmSheet'
 import DraftBillSheet from './DraftBillSheet'
@@ -107,7 +108,7 @@ export default function SyncQueueSheet({ open, onClose, groupId = null, onEditBi
 
   return (
     <>
-      <div className="modal-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && !isConfirming && onClose()}>
+      <div className="modal-backdrop" ref={slideAway} data-own-keys onClick={(e) => e.target === e.currentTarget && !isConfirming && onClose()}>
         <div
           className="modal-panel sync-queue-panel"
           role="dialog"

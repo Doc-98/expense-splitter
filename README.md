@@ -502,6 +502,7 @@ drop function if exists public.delete_group cascade;
 drop function if exists public.delete_guest_permanently cascade;
 drop function if exists public.claim_guest_profile cascade;
 drop function if exists public.get_claim_preview cascade;
+drop function if exists public.get_claim_people cascade;
 drop function if exists public.join_group_by_code cascade;
 drop function if exists public.set_group_currency cascade;
 drop function if exists public.get_or_create_personal_group_with_currency cascade;
@@ -590,7 +591,9 @@ Two floating buttons (`FloatingBillButtons.jsx`) sit bottom right on the
 groups page and on every group page: the green **+** opens the new bill page,
 the grey camera above it opens the camera first and brings the photo along. On
 the groups page the + asks first, **New group** or **New bill**
-(`CreateMenu.jsx`), and a new bill then asks which group it's for.
+(`CreateMenu.jsx`), and a new bill then asks which group it's for. On a phone
+they're out of the way while you scroll down (`useTuckAway.js`), as is the
+pencil on a bill, and come back on the way up and at either end of the page.
 The page is `src/pages/NewBill.jsx`, at `/groups/:id/bills/new` (group already
 filled in) or `/bills/new` (you pick the group).
 
@@ -802,7 +805,7 @@ An earlier server-side approach (a `parse-receipt` edge function calling
 Claude on one shared key) has been retired: it wasn't wired up to anything,
 yet any signed-in user could still call it on the project's key.
 
-The same Scan settings/BYOK setup also powers a second, independent feature:
+The same Receipt scan/BYOK setup also powers a second, independent feature:
 [categorizing bills after an import](#categorizing-bills-after-an-import),
 by title alone, no image involved.
 </details>
@@ -977,6 +980,11 @@ own `window.confirm()` is never used):
   for anything content-heavy rather than a confirmation as such (the
   multi-payer split, a bill's own delete-selected count).
 
+All of them slide away as they close, through one `ref={slideAway}` on the
+backdrop (`src/lib/slideAway.js`): the pop-up itself is gone at once and a
+picture of it leaves, so nothing that was asked waits for the animation. A
+`Drawer` waits by itself instead, since what's chosen counts when it closes.
+
 ## Opening animation
 
 Opening the app shows its icon, then one of two animations that end on the
@@ -989,7 +997,8 @@ Both last about 1.2 seconds. The choice is per device, in
 - **It hides real loading.** The animation holds in the middle while we don't
   know who's signed in, or while the page has a loading placeholder on screen:
   every `LoadingState` (`Skeleton.jsx`) registers with
-  `src/lib/launchGate.js`, so no page needs to know about it. After 2.5
+  `src/lib/launchGate.js`, so no page needs to know about it. A page with
+  something that plays only once waits for it (`onceUncovered()`). After 2.5
   seconds of the page loading it stops waiting and shows the placeholders.
 - **It plays once per opening**, never when moving between pages. A refresh,
   a device set to reduce motion, and a browser that can't animate get the
@@ -1631,7 +1640,7 @@ standing next to you) are in Group settings → **People** — both generated
 client-side, no third-party image service involved.
 
 Opening an invite (or a guest's claim link) while signed out goes to the
-sign-in screen, which says why, and back to the invite once you're in —
+sign-in page, which says why, and back to the invite once you're in —
 the link is remembered for a day in that browser (`src/lib/pendingRedirect.js`),
 so it survives a brand-new account's email confirmation opening in a new
 tab. The emailed link itself (a new account's confirmation, or a magic
@@ -1639,9 +1648,22 @@ link) also points back at the invite, so it still lands there when it
 opens in a *different* browser, such as a mail app's built-in one, where
 nothing was remembered. That needs the deployed site's `/**` on Supabase's
 Redirect URLs allowlist (Setup step 5); without it Supabase sends the link
-to the bare site instead, which still works in the same browser. A join
-link then joins straight away; a claim link still asks for one tap to
-confirm, since it takes over a guest's whole history.
+to the bare site instead, which still works in the same browser.
+
+- **The sign-in page** (`Login.jsx`, drawn by `FrontDoor.jsx`): a receipt with
+  people around it and one empty place. Creating an account, signing in, the
+  magic link and a forgotten password each open in a drawer, and the empty
+  place takes the initial of the name you type.
+- **An invite link** (`JoinGroup.jsx`) joins straight away and shows it: the
+  people around a table (`GroupTable.jsx`), you taking the empty place, then the
+  group. A tap skips it. Somebody already in the group just gets the group.
+  Joining asks nothing, so the group opens with a welcome
+  (`WelcomeDrawer.jsx`) that has the way out: **Not my group, take me out**
+  leaves it again. Somebody coming back to a group they had left gets a shorter
+  one, without that button, since there may be money open.
+- **A claim link** (`ClaimGuest.jsx`) asks first, since it takes over a guest's
+  whole history: "Are you Franco?", among the others of the group. Who they are
+  comes from `get_claim_people()`; without an answer it asks without them.
 
 ## Motion
 
@@ -1717,6 +1739,13 @@ book (**Motion**). There's no animation library.
   few parts that move from a measured place (a swap, a coin along its line) go
   through `playMotion()` (`src/lib/playMotion.js`).
 
+- **Signing in** (`src/lib/takeSeat.js`): the circle with your initial flies to the
+  header and turns into the button with your name. The real button is hidden until
+  it lands, in the same spot. The sign-in page is only a picture by then, gone in
+  0.2s, and the home page comes in after it.
+- **Joining and claiming**: you arrive in the empty place, or the guest's circle
+  turns over into yours, and everybody else hops.
+
 All of it stops with the device's "reduce motion" setting
 (`prefersReducedMotion()`): final states at once, no ink. Windows calls it
 "Animation effects", under Accessibility → Visual effects.
@@ -1756,7 +1785,7 @@ bank or credit-card statement into bills.
   is realistically a desktop-only step, and a bank that only offers
   PDF/Excel downloads would otherwise leave a mobile user stuck.
 
-  If Claude, Gemini, or Ollama is set up in Scan settings, the heuristic
+  If Claude, Gemini, or Ollama is set up in Settings → Receipt scan, the heuristic
   column match also gets a second opinion from that AI (`src/lib/
   bankStatementColumns/`, sent the header row plus a few sample rows, not
   the whole file) — useful for a header the alias list doesn't recognize
@@ -1810,7 +1839,7 @@ review entry records which one it was (`categorySource`, see
    same normalized description duplicate detection uses). A description
    that has been filed under several categories — a payment processor's
    direct debit, a transfer app — is remembered as nothing.
-2. **The AI** (`ai`), when one is set up in Scan settings. It is asked
+2. **The AI** (`ai`), when one is set up in Settings → Receipt scan. It is asked
    about more than the title (`classifierEntry` → `classifyEntries` →
    `buildClassifyPrompt`): the details text with every number taken out
    (`detailsForClassifier` drops any token with a digit in it, IBANs and
@@ -1910,9 +1939,9 @@ same `src/components/GuideSection.jsx`) is a searchable, topic-by-topic
 guide covering the whole app — worth keeping in sync as features land.
 Topics are grouped (Getting started, Bills & splitting, Settling up,
 Sharing & importing your data, Stats, Group management, Your account);
-browsing one group at a time uses a rail of icons (`SettingsNav.jsx`) on the
-standalone `/guide` page, and a horizontally scrollable row of chips when
-embedded in Settings (`compact` prop). Typing a search query bypasses both and flattens every group's
+browsing one group at a time uses the settings' strip of names
+(`SectionStrip.jsx`) on the standalone `/guide` page, and a horizontally
+scrollable row of chips when embedded in Settings (`compact` prop). Typing a search query bypasses both and flattens every group's
 matching topics into one force-opened list, same as before either
 existed. Each topic is still its own self-contained `<details>` entry —
 keep new/changed ones short enough to stay skimmable; split a topic that's
@@ -2019,7 +2048,7 @@ bill only changes once you review and confirm:
    names (exact match, then a small alias table for common near-misses like
    "Dining out" → "Eating out").
 2. **AI, for whatever's left** — classifies by title alone, using whichever
-   provider is already configured in Scan settings. Never invents a new
+   provider is already configured in Settings → Receipt scan. Never invents a new
    category (only ever chooses from the group's existing list). Favors
    guessing over `null`: since every suggestion is a pre-fill a person
    reviews and can correct before anything is saved (here and on a bank
@@ -2114,7 +2143,10 @@ silently drop their share off someone else's item.
 one-time link sent directly to that person (not posted where the group can
 see it); opening and confirming it (`claim_guest_profile()`) attaches their
 real account to that exact `group_members` row, so every bill, item, and
-payment they were ever part of is simply theirs — nothing to migrate.
+payment they were ever part of is simply theirs — nothing to migrate. Before
+that, the link shows the group's name and the guest's (`get_claim_preview()`),
+and the names and avatars of the active members (`get_claim_people()`): only to
+somebody signed in, with a link that hasn't been used.
 
 **Multiple payers** — "Multiple payers…" opens a modal where several people
 split fronting a bill, each with their own amount; nothing saves until the
@@ -2210,7 +2242,7 @@ project, built as time and interest allow.
   payment history (so shares are never silently dropped); any future
   self-serve account deletion will need an explicit anonymise/transfer step.
 - Each person's own Gemini/Claude API key (if they use one) lives only in
-  their browser's local storage, entered once in Scan settings — sent
+  their browser's local storage, entered once in Settings → Receipt scan — sent
   directly from their browser to that provider, never through Supabase,
   never shared with anyone else in the group.
 - Group names and invite codes are only visible to members; joining a group

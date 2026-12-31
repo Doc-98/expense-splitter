@@ -17,6 +17,7 @@ import { useOnlineStatus } from '../lib/onlineStatus'
 import { useCurrency } from '../context/CurrencyContext'
 import { parseNumber } from '../lib/parseNumber'
 import { categoryColor } from '../lib/categoryPalette'
+import { slideAway } from '../lib/slideAway'
 import Drawer from './Drawer'
 import { DayLeaf } from './SettingsPictures'
 import { Card, Failed, Note, Unfolds, Words } from './SettingsParts'
@@ -416,7 +417,7 @@ export default function GroupSubscriptionsSection() {
       </Note>
 
       {deleteTarget && (
-        <div className="sheet-backdrop" onClick={() => !deleting && setDeleteTarget(null)}>
+        <div className="sheet-backdrop" ref={slideAway} onClick={() => !deleting && setDeleteTarget(null)}>
           <div
             ref={deleteSheetRef}
             className="sheet-panel"

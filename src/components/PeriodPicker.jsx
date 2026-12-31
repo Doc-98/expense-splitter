@@ -3,8 +3,10 @@ import { isTypingTarget } from '../lib/isTypingTarget'
 import { GRANULARITIES, granularityLabel } from '../lib/granularity'
 import { getPeriodRange, periodOffset } from '../lib/timeRange'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { slideAway } from '../lib/slideAway'
 import { ChevronIcon } from './icons'
 import PeriodStepper from './PeriodStepper'
+import TabRow from './TabRow'
 
 // Which week, month or year a stats page is showing: its name between two
 // arrows, and a sheet behind the name to go straight to any other one.
@@ -128,7 +130,7 @@ function PeriodSheet({ granularity, offset, firstDay, onPick, onClose }) {
   const step = (by) => setChosen(monthStart(at, byYear ? by * 12 : by))
 
   return (
-    <div className="sheet-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="sheet-backdrop" ref={slideAway} data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div
         className="sheet-panel"
         role="dialog"
@@ -140,7 +142,7 @@ function PeriodSheet({ granularity, offset, firstDay, onPick, onClose }) {
       >
         <div className="sheet-grabber" aria-hidden="true" />
         <h2 id="period-sheet-title">Show me</h2>
-        <div className="tab-row stats-tabs" role="group" aria-label="Kind of period">
+        <TabRow className="stats-tabs" role="group" aria-label="Kind of period">
           {GRANULARITIES.map((g) => (
             <button
               key={g}
@@ -152,7 +154,7 @@ function PeriodSheet({ granularity, offset, firstDay, onPick, onClose }) {
               {granularityLabel(g)}
             </button>
           ))}
-        </div>
+        </TabRow>
         {(kind === 'week' || kind === 'month') && (
           <PeriodStepper
             unit={byYear ? 'year' : 'month'}

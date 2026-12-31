@@ -22,7 +22,7 @@ describe('describeProviderError', () => {
     expect(message).not.toContain('{')
     expect(message).not.toContain('"error"')
     expect(message.toLowerCase()).toContain('overloaded')
-    expect(message).toContain('Scan settings')
+    expect(message).toContain('Receipt scan')
   })
 
   it('recognizes a 429 as a rate limit regardless of body shape', () => {

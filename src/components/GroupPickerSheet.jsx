@@ -9,6 +9,7 @@ import { groupsListCache, GROUPS_LIST_CACHE_KEY } from '../lib/groupsListCache'
 import { getCachedPersonalGroupId } from '../lib/personalGroupCache'
 import { getRecentGroupIds } from '../lib/recentGroups'
 import { groupViewCache } from '../lib/groupViewCache'
+import { slideAway } from '../lib/slideAway'
 import { LoadingState, SkeletonRows } from './Skeleton'
 
 // "Which group?" for the new bill page: the group used last on this device
@@ -71,7 +72,7 @@ export default function GroupPickerSheet({ onPick, onClose }) {
     !usable(id) ? 'Not saved on this device' : id && id === lastUsed ? 'Last used' : otherwise
 
   return (
-    <div className="sheet-backdrop" data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="sheet-backdrop" ref={slideAway} data-own-keys onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div
         className="sheet-panel group-picker"
         role="dialog"

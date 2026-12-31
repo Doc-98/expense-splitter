@@ -35,7 +35,7 @@ describe('listScanServices', () => {
 })
 
 describe('preferredScanServiceId', () => {
-  it('starts on the last one used, then the one in Scan settings, then Free OCR', () => {
+  it('starts on the last one used, then the one in Receipt scan, then Free OCR', () => {
     expect(preferredScanServiceId(listScanServices())).toBe('spatial')
     setReceiptSettings({ strategyId: 'ollama' })
     expect(preferredScanServiceId(listScanServices())).toBe('ollama')
@@ -76,7 +76,7 @@ describe('parseReceipt', () => {
     expect(onItems.mock.calls[0][0][0].name).toBe('Pane bio')
   })
 
-  it('uses the service asked for, without changing the one in Scan settings', async () => {
+  it('uses the service asked for, without changing the one in Receipt scan', async () => {
     const spatial = vi.spyOn(spatialStrategy, 'parse').mockResolvedValue({ items: [{ name: 'Milk' }], total: 2 })
     const ollama = vi.spyOn(ollamaStrategy, 'parse').mockResolvedValue({ items: [{ name: 'Bread' }], total: null })
     setReceiptSettings({ strategyId: 'ollama' })

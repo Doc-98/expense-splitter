@@ -19,7 +19,7 @@ export default function ScanSettings() {
     <div className="page">
       <header className="page-header">
         <BackButton onClick={goBack} />
-        <h1>Scan settings</h1>
+        <h1>Receipt scan</h1>
       </header>
 
       <ScanSettingsSection />

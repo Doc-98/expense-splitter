@@ -33,7 +33,7 @@ export const ollamaStrategy = {
   parse: (imageBase64, mediaType, onProgress, categoryNames = [], live = {}) => {
     if (mediaKindFor(mediaType) !== 'image') {
       throw new Error(
-        "Local Ollama can only read a photo, not a PDF or text file — take a photo instead, or switch to Claude/Gemini in Scan settings."
+        "Local Ollama can only read a photo, not a PDF or text file — take a photo instead, or switch to Claude/Gemini in Settings → Receipt scan."
       )
     }
     const { ollamaUrl, ollamaModel } = getReceiptSettings()

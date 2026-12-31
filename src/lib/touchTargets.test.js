@@ -41,9 +41,9 @@ describe('icon button touch targets', () => {
     expect(gap).toBeGreaterThanOrEqual(2 * ((44 - 32) / 2))
   })
 
-  it('keeps selects, settings nav items, and empty-state buttons at >= 44px', () => {
+  it('keeps selects, section names, and empty-state buttons at >= 44px', () => {
     expect(ruleFor('select')).toMatch(/min-height:\s*44px/)
-    expect(ruleFor('.nav-item')).toMatch(/min-height:\s*44px/)
+    expect(ruleFor('.set-strip > button')).toMatch(/height:\s*44px/)
     expect(ruleFor('.empty-card-action .btn-primary')).toMatch(/min-height:\s*44px/)
   })
 
