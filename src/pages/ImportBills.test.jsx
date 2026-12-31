@@ -277,3 +277,50 @@ describe('the last time', () => {
     expect(await screen.findByText(/Somebody brought in 412 bills/)).toBeInTheDocument()
   })
 })
+
+describe('money, not spending', () => {
+  const DEBT = '2026-03-05,Debt,General,30,EUR,30,-30,0'
+  const AGAIN = '2026-03-09,debt,General,5,EUR,-5,5,0'
+  const LOAN = '2026-03-10,Loan,General,12,EUR,12,0,-12'
+
+  it('is looked at before anything is added, and stays bills when nobody turns it on', async () => {
+    const user = await start(DINNER, DEBT, AGAIN, LOAN)
+    expect(button(/Money, not spending/)).toHaveTextContent('3 bills could be payments')
+    await user.click(button('Look at the 3'))
+    expect(drawer().getByRole('checkbox', { name: /^Debt/ })).not.toBeChecked()
+    await user.click(drawer().getByRole('button', { name: 'Done' }))
+    expect(button(/Money, not spending/)).toHaveTextContent('All 3 stay bills')
+    await user.click(await screen.findByRole('button', { name: 'Add 4 bills' }))
+    await screen.findByText("They're in")
+    expect(api.addImport.mock.calls[0][0].new_payments).toEqual([])
+  })
+
+  it('comes in as payments, one name at a time', async () => {
+    const user = await start(DINNER, DEBT, AGAIN, LOAN)
+    await user.click(button('Look at the 3'))
+    await user.click(drawer().getByRole('checkbox', { name: /^Debt/ }))
+    await user.click(drawer().getByRole('button', { name: 'Done' }))
+    expect(button(/Money, not spending/)).toHaveTextContent('2 of 3 come in as payments')
+    await user.click(await screen.findByRole('button', { name: 'Add 2 bills' }))
+    expect(await screen.findByText(/2 bills and 2 payments are in Household/)).toBeInTheDocument()
+    expect(api.addImport.mock.calls[0][0].new_payments).toMatchObject([
+      { from_member: 'a', to_member: 'b', amount: 30 },
+      { from_member: 'b', to_member: 'a', amount: 5 },
+    ])
+  })
+})
+
+describe('with movement', () => {
+  it('counts the file first, then stamps the receipt before it is done', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    const user = userEvent.setup()
+    await start()
+    await choose(user, DINNER)
+    expect(await screen.findByText('entry in the file')).toBeInTheDocument()
+    expect(screen.queryByText('From Splitwise, into')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Add 1 bill' }, { timeout: 2500 }))
+    await waitFor(() => expect(document.querySelector('.pay-stamp')).toBeInTheDocument())
+    expect(screen.queryByText("They're in")).not.toBeInTheDocument()
+    expect(await screen.findByText("They're in", {}, { timeout: 2500 })).toBeInTheDocument()
+  })
+})

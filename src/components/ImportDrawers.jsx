@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCurrency } from '../context/CurrencyContext'
 import { formatShortDate } from '../lib/billDate'
+import { byName } from '../lib/handedMoney'
 import { listNames } from '../lib/listNames'
 import { answered, isOwn, likelyAnswer, likelyPayers } from '../lib/splitwisePlan'
 import Drawer from './Drawer'
@@ -228,6 +229,37 @@ export function TwiceDrawer({ twice, also, groupName, onToggle, onClose }) {
                 hint={`${formatShortDate(entry.day)}, ${format(entry.cost / 100)}. Here ${bill ? `as “${bill.title}”` : 'as a payment'}, ${formatShortDate((bill ?? payment).at)}`}
                 checked={also.has(entry.key)}
                 onChange={(on) => onToggle(entry.key, on)}
+              />
+            ))}
+          </div>
+          <Done close={close} />
+        </>
+      )}
+    </Drawer>
+  )
+}
+
+// ---- Money, not spending ----------------------------------------------------
+
+export function MoneyDrawer({ handed, asPayments, onToggle, onClose }) {
+  const { format } = useCurrency()
+  return (
+    <Drawer title="Money, not spending?" className="import-drawer" onClose={onClose}>
+      {(close) => (
+        <>
+          <p>
+            {handed.length === 1 ? 'This has a name' : 'These have names'} like money handed over, not something bought. Turn{' '}
+            {handed.length === 1 ? 'it on if it was, and it comes in as a payment' : 'on the ones that were, and they come in as payments'}. Balances stay the same.
+          </p>
+          <div className="set-card import-twice">
+            {byName(handed).map(({ title, list }) => (
+              <Toggle
+                key={title}
+                label={title}
+                name={`${title}: money handed over`}
+                hint={`${list.length} ${list.length === 1 ? 'bill' : 'bills'}, ${format(list.reduce((sum, e) => sum + e.cost, 0) / 100)}`}
+                checked={list.every((e) => asPayments.has(e.key))}
+                onChange={(on) => onToggle(list.map((e) => e.key), on)}
               />
             ))}
           </div>

@@ -1,5 +1,6 @@
 import { toDateInputValue } from './billDate'
 import { parseCsv } from './csv'
+import { isSettleUp } from './handedMoney'
 import { roundCents } from './money'
 
 // Reads the spreadsheet Splitwise exports for a group: Date, Description,
@@ -19,8 +20,6 @@ import { roundCents } from './money'
 //   elsewhere   { currency: rows } left out for being in another one
 //   unread      rows that couldn't be read, in words
 //   problem     why the whole file is no use, or null
-
-const SETTLED_UP = /^(settle all balances|pareggia tutti i bilanci)$/i
 
 const NOTHING = { people: [], entries: [], totals: null, elsewhere: {}, unread: [], problem: null }
 
@@ -67,6 +66,11 @@ export function parseSplitwiseCsv(text, currency) {
       totals = net
       continue
     }
+    const day = dayOf(cell(dateAt))
+    if (!day) {
+      unread.push(`“${title}” has no date that can be read.`)
+      continue
+    }
     const cost = roundCents(cell(costAt))
     if (cost <= 0) {
       unread.push(`“${title}” has no amount.`)
@@ -77,7 +81,7 @@ export function parseSplitwiseCsv(text, currency) {
       continue
     }
 
-    const entry = { day: dayOf(cell(dateAt)), title, category: cell(categoryAt), cost, net }
+    const entry = { day, title, category: cell(categoryAt), cost, net }
     const same = [entry.day, title, cost, Object.values(net).sort((a, b) => a - b).join(' ')].join('|')
     seen.set(same, (seen.get(same) || 0) + 1)
     entries.push({ key: `${same}|${seen.get(same)}`, ...entry, ...whatItIs(entry) })
@@ -85,7 +89,7 @@ export function parseSplitwiseCsv(text, currency) {
 
   const others = Object.keys(elsewhere)
   if (entries.length === 0 && others.length > 0) {
-    return { ...NOTHING, problem: `Everything in this file is in ${others.join(' and ')}, and this group counts in ${currency}.` }
+    return { ...NOTHING, elsewhere, problem: `Everything in this file is in ${others.join(' and ')}, and this group counts in ${currency}.` }
   }
   const names = columns.map((c) => c.name)
   const involved = names.filter((name) => totals?.[name] || entries.some((e) => name in e.net))
@@ -99,7 +103,7 @@ function whatItIs({ title, category, cost, net }) {
   // Money handed from one to the other, not something bought. Splitwise files
   // its own "settle all balances" under General, and names it in the
   // language of whoever pressed it.
-  const isPayment = category.toLowerCase() === 'payment' || (SETTLED_UP.test(title) && net[up[0]] === cost)
+  const isPayment = category.toLowerCase() === 'payment' || (isSettleUp(title) && net[up[0]] === cost)
   if (isPayment && up.length === 1 && down.length === 1 && Math.abs(net[up[0]] + net[down[0]]) <= 1) {
     return { kind: 'payment', payer: up[0], receiver: down[0] }
   }

@@ -167,6 +167,9 @@
 :is(.history-row, .history-undo):focus-visible { outline-offset: -2px; }
 .history-more { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--text-sm); color: var(--ink-soft); }
 .history-more > span { flex: 1; }
+.history-more.is-turned { flex-wrap: wrap; row-gap: 0; padding-top: 4px; }
+.history-more.is-turned > span { flex-basis: 100%; }
+.history-more.is-turned > .history-undo { margin-left: -10px; }
 .history-undo { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border: none; border-radius: var(--radius-sm); background: none; color: var(--accent-dark); font-size: var(--text-md); font-weight: 600; cursor: pointer; }
 .history-undo:active { background: var(--accent-light); }
 .history-asked { display: block; margin-bottom: 4px; font-weight: 600; color: var(--ink); }

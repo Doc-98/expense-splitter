@@ -65,7 +65,10 @@ export function useBillData({ groupId, billId }) {
   // bills and after unmount. Every loader checks it after its await, so a
   // slow response for the bill you just left never lands on the next one.
   const activeKeyRef = useRef(null)
-  const isCurrent = useCallback((key) => activeKeyRef.current === key, [])
+  // While it's being turned into a payment here: it goes, and nobody has to be
+  // told that it was deleted.
+  const lettingGoRef = useRef(false)
+  const isCurrent = useCallback((key) => activeKeyRef.current === key && !lettingGoRef.current, [])
   // The bill the state above was last loaded for (survives the effect's
   // cleanup, unlike activeKeyRef).
   const loadedKeyRef = useRef(null)
@@ -340,5 +343,6 @@ export function useBillData({ groupId, billId }) {
     deletingIdsRef,
     itemWritesPendingRef,
     billWritesPendingRef,
+    lettingGoRef,
   }
 }

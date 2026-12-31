@@ -47,6 +47,21 @@ describe('fetchWhatsHere', () => {
   })
 })
 
+describe('a payment that was a bill', () => {
+  it('is in both lists, as the file has it and as it is now', async () => {
+    const payment = { id: 'p1', from_member: 'a', to_member: 'b', amount: '5.55', created_at: '2026-03-06', turned_bills: { title: 'Debt', note: 'Imported from Splitwise (General)' } }
+    const answers = [[], [payment], []]
+    mockFrom.mockImplementation(() => table().query)
+    mockFetchAllRows.mockImplementation(async () => answers.shift())
+    const here = await fetchWhatsHere('g1')
+    expect(here.payments).toEqual([
+      { id: 'p1', from: 'a', to: 'b', amount: 555, at: '2026-03-06', title: 'Debt', note: 'Imported from Splitwise (General)', payer: 'a', total: 555 },
+    ])
+    expect(here.bills).toHaveLength(1)
+    expect(here.bills[0]).toBe(here.payments[0])
+  })
+})
+
 describe('fetchLastImport', () => {
   it('is the last one with something left of it', async () => {
     const { query, calls } = table({ data: [{ id: 'i1', created_by: 'u1', created_at: 'then', bill_count: 3, payment_count: 1 }], error: null })

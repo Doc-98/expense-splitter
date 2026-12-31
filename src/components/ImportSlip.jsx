@@ -2,6 +2,7 @@ import { formatShortDate } from '../lib/billDate'
 import { listNames } from '../lib/listNames'
 import AvatarGlyph from './AvatarGlyph'
 import ReceiptSlip from './ReceiptSlip'
+import RollingAmount from './RollingAmount'
 import { ChevronIcon } from './icons'
 
 const count = (n) => n.toLocaleString()
@@ -9,8 +10,8 @@ const count = (n) => n.toLocaleString()
 // Everything a Splitwise file would add, on one receipt. Its lines open what
 // they're about (ImportDrawers.jsx). `stamped` once it's in, `gone` as the
 // receipt rolls back up.
-export default function ImportSlip({ groupName, parsed, plan, twice, also, personOf, stamped, gone, disabled, onOpen }) {
-  const days = parsed.entries.map((e) => e.day).filter(Boolean).sort()
+export default function ImportSlip({ groupName, parsed, plan, twice, also, asPayments, sawMoney, personOf, stamped, gone, disabled, onOpen }) {
+  const days = parsed.entries.map((e) => e.day).sort()
   const [first, last] = [formatShortDate(days[0]), formatShortDate(days.at(-1))]
   const elsewhere = Object.entries(parsed.elsewhere)
 
@@ -24,6 +25,12 @@ export default function ImportSlip({ groupName, parsed, plan, twice, also, perso
   if (toLookAt.length > 0) look = `${toLookAt.length} ${toLookAt.length === 1 ? 'bill needs' : 'bills need'} a look`
   else if (leftOut > 0) look += `, ${leftOut} left out`
 
+  const { handed } = plan
+  const turned = handed.filter((e) => asPayments.has(e.key)).length
+  let money = `${handed.length} ${handed.length === 1 ? 'bill' : 'bills'} could be ${handed.length === 1 ? 'a payment' : 'payments'}`
+  if (turned > 0) money = handed.length === 1 ? 'Comes in as a payment' : `${turned} of ${handed.length} come in as payments`
+  else if (sawMoney) money = handed.length === 1 ? 'Stays a bill' : `All ${handed.length} stay bills`
+
   const lines = { disabled, onOpen }
 
   return (
@@ -32,14 +39,14 @@ export default function ImportSlip({ groupName, parsed, plan, twice, also, perso
         <div className="import-slip-head">
           <p>From Splitwise, into</p>
           <h2>{groupName}</h2>
-          {first && <p>{first === last ? first : `${first} to ${last}`}</p>}
+          <p>{first === last ? first : `${first} to ${last}`}</p>
         </div>
         <div className="import-counts">
           <p>
-            <span>{plan.alreadyHere > 0 ? 'New bills' : 'Bills'}</span> <span className="mono">{count(plan.bills.length + toLookAt.length)}</span>
+            <span>{plan.alreadyHere > 0 ? 'New bills' : 'Bills'}</span> <Count n={plan.bills.length + toLookAt.length} />
           </p>
           <p>
-            <span>{plan.alreadyHere > 0 ? 'New payments' : 'Payments'}</span> <span className="mono">{count(plan.payments.length)}</span>
+            <span>{plan.alreadyHere > 0 ? 'New payments' : 'Payments'}</span> <Count n={plan.payments.length} />
           </p>
           {plan.alreadyHere > 0 && (
             <p className="is-quiet">
@@ -77,6 +84,7 @@ export default function ImportSlip({ groupName, parsed, plan, twice, also, perso
             opens="twice"
           />
         )}
+        {handed.length > 0 && <Line {...lines} label="Money, not spending" says={money} tone={sawMoney ? '' : 'is-asking'} opens="money" />}
         {parsed.unread.length > 0 && (
           <Line {...lines} label="Couldn't be read" says={`${parsed.unread.length} ${parsed.unread.length === 1 ? 'row' : 'rows'}, left out`} tone="is-off" opens="unread" />
         )}
@@ -96,6 +104,15 @@ export default function ImportSlip({ groupName, parsed, plan, twice, also, perso
         )}
       </ReceiptSlip>
     </div>
+  )
+}
+
+// Rolls when something goes from one to the other.
+function Count({ n }) {
+  return (
+    <span className="mono">
+      <RollingAmount text={count(n)} />
+    </span>
   )
 }
 

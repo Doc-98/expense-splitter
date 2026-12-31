@@ -625,6 +625,30 @@ const GROUPS = [
         ),
       },
       {
+        id: 'money-bills',
+        title: 'Payments written down as bills',
+        keywords: 'payment bill debt loan paid back settle up transfer money not spending turn into convert real bill',
+        body: (
+          <>
+            <p>
+              Lent somebody money and wrote it down as a bill? Then it counts as spending, though nothing was
+              bought. <strong>Group settings → Import and tidy up → Payments among your bills</strong> finds
+              the ones with a name like "Debt" or "Loan" and turns those you choose into payments. Nobody
+              owes a cent more or less.
+            </p>
+            <p>
+              A single bill like that asks you on its own page. If the name says nothing, tap the pencil and
+              then <strong>Turn it into a payment</strong>: it's there whenever one person paid and one other
+              owes all of it.
+            </p>
+            <p>
+              Changed your mind? Tap the payment in <strong>History</strong>, then{' '}
+              <strong>Turn back into a bill</strong>. It comes back just as it was.
+            </p>
+          </>
+        ),
+      },
+      {
         id: 'splitwise-review',
         title: 'Splitwise: bills to look at, and the balances',
         keywords: 'splitwise review multiple payers check total balance match twice duplicate currency again leave out',
@@ -634,6 +658,10 @@ const GROUPS = [
               The file doesn't always say who paid. When several people did, or when somebody paid just for
               themselves, Spesa asks you: tap who it was, or leave that bill out. Where the numbers point to
               an answer, it's already chosen.
+            </p>
+            <p>
+              <strong>Money, not spending</strong> lists bills with names like "Debt" or "Loan". Turn on the
+              ones that were only money changing hands, and they come in as payments.
             </p>
             <p>
               <strong>Balances</strong> tells you if everybody ends up where Splitwise has them. If not, it
@@ -752,8 +780,8 @@ const GROUPS = [
                 <strong>Group budgets</strong>.
               </li>
               <li>
-                <strong>Import and tidy up</strong>: bills from Splitwise or a bank statement, and
-                categories for older bills.
+                <strong>Import and tidy up</strong>: bills from Splitwise or a bank statement,
+                payments among your bills, and categories for older bills.
               </li>
               <li>
                 <strong>Leave or delete</strong>.

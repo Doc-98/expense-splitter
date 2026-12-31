@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { fetchDraft } from '../lib/bankImportDrafts'
+import { groupViewCache } from '../lib/groupViewCache'
+import { moneyBills } from '../lib/handedMoney'
 import { useOnlineStatus } from '../lib/onlineStatus'
 import { uncategorizedHint, useUncategorizedCount } from '../lib/useUncategorizedCount'
 import { Card, Leads, Note } from './SettingsParts'
-import { ImportIcon, ReceiptIcon, TagIcon } from './icons'
+import { ImportIcon, ReceiptIcon, SettleIcon, TagIcon } from './icons'
 
 // Group settings > Import and tidy up. A bank statement only goes into your
-// Personal space: it says nothing about who else a bill was for.
+// Personal space: it says nothing about who else a bill was for. There,
+// nobody hands anybody money either.
 export default function GroupDataSection({ isPersonal }) {
   const { groupId } = useParams()
   const { isOnline } = useOnlineStatus()
@@ -33,6 +36,11 @@ export default function GroupDataSection({ isPersonal }) {
   }, [isPersonal, isOnline, loadBankImportDraft])
 
   const uncategorized = useUncategorizedCount(groupId)
+  // As far as the group's own list knows; the page itself looks again.
+  const [listed] = useState(() => groupViewCache.get(groupId)?.bills)
+  const money = listed && moneyBills(listed).length
+  const moneyHint = money ? `${money} ${money === 1 ? 'looks' : 'look'} like money handed over` : 'Money handed over that counts as spending'
+
   const left = bankImportDraft && bankImportDraft.totalReviewable - bankImportDraft.reviewedCount
 
   return (
@@ -58,6 +66,15 @@ export default function GroupDataSection({ isPersonal }) {
           to={`/groups/${groupId}/import`}
           disabled={!isOnline}
         />
+        {!isPersonal && (
+          <Leads
+            Icon={SettleIcon}
+            label="Payments among your bills"
+            hint={moneyHint}
+            to={`/groups/${groupId}/payments-among-bills`}
+            disabled={!isOnline}
+          />
+        )}
         <Leads
           Icon={TagIcon}
           label="Categorize older bills"

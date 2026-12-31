@@ -1,4 +1,5 @@
 import { applyDateInputValue, toDateInputValue } from './billDate'
+import { soundsLikeMoney } from './handedMoney'
 import { roundCents } from './money'
 import { splitEvenly } from './splitEvenly'
 import { generateUuid } from './uuid'
@@ -10,6 +11,7 @@ import { generateUuid } from './uuid'
 //   { byKey: Map, bills: [{ title, note, at, payer, total }],
 //     payments: [{ from, to, amount, at }] }
 // with member ids; `byKey` has what an import on record added, and by what key.
+// A bill that was turned into a payment here is in both lists, the same object.
 
 const DAY = 86400000
 // How far apart the same thing can be dated by two people writing it down.
@@ -56,11 +58,10 @@ export function alreadyHere(entries, here) {
   const utcDay = (thing) => new Date(thing.at).toISOString().slice(0, 10)
   const { bills: noted, payments: unrecorded } = offRecord(here)
   const bills = noted.filter((b) => b.note?.includes('from Splitwise'))
-  const payments = unrecorded.filter((p) => new Date(p.at).getTime() % DAY === 0)
   const rest = match(entries, bills, [(e) => `${e.day}|${e.title}|${e.cost}`, (b) => `${utcDay(b)}|${b.title.trim()}|${b.total}`])
   match(
     entries.filter((e) => e.kind === 'payment'),
-    payments,
+    unrecorded.filter((p) => new Date(p.at).getTime() % DAY === 0 && !bills.includes(p)),
     [(e) => `${e.day}|${e.cost}`, (p) => `${utcDay(p)}|${p.amount}`]
   )
   // Renamed since, or its amount put right.
@@ -90,15 +91,16 @@ export function maybeTwice(entries, ids, here, found) {
 
   const pairs = []
   for (const entry of entries) {
-    if (!entry.day || found.has(entry.key)) continue
+    if (found.has(entry.key)) continue
     const payer = ids[entry.payer]
-    if (entry.kind === 'payment') {
+    const receiver = entry.receiver ?? handedTo(entry)
+    if (receiver) {
       for (const payment of payments) {
-        const same = payment.from === payer && payment.to === ids[entry.receiver] && payment.amount === entry.cost
+        const same = payment.from === payer && payment.to === ids[receiver] && payment.amount === entry.cost
         if (same) pairs.push({ entry, payment, days: daysApart(entry, payment) })
       }
-      continue
     }
+    if (entry.kind === 'payment') continue
     const words = wordsOf(entry.title)
     for (const bill of byHand) {
       if (Math.abs(bill.total - entry.cost) > 1) continue
@@ -123,6 +125,16 @@ const wordsOf = (title) =>
   plain(title)
     .split(' ')
     .filter((word) => word.length >= 3 && !/^\d+$/.test(word))
+
+// ---- Money, not spending ---------------------------------------------------
+
+// Who got the money, for a bill that sounds like it was only that: one paid,
+// one other owes all of it, and the name says so (handedMoney.js). Or null.
+export function handedTo({ kind, title, payer, cost, net }) {
+  if (kind !== 'bill' || !soundsLikeMoney(title)) return null
+  const [receiver, ...more] = Object.keys(net).filter((name) => name !== payer)
+  return more.length === 0 && net[payer] === cost && net[receiver] === -cost ? receiver : null
+}
 
 // ---- Who's who -------------------------------------------------------------
 
@@ -227,8 +239,9 @@ const CLOSE_ENOUGH = 5
 
 // `answers` is { [key]: { who: [names], out } } for unclear entries somebody
 // has looked at, and `also` the keys of entries that seem to be here by hand
-// and are to be added all the same.
-export function makePlan({ parsed, found, twice, answers, also }) {
+// and are to be added all the same. `asPayments` has the keys of bills that
+// were only money handed over, out of the plan's `handed`.
+export function makePlan({ parsed, found, twice, answers, also, asPayments }) {
   const twiceKeys = new Set(twice.map(({ entry }) => entry.key))
   const news = parsed.entries.filter((e) => !found.has(e.key) && (!twiceKeys.has(e.key) || also.has(e.key)))
   const unclear = news.filter((e) => e.kind === 'unclear')
@@ -257,6 +270,7 @@ export function makePlan({ parsed, found, twice, answers, also }) {
     count(entry.net, 1)
     if (!isNew.has(entry) || entry.kind === 'unclear') continue
     if (entry.kind === 'payment') payments.push(entry)
+    else if (asPayments.has(entry.key) && handedTo(entry)) payments.push({ ...entry, receiver: handedTo(entry) })
     else bills.push({ entry, paid: { [entry.payer]: sum(entry.shares) }, shares: entry.shares })
   }
 
@@ -274,6 +288,7 @@ export function makePlan({ parsed, found, twice, answers, also }) {
     payments,
     unclear,
     toLookAt: unclear.filter((e) => !answers[e.key]),
+    handed: news.filter(handedTo),
     leftOut: unclear.filter((e) => answers[e.key]?.out).length,
     alreadyHere: found.size,
     balances,
@@ -337,7 +352,6 @@ export function toRequest(groupId, plan, ids) {
 // Midday, which is the same day for nearly everybody, wherever they are. Not
 // later than now, for today.
 function momentOf(day, now = new Date()) {
-  if (!day) return null
   if (day === toDateInputValue(now)) return now.toISOString()
   return applyDateInputValue(new Date(2000, 0, 1, 12), day)
 }

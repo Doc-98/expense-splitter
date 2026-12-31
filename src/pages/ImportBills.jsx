@@ -13,7 +13,7 @@ import { useConfirm } from '../lib/useConfirm'
 import { usePageArrived } from '../lib/usePageArrived'
 import BackButton from '../components/BackButton'
 import ConfirmSheet from '../components/ConfirmSheet'
-import { BalancesDrawer, LookDrawer, TwiceDrawer, UnreadDrawer, WhoDrawer } from '../components/ImportDrawers'
+import { BalancesDrawer, LookDrawer, MoneyDrawer, TwiceDrawer, UnreadDrawer, WhoDrawer } from '../components/ImportDrawers'
 import ImportSlip from '../components/ImportSlip'
 import ReceiptSlip from '../components/ReceiptSlip'
 import RollingAmount from '../components/RollingAmount'
@@ -29,6 +29,12 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, prefersReduced
 const counted = (n, one) => `${n.toLocaleString()} ${n === 1 ? one : `${one}s`}`
 const billsAndPayments = (bills, payments) =>
   [bills > 0 && counted(bills, 'bill'), payments > 0 && counted(payments, 'payment')].filter(Boolean).join(' and ')
+
+function withKeys(set, keys, on) {
+  const next = new Set(set)
+  for (const key of keys) next[on ? 'add' : 'delete'](key)
+  return next
+}
 
 // Bringing a Splitwise group's history in: choose the file, see everything it
 // comes to on one receipt, add it all at once, and take it all back if it
@@ -55,6 +61,9 @@ export default function ImportBills() {
   const [ids, setIds] = useState({})
   const [answers, setAnswers] = useState({})
   const [also, setAlso] = useState(() => new Set())
+  // Bills that were only money handed over, once they've been looked at.
+  const [asPayments, setAsPayments] = useState(() => new Set())
+  const [sawMoney, setSawMoney] = useState(false)
   // { name, at } of the drawer that's open.
   const [drawer, setDrawer] = useState(null)
   const [undoing, setUndoing] = useState(false)
@@ -78,8 +87,8 @@ export default function ImportBills() {
 
   const twice = useMemo(() => (read ? maybeTwice(read.parsed.entries, ids, read.here, read.found) : []), [read, ids])
   const plan = useMemo(
-    () => read && makePlan({ parsed: read.parsed, found: read.found, twice, answers, also }),
-    [read, twice, answers, also]
+    () => read && makePlan({ parsed: read.parsed, found: read.found, twice, answers, also, asPayments }),
+    [read, twice, answers, also, asPayments]
   )
   // Kept until something in it changes: asked for again after an answer that
   // never came, it's the same request, and nothing is added twice.
@@ -109,6 +118,8 @@ export default function ImportBills() {
       setIds(whoIsWho(parsed.people, nextMembers, found, parsed.entries))
       setAnswers({})
       setAlso(new Set())
+      setAsPayments(new Set())
+      setSawMoney(false)
       setRead({ parsed, here, found })
       setStage('ready')
     } catch (err) {
@@ -180,15 +191,18 @@ export default function ImportBills() {
   const isReady = ['ready', 'adding', 'stamped', 'gone'].includes(stage)
   const news = plan ? plan.bills.length + plan.payments.length : 0
   const left = plan?.toLookAt.length ?? 0
+  const money = sawMoney ? 0 : (plan?.handed.length ?? 0)
 
   let mainLabel = plan && `Add ${plan.bills.length > 0 ? counted(plan.bills.length, 'bill') : counted(plan.payments.length, 'payment')}`
   if (plan?.off) mainLabel = 'Add them anyway'
   if (left > 0) mainLabel = left === 1 ? (plan.unclear.length === 1 ? 'Look at that bill' : 'Look at the last one') : `Look at the ${left}`
+  else if (money > 0) mainLabel = money === 1 ? 'Look at that bill' : `Look at the ${money}`
   else if (news === 0) mainLabel = `Back to ${groupName}`
   if (stage !== 'ready') mainLabel = 'Adding…'
 
   function main() {
     if (left > 0) setDrawer({ name: 'look' })
+    else if (money > 0) setDrawer({ name: 'money' })
     else if (news === 0) navigate(`/groups/${groupId}`)
     else add()
   }
@@ -278,6 +292,8 @@ export default function ImportBills() {
             plan={plan}
             twice={twice}
             also={also}
+            asPayments={asPayments}
+            sawMoney={sawMoney}
             personOf={personOf}
             stamped={stage === 'stamped' || stage === 'gone'}
             gone={stage === 'gone'}
@@ -342,11 +358,17 @@ export default function ImportBills() {
           {...drawerProps}
           twice={twice}
           also={also}
-          onToggle={(key, on) => {
-            const next = new Set(also)
-            if (on) next.add(key)
-            else next.delete(key)
-            setAlso(next)
+          onToggle={(key, on) => setAlso(withKeys(also, [key], on))}
+        />
+      )}
+      {drawer?.name === 'money' && (
+        <MoneyDrawer
+          handed={plan.handed}
+          asPayments={asPayments}
+          onToggle={(keys, on) => setAsPayments(withKeys(asPayments, keys, on))}
+          onClose={() => {
+            setSawMoney(true)
+            setDrawer(null)
           }}
         />
       )}
@@ -355,7 +377,7 @@ export default function ImportBills() {
           {...drawerProps}
           plan={plan}
           hasTotals={Boolean(read.parsed.totals)}
-          hasMore={read.here.bills.length + read.here.payments.length > read.found.size}
+          hasMore={new Set([...read.here.bills, ...read.here.payments]).size > read.found.size}
           onLookAgain={(key) => setDrawer({ name: 'look', at: key })}
         />
       )}

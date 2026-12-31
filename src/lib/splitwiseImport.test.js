@@ -47,6 +47,7 @@ describe('the file', () => {
     const out = parse(csv('2026-03-05,A,General,10,EUR,5,-5,0', ',Total balance,,,EUR,5,-5,0'), 'GBP')
     expect(out.problem).toBe('Everything in this file is in EUR, and this group counts in GBP.')
     expect(out.entries).toEqual([])
+    expect(out.elsewhere).toEqual({ EUR: 1 })
   })
 
   it('reads the last row as everybody’s balance, whatever its cost', () => {
@@ -67,11 +68,12 @@ describe('the file', () => {
         '2026-03-05,Zero,General,0,EUR,0,0,0',
         '2026-03-05,Minus,General,-5,EUR,0,0,0',
         '2026-03-05,Text,General,abc,EUR,0,0,0',
-        '2026-03-05,Odd,General,10,EUR,5,oops,-5'
+        '2026-03-05,Odd,General,10,EUR,5,oops,-5',
+        'someday,Late,General,10,EUR,5,-5,0'
       )
     )
     expect(out.entries).toEqual([])
-    expect(out.unread).toEqual(['“Zero” has no amount.', '“Minus” has no amount.', '“Text” has no amount.', "Bob's part of “Odd” isn't a number."])
+    expect(out.unread).toEqual(['“Zero” has no amount.', '“Minus” has no amount.', '“Text” has no amount.', "Bob's part of “Odd” isn't a number.", '“Late” has no date that can be read.'])
   })
 })
 
@@ -103,10 +105,6 @@ describe('a bill', () => {
     const [bill] = entriesOf('2026-03-05,"Pizza, ""Da Mario""\nlate",General,10,EUR,5,-5,')
     expect(bill.title).toBe('Pizza, "Da Mario"\nlate')
     expect(bill.shares).toEqual({ Alice: 500, Bob: 500 })
-  })
-
-  it('has no day when the date makes no sense', () => {
-    expect(entriesOf('not a date,X,General,10,EUR,5,-5,0')[0].day).toBeNull()
   })
 
   it('ignores a net of less than half a cent', () => {

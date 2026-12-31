@@ -18,7 +18,7 @@ export async function fetchWhatsHere(groupId) {
     fetchAllRows(() => supabase.from(table).select(columns, { count: 'exact' }).eq('group_id', groupId).order(order))
   const [billRows, paymentRows, entryRows] = await Promise.all([
     all('bills', 'id, title, note, created_at, paid_by, items(total_price)', 'id'),
-    all('payments', 'id, from_member, to_member, amount, created_at', 'id'),
+    all('payments', 'id, from_member, to_member, amount, created_at, turned_bills(title:bill->>title, note:bill->>note)', 'id'),
     all('import_entries', 'entry_key, bill_id, payment_id', 'entry_key'),
   ])
 
@@ -36,7 +36,10 @@ export async function fetchWhatsHere(groupId) {
     to: p.to_member,
     amount: roundCents(p.amount),
     at: p.created_at,
+    // It was a bill, and the file still says so.
+    ...(p.turned_bills && { ...p.turned_bills, payer: p.from_member, total: roundCents(p.amount) }),
   }))
+  bills.push(...payments.filter((p) => 'title' in p))
   const byId = new Map([...bills, ...payments].map((thing) => [thing.id, thing]))
   return { byKey: new Map(entryRows.map((e) => [e.entry_key, byId.get(e.bill_id ?? e.payment_id) ?? null])), bills, payments }
 }

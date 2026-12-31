@@ -25,21 +25,24 @@ Chosen by Claude while building, open to change: taking an import back also take
 6. One person owed: they paid, each negative is that person's share, and what's left of the cost is the payer's own.
 7. Category `Payment` with one positive and one negative is a payment. **The positive one is who paid it.** Example: `Bob paid Alice,Payment,10` with Alice -10, Bob 10 is Bob giving Alice 10.
 8. More than one person owed, or nobody: not clear who paid (point 13).
-9. Rows in another currency are counted per currency and left out. A row without a readable date or amount is listed as unread, with why.
+9. Rows in another currency are counted per currency and left out. A row without a readable date or amount is listed as unread, with why (“Rent” has no date that can be read.). A file that is all in another currency still counts what stays behind.
 
 ### The receipt
-10. "Bills", "Payments", what stays behind ("Already here, left alone", "In USD, left out"), then lines that open drawers: "7 people", "To look at", "Maybe here twice", "Couldn't be read", "Balances". The last four are there only when they have something to say.
+10. "Bills", "Payments", what stays behind ("Already here, left alone", "In USD, left out"), then lines that open drawers: "7 people", "To look at", "Maybe here twice", "Couldn't be read", "Balances". All but the people and "Balances" are there only when they have something to say. "Balances" stays without a "Total balance" row, saying there's nothing to compare with.
 11. **Who's who:** a name goes to who had it on entries already here, then the member it fits: the same name (case, accents and emojis don't count), the same first name ("Luca B." is "Luca" or "Luca Bianchi", not "Luca Rossi"), or a short form ("Ale" is "Alessandro"). Only when one member fits one name. Anybody else is a new guest. Tapping a name changes it; choosing somebody another name had swaps the two. Members who left can be chosen.
-12. **Already here:** a line brought in before is recognised and left alone, also from imports older than this change. With nothing new the button is "Back to {group}" and there is no "Balances" line.
+12. **Already here:** a line brought in before is recognised and left alone, also from imports older than this change. A line turned from a bill into a payment since, or the other way, is still that line. With nothing new the button is "Back to {group}" and there is no "Balances" line.
 13. **To look at:** the button is "Look at the 3" ("Look at that bill" for one) until each has an answer. Several owed: "Who paid?", with everybody who's owed already chosen, and what each put in. Nobody owed: "Whose was it?", nobody chosen, one person only. Each can be left out. An answer that puts the balances off says "With this, the balances won't match Splitwise."
-14. **Maybe here twice:** added by hand, at most seven days apart. A bill has the same total (a cent either way), the same payer if it has one, and a word of three letters or more in common in the title. A payment has the same two people and amount. Left out; a switch adds it all the same.
+14. **Maybe here twice:** added by hand, at most seven days apart. A bill has the same total (a cent either way), the same payer if it has one, and a word of three letters or more in common in the title; a bill the file has no payer for can match too. A payment has the same two people and the same amount, a cent either way. A bill that was only money handed over (point 20) can match a payment. Left out; a switch adds it all the same.
 15. **Balances:** compared to the cent with "Total balance", counting the whole file whatever is already here. Off: who, by how much, and what may explain it, with "Look again" for a bill you answered differently. The button is "Add them anyway". A file without that row has nothing to compare with.
 
 ### Adding, and taking back
 16. All or nothing. Then "They're in", "See the group", "Sort by category" and "Take it all back" (which doesn't ask: it was just added).
-17. Refused by the database: "Nothing was added: …" and why. No answer: "No answer came back, so they may be in or not. Try again: nothing goes in twice." Trying again sends the same request, and adds nothing the first one added.
+17. Refused by the database: "Nothing was added: …" and why. When some of it is here already (somebody else brought it in meanwhile), the page looks again and says so in its own words. No answer: "No answer came back, so they may be in or not. Try again: nothing goes in twice." Trying again sends the same request, and adds nothing the first one added.
 18. Nobody gets a notification per bill.
 19. Taken back: the bills, payments and guests are gone and "Taken back. {group} is as it was before." shows.
+
+### Money, not spending
+20. Added 2026-12-31. A bill with a name like "Debt", "Loan" or "Prestito", paid by one and owed whole by one other, is listed under "Money, not spending". The button is "Look at the 3" until the drawer has been opened. In it, a switch per name, all off; on, those come in as payments from who paid to who owed. No balance changes. Rules: `docs/brief/payments-among-your-bills.md`.
 
 ## Contract
 - `supabase.rpc('add_import', { target_group_id, new_import_id, guests: [{ id, name }], new_bills: [{ id, key, title, note, at, paid_by, payers, shares }], new_payments: [{ id, key, from_member, to_member, amount, at }] })`. A bill has either `paid_by` or `payers`; `payers` and `shares` are `[{ member_id, amount }]`, in units (`22.5`), not cents.
@@ -47,9 +50,9 @@ Chosen by Claude while building, open to change: taking an import back also take
 - `src/lib/imports.js` holds every call, so a test of the page only has to mock it and `fetchAllGroupMembers` (`src/lib/members.js`, `[{ id, userId, name, avatarIcon, active }]`):
   - `fetchImportGroup(groupId)` → `{ name, currency_code, admin_id }` (`admin_id` is a member's id)
   - `fetchWhatsHere(groupId)` → `{ byKey: Map, bills: [{ title, note, at, payer, total }], payments: [{ from, to, amount, at }] }`, member ids and cents; `byKey` leads from an entry's key to one of those bills or payments
-  - `fetchLastImport(groupId)` → `{ id, createdBy, at, bills, payments }` or `null`
-  - `addImport(request)`, `undoImport(importId)` → nothing, or they throw. An error from the database has a `code`.
-- `parseSplitwiseCsv(text, currency)` → `{ people, entries: [{ key, kind: 'bill' | 'payment' | 'unclear', day, title, category, cost, net, payer, shares | receiver }], totals | null, elsewhere: { USD: 1 }, unread: [], problem | null }`, in cents.
+  - `fetchLastImport(groupId)` → `{ id, createdBy, at, bills, payments }` or `null`; `createdBy` is an account's id (`userId`), not a member's
+  - `addImport(request)` (the arguments of `add_import` above), `undoImport(importId)` → nothing, or they throw. An error from the database has a `code`.
+- `parseSplitwiseCsv(text, currency)` → `{ people, entries: [{ key, kind: 'bill' | 'payment' | 'unclear', day, title, category, cost, net, payer, shares | receiver }], totals | null, elsewhere: { USD: 1 }, unread: ['why, in words'], problem | null }`, in cents. `net` and `totals` have only who isn't at zero.
 - `src/lib/splitwisePlan.js`, plain functions: `alreadyHere(entries, here)` → a Map from key to what's here, `maybeTwice(entries, ids, here, found)` → `[{ entry, bill | payment }]`, `whoIsWho(people, members, found, entries)` → `{ name: member id | null }`.
 - Database errors: 'Group not found', 'There is nothing to add', 'Some of these are already here', 'Everyone on a bill must belong to this group', 'A bill has to be paid and shared in full', 'Import not found', 'Only whoever brought these in, or the group's admin, can take them back'.
 - Movements are skipped with reduced motion; the count takes 1.15 s and the stamp and roll 1.2 s otherwise.

@@ -20,4 +20,6 @@ export const WHATS_NEW = [
   'It works out who\'s who, and leaves alone what is already here, so you can bring in a newer file later',
   'Where the file doesn\'t say who paid, it suggests the answer that makes the balances match',
   'You can take a whole Splitwise import back, right away or later',
+  'Money you just handed over can stop counting as spending: Payments among your bills finds debts and loans written down as bills',
+  'A bill called something like "Debt" asks if it was only a payment, and any payment made that way can go back to being a bill',
 ]

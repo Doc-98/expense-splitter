@@ -36,6 +36,7 @@
 @import './styles/pages/new-bill.css' layer(pages);
 @import './styles/pages/payments.css' layer(pages);
 @import './styles/pages/import.css' layer(pages);
+@import './styles/pages/money.css' layer(pages);
 @import './styles/pages/stats.css' layer(pages);
 @import './styles/pages/story.css' layer(pages);
 @import './styles/pages/settings.css' layer(pages);

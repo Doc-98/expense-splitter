@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import { parseSplitwiseCsv } from './splitwiseImport'
-import { alreadyHere, answered, likelyAnswer, makePlan, maybeTwice, toRequest, whoIsWho } from './splitwisePlan'
+import { alreadyHere, answered, handedTo, likelyAnswer, makePlan, maybeTwice, toRequest, whoIsWho } from './splitwisePlan'
 
 const HEADER = 'Date,Description,Category,Cost,Currency,Alice,Bob,Carol'
 const read = (...rows) => parseSplitwiseCsv([HEADER, ...rows].join('\n'), 'EUR')
@@ -11,7 +11,8 @@ const nothing = { byKey: new Map(), bills: [], payments: [] }
 const NOTE = 'Imported from Splitwise (General)'
 const sum = (amounts) => Object.values(amounts).reduce((x, y) => x + y, 0)
 
-const plan = (parsed, { found = new Map(), twice = [], answers = {}, also = new Set() } = {}) => makePlan({ parsed, found, twice, answers, also })
+const plan = (parsed, { found = new Map(), twice = [], answers = {}, also = new Set(), asPayments = new Set() } = {}) =>
+  makePlan({ parsed, found, twice, answers, also, asPayments })
 
 describe('what is here already', () => {
   const { entries } = read(
@@ -50,6 +51,13 @@ describe('what is here already', () => {
     expect(found.size).toBe(0)
   })
 
+  it('knows a bill that has been turned into a payment since, and only once', () => {
+    const turned = { ...old('Debt', '2026-03-05', 800), from: 'a', to: 'b', amount: 800 }
+    const rows = read('2026-03-05,Debt,General,8,EUR,8,-8,0', '2026-03-05,Alice paid Bob,Payment,8,EUR,8,-8,0').entries
+    const found = alreadyHere(rows, { ...nothing, bills: [turned], payments: [turned] })
+    expect([...found]).toEqual([[rows[0].key, turned]])
+  })
+
   it('knows a settle-up that an older import took for a bill', () => {
     const settle = read('2026-03-05,Settle all balances,General,8,EUR,8,-8,0').entries
     expect(alreadyHere(settle, { ...nothing, bills: [old('Settle all balances', '2026-03-05', 800)] }).size).toBe(1)
@@ -71,7 +79,7 @@ describe('what may be here twice', () => {
 
   it('is not one with another name, payer or amount, or from another week', () => {
     expect(
-      twice({ bills: [bill('Theatre', '2026-10-12', 8700), bill('Plumber', '2026-10-12', 8700, 'b'), bill('Plumber', '2026-10-12', 8702), bill('Plumber', '2026-10-22', 8700)] })
+      twice({ bills: [bill('Theatre', '2026-10-12', 8700), bill('Plumber', '2026-10-12', 8700, 'b'), bill('Plumber', '2026-10-12', 8702), bill('Plumber', '2026-10-20', 8700), bill('Plumber', '2026-10-04', 8700)] })
     ).toEqual([])
   })
 
@@ -85,6 +93,27 @@ describe('what may be here twice', () => {
     expect(twice({ payments: [pay('a', 'b')] })).toEqual(['Alice paid Bob'])
     expect(twice({ payments: [pay('b', 'a')] })).toEqual([])
     expect(twice({ payments: [pay('a', 'b')] }, { ...IDS, Bob: null })).toEqual([])
+  })
+
+  it('is still the same a whole week before or after', () => {
+    expect(twice({ bills: [bill('Plumber', '2026-10-19', 8699)] })).toEqual(['Plumber'])
+    expect(twice({ bills: [bill('Plumber', '2026-10-05', 8701)] })).toEqual(['Plumber'])
+  })
+
+  it('may be a bill several people paid, or one the file has no payer for', () => {
+    expect(twice({ bills: [bill('Plumber', '2026-10-12', 8700, null)] })).toEqual(['Plumber'])
+    const [trip] = read('2026-10-12,Siena,General,240,EUR,40,40,-80').entries
+    expect(maybeTwice([trip], IDS, { ...nothing, bills: [bill('Siena', '2026-10-12', 24000)] }, new Map())).toHaveLength(1)
+  })
+
+  it('is never a payment for a bill, or a bill for a payment', () => {
+    expect(twice({ payments: [{ from: 'a', to: 'b', amount: 8700, at: '2026-10-12T10:00:00Z' }], bills: [bill('Alice paid Bob', '2026-10-23', 2000)] })).toEqual([])
+  })
+
+  it('can be a payment when the bill was only money handed over', () => {
+    const [debt] = read('2026-10-12,Debt,General,20,EUR,20,-20,0').entries
+    const paid = { from: 'a', to: 'b', amount: 2000, at: '2026-10-13T10:00:00Z' }
+    expect(maybeTwice([debt], IDS, { ...nothing, payments: [paid] }, new Map())).toEqual([{ entry: debt, payment: paid }])
   })
 
   it('counts one of them once, for the nearest day', () => {
@@ -230,7 +259,7 @@ describe('the plan', () => {
 })
 
 describe('the request', () => {
-  const parsed = read('2026-03-05,Dinner,Dining out,30,EUR,20,-10,-10', '2026-03-07,Siena,,240,EUR,40,40,-80', 'someday,Bob paid Carol,Payment,10,EUR,0,10,-10')
+  const parsed = read('2026-03-05,Dinner,Dining out,30,EUR,20,-10,-10', '2026-03-07,Siena,,240,EUR,40,40,-80', '2026-03-09,Bob paid Carol,Payment,10,EUR,0,10,-10')
   const [dinner, siena, paid] = parsed.entries
   const request = toRequest('g', plan(parsed, { answers: { [siena.key]: { who: ['Alice', 'Bob'] } } }), { Alice: 'a', Bob: 'b', Carol: null })
   const [carol] = request.guests
@@ -262,9 +291,44 @@ describe('the request', () => {
     })
   })
 
-  it('dates everything at midday, here, and leaves a date it could not read to the database', () => {
+  it('dates everything at midday, here', () => {
     const at = new Date(request.new_bills[0].at)
     expect([at.getFullYear(), at.getMonth(), at.getDate(), at.getHours()]).toEqual([2026, 2, 5, 12])
-    expect(request.new_payments).toEqual([{ id: expect.any(String), key: paid.key, from_member: 'b', to_member: carol.id, amount: 10, at: null }])
+    expect(request.new_payments).toEqual([{ id: expect.any(String), key: paid.key, from_member: 'b', to_member: carol.id, amount: 10, at: new Date(2026, 2, 9, 12).toISOString() }])
+  })
+})
+
+describe('money, not spending', () => {
+  const parsed = read('2026-03-05,Debt,General,30,EUR,30,-30,0', '2026-03-06,Dinner,General,30,EUR,30,-30,0', ',Total balance,,,EUR,60,-60,0')
+  const [debt] = parsed.entries
+
+  it('is a bill with such a name, paid by one and owed whole by one other', () => {
+    const to = (...rows) => read(...rows).entries.map(handedTo)
+    expect(to('2026-03-05,Debt,General,30,EUR,30,-30,0', '2026-03-05,Prestito,General,30,EUR,0,30,-30')).toEqual(['Bob', 'Carol'])
+    // Shared by the payer, or by two others; a payment already; nobody knows who paid.
+    expect(
+      to(
+        '2026-03-05,Debt,General,30,EUR,15,-15,0',
+        '2026-03-05,Debt,General,30,EUR,30,-15,-15',
+        '2026-03-05,Debt,Payment,30,EUR,30,-30,0',
+        '2026-03-05,Debt,General,30,EUR,0,0,0'
+      )
+    ).toEqual([null, null, null, null])
+  })
+
+  it('stays a bill unless somebody says so, and changes no balance either way', () => {
+    const asBill = plan(parsed)
+    expect(asBill.handed).toEqual([debt])
+    expect([asBill.bills.length, asBill.payments.length, asBill.off]).toEqual([2, 0, false])
+
+    const asPayment = plan(parsed, { asPayments: new Set([debt.key]) })
+    expect([asPayment.bills.length, asPayment.off, asPayment.balances]).toEqual([1, false, asBill.balances])
+    expect(toRequest('g', asPayment, IDS).new_payments).toEqual([
+      { id: expect.any(String), key: debt.key, from_member: 'a', to_member: 'b', amount: 30, at: expect.any(String) },
+    ])
+  })
+
+  it('is not asked about when it is here already', () => {
+    expect(plan(parsed, { found: new Map([[debt.key, null]]) }).handed).toEqual([])
   })
 })

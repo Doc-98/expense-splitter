@@ -195,11 +195,11 @@
 /* A bill, new or not, is as tall as the screen at least, so what's at its
    bottom is there from the start. On a phone GroupSplit.jsx's plain wrappers
    are in between. */
-#root:has(.new-bill, .bill-page, .record-page, .import-page) { display: flex; flex-direction: column; min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
-#root:has(.new-bill, .bill-page, .record-page, .import-page) > .app-header { width: 100%; }
-:is(#root > div, #root > div:not(.group-split) > div):not(.group-split):has(.new-bill, .bill-page, .record-page, .import-page) { flex: 1; display: flex; flex-direction: column; width: 100%; }
-.page:is(.new-bill, .bill-page, .record-page, .import-page) { flex: 1; display: flex; flex-direction: column; width: 100%; }
-.group-split-detail > .page:is(.new-bill, .bill-page, .record-page, .import-page) { min-height: 100%; }
+#root:has(.new-bill, .bill-page, .record-page, .import-page, .money-page) { display: flex; flex-direction: column; min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+#root:has(.new-bill, .bill-page, .record-page, .import-page, .money-page) > .app-header { width: 100%; }
+:is(#root > div, #root > div:not(.group-split) > div):not(.group-split):has(.new-bill, .bill-page, .record-page, .import-page, .money-page) { flex: 1; display: flex; flex-direction: column; width: 100%; }
+.page:is(.new-bill, .bill-page, .record-page, .import-page, .money-page) { flex: 1; display: flex; flex-direction: column; width: 100%; }
+.group-split-detail > .page:is(.new-bill, .bill-page, .record-page, .import-page, .money-page) { min-height: 100%; }
 
 /* The group page with a bill open beside it (GroupSplit.jsx), from 1024px:
    the bill list on the left, the bill on the right, each scrolling on its

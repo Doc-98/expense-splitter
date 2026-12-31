@@ -85,6 +85,9 @@ input.item-editable-input, textarea.item-editable-input {
 }
 .switch input:checked + .switch-slider { background: var(--accent); }
 .switch input:checked + .switch-slider::before { transform: translateX(20px); }
+/* On for some of what it's for. */
+.switch input:indeterminate + .switch-slider { background: linear-gradient(90deg, var(--accent) 50%, var(--border-strong) 50%); }
+.switch input:indeterminate + .switch-slider::before { transform: translateX(10px); }
 .switch input:focus-visible + .switch-slider { outline: 2px solid var(--accent); outline-offset: 2px; }
 .switch input:disabled { cursor: default; }
 .switch input:disabled + .switch-slider { opacity: 0.55; }
