@@ -33,7 +33,7 @@ const {
 // rather than importing it internally — so `../supabaseClient` only needs
 // a dummy object to satisfy that import; the mocked lib functions never
 // actually touch it. CurrencyContext is wrapped for real, same reasoning
-// as ItemRow.test.jsx/MultiPayerModal.test.jsx.
+// as RecordPayment.test.jsx.
 vi.mock('../supabaseClient', () => ({ supabase: {} }))
 vi.mock('../lib/prefetchGroupSettings', () => ({ fetchGroupSubscriptionsData: mockFetchGroupSubscriptionsData }))
 vi.mock('../lib/recurringBills', () => ({

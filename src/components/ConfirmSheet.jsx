@@ -7,7 +7,7 @@ import { slideAway } from '../lib/slideAway'
 // deleting a bill, undoing a payment and so on (most through useConfirm,
 // which turns it into `await confirm(...)`). TypedConfirmSheet covers the
 // ones that need a typed confirmation (Delete all bills, Delete group), and
-// the centered .modal-panel content-heavy dialogs (MultiPayerModal and
+// the centered .modal-panel content-heavy dialogs (DraftBillSheet and
 // friends) unrelated to confirming an action.
 //
 // `tone` is 'danger' (the default) for anything destructive, 'primary' for

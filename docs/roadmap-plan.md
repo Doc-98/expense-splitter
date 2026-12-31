@@ -109,7 +109,7 @@ Follow-up batches from reviewing `supabase/schema.sql`, migrations, app queries,
 
 ### Later (At Scale)
 - Replace unfiltered Realtime subscriptions on `items` / `item_shares` with group-scoped Broadcast or denormalized `group_id`.
-- Batch Splitwise imports into chunked RPCs if large imports become common.
+- Splitwise imports go in as one `add_import()` call (about 0.4s for 1,100 rows). Split it into chunks only if files many times that size turn up.
 
 ---
 

@@ -201,9 +201,7 @@ fixes that came straight out of real use:
   code required by default — see [Receipt scanning](#receipt-scanning)
 - **Settlement**: each group's net balances come from the
   `get_group_balances()` Postgres function; `src/lib/settlement.js`
-  simplifies them into the minimum number of payments to settle up (and
-  still does the full math client-side where it's needed, e.g. checking a
-  Splitwise import)
+  simplifies them into the minimum number of payments to settle up
 
 ### Project structure
 
@@ -2002,39 +2000,55 @@ selecting bills and sharing them from the list itself is for.
 
 ### Importing from Splitwise
 
-`/groups/:groupId/import` (linked from Group settings → Import and tidy up) reads a
-Splitwise CSV export directly. Splitwise gives each row a **net balance** per person
-(positive = owed, negative = owes), not a raw share amount —
-`src/lib/splitwiseImport.js` reconstructs who paid and each person's actual
-share from that, dated to match the original expense. A settle-up transfer
-between two people (Splitwise's own `Payment` category) is recognized
-separately and imported as a real payment record instead of a bill literally
-titled "A paid B."
+`/groups/:groupId/import` (`ImportBills.jsx`, from Group settings → Import and tidy up)
+brings in a Splitwise export. The whole file becomes one receipt
+(`ImportSlip.jsx`): how much there is, who's who, what needs a look and whether
+the balances match. Each line opens a drawer (`ImportDrawers.jsx`), one button
+adds everything, and it can all be taken back.
+
+- **Reading the file** (`src/lib/splitwiseImport.js`). A row has a **net balance**
+  per person (positive = owed), not shares. With one person owed, who paid and
+  everybody's share follow from it. A `Payment` row becomes a payment between
+  people. Rows in another currency than the group's stay behind and are counted;
+  rows without a date or an amount are listed.
+- **Who's who** (`whoIsWho()` in `src/lib/splitwisePlan.js`). A name goes to who
+  had it on the entries already here, then to the member it fits: the same name,
+  the same first name, or a short form ("Ale" for "Alessandro"), as long as only
+  one fits. Anybody else joins as a guest.
+- **What's already here is left alone.** `import_entries` remembers every line
+  brought in; older imports are recognised by their note, title, day and amount.
+  Something added by hand with the same amount, a word of the title in common and
+  at most seven days between them shows as "Maybe here twice", and is left out
+  unless it's turned on.
+- **The balances** are compared to the cent with the file's own "Total balance"
+  row, counting only what's in the file. A difference is shown with what may
+  explain it, and never blocks: the button says "Add them anyway".
 
 <details>
-<summary>What can't be reconstructed automatically, and proof-checking</summary>
+<summary>What the file can't say, and how it's added</summary>
 
-Two shapes can't be resolved from net balances alone, and go to a
-one-at-a-time review step instead of being guessed:
+Two kinds of bill can't be worked out from net balances, and have to be looked
+at before anything is added:
 
-- **Nobody has a positive net** — a personal expense logged just for
-  tracking (net comes out to exactly 0, indistinguishable from "not involved
-  at all").
-- **More than one person has a positive net** — a real multi-payer expense,
-  but Splitwise's export never states who contributed how much.
+- **More than one person is owed**: several paid, and the file doesn't say how
+  much each. `likelyAnswer()` suggests one its numbers add up to.
+- **Nobody is owed anything**: somebody paid for themselves, and the file doesn't
+  say who. It changes no balance.
 
-The review step: pick a payer (or "Multiple payers…") and who it's split
-with — checkboxes defaulting to an even split, with "Split unevenly…"
-available, the same amount-entry modal the rest of the app already uses.
-"Skip for now" imports with no payer set rather than forcing a decision.
+Either can be left out.
 
-**Proof-checking**: Splitwise's own export ends with a "Total balance" row
-stating each person's all-time net directly. After import,
-`checkImportBalances()` runs the app's real `computeBalances()` over
-everything just imported (plus the group's existing payments) and compares
-it against that row, a few cents' tolerance for rounding drift across
-hundreds of reconstructed shares. A mismatch is shown, never a hard stop —
-"Continue anyway" is always available.
+`add_import()` adds guests, bills, items, shares and payments in one
+transaction, so a lost connection never leaves half of it. The page makes the
+import's id: asking again with the same one adds nothing. It checks that
+everybody belongs to the group and that each bill is paid and shared in full,
+and it doesn't announce the bills one by one to the group. `undo_import()` takes
+back what one import added, including what was changed on it since, and the
+guests who came with it unless they're on something else by then. Whoever
+brought it in or the group's admin can do that, from the last page or, later,
+from the start page (the group's latest import only).
+
+About 1,100 rows take under half a second in the database, against 3,000 or so
+separate requests before.
 </details>
 
 ### Categorizing bills after an import

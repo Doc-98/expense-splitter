@@ -1,782 +1,366 @@
-import { useRef, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { supabase } from '../supabaseClient'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { useCurrency } from '../context/CurrencyContext'
-import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
-import { fetchGroupMembers, addGuest } from '../lib/members'
-import { fetchAllRows } from '../lib/fetchAllRows'
-import { loadErrorMessage } from '../lib/loadErrorMessage'
-import { parseSplitwiseCsv, checkImportBalances } from '../lib/splitwiseImport'
-import { splitEvenly } from '../lib/splitEvenly'
 import { formatShortDate } from '../lib/billDate'
+import { addImport, fetchImportGroup, fetchLastImport, fetchWhatsHere, undoImport } from '../lib/imports'
+import { loadErrorMessage } from '../lib/loadErrorMessage'
+import { fetchAllGroupMembers } from '../lib/members'
+import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { prefersReducedMotion } from '../lib/reducedMotion'
+import { parseSplitwiseCsv } from '../lib/splitwiseImport'
+import { alreadyHere, makePlan, maybeTwice, toRequest, whoIsWho } from '../lib/splitwisePlan'
+import { useConfirm } from '../lib/useConfirm'
 import { usePageArrived } from '../lib/usePageArrived'
-import MultiPayerModal from '../components/MultiPayerModal'
 import BackButton from '../components/BackButton'
+import ConfirmSheet from '../components/ConfirmSheet'
+import { BalancesDrawer, LookDrawer, TwiceDrawer, UnreadDrawer, WhoDrawer } from '../components/ImportDrawers'
+import ImportSlip from '../components/ImportSlip'
+import ReceiptSlip from '../components/ReceiptSlip'
+import RollingAmount from '../components/RollingAmount'
+import { CheckIcon, FileIcon, TagIcon, UndoIcon } from '../components/icons'
 
-// Appended to a review-resolved (or skipped) bill's note, on top of the
-// ordinary "Imported from Splitwise (Category)" text — a permanent,
-// searchable breadcrumb, so these are still findable through the group's
-// own bill search long after this one import session is over, whether or
-// not everything ends up matching Splitwise's own numbers.
-const REVIEWED_NOTE = 'Splitwise import: reviewed manually'
-const SKIPPED_NOTE = 'Splitwise import: needs review — payer not set'
+// The number of bills rolls up while the file is read; then, once they're in,
+// the stamp, and the receipt rolling back up. As long as in import.css.
+const COUNT_MS = 1150
+const STAMP_MS = 700
+const GONE_MS = 480
 
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, prefersReducedMotion() ? 0 : ms))
+const counted = (n, one) => `${n.toLocaleString()} ${n === 1 ? one : `${one}s`}`
+const billsAndPayments = (bills, payments) =>
+  [bills > 0 && counted(bills, 'bill'), payments > 0 && counted(payments, 'payment')].filter(Boolean).join(' and ')
+
+// Bringing a Splitwise group's history in: choose the file, see everything it
+// comes to on one receipt, add it all at once, and take it all back if it
+// isn't right. What it comes to is worked out in lib/splitwisePlan.js.
 export default function ImportBills() {
   usePageArrived()
   const { groupId } = useParams()
   const { user } = useAuth()
   const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
-  const { format } = useCurrency()
-  const fileInputRef = useRef(null)
+  const { confirm, sheetProps } = useConfirm()
+  const fileRef = useRef(null)
 
-  const [members, setMembers] = useState(null)
-  const [parsed, setParsed] = useState(null)
-  const [mapping, setMapping] = useState({}) // csvName -> 'new' | participantId
-  // 'match' (map Splitwise names to members) -> 'review' (only if anything
-  // needs it) -> import runs -> `result` gets set, which gates its own
-  // screen the same way `parsed`/`result` already did before this existed.
-  const [step, setStep] = useState('match')
-  const [resolvedIds, setResolvedIds] = useState(null) // csvName -> real member_id, once resolved
-  const [reviewIndex, setReviewIndex] = useState(0)
-  const [reviewResolutions, setReviewResolutions] = useState([]) // parallel to parsed.needsReview
-  const [reviewPayerModalOpen, setReviewPayerModalOpen] = useState(false)
-  const [reviewSplitModalOpen, setReviewSplitModalOpen] = useState(false)
-  const [importing, setImporting] = useState(false)
-  const [progress, setProgress] = useState(null)
-  const [result, setResult] = useState(null)
+  // 'start', 'reading', 'ready', 'adding', 'stamped', 'gone' or 'done'
+  const [stage, setStage] = useState('start')
   const [error, setError] = useState(null)
+  const [notice, setNotice] = useState(null)
+  const [group, setGroup] = useState(null)
+  const [members, setMembers] = useState([])
+  const [last, setLast] = useState(null)
+  const [rows, setRows] = useState(0)
+  // What the file says and what the group has, and the answers given.
+  const [read, setRead] = useState(null)
+  const [ids, setIds] = useState({})
+  const [answers, setAnswers] = useState({})
+  const [also, setAlso] = useState(() => new Set())
+  // { name, at } of the drawer that's open.
+  const [drawer, setDrawer] = useState(null)
+  const [undoing, setUndoing] = useState(false)
+  const [added, setAdded] = useState(null)
 
-  async function handleFile(e) {
-    if (!isOnline) {
-      setError(OFFLINE_READ_ONLY_MESSAGE)
-      return
+  useEffect(() => {
+    if (!isOnline) return
+    let cancelled = false
+    Promise.all([fetchImportGroup(groupId), fetchAllGroupMembers(groupId), fetchLastImport(groupId)])
+      .then(([nextGroup, nextMembers, nextLast]) => {
+        if (cancelled) return
+        setGroup(nextGroup)
+        setMembers(nextMembers)
+        setLast(nextLast)
+      })
+      .catch((err) => !cancelled && setError(`Couldn't load this group: ${loadErrorMessage(err)}`))
+    return () => {
+      cancelled = true
     }
+  }, [groupId, isOnline])
+
+  const twice = useMemo(() => (read ? maybeTwice(read.parsed.entries, ids, read.here, read.found) : []), [read, ids])
+  const plan = useMemo(
+    () => read && makePlan({ parsed: read.parsed, found: read.found, twice, answers, also }),
+    [read, twice, answers, also]
+  )
+  // Kept until something in it changes: asked for again after an answer that
+  // never came, it's the same request, and nothing is added twice.
+  const request = useMemo(() => plan && toRequest(groupId, plan, ids), [groupId, plan, ids])
+
+  const groupName = group?.name || 'your group'
+  const me = members.find((m) => m.userId && m.userId === user?.id)
+  const canUndoLast = last && (last.createdBy === user?.id || (me && me.id === group?.admin_id))
+
+  async function choose(e) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-
     setError(null)
-    setResult(null)
-
-    // Reading the file, parsing it and fetching the roster can each fail (an
-    // unreadable file, a dropped connection) — shown, not left as a page
-    // that silently never moves past the file picker.
+    setNotice(null)
     try {
-      const text = await file.text()
-      const parseResult = parseSplitwiseCsv(text)
-
-      if (
-        parseResult.expenses.length === 0 &&
-        parseResult.needsReview.length === 0 &&
-        parseResult.warnings.length > 0 &&
-        parseResult.peopleNames.length === 0
-      ) {
-        setError(parseResult.warnings[0])
-        return
-      }
-
-      const currentMembers = await fetchGroupMembers(groupId)
-      setMembers(currentMembers)
-
-      // Default each detected name to an existing member with a matching
-      // name if there's an unambiguous one, otherwise default to creating a
-      // new guest for them — saves remapping everyone by hand for the common
-      // case where people's names already match.
-      const initialMapping = {}
-      for (const name of parseResult.peopleNames) {
-        const match = currentMembers.find((m) => m.name.toLowerCase() === name.toLowerCase())
-        initialMapping[name] = match ? match.id : 'new'
-      }
-
-      setMapping(initialMapping)
-      setStep('match')
-      setReviewIndex(0)
-      setReviewResolutions(parseResult.needsReview.map(() => null))
-      setResolvedIds(null)
-      setParsed(parseResult)
+      const [text, nextGroup] = await Promise.all([file.text(), fetchImportGroup(groupId)])
+      const parsed = parseSplitwiseCsv(text, nextGroup.currency_code)
+      if (parsed.problem) return setError(parsed.problem)
+      if (parsed.entries.length === 0) return setError('There are no bills in that file.')
+      setGroup(nextGroup)
+      setRows(parsed.entries.length)
+      setStage('reading')
+      const [nextMembers, here] = await Promise.all([fetchAllGroupMembers(groupId), fetchWhatsHere(groupId), wait(COUNT_MS)])
+      const found = alreadyHere(parsed.entries, here)
+      setMembers(nextMembers)
+      setIds(whoIsWho(parsed.people, nextMembers, found, parsed.entries))
+      setAnswers({})
+      setAlso(new Set())
+      setRead({ parsed, here, found })
+      setStage('ready')
     } catch (err) {
+      setStage('start')
       setError(`Couldn't read that file: ${loadErrorMessage(err)}`)
     }
   }
 
-  function updateMapping(name, value) {
-    setMapping((m) => ({ ...m, [name]: value }))
+  function personOf(name) {
+    return members.find((m) => m.id === ids[name]) ?? { id: null, name, avatarIcon: null }
   }
 
-  // Turns every "create new guest" mapping choice into a real participant
-  // ID, so both the review step below and the final import loop only ever
-  // deal in actual IDs, never a Splitwise name that might still map to
-  // "new." Called once, right when leaving the "match people" screen, and
-  // its result kept in state — genuinely idempotent to *retry* now too:
-  // builds on whatever resolvedIds already has from a previous attempt
-  // (rather than starting over from mapping every time) and commits each
-  // newly-created guest into that state as it happens, not just once at
-  // the very end. Without this, a network failure partway through left
-  // some "new" mappings with a real guest already created for them but no
-  // record of it — retrying (continueFromMatch's own catch re-enables the
-  // button for exactly this) would create a second, duplicate guest for
-  // each of those instead of picking up where it left off.
-  async function resolveMapping() {
-    const ids = { ...mapping, ...resolvedIds }
-    for (const name of parsed.peopleNames) {
-      if (mapping[name] === 'new' && !resolvedIds?.[name]) {
-        const created = await addGuest(groupId, name)
-        ids[name] = created.id
-        setResolvedIds({ ...ids })
-      }
-    }
-    setResolvedIds(ids)
-    return ids
+  // Whoever had that person already gets who this name was before.
+  function pickPerson(name, id) {
+    const other = id && read.parsed.people.find((n) => n !== name && ids[n] === id)
+    setIds({ ...ids, [name]: id, ...(other && { [other]: ids[name] }) })
   }
 
-  async function continueFromMatch() {
+  async function add() {
     setError(null)
-    // Set before resolveMapping() (which does real inserts — creating a
-    // guest for every "new" mapping) so the button disables immediately,
-    // not just once runImport() eventually gets around to it — a rapid
-    // double-click here would otherwise create the same guest twice.
-    setImporting(true)
+    setNotice(null)
+    setStage('adding')
     try {
-      const ids = await resolveMapping()
-      if (parsed.needsReview.length > 0) {
-        setStep('review')
-        setImporting(false)
-      } else {
-        await runImport(ids)
-      }
+      await addImport(request)
     } catch (err) {
-      setError(err.message)
-      setImporting(false)
-    }
-  }
-
-  // "This import's participants" — every Splitwise name resolved to its
-  // real member_id, whether that's an existing member or a guest just
-  // created for this import. Used for the review step's payer/split
-  // pickers instead of the group's pre-existing member list, since a new
-  // guest created moments ago by resolveMapping() wouldn't be in that list
-  // yet otherwise.
-  const reviewParticipants = resolvedIds
-    ? parsed.peopleNames.map((name) => ({ id: resolvedIds[name], name })).filter((p) => p.id)
-    : []
-  const nameOf = (id) => reviewParticipants.find((p) => p.id === id)?.name || 'Someone'
-
-  const currentReviewItem = parsed?.needsReview[reviewIndex]
-  // buyerAmounts stays null until "Split unevenly…" is actually used —
-  // null means "split buyerIds' share of the cost equally," the same
-  // implicit default this always had, just now able to be overridden
-  // instead of being the only option. Once set, it's the source of truth
-  // (an array of {member_id, amount} — the same shape MultiPayerModal
-  // already hands back for payers) and buyerIds just trails along for
-  // book-keeping (see toggleReviewBuyer/confirmReviewSplit below).
-  const currentResolution = reviewResolutions[reviewIndex] || {
-    payerId: null,
-    payers: null,
-    buyerIds: reviewParticipants.map((p) => p.id),
-    buyerAmounts: null,
-  }
-
-  function updateCurrentResolution(patch) {
-    setReviewResolutions((rs) => {
-      const next = [...rs]
-      next[reviewIndex] = { ...currentResolution, ...patch }
-      return next
-    })
-  }
-
-  function setReviewPayer(value) {
-    if (value === '__multiple__') {
-      setReviewPayerModalOpen(true)
+      setStage('ready')
+      // An answer from the database has a code, and means nothing went in.
+      // Without one, it may have: only the answer got lost.
+      if (err.message?.includes('already here')) setError("Somebody has just brought some of these in. Choose the file again to see what's left.")
+      else if (err.code) setError(`Nothing was added: ${loadErrorMessage(err)}`)
+      else setError("No answer came back, so they may be in or not. Try again: nothing goes in twice.")
       return
     }
-    updateCurrentResolution({ payerId: value || null, payers: null })
+    setAdded({ id: request.new_import_id, bills: plan.bills.length, payments: plan.payments.length, off: plan.off, checked: Boolean(read.parsed.totals) })
+    setStage('stamped')
+    await wait(STAMP_MS)
+    setStage('gone')
+    await wait(GONE_MS)
+    setStage('done')
   }
 
-  function confirmReviewPayers(payers) {
-    updateCurrentResolution({ payerId: null, payers })
-    setReviewPayerModalOpen(false)
-  }
-
-  // Only reachable while there's no custom split yet — the checkbox row
-  // this drives is swapped out for a summary button once buyerAmounts is
-  // set (see the review step's JSX below), same as the payer picker
-  // itself switches to a button once it's gone multi. Clearing
-  // buyerAmounts here defensively costs nothing even so: whichever people
-  // are actually included changing is exactly what would make an old
-  // custom split stale.
-  function toggleReviewBuyer(memberId) {
-    const current = currentResolution.buyerIds
-    const next = current.includes(memberId) ? current.filter((id) => id !== memberId) : [...current, memberId]
-    updateCurrentResolution({ buyerIds: next, buyerAmounts: null })
-  }
-
-  function confirmReviewSplit(amounts) {
-    updateCurrentResolution({ buyerAmounts: amounts, buyerIds: amounts.map((a) => a.member_id) })
-    setReviewSplitModalOpen(false)
-  }
-
-  const currentResolutionHasPayer = Boolean(currentResolution.payerId || currentResolution.payers?.length > 0)
-  const currentResolutionHasSplit = Boolean(currentResolution.buyerAmounts?.length > 0 || currentResolution.buyerIds.length > 0)
-  const currentResolutionValid = currentResolutionHasPayer && currentResolutionHasSplit
-
-  // What the "Split unevenly…" modal opens pre-filled with — the existing
-  // custom split if there is one (editing it further), otherwise an equal
-  // split of whoever's currently checked, so adjusting from "even" starts
-  // from what's already on screen instead of a blank form.
-  const reviewSplitDraft =
-    currentResolution.buyerAmounts ||
-    (currentReviewItem
-      ? currentResolution.buyerIds.map((id, i) => ({
-          member_id: id,
-          amount: splitEvenly(currentReviewItem.cost, currentResolution.buyerIds.length)[i],
-        }))
-      : [])
-
-  async function nextReviewItem(skip) {
-    const resolutions = [...reviewResolutions]
-    resolutions[reviewIndex] = skip ? { skipped: true } : currentResolution
-    setReviewResolutions(resolutions)
-
-    if (reviewIndex + 1 < parsed.needsReview.length) {
-      setReviewIndex(reviewIndex + 1)
-    } else {
-      setError(null)
-      try {
-        await runImport(resolvedIds, resolutions)
-      } catch (err) {
-        setError(err.message)
-      }
-    }
-  }
-
-  async function runImport(ids, resolutions = reviewResolutions) {
-    setImporting(true)
+  async function takeBack(importId) {
     setError(null)
-
-    // Accumulated locally as bills/items/shares/payers get inserted, so
-    // the proof-check below can run computeBalances over exactly what
-    // this import just created without a separate round-trip to re-fetch
-    // it all back from the database.
-    const insertedBills = []
-    const insertedItems = []
-    const insertedShares = []
-    const insertedPayments = []
-
-    // buyerAmounts is { member_id: amount }, each entry becoming its own
-    // item assigned to just that person — not one item covering the whole
-    // cost, split by proportional weights. Same shape a hand-entered
-    // "everyone bought their own thing" bill already has (see
-    // BillView.jsx: item_shares there are always a plain weight of 1 per
-    // buyer; unevenness always comes from having separate items, never
-    // from weighting shares within one), so an uneven split — Splitwise's
-    // own reconstructed shares, or a custom "Split unevenly…" from the
-    // review step — is representable at all, and an imported bill ends up
-    // just as editable afterward as any other: rename an item, reassign
-    // it, adjust its price, right there on the bill's own page.
-    async function insertBill({ date, description, category, cost, payerId, payers, buyerAmounts, noteSuffix }) {
-      const baseNote = category ? `Imported from Splitwise (${category})` : 'Imported from Splitwise'
-      const note = noteSuffix ? `${baseNote} — ${noteSuffix}` : baseNote
-
-      const { data: bill, error: billError } = await supabase
-        .from('bills')
-        .insert({
-          group_id: groupId,
-          title: description,
-          note,
-          paid_by: payerId || null,
-          created_by: user.id,
-          ...(date ? { created_at: date } : {}),
-        })
-        .select()
-        .single()
-      if (billError) throw billError
-
-      const buyerEntries = Object.entries(buyerAmounts || {})
-      // Nobody resolved at all (a skipped review item) — still record the
-      // bill's full cost as a single unattributed item rather than
-      // silently losing it, same as before this existed.
-      const itemsToInsert =
-        buyerEntries.length > 0
-          ? buyerEntries.map(([, amount]) => ({
-              bill_id: bill.id,
-              name: description,
-              unit_price: amount,
-              quantity: 1,
-              total_price: amount,
-            }))
-          : [{ bill_id: bill.id, name: description, unit_price: cost, quantity: 1, total_price: cost }]
-
-      // One batch insert for all of this bill's items, relying on Postgres
-      // returning a multi-row INSERT...VALUES's RETURNING rows in the same
-      // order they were submitted — lets buyerEntries[i] be paired with
-      // insertedItemRows[i] below without a round-trip per item.
-      const { data: insertedItemRows, error: itemError } = await supabase.from('items').insert(itemsToInsert).select()
-      if (itemError) throw itemError
-
-      if (buyerEntries.length > 0) {
-        const shareRows = buyerEntries.map(([member_id], i) => ({ item_id: insertedItemRows[i].id, member_id, shares: 1 }))
-        const { error: sharesError } = await supabase.from('item_shares').insert(shareRows)
-        if (sharesError) throw sharesError
-        for (const row of shareRows) insertedShares.push({ item_id: row.item_id, user_id: row.member_id, shares: row.shares })
-      }
-
-      let billPayers = []
-      if (payers && payers.length > 0) {
-        const { error: payersError } = await supabase
-          .from('bill_payers')
-          .insert(payers.map((p) => ({ bill_id: bill.id, member_id: p.member_id, amount: p.amount })))
-        if (payersError) throw payersError
-        billPayers = payers
-      }
-
-      insertedBills.push({ id: bill.id, paid_by: payerId || null, payers: billPayers })
-      for (const row of insertedItemRows) insertedItems.push({ id: row.id, bill_id: bill.id, total_price: row.total_price })
-    }
-
-    // A Splitwise settle-up row (see parseSplitwiseCsv's `transfers`) —
-    // recorded as a real payment, not a bill, so it settles the group's
-    // balance the same way any other recorded payment does without ever
-    // showing up in the bill list or counting toward anyone's spend.
-    // from_member is whoever handed over the money (Splitwise's own net
-    // balance has them positive, same "fronted the money" sense
-    // computeBalances already uses for a payment: from_user's balance
-    // moves up, to_user's moves down), matching recordPayment() elsewhere
-    // in the app exactly.
-    async function insertTransfer({ date, payerId, receiverId, amount }) {
-      const { data: payment, error: paymentError } = await supabase
-        .from('payments')
-        .insert({
-          group_id: groupId,
-          from_member: payerId,
-          to_member: receiverId,
-          amount,
-          created_by: user.id,
-          ...(date ? { created_at: date } : {}),
-        })
-        .select()
-        .single()
-      if (paymentError) throw paymentError
-      insertedPayments.push(payment)
-    }
-
-    // Hoisted above the try block (rather than declared inside it) so the
-    // catch below can still report how far this actually got — otherwise
-    // a network failure partway through reported as a bare error message
-    // with no indication that some/most bills had already been imported
-    // successfully before it happened.
-    let imported = 0
-    const totalCount = parsed.expenses.length + parsed.transfers.length + parsed.needsReview.length
-
+    setUndoing(true)
     try {
-      // The ordinary, automatically-resolved expenses — same shape and
-      // logic this always had, just now sharing insertBill() with the
-      // review-resolved path below instead of duplicating it. expense.shares
-      // is already { name: exact amount }, reconstructed from Splitwise's
-      // own net-balance numbers (see splitwiseImport.js) — nothing to
-      // compute here beyond resolving names to member ids.
-      for (let i = 0; i < parsed.expenses.length; i++) {
-        const expense = parsed.expenses[i]
-        setProgress(`Importing ${i + 1} of ${totalCount}…`)
-
-        const payerId = ids[expense.payerName]
-        if (!payerId) continue
-
-        const buyerAmounts = {}
-        for (const [name, amount] of Object.entries(expense.shares)) {
-          const memberId = ids[name]
-          if (memberId) buyerAmounts[memberId] = amount
-        }
-
-        await insertBill({
-          date: expense.date,
-          description: expense.description,
-          category: expense.category,
-          cost: expense.cost,
-          payerId,
-          payers: null,
-          buyerAmounts,
-        })
-        imported++
-      }
-
-      // Settle-up transfers — recorded as payments (see insertTransfer
-      // above), inserted before the balance proof-check below so the
-      // fresh existingPayments fetch there picks them up automatically,
-      // same as any payment already on the group.
-      for (let i = 0; i < parsed.transfers.length; i++) {
-        const transfer = parsed.transfers[i]
-        setProgress(`Importing ${parsed.expenses.length + i + 1} of ${totalCount}…`)
-
-        const payerId = ids[transfer.payerName]
-        const receiverId = ids[transfer.receiverName]
-        if (!payerId || !receiverId) continue
-
-        await insertTransfer({ date: transfer.date, payerId, receiverId, amount: transfer.amount })
-        imported++
-      }
-
-      // The ones the review step just resolved (or you chose to skip) —
-      // whatever amounts "Split unevenly…" produced, or an equal split of
-      // the cost among whoever was checked if that was never opened
-      // (splitEvenly rather than plain division, so a 3-way split of an
-      // odd number of cents still adds up to exactly the bill total).
-      for (let i = 0; i < parsed.needsReview.length; i++) {
-        const item = parsed.needsReview[i]
-        const resolution = resolutions[i]
-        setProgress(`Importing ${parsed.expenses.length + parsed.transfers.length + i + 1} of ${totalCount}…`)
-
-        if (!resolution || resolution.skipped) {
-          await insertBill({
-            date: item.date,
-            description: item.description,
-            category: item.category,
-            cost: item.cost,
-            payerId: null,
-            payers: null,
-            buyerAmounts: {},
-            noteSuffix: SKIPPED_NOTE,
-          })
-          imported++
-          continue
-        }
-
-        const buyerAmounts = {}
-        if (resolution.buyerAmounts) {
-          for (const { member_id, amount } of resolution.buyerAmounts) buyerAmounts[member_id] = amount
-        } else if (resolution.buyerIds.length > 0) {
-          const amounts = splitEvenly(item.cost, resolution.buyerIds.length)
-          resolution.buyerIds.forEach((id, idx) => {
-            buyerAmounts[id] = amounts[idx]
-          })
-        }
-
-        await insertBill({
-          date: item.date,
-          description: item.description,
-          category: item.category,
-          cost: item.cost,
-          payerId: resolution.payerId,
-          payers: resolution.payers,
-          buyerAmounts,
-          noteSuffix: REVIEWED_NOTE,
-        })
-        imported++
-      }
-
-      // Proof-check against Splitwise's own trailing "Total balance" row,
-      // if the export had one — comparing what this import just produced
-      // against what Splitwise itself last calculated, so the two either
-      // visibly agree or visibly don't rather than silently maybe-not.
-      //
-      // Folds in this group's existing payments (any settle-up already
-      // recorded before this import — including, awkwardly, one left
-      // behind by a previous import whose bills were deleted without also
-      // checking "delete payments too") rather than checking the fresh
-      // bills in isolation. The live Settle Up page always includes every
-      // payment in the group; a check that didn't would happily report
-      // "matches" here and then visibly disagree with that page the
-      // moment you actually look at it — a real, if confusing, way for
-      // this to have looked right immediately after import and wrong five
-      // minutes later. This fresh fetch also already includes whatever
-      // this run's own transfers loop just inserted, since it ran before
-      // this point.
-      let balanceCheck = null
-      let balanceCheckError = null
-      if (Object.keys(parsed.finalBalances).length > 0) {
-        // Its own try/catch, separate from the import loops above — every
-        // bill/payment has already committed successfully by this point;
-        // this is a supplementary sanity check on top of that, and a
-        // failure in just this fetch (not the import itself) shouldn't
-        // make a fully-successful import get reported to the user as a
-        // failure.
-        try {
-          const existingPayments = await fetchAllRows(() =>
-            supabase
-              .from('payments')
-              .select('from_member, to_member, amount', { count: 'exact' })
-              .eq('group_id', groupId)
-              .order('id', { ascending: true })
-          )
-          balanceCheck = checkImportBalances({
-            bills: insertedBills,
-            items: insertedItems,
-            itemShares: insertedShares,
-            payments: existingPayments.map((p) => ({ from_user: p.from_member, to_user: p.to_member, amount: p.amount })),
-            finalBalances: parsed.finalBalances,
-            nameToId: ids,
-          })
-        } catch (checkErr) {
-          balanceCheckError = checkErr.message
-        }
-      }
-
-      setResult({ imported, total: totalCount, balanceCheck, balanceCheckError })
-      setProgress(null)
+      await undoImport(importId)
+      setLast(await fetchLastImport(groupId))
+      setAdded(null)
+      setRead(null)
+      setStage('start')
+      setNotice(`Taken back. ${groupName} is as it was before.`)
     } catch (err) {
-      // imported/totalCount are hoisted above this try block specifically
-      // so this can say how far it actually got, rather than a bare error
-      // message with no indication some (or most) bills already made it in
-      // — a partial import isn't the same failure as an import that did
-      // nothing at all, and looks like it from a generic message alone.
-      setError(imported > 0 ? `Imported ${imported} of ${totalCount} before this failed: ${err.message}` : err.message)
-      setProgress(null)
+      setError(`Couldn't take them back: ${loadErrorMessage(err)}`)
     } finally {
-      setImporting(false)
+      setUndoing(false)
     }
   }
+
+  async function takeLastBack() {
+    const what = billsAndPayments(last.bills, last.payments)
+    const sure = await confirm({
+      title: `Take back ${what}?`,
+      body: `They leave ${groupName}, with anything changed on them since, and guests who only came along with them. You can bring the file in again.`,
+      confirmLabel: 'Take them back',
+    })
+    if (sure) takeBack(last.id)
+  }
+
+  const isReady = ['ready', 'adding', 'stamped', 'gone'].includes(stage)
+  const news = plan ? plan.bills.length + plan.payments.length : 0
+  const left = plan?.toLookAt.length ?? 0
+
+  let mainLabel = plan && `Add ${plan.bills.length > 0 ? counted(plan.bills.length, 'bill') : counted(plan.payments.length, 'payment')}`
+  if (plan?.off) mainLabel = 'Add them anyway'
+  if (left > 0) mainLabel = left === 1 ? (plan.unclear.length === 1 ? 'Look at that bill' : 'Look at the last one') : `Look at the ${left}`
+  else if (news === 0) mainLabel = `Back to ${groupName}`
+  if (stage !== 'ready') mainLabel = 'Adding…'
+
+  function main() {
+    if (left > 0) setDrawer({ name: 'look' })
+    else if (news === 0) navigate(`/groups/${groupId}`)
+    else add()
+  }
+
+  const drawerProps = read && { people: read.parsed.people, personOf, groupName, onClose: () => setDrawer(null) }
 
   return (
-    <div className="page">
+    <div className={`page import-page is-${stage}`}>
       <header className="page-header">
-        <BackButton to={`/groups/${groupId}`} />
-        <h1>Import from Splitwise</h1>
+        {isReady ? (
+          <BackButton onClick={() => stage === 'ready' && setStage('start')} label="Choose another file" />
+        ) : (
+          <BackButton to={`/groups/${groupId}`} label={group?.name || 'Group'} />
+        )}
+        <h1>Bring in from Splitwise</h1>
       </header>
 
-      {!isOnline && <p className="status-error" role="alert">{OFFLINE_READ_ONLY_MESSAGE}</p>}
-
-      {isOnline && !parsed && (
-        <>
-          <p className="muted">
-            Export your group from Splitwise as a CSV (Group settings → Export as CSV in Splitwise),
-            then upload it here. Each expense becomes one bill, imported with its original date and
-            payer preserved. Splitwise doesn't track individual line items, but each person's own
-            share becomes its own item, assigned just to them — so an imported bill ends up exactly
-            as editable afterward as any other. A recorded settle-up between two people (not a
-            purchase) is recognized separately and imported as a payment instead of a bill.
-          </p>
-          <button type="button" className="btn-primary" onClick={() => fileInputRef.current?.click()}>
-            Choose CSV file
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv,text/csv"
-            aria-label="Splitwise CSV file"
-            onChange={handleFile}
-            style={{ display: 'none' }}
-          />
-        </>
+      {!isOnline && (
+        <p className="status-error" role="alert">
+          {OFFLINE_READ_ONLY_MESSAGE}
+        </p>
+      )}
+      {error && (
+        <p className="status-error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="status-success" role="status">
+          {notice}
+        </p>
       )}
 
-      {error && <p className="status-error" role="alert">{error}</p>}
-
-      {parsed && !result && step === 'match' && (
+      {(stage === 'start' || stage === 'reading') && (
         <>
-          {parsed.warnings.length > 0 && (
-            <div className="status-error" role="alert">
-              {parsed.warnings.map((w, i) => (
-                <p key={i}>{w}</p>
-              ))}
-            </div>
-          )}
-
-          <h2 className="settings-section-title">
-            {parsed.expenses.length} expense{parsed.expenses.length === 1 ? '' : 's'} found
-            {parsed.transfers.length > 0 &&
-              `, ${parsed.transfers.length} settle-up${parsed.transfers.length === 1 ? '' : 's'}`}
-            {parsed.needsReview.length > 0 &&
-              `, ${parsed.needsReview.length} need${parsed.needsReview.length === 1 ? 's' : ''} your input`}
-          </h2>
-          {parsed.transfers.length > 0 && (
-            <p className="muted">
-              Splitwise recorded {parsed.transfers.length} of these as a settle-up between two
-              people rather than a purchase — those will be imported as payments, not bills.
-            </p>
-          )}
-          {parsed.needsReview.length > 0 && (
-            <p className="muted">
-              Splitwise's export doesn't say who paid (or how a multi-payer expense splits) for
-              these — you'll be asked one at a time, right after matching people below.
-            </p>
-          )}
-
-          <h2 className="settings-section-title">Match people</h2>
-          <p className="muted">Who does each Splitwise name correspond to in this group?</p>
-          {parsed.peopleNames.map((name) => (
-            <div key={name} className="import-mapping-row">
-              <span>{name}</span>
-              <select value={mapping[name]} onChange={(e) => updateMapping(name, e.target.value)}>
-                <option value="new">Create new guest "{name}"</option>
-                {members?.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    Use existing: {m.name}
-                  </option>
+          <div className="import-middle">
+            <div className="import-picture" aria-hidden="true">
+              <ReceiptSlip>
+                <b>{group?.name || ' '}</b>
+                {[70, 52, 78, 60, 66].map((width) => (
+                  <span key={width} style={{ '--width': `${width}px` }} />
                 ))}
-              </select>
+              </ReceiptSlip>
             </div>
-          ))}
-
-          <button type="button" className="btn-primary confirm-btn" onClick={continueFromMatch} disabled={importing}>
-            {importing
-              ? progress || 'Importing…'
-              : parsed.needsReview.length > 0
-                ? 'Continue'
-                : `Import ${parsed.expenses.length} bills${parsed.transfers.length > 0 ? ` + ${parsed.transfers.length} settle-ups` : ''}`}
-          </button>
-        </>
-      )}
-
-      {parsed && !result && step === 'review' && currentReviewItem && (
-        <>
-          <h2 className="settings-section-title">
-            Needs your input ({reviewIndex + 1} of {parsed.needsReview.length})
-          </h2>
-          <p>
-            <strong>{currentReviewItem.description}</strong>
-            {currentReviewItem.category ? ` — ${currentReviewItem.category}` : ''}
-          </p>
-          <p className="muted">
-            {currentReviewItem.date ? formatShortDate(currentReviewItem.date) : 'Unknown date'} ·{' '}
-            <span className="mono">{format(currentReviewItem.cost)}</span>
-          </p>
-
-          <div className="paid-by-row">
-            <span className="muted">Paid by</span>
-            {currentResolution.payers?.length > 0 ? (
-              <button type="button" className="btn-link" onClick={() => setReviewPayerModalOpen(true)}>
-                {currentResolution.payers.map((p) => nameOf(p.member_id)).join(', ')} (split)
-              </button>
+            {stage === 'reading' ? (
+              <div role="status" className="import-reading">
+                <span className="split-total mono">
+                  <RollingAmount text={String(rows)} fromZero />
+                </span>
+                <p>{rows === 1 ? 'entry in the file' : 'entries in the file'}</p>
+              </div>
             ) : (
-              <select value={currentResolution.payerId || ''} onChange={(e) => setReviewPayer(e.target.value)}>
-                <option value="">Choose payer…</option>
-                {reviewParticipants.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-                <option value="__multiple__">Multiple payers…</option>
-              </select>
+              <>
+                <h2>Your history can come along</h2>
+                <p>
+                  In Splitwise, open your group and export it as a spreadsheet. Then choose that file here. You&apos;ll see everything before
+                  it&apos;s added.
+                </p>
+              </>
             )}
           </div>
-
-          <div className="default-buyers-row">
-            <span className="muted">Split with:</span>
-            {currentResolution.buyerAmounts ? (
-              <button type="button" className="btn-link" onClick={() => setReviewSplitModalOpen(true)}>
-                {currentResolution.buyerAmounts.map((a) => nameOf(a.member_id)).join(', ')} (custom split)
-              </button>
-            ) : (
-              <div className="chip-row">
-                {reviewParticipants.map((p) => (
-                  <label key={p.id} className={currentResolution.buyerIds.includes(p.id) ? 'buyer-chip active' : 'buyer-chip'}>
-                    <input
-                      type="checkbox"
-                      checked={currentResolution.buyerIds.includes(p.id)}
-                      onChange={() => toggleReviewBuyer(p.id)}
-                    />
-                    {p.name}
-                  </label>
-                ))}
+          <div className="save-bar" inert={stage === 'reading'}>
+            {canUndoLast && (
+              <div className="import-last">
+                <p>
+                  {last.createdBy === user?.id ? 'You' : 'Somebody'} brought in {billsAndPayments(last.bills, last.payments)} on {formatShortDate(last.at)}.
+                </p>
+                <button type="button" className="btn-secondary" disabled={!isOnline || undoing} onClick={takeLastBack}>
+                  {undoing ? 'Taking them back…' : 'Take them back'}
+                </button>
               </div>
             )}
-            {/* Equal split is the default above — this is the escape hatch
-                for when it isn't, same amount-entry modal the payer side
-                already uses (see MultiPayerModal.jsx), just for who's
-                consuming the bill instead of who fronted it. Needs at
-                least two people checked to mean anything. */}
-            {!currentResolution.buyerAmounts && currentResolution.buyerIds.length > 1 && (
-              <button type="button" className="btn-link" onClick={() => setReviewSplitModalOpen(true)}>
-                Split unevenly…
-              </button>
-            )}
-          </div>
-
-          <div className="modal-actions">
-            <button type="button" className="btn-secondary" onClick={() => nextReviewItem(true)} disabled={importing}>
-              Skip for now
-            </button>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={!currentResolutionValid || importing}
-              onClick={() => nextReviewItem(false)}
-            >
-              {importing ? progress || 'Importing…' : reviewIndex + 1 < parsed.needsReview.length ? 'Next' : 'Finish import'}
+            <input ref={fileRef} type="file" accept=".csv,text/csv" aria-label="Splitwise file" className="visually-hidden" tabIndex={-1} onChange={choose} />
+            <button type="button" className="btn-primary btn-with-icon" disabled={!isOnline || undoing} onClick={() => fileRef.current.click()}>
+              <FileIcon size={20} />
+              Choose the file
             </button>
           </div>
-
-          {reviewPayerModalOpen && (
-            <MultiPayerModal
-              members={reviewParticipants}
-              billTotal={currentReviewItem.cost}
-              currentPayers={currentResolution.payers || []}
-              onConfirm={confirmReviewPayers}
-              onCancel={() => setReviewPayerModalOpen(false)}
-            />
-          )}
-
-          {reviewSplitModalOpen && (
-            <MultiPayerModal
-              title="Split this bill"
-              members={reviewParticipants}
-              billTotal={currentReviewItem.cost}
-              currentPayers={reviewSplitDraft}
-              onConfirm={confirmReviewSplit}
-              onCancel={() => setReviewSplitModalOpen(false)}
-            />
-          )}
         </>
       )}
 
-      {result && (
+      {isReady && (
         <>
-          <p className="status-success" role="status">
-            Imported {result.imported} of {result.total}
-            {parsed.transfers.length > 0
-              ? ` (${parsed.expenses.length + parsed.needsReview.length} bills, ${parsed.transfers.length} settle-up${parsed.transfers.length === 1 ? '' : 's'})`
-              : ' bills'}
-            .
-          </p>
-          {result.balanceCheckError && (
-            <p className="muted">
-              Every bill above imported successfully — only the balance sanity-check itself
-              couldn't run: {result.balanceCheckError}
-            </p>
-          )}
-          {result.balanceCheck && (
-            <>
-              {result.balanceCheck.allMatch ? (
-                <p className="status-success" role="status">
-                  Balances match Splitwise's own records for everyone — the import looks correct.
-                </p>
-              ) : (
-                <>
-                  <p className="status-error" role="alert">
-                    Some balances don't match Splitwise's own records — worth a manual check before
-                    trusting this group's numbers. You can still continue; nothing here is undone
-                    automatically.
-                  </p>
-                  <table className="stats-table">
-                    <thead>
-                      <tr>
-                        <th>Person</th>
-                        <th>Splitwise says</th>
-                        <th>This import came to</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {result.balanceCheck.rows
-                        .filter((r) => !r.matches)
-                        .map((r) => (
-                          <tr key={r.name}>
-                            <td>{r.name}</td>
-                            <td className="mono">{format(r.expected)}</td>
-                            <td className="mono">{format(r.actual)}</td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </>
-              )}
-            </>
-          )}
-          <button type="button" className="btn-primary confirm-btn" onClick={() => navigate(`/groups/${groupId}`)}>
-            {result.balanceCheck && !result.balanceCheck.allMatch ? 'Continue anyway' : 'Done'}
-          </button>
+          <ImportSlip
+            groupName={groupName}
+            parsed={read.parsed}
+            plan={plan}
+            twice={twice}
+            also={also}
+            personOf={personOf}
+            stamped={stage === 'stamped' || stage === 'gone'}
+            gone={stage === 'gone'}
+            disabled={stage !== 'ready'}
+            onOpen={(name) => setDrawer({ name })}
+          />
+          <div className="save-bar">
+            <button type="button" className="btn-primary" disabled={stage !== 'ready' || !isOnline} onClick={main}>
+              {mainLabel}
+            </button>
+          </div>
         </>
       )}
+
+      {stage === 'done' && (
+        <>
+          <div className="import-middle" role="status">
+            <div className="import-stack" aria-hidden="true">
+              {[60, 74, 52, 66, 70].map((width, i) => (
+                <span key={width} style={{ '--order': i, '--width': `${width}px` }} />
+              ))}
+              <span className="import-stack-tick">
+                <CheckIcon size={30} />
+              </span>
+            </div>
+            <h2>They&apos;re in</h2>
+            <p>
+              {billsAndPayments(added.bills, added.payments)} {added.bills + added.payments === 1 ? 'is' : 'are'} in {groupName}.
+              {added.checked && (added.off ? ' Some balances differ from Splitwise.' : " Everybody's balance is what Splitwise says.")}
+            </p>
+          </div>
+          <div className="save-bar">
+            <button type="button" className="btn-primary" onClick={() => navigate(`/groups/${groupId}`)}>
+              See the group
+            </button>
+            <div className="import-after">
+              <button type="button" className="btn-secondary btn-with-icon" onClick={() => navigate(`/groups/${groupId}/categorize`)}>
+                <TagIcon size={18} />
+                Sort by category
+              </button>
+              <button type="button" className="btn-secondary btn-with-icon" disabled={!isOnline || undoing} onClick={() => takeBack(added.id)}>
+                <UndoIcon size={18} />
+                {undoing ? 'Taking it back…' : 'Take it all back'}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {drawer?.name === 'who' && <WhoDrawer {...drawerProps} members={members} ids={ids} onPick={pickPerson} />}
+      {drawer?.name === 'look' && (
+        <LookDrawer
+          {...drawerProps}
+          entries={plan.unclear}
+          answers={answers}
+          start={drawer.at}
+          onAnswer={(key, answer) => setAnswers((now) => ({ ...now, [key]: answer }))}
+        />
+      )}
+      {drawer?.name === 'twice' && (
+        <TwiceDrawer
+          {...drawerProps}
+          twice={twice}
+          also={also}
+          onToggle={(key, on) => {
+            const next = new Set(also)
+            if (on) next.add(key)
+            else next.delete(key)
+            setAlso(next)
+          }}
+        />
+      )}
+      {drawer?.name === 'balances' && (
+        <BalancesDrawer
+          {...drawerProps}
+          plan={plan}
+          hasTotals={Boolean(read.parsed.totals)}
+          hasMore={read.here.bills.length + read.here.payments.length > read.found.size}
+          onLookAgain={(key) => setDrawer({ name: 'look', at: key })}
+        />
+      )}
+      {drawer?.name === 'unread' && <UnreadDrawer {...drawerProps} unread={read.parsed.unread} />}
+      {sheetProps && <ConfirmSheet {...sheetProps} />}
     </div>
   )
 }

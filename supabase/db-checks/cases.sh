@@ -1415,3 +1415,91 @@ out=$(as_user $A "$SA_ONLY_ASIDE savepoint s; select public.delete_guest_permane
 expect "a guest on an item set aside can't be deleted for good" "$out" "still on at least one bill"
 out=$(as_user $A "$SA_ONLY_ASIDE delete from bills where id = '$SA_BILL'; select public.delete_guest_permanently('$GUEST');" "select 'guest=' || count(*) from group_members where id = '$GUEST';")
 expect "  ...until the bill is gone" "$out" "guest=0"
+
+echo "== bringing bills in from another app, and taking them back"
+IM=80000000-0000-0000-0000-000000000001; IM2=80000000-0000-0000-0000-000000000002; NEWG=80000000-0000-0000-0000-0000000000f0
+IB1=80000000-0000-0000-0000-0000000000b1; IB2=80000000-0000-0000-0000-0000000000b2; IP1=80000000-0000-0000-0000-0000000000d1
+IM_GUESTS="[{\"id\":\"$NEWG\",\"name\":\" Franco \"}]"
+IM_BILL1="{\"id\":\"$IB1\",\"key\":\"k1\",\"title\":\"Dinner\",\"note\":\"Imported from Splitwise (Dining out)\",\"at\":\"2024-03-02T11:00:00Z\",\"paid_by\":\"$MA\",\"shares\":[{\"member_id\":\"$MA\",\"amount\":10.01},{\"member_id\":\"$NEWG\",\"amount\":20}]}"
+IM_BILL2="{\"id\":\"$IB2\",\"key\":\"k2\",\"title\":\"Trip\",\"at\":null,\"paid_by\":null,\"payers\":[{\"member_id\":\"$MA\",\"amount\":6},{\"member_id\":\"$MB\",\"amount\":4}],\"shares\":[{\"member_id\":\"$MC\",\"amount\":10}]}"
+IM_PAY="{\"id\":\"$IP1\",\"key\":\"k3\",\"from_member\":\"$NEWG\",\"to_member\":\"$MA\",\"amount\":5.5,\"at\":\"2024-03-03T11:00:00Z\"}"
+IM_ADD="select public.add_import('$G', '$IM', '$IM_GUESTS', '[$IM_BILL1,$IM_BILL2]', '[$IM_PAY]');"
+IM_STATE="select 'b=' || (select count(*) from bills where id in ('$IB1','$IB2')) || ' p=' || (select count(*) from payments where id = '$IP1') || ' g=' || (select count(*) from group_members where id = '$NEWG') || ' i=' || (select count(*) from imports) || ' e=' || (select count(*) from import_entries);"
+
+out=$(as_user $B "$IM_ADD" "$IM_STATE
+select 'bill=' || b.title || ':' || to_char(b.created_at at time zone 'UTC', 'YYYY-MM-DD') || ':' || coalesce(right(b.paid_by::text, 1), '-') || ':' || right(b.created_by::text, 1) || ':' || (select string_agg(i.name || i.total_price || '>' || right(s.member_id::text, 2) || '*' || s.shares, '+' order by i.total_price) from items i join item_shares s on s.item_id = i.id where i.bill_id = b.id) from bills b where b.id in ('$IB1','$IB2') order by b.id;
+select 'payers=' || string_agg(right(member_id::text, 1) || amount, '+' order by member_id) from bill_payers where bill_id = '$IB2';
+select 'guest=[' || display_name || ']' from group_members where id = '$NEWG';
+select 'import=' || bill_count || '/' || payment_count || '/' || cardinality(guest_ids) from imports;
+select 'told=' || count(*) from push_outbox where event_type in ('bill_created', 'payment_recorded') and entity_id in ('$IB1','$IB2','$IP1');")
+expect "bills, payments and a guest come in together" "$out" "b=2 p=1 g=1 i=1 e=3$"
+expect "  ...with their date, payer and everybody's part" "$out" "bill=Dinner:2024-03-02:a:b:Dinner10.01>0a\*1.00\+Dinner20.00>f0\*1.00"
+expect "  ...or several payers" "$out" "payers=a6.00\+b4.00"
+expect "  ...the guest's name tidied" "$out" "guest=\[Franco\]"
+expect "  ...and what came is counted" "$out" "import=2/1/1"
+expect "nobody is told about each bill, not even one dated today" "$out" "told=0"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(as_user $B "$IM_ADD $IM_ADD" "$IM_STATE")
+expect "the same request again adds nothing" "$out" "b=2 p=1 g=1 i=1 e=3$"
+reject "  ...without an error" "$out" "ERROR"
+out=$(as_user $A "$IM_ADD savepoint s; select public.add_import('$G', '$IM2', '[]', '[${IM_BILL1//$IB1/$IM2}]', '[]'); rollback to savepoint s;" "$IM_STATE")
+expect "the same line can't come in twice" "$out" "already here"
+out=$(as_user $A "$IM_ADD delete from bills where id = '$IB1'; select public.add_import('$G', '$IM2', '[]', '[$IM_BILL1]', '[]');" "$IM_STATE")
+expect "  ...unless its bill was deleted" "$out" "b=2 p=1 g=1 i=2 e=3$"
+
+im_refused() { # name guests bills payments pattern
+  out=$(as_user $B "savepoint s; select public.add_import('$G', '$IM', '$2', '$3', '$4'); rollback to savepoint s;" "$IM_STATE")
+  expect "$1" "$out" "$5"
+  expect "  ...and nothing at all came in" "$out" "b=0 p=0 g=0 i=0 e=0$"
+}
+im_refused "somebody from another group can't be on a bill" "$IM_GUESTS" "[$IM_BILL1,${IM_BILL2//$MC/$ME}]" "[]" "must belong to this group"
+im_refused "  ...pay one" "$IM_GUESTS" "[$IM_BILL1,${IM_BILL2//$MB/$ME}]" "[]" "must belong to this group"
+im_refused "  ...pay one alone" "$IM_GUESTS" "[${IM_BILL1/\"paid_by\":\"$MA\"/\"paid_by\":\"$ME\"}]" "[]" "bills_paid_by_same_group_fkey"
+im_refused "  ...or be in a payment" "$IM_GUESTS" "[$IM_BILL1]" "[${IM_PAY//$MA/$ME}]" "payments_to_member_same_group_fkey"
+im_refused "a bill nobody paid" "$IM_GUESTS" "[${IM_BILL1/\"paid_by\":\"$MA\"/\"paid_by\":null}]" "[]" "paid and shared in full"
+im_refused "a bill nobody shares" "[]" "[{\"id\":\"$IB1\",\"key\":\"k1\",\"title\":\"x\",\"paid_by\":\"$MA\",\"shares\":[]}]" "[]" "paid and shared in full"
+im_refused "payers who don't cover it" "[]" "[${IM_BILL2/\"amount\":4/\"amount\":3}]" "[]" "paid and shared in full"
+im_refused "nothing to add" "[]" "[]" "[]" "nothing to add"
+
+for who in "$CU removed-member" "$D stranger" "$E other-group"; do
+  set -- $who
+  out=$(as_user $1 "savepoint s; $IM_ADD rollback to savepoint s;" "$IM_STATE")
+  expect "$2 can't bring anything in" "$out" "Group not found"
+  out=$(as_user $B "$IM_ADD select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$1', true) \g /dev/null
+select 'sees=' || (select count(*) from imports) + (select count(*) from import_entries); savepoint s; select public.undo_import('$IM'); rollback to savepoint s;" "$IM_STATE")
+  expect "  ...see what was" "$out" "sees=0"
+  expect "  ...or take it back" "$out" "Import not found"
+  expect "  ...so it stays" "$out" "b=2 p=1 g=1 i=1 e=3$"
+done
+out=$(as_postgres "set local role anon; $IM_ADD")
+expect "signed out can't call it" "$out" "permission denied"
+out=$(as_postgres "set local role anon; select public.undo_import('$IM');")
+expect "  ...nor the way back" "$out" "permission denied"
+out=$(as_user $B "$IM_ADD savepoint s; update imports set created_by = '$A'; rollback to savepoint s; delete from import_entries;" "")
+expect "nobody can rewrite what an import was" "$out" "permission denied for table imports"
+expect "  ...or what it added" "$out" "permission denied for table import_entries"
+
+IM_AS_A="select set_config('request.jwt.claims', '{\"sub\":\"$A\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$A', true) \g /dev/null
+"
+out=$(as_user $B "$IM_ADD select 'before=' || count(*) from bills; select public.undo_import('$IM');" "$IM_STATE")
+expect "whoever brought it in can take it all back" "$out" "b=0 p=0 g=0 i=0 e=0$"
+reject "  ...without an error" "$out" "ERROR"
+out=$(as_user $B "$IM_ADD $IM_AS_A select public.undo_import('$IM');" "$IM_STATE")
+expect "so can the admin" "$out" "b=0 p=0 g=0 i=0 e=0$"
+out=$(as_user $A "$IM_ADD select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \g /dev/null
+savepoint s; select public.undo_import('$IM'); rollback to savepoint s;" "$IM_STATE")
+expect "somebody else in the group can't" "$out" "Only whoever brought these in"
+expect "  ...so it stays" "$out" "b=2 p=1 g=1 i=1 e=3$"
+out=$(as_user $B "insert into bills (id, group_id, title) values ('$IM2', '$G', 'By hand'); $IM_ADD update bills set title = 'Renamed' where id = '$IB1'; select public.undo_import('$IM');" "$IM_STATE select 'other=' || count(*) from bills where id = '$IM2';")
+expect "a bill changed since goes too" "$out" "b=0 p=0"
+expect "  ...and one that didn't come with it stays" "$out" "other=1"
+out=$(as_user $B "$IM_ADD insert into payments (group_id, from_member, to_member, amount) values ('$G', '$NEWG', '$MB', 1); select public.undo_import('$IM');" "$IM_STATE")
+expect "a guest who's on something else by then stays" "$out" "b=0 p=0 g=1 i=0"
+reject "  ...without an error" "$out" "ERROR"
+out=$(as_user $B "$IM_ADD select public.undo_import('$IM'); $IM_ADD" "$IM_STATE")
+expect "what was taken back can come in again" "$out" "b=2 p=1 g=1 i=1 e=3$"
+out=$(as_user $A "$IM_ADD select public.delete_group('$G');" "$IM_STATE")
+expect "a group with an import can still be deleted" "$out" "b=0 p=0 g=0 i=0 e=0$"
+out=$(as_user $A "$IM_ADD select public.delete_all_group_bills('$G', true);" "$IM_STATE")
+expect "  ...and so can all its bills" "$out" "b=0 p=0 g=1 i=1 e=0$"

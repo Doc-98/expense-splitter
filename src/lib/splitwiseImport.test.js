@@ -1,277 +1,178 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { parseSplitwiseCsv, checkImportBalances } from './splitwiseImport'
+import { parseSplitwiseCsv as parse } from './splitwiseImport'
 
 const HEADER = 'Date,Description,Category,Cost,Currency,Alice,Bob,Carol'
 const csv = (...rows) => [HEADER, ...rows].join('\n')
+const parseSplitwiseCsv = (text) => parse(text, 'EUR')
+const entriesOf = (...rows) => parseSplitwiseCsv(csv(...rows)).entries
+const titles = (entries) => entries.map((e) => [e.kind, e.title])
 
-describe('parseSplitwiseCsv - file level', () => {
-  it('warns on an empty file or header-only file', () => {
-    expect(parseSplitwiseCsv('').warnings).toEqual(['That file looks empty.'])
-    expect(parseSplitwiseCsv(HEADER).expenses).toEqual([])
-    expect(parseSplitwiseCsv(HEADER).warnings).toEqual(['That file looks empty.'])
+describe('the file', () => {
+  it('says when it is empty, or has only a header', () => {
+    expect(parseSplitwiseCsv('').problem).toBe('That file looks empty.')
+    expect(parseSplitwiseCsv(HEADER).problem).toBe('That file looks empty.')
   })
 
-  it('rejects a file without the Date/Description/Cost columns', () => {
+  it('says when it is not a Splitwise export', () => {
     const out = parseSplitwiseCsv('Foo,Bar\n1,2')
-    expect(out.warnings[0]).toMatch(/doesn't look like a Splitwise export/)
-    expect(out.expenses).toEqual([])
+    expect(out.problem).toMatch(/doesn't look like a Splitwise export/)
+    expect(out.entries).toEqual([])
   })
 
-  it('treats every unknown non-empty column as a person and matches headers case-insensitively', () => {
-    const out = parseSplitwiseCsv('DATE,description,CATEGORY,Cost,CURRENCY, Alice ,Bob,\n2026-03-05,X,G,10,EUR,5,-5,')
-    expect(out.peopleNames).toEqual(['Alice', 'Bob'])
-  })
-})
-
-describe('parseSplitwiseCsv - expenses', () => {
-  it('reconstructs payer and shares from net balances', () => {
-    // Alice paid 30, owes 10 of it herself: nets +20; Bob -10; Carol -10.
-    const out = parseSplitwiseCsv(csv('2026-03-05,Dinner,Dining out,30.00,EUR,20.00,-10.00,-10.00'))
-    expect(out.expenses).toEqual([
-      {
-        date: '2026-03-05T00:00:00.000Z',
-        description: 'Dinner',
-        category: 'Dining out',
-        cost: 30,
-        payerName: 'Alice',
-        shares: { Alice: 10, Bob: 10, Carol: 10 },
-      },
-    ])
-    expect(out.needsReview).toEqual([])
-    expect(out.warnings).toEqual([])
+  it('reads headers in any case, and every other named column as a person', () => {
+    const out = parseSplitwiseCsv('\uFEFFDATE,description,CATEGORY,Cost,CURRENCY, Alice ,Bob,\r\n2026-03-05,X,G,10,EUR,5,-5,')
+    expect(out.people).toEqual(['Alice', 'Bob'])
+    expect(out.problem).toBeNull()
   })
 
-  it('omits the payer from shares when they consumed nothing', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,Lent,General,20,EUR,20,-20,0'))
-    expect(out.expenses[0].shares).toEqual({ Bob: 20 })
+  it('leaves out people who are on nothing in it', () => {
+    expect(parseSplitwiseCsv(csv('2026-03-05,X,General,10,EUR,5,-5,0')).people).toEqual(['Alice', 'Bob'])
   })
 
-  it('handles quoted descriptions with commas, escaped quotes and newlines', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,"Pizza, ""Da Mario""\nlate",General,10,EUR,5,-5,0'))
-    expect(out.expenses[0].description).toBe('Pizza, "Da Mario"\nlate')
-    expect(out.expenses[0].shares).toEqual({ Alice: 5, Bob: 5 })
+  it('keeps everybody when nobody is on anything, so a bill can still be somebody’s', () => {
+    expect(parseSplitwiseCsv(csv('2026-03-05,Haircut,General,10,EUR,0,0,0')).people).toEqual(['Alice', 'Bob', 'Carol'])
   })
 
-  it('handles CRLF line endings', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,A,General,10,EUR,5,-5,0', '2026-03-06,B,General,4,EUR,-2,2,0').replace(/\n/g, '\r\n'))
-    expect(out.expenses.map((e) => e.description)).toEqual(['A', 'B'])
-    expect(out.expenses[1].payerName).toBe('Bob')
-  })
-
-  it('treats blank person cells as zero', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,X,General,10,EUR,5,-5,'))
-    expect(out.expenses).toHaveLength(1)
-    expect(out.expenses[0].shares).toEqual({ Alice: 5, Bob: 5 })
-  })
-
-  it('stores a null date for an unparseable date', () => {
-    const out = parseSplitwiseCsv(csv('not a date,X,General,10,EUR,5,-5,0'))
-    expect(out.expenses[0].date).toBeNull()
-  })
-
-  it('skips rows with no description', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,,General,10,EUR,5,-5,0'))
-    expect(out.expenses).toEqual([])
-    expect(out.warnings).toEqual([])
-  })
-
-  it('skips and warns on a zero, negative or non-numeric cost', () => {
+  it('leaves out what is in another currency, and says how much that is', () => {
     const out = parseSplitwiseCsv(
-      csv('2026-03-05,Zero,General,0,EUR,0,0,0', '2026-03-05,Neg,General,-5,EUR,0,0,0', '2026-03-05,Text,General,abc,EUR,0,0,0')
+      csv('2026-03-05,A,General,10,EUR,5,-5,0', '2026-03-06,B,General,10,usd,5,-5,0', '2026-03-07,C,General,10,,5,-5,0', ',Total balance,,,EUR,10,-10,0', ',Total balance,,,USD,5,-5,0')
     )
-    expect(out.expenses).toEqual([])
-    expect(out.warnings).toEqual([
-      'Skipped "Zero" — couldn\'t read a valid cost.',
-      'Skipped "Neg" — couldn\'t read a valid cost.',
-      'Skipped "Text" — couldn\'t read a valid cost.',
-    ])
+    expect(out.entries.map((e) => e.title)).toEqual(['A', 'C'])
+    expect(out.elsewhere).toEqual({ USD: 1 })
+    expect(out.totals).toEqual({ Alice: 1000, Bob: -1000 })
   })
 
-  it('skips and warns on a non-numeric person cell', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,Odd,General,10,EUR,5,oops,-5'))
-    expect(out.expenses).toEqual([])
-    expect(out.warnings).toEqual(['Skipped "Odd" — couldn\'t read Bob\'s share.'])
+  it('says when everything is in another currency', () => {
+    const out = parse(csv('2026-03-05,A,General,10,EUR,5,-5,0', ',Total balance,,,EUR,5,-5,0'), 'GBP')
+    expect(out.problem).toBe('Everything in this file is in EUR, and this group counts in GBP.')
+    expect(out.entries).toEqual([])
   })
 
-  it('warns once when currencies are mixed', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,A,General,10,EUR,5,-5,0', '2026-03-06,B,General,10,USD,5,-5,0', '2026-03-07,C,General,10,EUR,5,-5,0'))
-    expect(out.warnings).toHaveLength(1)
-    expect(out.warnings[0]).toContain('mixes currencies (EUR, USD)')
+  it('reads the last row as everybody’s balance, whatever its cost', () => {
+    const out = parseSplitwiseCsv(csv('2026-03-05,A,General,10,EUR,5,-5,0', '', '2026-12-31,Total balance, , ,EUR,12.5,-10,-2.5'))
+    expect(out.totals).toEqual({ Alice: 1250, Bob: -1000, Carol: -250 })
+    expect(out.entries).toHaveLength(1)
+    expect(out.unread).toEqual([])
   })
 
-  it('does not warn for a single currency', () => {
-    expect(parseSplitwiseCsv(csv('2026-03-05,A,General,10,EUR,5,-5,0')).warnings).toEqual([])
-  })
-})
-
-describe('parseSplitwiseCsv - short rows and categories', () => {
-  // Category last, so a row can carry a cost and shares yet stop before it.
-  const TRAILING = 'Date,Description,Cost,Currency,Mara,Theo,Category'
-  const trailing = (...rows) => [TRAILING, ...rows].join('\n')
-
-  it('treats a row cut short before Category exactly like an empty Category cell', () => {
-    const out = parseSplitwiseCsv(trailing('2025-03-01,Short,40,USD,20,-20', '2025-03-01,Empty,40,USD,20,-20,'))
-    expect(out.expenses).toHaveLength(2)
-    expect(out.expenses.map((e) => e.category)).toEqual(['', ''])
-    expect(out.expenses[0].shares).toEqual({ Mara: 20, Theo: 20 })
-    expect(out.expenses[0].shares).toEqual(out.expenses[1].shares)
-    expect(out.expenses[0].payerName).toBe(out.expenses[1].payerName)
+  it('has no balances without that row', () => {
+    expect(parseSplitwiseCsv(csv('2026-03-05,A,General,10,EUR,5,-5,0')).totals).toBeNull()
   })
 
-  it('handles a row ending several cells before Category, and one that lands in review', () => {
-    const csv = [
-      'Date,Description,Cost,Currency,Mara,Theo,Nisha,Category',
-      '2025-03-05,Stationery,30,USD,15,-15',
-      '2025-03-06,Shared cab,30,USD,10,10,-20',
-    ].join('\n')
-    const out = parseSplitwiseCsv(csv)
-    expect(out.expenses).toHaveLength(1)
-    expect(out.expenses[0]).toMatchObject({ description: 'Stationery', category: '' })
-    expect(out.needsReview).toEqual([expect.objectContaining({ description: 'Shared cab', category: '', cost: 30 })])
-  })
-
-  it('never reads a short row as a Payment transfer, whatever its description', () => {
-    const out = parseSplitwiseCsv(trailing('2025-03-02,Mara paid Theo,30,USD,30,-30', '2025-03-03,Payment,15,USD,15,-15'))
-    expect(out.transfers).toEqual([])
-    expect(out.expenses.map((e) => [e.description, e.category])).toEqual([
-      ['Mara paid Theo', ''],
-      ['Payment', ''],
-    ])
-  })
-
-  it('still reads a full-length Payment row in a trailing Category column, any case and padding', () => {
-    const out = parseSplitwiseCsv(trailing('2025-03-04,A,18.50,USD,18.50,-18.50,PaYmEnT', '2025-03-05,B,7.25,USD,-7.25,7.25,  Payment  '))
-    expect(out.expenses).toEqual([])
-    expect(out.transfers).toEqual([
-      expect.objectContaining({ payerName: 'Mara', receiverName: 'Theo', amount: 18.5 }),
-      expect.objectContaining({ payerName: 'Theo', receiverName: 'Mara', amount: 7.25 }),
-    ])
-  })
-
-  it('does not treat a category that merely contains "payment" as a transfer', () => {
-    const out = parseSplitwiseCsv(csv('2025-03-01,Utilities,Bill Payment,60,USD,30,-30,0', '2025-03-02,Rent,Rent payment,100,USD,50,-50,0'))
-    expect(out.transfers).toEqual([])
-    expect(out.expenses.map((e) => e.category)).toEqual(['Bill Payment', 'Rent payment'])
-  })
-
-  it('gives every expense an empty category when the file has no Category column', () => {
-    const out = parseSplitwiseCsv('Date,Description,Cost,Currency,Mara,Theo\n2025-03-01,Bakery,16,USD,8,-8')
-    expect(out.expenses).toEqual([expect.objectContaining({ description: 'Bakery', category: '', cost: 16 })])
-  })
-
-  it('treats a whitespace-only Category cell as empty, wherever the column sits', () => {
-    expect(parseSplitwiseCsv(csv('2025-03-01,Espresso," \t ",8,USD,4,-4,0')).expenses[0].category).toBe('')
-    expect(parseSplitwiseCsv(trailing('2025-03-03,Sandwich,12,USD,6,-6,   \t  ')).expenses[0].category).toBe('')
-  })
-
-  it('reads a mixed file of full rows, short rows, a transfer and a short Total balance row', () => {
+  it('skips a row without a name, and says which others it could not read', () => {
     const out = parseSplitwiseCsv(
-      trailing(
-        '2025-03-01,Supermarket,60,USD,30,-30,Groceries',
-        '2025-03-02,Corner Cafe,14,USD,7,-7',
-        '2025-03-04,Theo paid Mara,27,USD,-27,27,Payment',
-        '2025-03-05,Total balance,0,USD,0,0'
+      csv(
+        '2026-03-05,,General,10,EUR,5,-5,0',
+        '2026-03-05,Zero,General,0,EUR,0,0,0',
+        '2026-03-05,Minus,General,-5,EUR,0,0,0',
+        '2026-03-05,Text,General,abc,EUR,0,0,0',
+        '2026-03-05,Odd,General,10,EUR,5,oops,-5'
       )
     )
-    expect(out.expenses.map((e) => [e.description, e.category])).toEqual([
-      ['Supermarket', 'Groceries'],
-      ['Corner Cafe', ''],
-    ])
-    expect(out.transfers).toEqual([expect.objectContaining({ payerName: 'Theo', receiverName: 'Mara', amount: 27 })])
-    expect(out.finalBalances).toEqual({ Mara: 0, Theo: 0 })
+    expect(out.entries).toEqual([])
+    expect(out.unread).toEqual(['“Zero” has no amount.', '“Minus” has no amount.', '“Text” has no amount.', "Bob's part of “Odd” isn't a number."])
   })
 })
 
-describe('parseSplitwiseCsv - review, transfers and totals', () => {
-  it('sends expenses with no positive net to review', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,Personal,General,10,EUR,0,0,0'))
-    expect(out.expenses).toEqual([])
-    expect(out.needsReview).toHaveLength(1)
-    expect(out.needsReview[0]).toMatchObject({ description: 'Personal', cost: 10, netByPerson: { Alice: 0, Bob: 0, Carol: 0 } })
+describe('a bill', () => {
+  it('has whoever is owed as its payer, and everybody’s share', () => {
+    const [bill] = entriesOf('2026-03-05,Dinner,Dining out,30.00,EUR,20.00,-10.00,-10.00')
+    expect(bill).toMatchObject({
+      kind: 'bill',
+      day: '2026-03-05',
+      title: 'Dinner',
+      category: 'Dining out',
+      cost: 3000,
+      net: { Alice: 2000, Bob: -1000, Carol: -1000 },
+      payer: 'Alice',
+      shares: { Alice: 1000, Bob: 1000, Carol: 1000 },
+    })
   })
 
-  it('sends multi-payer expenses to review', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,Split bill,General,30,EUR,10,10,-20'))
-    expect(out.expenses).toEqual([])
-    expect(out.needsReview).toHaveLength(1)
+  it('leaves the payer out of it when they only paid', () => {
+    expect(entriesOf('2026-03-05,Lent,General,20,EUR,20,-20,0')[0].shares).toEqual({ Bob: 2000 })
   })
 
-  it('ignores net balances within the 0.001 noise threshold', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,Noise,General,10,EUR,5,-5,0.0005'))
-    expect(out.expenses).toHaveLength(1)
-    expect(out.expenses[0].payerName).toBe('Alice')
+  it('always adds up to its cost, odd cents included', () => {
+    const [bill] = entriesOf('2026-03-04,Honey,General,4.99,EUR,-1.66,-1.67,3.33')
+    expect(bill.shares).toEqual({ Alice: 166, Bob: 167, Carol: 166 })
   })
 
-  it('recognises a clean two-party Payment as a transfer', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,Bob paid Alice,Payment,25,EUR,25,-25,0'))
-    expect(out.expenses).toEqual([])
-    expect(out.transfers).toEqual([
-      { date: '2026-03-05T00:00:00.000Z', description: 'Bob paid Alice', payerName: 'Alice', receiverName: 'Bob', amount: 25 },
-    ])
+  it('reads names with commas, quotes and line breaks', () => {
+    const [bill] = entriesOf('2026-03-05,"Pizza, ""Da Mario""\nlate",General,10,EUR,5,-5,')
+    expect(bill.title).toBe('Pizza, "Da Mario"\nlate')
+    expect(bill.shares).toEqual({ Alice: 500, Bob: 500 })
   })
 
-  it('matches the Payment category case-insensitively', () => {
-    expect(parseSplitwiseCsv(csv('2026-03-05,P,payment,5,EUR,5,-5,0')).transfers).toHaveLength(1)
+  it('has no day when the date makes no sense', () => {
+    expect(entriesOf('not a date,X,General,10,EUR,5,-5,0')[0].day).toBeNull()
   })
 
-  it('does not treat a messy Payment row as a transfer', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,Batch,Payment,30,EUR,10,10,-20'))
-    expect(out.transfers).toEqual([])
-    expect(out.needsReview).toHaveLength(1)
+  it('ignores a net of less than half a cent', () => {
+    expect(entriesOf('2026-03-05,Noise,General,10,EUR,5,-5,0.0005')[0]).toMatchObject({ kind: 'bill', net: { Alice: 500, Bob: -500 } })
   })
 
-  it('captures the Total balance row as finalBalances and does not warn about its cost', () => {
-    const out = parseSplitwiseCsv(csv('2026-03-05,A,General,10,EUR,5,-5,0', ',Total balance,,,,12.5,-10,-2.5'))
-    expect(out.finalBalances).toEqual({ Alice: 12.5, Bob: -10, Carol: -2.5 })
-    expect(out.expenses).toHaveLength(1)
-    expect(out.warnings).toEqual([])
+  it('may have no category: an empty cell, a short row, or no such column', () => {
+    expect(entriesOf('2025-03-01,Espresso," \t ",8,EUR,4,-4,0')[0].category).toBe('')
+    const last = parseSplitwiseCsv('Date,Description,Cost,Currency,Mara,Theo,Category\n2025-03-01,Short,40,EUR,20,-20')
+    expect(last.entries[0]).toMatchObject({ category: '', shares: { Mara: 2000, Theo: 2000 } })
+    expect(parseSplitwiseCsv('Date,Description,Cost,Mara,Theo\n2025-03-01,Bakery,16,8,-8').entries[0]).toMatchObject({ category: '', cost: 1600 })
   })
 })
 
-describe('checkImportBalances', () => {
-  const bills = [{ id: 'b1', paid_by: 'm-alice' }]
-  const items = [{ id: 'i1', bill_id: 'b1', total_price: 30 }]
-  const itemShares = [
-    { item_id: 'i1', user_id: 'm-alice', shares: 10 },
-    { item_id: 'i1', user_id: 'm-bob', shares: 10 },
-    { item_id: 'i1', user_id: 'm-carol', shares: 10 },
-  ]
-  const nameToId = { Alice: 'm-alice', Bob: 'm-bob', Carol: 'm-carol' }
+describe('a payment', () => {
+  it('goes from whoever is owed to whoever owes', () => {
+    expect(entriesOf('2026-03-05,Alice paid Bob,  PaYmEnT ,25,EUR,25,-25,0')[0]).toMatchObject({ kind: 'payment', payer: 'Alice', receiver: 'Bob', cost: 2500 })
+  })
 
-  it('reports a match when balances agree', () => {
-    const out = checkImportBalances({ bills, items, itemShares, finalBalances: { Alice: 20, Bob: -10, Carol: -10 }, nameToId })
-    expect(out.allMatch).toBe(true)
-    expect(out.rows.map((r) => [r.name, r.expected, r.actual, r.matches])).toEqual([
-      ['Alice', 20, 20, true],
-      ['Bob', -10, -10, true],
-      ['Carol', -10, -10, true],
+  it('is also what Splitwise files under General when somebody settles everything', () => {
+    expect(
+      titles(
+        entriesOf(
+          '2026-03-02,Pareggia tutti i bilanci,General,41.15,EUR,41.15,0.00,-41.15',
+          '2026-03-03,Settle all balances,General,26.4,EUR,0.00,26.4,-26.4',
+          '2026-03-04,Settle all balances,General,18,EUR,9,-9,0',
+          '2026-03-05,Money for the tent,General,45,EUR,45,-45,0'
+        )
+      ).map(([kind]) => kind)
+    ).toEqual(['payment', 'payment', 'bill', 'bill'])
+  })
+
+  it('is not a bill whose name or category only sounds like one', () => {
+    const kinds = titles(entriesOf('2025-03-01,Alice paid Bob,,30,EUR,30,-30,0', '2025-03-01,Utilities,Bill Payment,60,EUR,30,-30,0'))
+    expect(kinds.map(([kind]) => kind)).toEqual(['bill', 'bill'])
+  })
+
+  it('is unclear between more than two people', () => {
+    expect(entriesOf('2026-03-05,Batch,Payment,30,EUR,10,10,-20')[0].kind).toBe('unclear')
+  })
+})
+
+describe('what the nets do not say', () => {
+  it('is who paid, when nobody or several people are owed', () => {
+    expect(titles(entriesOf('2026-03-05,Haircut,General,10,EUR,0,0,0', '2026-03-05,Trip,General,30,EUR,10,10,-20'))).toEqual([
+      ['unclear', 'Haircut'],
+      ['unclear', 'Trip'],
     ])
   })
+})
 
-  it('flags mismatches beyond the tolerance and accepts those within it', () => {
-    const within = checkImportBalances({ bills, items, itemShares, finalBalances: { Alice: 20.04 }, nameToId })
-    expect(within.allMatch).toBe(true)
-    const beyond = checkImportBalances({ bills, items, itemShares, finalBalances: { Alice: 20.06 }, nameToId })
-    expect(beyond.allMatch).toBe(false)
-    expect(beyond.rows[0].matches).toBe(false)
-    const custom = checkImportBalances({ bills, items, itemShares, finalBalances: { Alice: 21 }, nameToId }, 2)
-    expect(custom.allMatch).toBe(true)
+describe('an entry’s key', () => {
+  const row = '2026-03-05,Biscuits,General,9.24,EUR,6.16,-3.08,-3.08'
+  it('stays the same in a later export, with people renamed or in another order', () => {
+    const [before] = entriesOf(row)
+    const [after] = parseSplitwiseCsv('Date,Description,Category,Cost,Currency,Zoe,Robert,Al,Carol\n2026-03-05,Biscuits,Food,9.24,EUR,0,-3.08,6.16,-3.08').entries
+    expect(after.key).toBe(before.key)
   })
 
-  it('includes payments in the computed balance', () => {
-    const payments = [{ from_user: 'm-bob', to_user: 'm-alice', amount: 10 }]
-    const out = checkImportBalances({ bills, items, itemShares, payments, finalBalances: { Alice: 10, Bob: 0 }, nameToId })
-    expect(out.allMatch).toBe(true)
+  it('tells two identical rows apart', () => {
+    const keys = entriesOf(row, row).map((e) => e.key)
+    expect(new Set(keys).size).toBe(2)
   })
 
-  it('treats an unresolved name as an actual balance of 0', () => {
-    const out = checkImportBalances({ bills, items, itemShares, finalBalances: { Dave: 5, Eve: 0 }, nameToId })
-    expect(out.rows.map((r) => r.matches)).toEqual([false, true])
-    expect(out.allMatch).toBe(false)
-  })
-
-  it('is vacuously true with no final balances', () => {
-    expect(checkImportBalances({ bills: [], items: [], itemShares: [], finalBalances: {}, nameToId: {} })).toEqual({ rows: [], allMatch: true })
+  it('changes with the day, the name, the amount or who owes what', () => {
+    const keys = entriesOf(row, row.replace('05', '06'), row.replace('Biscuits', 'Gym'), row.replace('9.24', '9.25'), '2026-03-05,Biscuits,General,9.24,EUR,4.62,-4.62,0').map((e) => e.key)
+    expect(new Set(keys).size).toBe(5)
   })
 })

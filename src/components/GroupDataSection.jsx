@@ -54,7 +54,7 @@ export default function GroupDataSection({ isPersonal }) {
         <Leads
           Icon={ImportIcon}
           label="Bring in bills from Splitwise"
-          hint="With a balance check before anything is added"
+          hint="Checked before anything is added, and easy to take back"
           to={`/groups/${groupId}/import`}
           disabled={!isOnline}
         />

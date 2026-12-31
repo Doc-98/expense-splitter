@@ -32,7 +32,7 @@ const {
 // RecordPayment.test.jsx already mocks) — the same combined shape as that
 // page, plus a realtime subscription (supabase.channel()/removeChannel())
 // neither of the earlier pages needed. CurrencyContext is wrapped for
-// real, same reasoning as ItemRow.test.jsx/MultiPayerModal.test.jsx — it
+// real, same reasoning as RecordPayment.test.jsx — it
 // never touches Supabase or any browser API beyond localStorage.
 vi.mock('../supabaseClient', () => ({
   supabase: { from: mockFrom, rpc: mockRpc, channel: mockChannel, removeChannel: mockRemoveChannel },

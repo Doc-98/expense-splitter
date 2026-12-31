@@ -224,21 +224,6 @@
    (rows further down the page changing) is easy to miss entirely. */
 .categorize-cluster-applied { color: var(--accent-dark); font-size: var(--text-xs); white-space: nowrap; }
 
-/* ---------- CSV import ---------- */
-.import-mapping-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-sm);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-sm) 14px;
-  margin-bottom: var(--space-xs);
-  font-size: var(--text-md);
-}
-.import-mapping-row select { max-width: 60%; }
-
 /* ---------- Settings page ---------- */
 
 /* Spending thresholds / scan settings, collapsed by default on the

@@ -16,10 +16,8 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'On a phone, the + and camera buttons step aside while you scroll down, so they no longer cover the amounts',
-  'Every pop-up slides away when you close it, and the highlight in a switch glides to what you choose',
-  'The guide has its topics by name in a row at the top, and each one unfolds as you tap it',
-  'A new sign-in page: a receipt with everyone around it, and the empty place becomes you',
-  'Opening an invite link shows you taking your place, then welcomes you to the group. Wrong group? One tap takes you out',
-  'A link to take over a guest\'s history shows who else is in the group before you say yes',
+  'Bringing in your Splitwise history is new: one receipt with everything in it, and one button to add it all',
+  'It works out who\'s who, and leaves alone what is already here, so you can bring in a newer file later',
+  'Where the file doesn\'t say who paid, it suggests the answer that makes the balances match',
+  'You can take a whole Splitwise import back, right away or later',
 ]
