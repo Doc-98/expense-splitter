@@ -98,6 +98,18 @@ export default function ImportBills() {
   const me = members.find((m) => m.userId && m.userId === user?.id)
   const canUndoLast = last && (last.createdBy === user?.id || (me && me.id === group?.admin_id))
 
+  // What the file says, next to what the group has now. Whoever was `picked`
+  // for a name stays.
+  async function compare(parsed, picked = {}) {
+    const [nextMembers, here] = await Promise.all([fetchAllGroupMembers(groupId), fetchWhatsHere(groupId)])
+    const found = alreadyHere(parsed.entries, here)
+    const fits = whoIsWho(parsed.people, nextMembers, found, parsed.entries)
+    const taken = Object.values(picked)
+    setMembers(nextMembers)
+    setIds(Object.fromEntries(parsed.people.map((name) => [name, picked[name] ?? (taken.includes(fits[name]) ? null : fits[name])])))
+    setRead({ parsed, here, found })
+  }
+
   async function choose(e) {
     const file = e.target.files?.[0]
     e.target.value = ''
@@ -112,15 +124,11 @@ export default function ImportBills() {
       setGroup(nextGroup)
       setRows(parsed.entries.length)
       setStage('reading')
-      const [nextMembers, here] = await Promise.all([fetchAllGroupMembers(groupId), fetchWhatsHere(groupId), wait(COUNT_MS)])
-      const found = alreadyHere(parsed.entries, here)
-      setMembers(nextMembers)
-      setIds(whoIsWho(parsed.people, nextMembers, found, parsed.entries))
       setAnswers({})
       setAlso(new Set())
       setAsPayments(new Set())
       setSawMoney(false)
-      setRead({ parsed, here, found })
+      await Promise.all([compare(parsed), wait(COUNT_MS)])
       setStage('ready')
     } catch (err) {
       setStage('start')
@@ -145,11 +153,20 @@ export default function ImportBills() {
     try {
       await addImport(request)
     } catch (err) {
+      if (err.message?.includes('already here')) {
+        const others = 'Somebody has just brought some of these in.'
+        try {
+          await compare(read.parsed, ids)
+          setError(`${others} Here's what's left.`)
+        } catch {
+          setError(`${others} Choose the file again to see what's left.`)
+        }
+        return setStage('ready')
+      }
       setStage('ready')
       // An answer from the database has a code, and means nothing went in.
       // Without one, it may have: only the answer got lost.
-      if (err.message?.includes('already here')) setError("Somebody has just brought some of these in. Choose the file again to see what's left.")
-      else if (err.code) setError(`Nothing was added: ${loadErrorMessage(err)}`)
+      if (err.code) setError(`Nothing was added: ${loadErrorMessage(err)}`)
       else setError("No answer came back, so they may be in or not. Try again: nothing goes in twice.")
       return
     }
@@ -165,7 +182,7 @@ export default function ImportBills() {
     setError(null)
     setUndoing(true)
     try {
-      await undoImport(importId)
+      await undoImport(importId, groupId)
       setLast(await fetchLastImport(groupId))
       setAdded(null)
       setRead(null)

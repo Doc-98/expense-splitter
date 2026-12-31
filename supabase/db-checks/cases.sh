@@ -1440,6 +1440,8 @@ expect "  ...and what came is counted" "$out" "import=2/1/1"
 expect "nobody is told about each bill, not even one dated today" "$out" "told=0"
 reject "  ...without an error" "$out" "ERROR"
 
+out=$(as_user $B "select public.add_import('$G', '$IM', '$IM_GUESTS', '[${IM_BILL1/\"paid_by\"/\"payers\":null,\"paid_by\"}]', '[]');" "$IM_STATE")
+expect "a list of payers may be null" "$out" "b=1 p=0 g=1 i=1 e=1$"
 out=$(as_user $B "$IM_ADD $IM_ADD" "$IM_STATE")
 expect "the same request again adds nothing" "$out" "b=2 p=1 g=1 i=1 e=3$"
 reject "  ...without an error" "$out" "ERROR"
@@ -1460,6 +1462,7 @@ im_refused "  ...or be in a payment" "$IM_GUESTS" "[$IM_BILL1]" "[${IM_PAY//$MA/
 im_refused "a bill nobody paid" "$IM_GUESTS" "[${IM_BILL1/\"paid_by\":\"$MA\"/\"paid_by\":null}]" "[]" "paid and shared in full"
 im_refused "a bill nobody shares" "[]" "[{\"id\":\"$IB1\",\"key\":\"k1\",\"title\":\"x\",\"paid_by\":\"$MA\",\"shares\":[]}]" "[]" "paid and shared in full"
 im_refused "payers who don't cover it" "[]" "[${IM_BILL2/\"amount\":4/\"amount\":3}]" "[]" "paid and shared in full"
+im_refused "  ...or one of them with nothing, or less" "[]" "[$(echo "$IM_BILL2" | sed 's/"amount":6}/"amount":12}/; s/"amount":4}/"amount":-2}/')]" "[]" "paid and shared in full"
 im_refused "nothing to add" "[]" "[]" "[]" "nothing to add"
 
 for who in "$CU removed-member" "$D stranger" "$E other-group"; do
@@ -1563,6 +1566,19 @@ reject "  ...without an error" "$out" "ERROR"
 out=$(tb "$TB_TURN reset role; delete from categories where id = '$TCAT'; set local role authenticated; $TB_BACK" "$TB_STATE select 'cat=' || coalesce(category_id::text, 'none') from bills where id = '$TB1';")
 expect "a category deleted meanwhile is left out" "$out" "b=2 p=0 t=0"
 expect "  ..." "$out" "cat=none"
+
+# Those that move a bill between what an import added and what it didn't wait for
+# each other: they all take the group's one lock, and it's the same one.
+TB_LOCKS="select 'locks=' || count(*) || '/' || count(distinct (classid, objid)) from pg_locks where locktype = 'advisory' and pid = pg_backend_pid();"
+out=$(tb "$TB_TURN" "$TB_LOCKS")
+expect "turning them is one at a time" "$out" "locks=1/1"
+out=$(tb "$TB_BACK" "$TB_LOCKS")
+expect "  ...and back" "$out" "locks=1/1"
+out=$(tb "$(as_whom $A) select public.undo_import('$IM');" "$TB_LOCKS")
+expect "  ...and taking an import back" "$out" "locks=1/1"
+out=$(tb "$TB_TURN $TB_BACK $(as_whom $A) select public.undo_import('$IM');" "$TB_LOCKS $TB_STATE")
+expect "  ...each waiting for the others" "$out" "locks=1/1"
+expect "  ...so what was turned back goes with its import" "$out" "b=1 p=0 t=0"
 
 tb_refused() { # name change
   out=$(tb "reset role; $2 set local role authenticated; savepoint s; $TB_TURN rollback to savepoint s;" "$TB_STATE")

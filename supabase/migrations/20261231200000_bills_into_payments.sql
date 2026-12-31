@@ -98,6 +98,10 @@ begin
     raise exception 'Group not found';
   end if;
 
+  -- One at a time for each group, with undo_import() too: it would miss a bill
+  -- that's turned back while it looks.
+  perform pg_advisory_xact_lock(hashtextextended('import:' || target_group_id, 0));
+
   -- Those already turned by this same request are done.
   select coalesce(array_agg(t.bill_id order by t.bill_id), '{}') into ids
     from jsonb_to_recordset(turning) t(bill_id uuid, payment_id uuid)
@@ -112,7 +116,7 @@ begin
   -- Nobody changes them from here on.
   perform 1 from bills where id = any(ids) order by id for update;
   perform 1 from items where bill_id = any(ids) order by id for update;
-  perform 1 from item_shares s where s.item_id in (select i.id from items i where i.bill_id = any(ids)) for update;
+  perform 1 from item_shares s where s.item_id in (select i.id from items i where i.bill_id = any(ids)) order by s.item_id, s.member_id for update;
 
   if (
     select count(*) from bills b
@@ -193,6 +197,7 @@ begin
     raise exception 'Group not found';
   end if;
 
+  perform pg_advisory_xact_lock(hashtextextended('import:' || target_group_id, 0));
   perform 1 from payments where id = any(payment_ids) and group_id = target_group_id order by id for update;
   select coalesce(array_agg(payment_id), '{}') into ids
     from turned_bills where payment_id = any(payment_ids) and group_id = target_group_id;

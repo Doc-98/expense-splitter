@@ -14,6 +14,7 @@ describe('soundsLikeMoney', () => {
     const names = [
       'Debt', 'loan for the tickets', 'Deposit paid back', 'Paid me back', 'Settle up', 'Settlement', 'Reimbursement', 'Money', 'Cash', 'you owe me',
       'Debito', 'Prestito', 'Rimborso treno', 'Soldi', 'Bonifico', 'Préstamo', 'Deuda', 'Remboursement', 'Dette', 'Schulden', 'Überweisung', 'Dívida', 'Bizum',
+      'Transfer', ' bank transfer ',
     ]
     expect(names.filter((name) => soundsLikeMoney(name) !== 'maybe')).toEqual([])
   })
@@ -22,7 +23,7 @@ describe('soundsLikeMoney', () => {
     const names = [
       'Cashews', 'Moneyball tickets', 'Solder', 'Soldier costume', 'Settler game', 'Flowers', 'Bowels', 'Back pain cream', 'Prettige koffie', 'Argentina guide', 'Pixar film', 'Airport transfer', 'Dinner', 'Saldatore', '',
     ]
-    expect(names.filter((name) => soundsLikeMoney(name) !== null)).toEqual([])
+    expect([...names, null, undefined].filter((name) => soundsLikeMoney(name) !== null)).toEqual([])
   })
 })
 
@@ -36,6 +37,7 @@ describe('handedOver', () => {
     const others = [
       { paid_by: null },
       { bill_payers: [{ member_id: 'a', amount: 10 }] },
+      { paid_by: null, bill_payers: [{ member_id: 'a', amount: 5 }, { member_id: 'c', amount: 5 }] },
       { items: [] },
       { items: [item(10)] },
       { items: [item(10, 'a')] },
@@ -43,6 +45,7 @@ describe('handedOver', () => {
       { items: [item(10, 'b'), item(5, 'c')] },
       { items: [item(10, 'b'), item(5)] },
       { items: [item(0, 'b')] },
+      { items: [item('-12.00', 'b')] },
     ]
     expect(others.map((more) => handedOver(bill('1', 'Debt', more)))).toEqual(others.map(() => null))
   })

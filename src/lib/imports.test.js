@@ -93,7 +93,16 @@ describe('adding and taking back', () => {
 
   it('takes back what is gone already without a word', async () => {
     mockRpc.mockResolvedValue({ error: new Error('Import not found') })
-    await expect(undoImport('i1')).resolves.toBeUndefined()
+    mockFrom.mockReturnValue(table({ data: { id: 'g1' }, error: null }).query)
+    await expect(undoImport('i1', 'g1')).resolves.toBeUndefined()
     expect(mockRpc).toHaveBeenCalledWith('undo_import', { target_import_id: 'i1' })
+  })
+
+  it('doesn’t say it’s gone when it’s the group that can’t be seen', async () => {
+    mockRpc.mockResolvedValue({ error: new Error('Import not found') })
+    mockFrom.mockReturnValueOnce(table({ data: null, error: null }).query)
+    await expect(undoImport('i1', 'g1')).rejects.toThrow('not in this group any more')
+    mockFrom.mockReturnValueOnce(table({ data: null, error: new Error('Failed to fetch') }).query)
+    await expect(undoImport('i1', 'g1')).rejects.toThrow('Failed to fetch')
   })
 })

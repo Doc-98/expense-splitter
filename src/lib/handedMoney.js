@@ -12,6 +12,9 @@ import { roundCents } from './money'
 // What Splitwise calls settling a whole group, in the languages it's known in.
 const SETTLED_UP = /^(settle all balances|pareggia tutti i bilanci)$/
 
+// A transfer is money when it's all there is to the name: not "Airport transfer".
+const TRANSFER = /^((bank|wire) )?transfers?$|^transferencia( bancaria)?$/
+
 // Words for debts, loans and paying back, without accents, in English,
 // Italian, Spanish, French, German and Portuguese. The first are beginnings
 // ("reimburs-ement"), the second whole words ("cash", not "cashews").
@@ -26,11 +29,12 @@ export const isSettleUp = (title) => SETTLED_UP.test(foldText(title).trim())
 export function soundsLikeMoney(title) {
   const text = foldText(title).trim()
   if (SETTLED_UP.test(text)) return 'sure'
-  return BEGINNINGS.test(text) || WORDS.test(text) ? 'maybe' : null
+  return TRANSFER.test(text) || BEGINNINGS.test(text) || WORDS.test(text) ? 'maybe' : null
 }
 
 // { from, to, amount } when one person paid a bill and one other owes all of
-// it, or null. The bill with its `bill_payers`, `items` and their
+// it, or null. One payer is always `paid_by`: `bill_payers` is for several
+// (payersToSave() in payerSplit.js). The bill with its `bill_payers`, `items` and their
 // `item_shares`, as get_group_bills() gives it. turn_into_payments() in
 // schema.sql goes by the same rule.
 export function handedOver({ paid_by: from, bill_payers: payers, items }) {
@@ -43,7 +47,8 @@ export function handedOver({ paid_by: from, bill_payers: payers, items }) {
 }
 
 // Whatever has the same `title` together, [{ title, sure, list }]: the sure
-// ones first, then the name that comes back most.
+// ones first, then the name that comes back most. Each `list` stays in the
+// order it came in.
 export function byName(things) {
   const groups = new Map()
   for (const thing of things) {

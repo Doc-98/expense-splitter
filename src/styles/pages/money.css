@@ -8,7 +8,7 @@
 .money-intro { margin: 0; color: var(--ink-soft); }
 .set-card.money-total { margin-top: 14px; padding: 14px; text-align: center; }
 .set-card.money-total > p { margin: 0; border: none; font-size: var(--text-md); color: var(--ink-soft); }
-.set-card.money-total > .mono { font-size: 2rem; font-weight: 600; line-height: 1.35; color: var(--ink); }
+.set-card.money-total > .mono { font-size: var(--text-5xl); font-weight: 600; line-height: 1.35; color: var(--ink); }
 .money-why { margin: -4px 2px 10px; font-size: var(--text-md); color: var(--ink-soft); }
 
 .money-name { display: flex; align-items: center; gap: 10px; padding-right: 14px; }

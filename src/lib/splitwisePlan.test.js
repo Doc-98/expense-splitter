@@ -58,6 +58,12 @@ describe('what is here already', () => {
     expect([...found]).toEqual([[rows[0].key, turned]])
   })
 
+  it('knows a payment that has been turned back into a bill', () => {
+    const [paid] = read('2026-03-05,Alice paid Bob,Payment,8,EUR,8,-8,0').entries
+    const bill = old('Debt', '2026-03-05', 800)
+    expect(alreadyHere([paid], { ...nothing, byKey: new Map([[paid.key, bill]]), bills: [bill] }).get(paid.key)).toBe(bill)
+  })
+
   it('knows a settle-up that an older import took for a bill', () => {
     const settle = read('2026-03-05,Settle all balances,General,8,EUR,8,-8,0').entries
     expect(alreadyHere(settle, { ...nothing, bills: [old('Settle all balances', '2026-03-05', 800)] }).size).toBe(1)
@@ -112,8 +118,15 @@ describe('what may be here twice', () => {
 
   it('can be a payment when the bill was only money handed over', () => {
     const [debt] = read('2026-10-12,Debt,General,20,EUR,20,-20,0').entries
-    const paid = { from: 'a', to: 'b', amount: 2000, at: '2026-10-13T10:00:00Z' }
-    expect(maybeTwice([debt], IDS, { ...nothing, payments: [paid] }, new Map())).toEqual([{ entry: debt, payment: paid }])
+    const against = (amount, entry = debt, day = '2026-10-13') => {
+      const paid = { from: 'a', to: 'b', amount, at: `${day}T10:00:00Z` }
+      return maybeTwice([entry], IDS, { ...nothing, payments: [paid] }, new Map()).map((t) => t.payment === paid)
+    }
+    // A cent either way, and a week.
+    expect([against(2000), against(2001), against(1999), against(2000, debt, '2026-10-19')]).toEqual([[true], [true], [true], [true]])
+    expect([against(2002), against(1998), against(2000, debt, '2026-10-20')]).toEqual([[], [], []])
+    const others = read('2026-10-12,Dinner,General,20,EUR,20,-20,0', '2026-10-12,Loan,General,20,EUR,10,-10,0').entries
+    expect(others.map((entry) => against(2000, entry))).toEqual([[], []])
   })
 
   it('counts one of them once, for the nearest day', () => {

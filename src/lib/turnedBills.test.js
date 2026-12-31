@@ -36,8 +36,8 @@ describe('turning bills into payments', () => {
   })
 
   it('leaves the list alone when it did not happen', async () => {
-    rpc.mockResolvedValue({ error: new Error('no') })
-    await expect(turnIntoPayments('g', asPayments(['b1']))).rejects.toThrow('no')
+    rpc.mockResolvedValue({ error: Object.assign(new Error('no'), { code: 'P0001' }) })
+    await expect(turnIntoPayments('g', asPayments(['b1']))).rejects.toMatchObject({ message: 'no', code: 'P0001' })
     await expect(turnIntoBills('g', ['p1'])).rejects.toThrow('no')
     expect(groupViewCache.get('g').bills).toHaveLength(2)
   })

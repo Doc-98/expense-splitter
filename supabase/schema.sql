@@ -1545,7 +1545,7 @@ begin
   if exists (
     select 1
     from jsonb_array_elements(new_bills) b
-    cross join lateral jsonb_array_elements(coalesce(b->'payers', '[]'::jsonb) || (b->'shares')) part
+    cross join lateral jsonb_array_elements(coalesce(nullif(b->'payers', 'null'::jsonb), '[]'::jsonb) || (b->'shares')) part
     where not exists (
       select 1 from group_members gm
       where gm.group_id = target_group_id and gm.id = (part->>'member_id')::uuid
@@ -1562,10 +1562,11 @@ begin
       from jsonb_array_elements(b->'shares') s
     ) shared
     cross join lateral (
-      select count(*) as people, sum((p->>'amount')::numeric(10,2)) as total
-      from jsonb_array_elements(coalesce(b->'payers', '[]'::jsonb)) p
+      select count(*) as people, sum((p->>'amount')::numeric(10,2)) as total,
+             coalesce(bool_and((p->>'amount')::numeric(10,2) > 0), true) as each_counts
+      from jsonb_array_elements(coalesce(nullif(b->'payers', 'null'::jsonb), '[]'::jsonb)) p
     ) paid
-    where not shared.each_counts
+    where not (shared.each_counts and paid.each_counts)
       or (b->>'paid_by' is null) = (paid.people = 0)
       or (paid.people > 0 and paid.total <> shared.total)
   ) then
@@ -1633,6 +1634,8 @@ as $$
 declare
   the_import imports%rowtype;
 begin
+  -- Nothing it added becomes a payment, or a bill again, while it goes.
+  perform pg_advisory_xact_lock(hashtextextended('import:' || group_id, 0)) from imports where id = target_import_id;
   select * into the_import from imports where id = target_import_id for update;
   if not found or not private.is_group_member(the_import.group_id) then
     raise exception 'Import not found';
@@ -1689,6 +1692,10 @@ begin
     raise exception 'Group not found';
   end if;
 
+  -- One at a time for each group, with undo_import() too: it would miss a bill
+  -- that's turned back while it looks.
+  perform pg_advisory_xact_lock(hashtextextended('import:' || target_group_id, 0));
+
   -- Those already turned by this same request are done.
   select coalesce(array_agg(t.bill_id order by t.bill_id), '{}') into ids
     from jsonb_to_recordset(turning) t(bill_id uuid, payment_id uuid)
@@ -1703,7 +1710,7 @@ begin
   -- Nobody changes them from here on.
   perform 1 from bills where id = any(ids) order by id for update;
   perform 1 from items where bill_id = any(ids) order by id for update;
-  perform 1 from item_shares s where s.item_id in (select i.id from items i where i.bill_id = any(ids)) for update;
+  perform 1 from item_shares s where s.item_id in (select i.id from items i where i.bill_id = any(ids)) order by s.item_id, s.member_id for update;
 
   if (
     select count(*) from bills b
@@ -1784,6 +1791,7 @@ begin
     raise exception 'Group not found';
   end if;
 
+  perform pg_advisory_xact_lock(hashtextextended('import:' || target_group_id, 0));
   perform 1 from payments where id = any(payment_ids) and group_id = target_group_id order by id for update;
   select coalesce(array_agg(payment_id), '{}') into ids
     from turned_bills where payment_id = any(payment_ids) and group_id = target_group_id;

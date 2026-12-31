@@ -63,8 +63,13 @@ export async function addImport(request) {
   if (error) throw error
 }
 
-export async function undoImport(importId) {
+export async function undoImport(importId, groupId) {
   const { error } = await supabase.rpc('undo_import', { target_import_id: importId })
-  // Gone already: asked for twice, or the first answer never got here.
-  if (error && !error.message?.includes('Import not found')) throw error
+  if (!error) return
+  if (!error.message?.includes('Import not found')) throw error
+  // Gone already: asked for twice, or the first answer never got here. Unless
+  // it's the group that can't be seen any more.
+  const { data, error: groupError } = await supabase.from('groups').select('id').eq('id', groupId).maybeSingle()
+  if (groupError) throw groupError
+  if (!data) throw new Error("you're not in this group any more.")
 }

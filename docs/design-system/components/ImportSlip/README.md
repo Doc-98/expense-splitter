@@ -2,7 +2,7 @@
 
 Everything a file would add, on one `ReceiptSlip`: nothing is added until the one button under it.
 
-- **Head**: "From Splitwise, into", the group's name (`display`, 26px), the first and last day.
+- **Head**: "From Splitwise, into", the group's name (`display`, `text-4xl`), the first and last day.
 - **Counts** between two dashed rules, figures in `mono`. What stays behind ("Already here, left alone", "In USD, left out") is in `ink-soft`.
 - **Lines**, 62px at least with a `border` hairline: a 600 label, what it says in `ink-soft`, a chevron. Each opens a `Drawer`. What needs an answer is in `ink`; what's wrong is in `negative`, and says so in words.
 - **Who's who**: the name in the file, and a pill (`border-strong`, 44px) with who that is here. Tapping it slides in the faces, 58px; a new guest has a dashed face.

@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { useBillData } from './useBillData'
 import { billViewCache } from './billViewCache'
 import { groupViewCache } from './groupViewCache'
@@ -404,6 +404,21 @@ describe('useBillData — stale ID & unmount async guards', () => {
 
     act(() => billChanged({ eventType: 'UPDATE', new: { id: 'bill-1' } }))
     await waitFor(() => expect(result.current.bill).toMatchObject({ title: 'Renamed', category_id: 'c1' }))
+  })
+
+  it.each([
+    [null, 'This bill was deleted.'],
+    // Asked to turn it into a payment, and never heard back.
+    ['asked', 'This bill is a payment now.'],
+    ['now', undefined],
+  ])('leaves for the group once the bill is gone (letting go: %s)', async (letting, notice) => {
+    const { result } = renderHook(() => ({ data: useBillData({ groupId: 'group-1', billId: 'bill-1' }), at: useLocation() }), { wrapper })
+    await waitFor(() => expect(result.current.data.confirmed).toBe(true))
+    billHandlers['bill-1'] = () => Promise.resolve({ data: null, error: { code: 'PGRST116', message: 'no rows' } })
+    result.current.data.lettingGoRef.current = letting
+    await act(async () => result.current.data.refreshBill())
+    await act(async () => {})
+    expect(result.current.at.state?.notice).toBe(notice)
   })
 
   it('keeps the group data when only the bill changes', async () => {

@@ -2019,7 +2019,7 @@ adds everything, and it can all be taken back.
   per person (positive = owed), not shares. With one person owed, who paid and
   everybody's share follow from it. A `Payment` row becomes a payment between
   people. Rows in another currency than the group's stay behind and are counted;
-  rows without a date or an amount are listed.
+  rows without a date or an amount, or whose numbers don't add up, are listed.
 - **Who's who** (`whoIsWho()` in `src/lib/splitwisePlan.js`). A name goes to who
   had it on the entries already here, then to the member it fits: the same name,
   the same first name, or a short form ("Ale" for "Alessandro"), as long as only
@@ -2089,7 +2089,9 @@ places:
 who made the bill, and puts the whole bill aside in `turned_bills`;
 `turn_into_bills()` brings it back as it was, items, category, note and all. The
 page names each payment before asking, so a request sent twice turns nothing
-twice, and nobody is notified. An import recognises a line whether it's a bill or
+twice, and nobody is notified. Both take the group's import lock, as
+`add_import()` and `undo_import()` do: taking an import back at the same moment
+would otherwise miss a bill that's just been turned back. An import recognises a line whether it's a bill or
 a payment now.
 
 ### Categorizing bills after an import

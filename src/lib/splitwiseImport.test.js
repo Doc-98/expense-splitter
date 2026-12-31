@@ -69,11 +69,31 @@ describe('the file', () => {
         '2026-03-05,Minus,General,-5,EUR,0,0,0',
         '2026-03-05,Text,General,abc,EUR,0,0,0',
         '2026-03-05,Odd,General,10,EUR,5,oops,-5',
-        'someday,Late,General,10,EUR,5,-5,0'
+        'someday,Late,General,10,EUR,5,-5,0',
+        '2026-02-30,Never,General,10,EUR,5,-5,0',
+        '12,Number,General,10,EUR,5,-5,0',
+        '2026-03-05,Missing,General,30,EUR,20,-10,0',
+        '2026-03-05,Too much,General,10,EUR,20,-20,0'
       )
     )
     expect(out.entries).toEqual([])
-    expect(out.unread).toEqual(['“Zero” has no amount.', '“Minus” has no amount.', '“Text” has no amount.', "Bob's part of “Odd” isn't a number.", '“Late” has no date that can be read.'])
+    expect(out.unread).toEqual([
+      '“Zero” has no amount.',
+      '“Minus” has no amount.',
+      '“Text” has no amount.',
+      "Bob's part of “Odd” isn't a number.",
+      '“Late” has no date that can be read.',
+      '“Never” has no date that can be read.',
+      '“Number” has no date that can be read.',
+      "The amounts of “Missing” don't add up.",
+      "The amounts of “Too much” don't add up.",
+    ])
+  })
+
+  it('reads a date that a spreadsheet has rewritten, and forgives a cent of rounding', () => {
+    const [first, second] = entriesOf('"Mar 5, 2026",Milk,General,10,EUR,5,-5,0', '2026-03-05T10:00:00Z,Oil,General,10,EUR,6.67,-3.33,-3.33')
+    expect([first.day, second.day]).toEqual(['2026-03-05', '2026-03-05'])
+    expect(second.shares).toEqual({ Alice: 334, Bob: 333, Carol: 333 })
   })
 })
 
@@ -140,6 +160,10 @@ describe('a payment', () => {
   it('is not a bill whose name or category only sounds like one', () => {
     const kinds = titles(entriesOf('2025-03-01,Alice paid Bob,,30,EUR,30,-30,0', '2025-03-01,Utilities,Bill Payment,60,EUR,30,-30,0'))
     expect(kinds.map(([kind]) => kind)).toEqual(['bill', 'bill'])
+  })
+
+  it('is a bill when it only covers a part of its cost, so nobody’s balance changes', () => {
+    expect(entriesOf('2026-03-05,Alice paid Bob,Payment,25,EUR,10,-10,0')[0]).toMatchObject({ kind: 'bill', payer: 'Alice', shares: { Alice: 1500, Bob: 1000 } })
   })
 
   it('is unclear between more than two people', () => {

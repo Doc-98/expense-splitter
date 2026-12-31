@@ -23,9 +23,9 @@ Chosen by Claude while building, open to change: taking an import back also take
 ### Reading it (`parseSplitwiseCsv(text, currency)`)
 5. The columns are `Date,Description,Category,Cost,Currency`, then a person each. A person's number is a net balance: positive is owed. The last row, "Total balance", isn't an entry.
 6. One person owed: they paid, each negative is that person's share, and what's left of the cost is the payer's own.
-7. Category `Payment` with one positive and one negative is a payment. **The positive one is who paid it.** Example: `Bob paid Alice,Payment,10` with Alice -10, Bob 10 is Bob giving Alice 10.
+7. Category `Payment` with one positive and one negative is a payment. **The positive one is who paid it.** With a cost that isn't what they're owed it's a bill. Example: `Bob paid Alice,Payment,10` with Alice -10, Bob 10 is Bob giving Alice 10.
 8. More than one person owed, or nobody: not clear who paid (point 13).
-9. Rows in another currency are counted per currency and left out. A row without a readable date or amount is listed as unread, with why (“Rent” has no date that can be read.). A file that is all in another currency still counts what stays behind.
+9. Rows in another currency are counted per currency and left out. A row without a readable date or amount is listed as unread, with why (“Rent” has no date that can be read.). So is one whose numbers don't add up: what some are owed isn't what the others owe, or is more than the cost, give or take a cent each. 30 February isn't a date. A file that is all in another currency still counts what stays behind.
 
 ### The receipt
 10. "Bills", "Payments", what stays behind ("Already here, left alone", "In USD, left out"), then lines that open drawers: "7 people", "To look at", "Maybe here twice", "Couldn't be read", "Balances". All but the people and "Balances" are there only when they have something to say. "Balances" stays without a "Total balance" row, saying there's nothing to compare with.
@@ -37,7 +37,7 @@ Chosen by Claude while building, open to change: taking an import back also take
 
 ### Adding, and taking back
 16. All or nothing. Then "They're in", "See the group", "Sort by category" and "Take it all back" (which doesn't ask: it was just added).
-17. Refused by the database: "Nothing was added: …" and why. When some of it is here already (somebody else brought it in meanwhile), the page looks again and says so in its own words. No answer: "No answer came back, so they may be in or not. Try again: nothing goes in twice." Trying again sends the same request, and adds nothing the first one added.
+17. Refused by the database: "Nothing was added: …" and why. When some of it is here already (somebody else brought it in meanwhile), the page reads the group again, keeps the answers given, and says "Somebody has just brought some of these in. Here's what's left." No answer: "No answer came back, so they may be in or not. Try again: nothing goes in twice." Trying again sends the same request, and adds nothing the first one added.
 18. Nobody gets a notification per bill.
 19. Taken back: the bills, payments and guests are gone and "Taken back. {group} is as it was before." shows.
 
@@ -51,8 +51,8 @@ Chosen by Claude while building, open to change: taking an import back also take
   - `fetchImportGroup(groupId)` → `{ name, currency_code, admin_id }` (`admin_id` is a member's id)
   - `fetchWhatsHere(groupId)` → `{ byKey: Map, bills: [{ title, note, at, payer, total }], payments: [{ from, to, amount, at }] }`, member ids and cents; `byKey` leads from an entry's key to one of those bills or payments
   - `fetchLastImport(groupId)` → `{ id, createdBy, at, bills, payments }` or `null`; `createdBy` is an account's id (`userId`), not a member's
-  - `addImport(request)` (the arguments of `add_import` above), `undoImport(importId)` → nothing, or they throw. An error from the database has a `code`.
-- `parseSplitwiseCsv(text, currency)` → `{ people, entries: [{ key, kind: 'bill' | 'payment' | 'unclear', day, title, category, cost, net, payer, shares | receiver }], totals | null, elsewhere: { USD: 1 }, unread: ['why, in words'], problem | null }`, in cents. `net` and `totals` have only who isn't at zero.
+  - `addImport(request)` (the arguments of `add_import` above), `undoImport(importId, groupId)` → nothing, or they throw. An error from the database has a `code`.
+- `parseSplitwiseCsv(text, currency)` → `{ people, entries: [{ key, kind: 'bill' | 'payment' | 'unclear', day, title, category, cost, net, payer, shares | receiver }], totals | null, elsewhere: { USD: 1 }, unread: ['why, in words'], problem | null }`, in cents. `net` and `totals` have only who isn't at zero. An entry's `key` has no names in it, on purpose: somebody renamed in Splitwise doesn't make everything new.
 - `src/lib/splitwisePlan.js`, plain functions: `alreadyHere(entries, here)` → a Map from key to what's here, `maybeTwice(entries, ids, here, found)` → `[{ entry, bill | payment }]`, `whoIsWho(people, members, found, entries)` → `{ name: member id | null }`.
 - Database errors: 'Group not found', 'There is nothing to add', 'Some of these are already here', 'Everyone on a bill must belong to this group', 'A bill has to be paid and shared in full', 'Import not found', 'Only whoever brought these in, or the group's admin, can take them back'.
 - Movements are skipped with reduced motion; the count takes 1.15 s and the stamp and roll 1.2 s otherwise.
@@ -68,7 +68,7 @@ Chosen by Claude while building, open to change: taking an import back also take
 **Never a real export, or names and amounts from one: this repository is public.** Make up the rows, as in `src/lib/splitwiseImport.test.js`.
 
 ## Checked already
-Every database check on a fresh database and on an upgrade of what's live (539 each). A made-up file of 135 entries through the whole page at 320, 390 and 1194 px, light and dark, with less motion, offline, and with the answer lost after everything was added. A real export of about 1,100 rows on a throwaway database: 0.4 s to add, 0.15 s to take back, every balance equal to Splitwise's.
+Every database check on a fresh database and on an upgrade of what's live (606 each). A made-up file of 135 entries through the whole page at 320, 390 and 1194 px, light and dark, with less motion, offline, and with the answer lost after everything was added. A real export of about 1,100 rows on a throwaway database: 0.4 s to add, 0.15 s to take back, every balance equal to Splitwise's.
 
 ## Not checked yet
 A real phone, and the whole thing against the live server.

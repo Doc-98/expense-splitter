@@ -80,8 +80,14 @@ export function parseSplitwiseCsv(text, currency) {
       unread.push(`${unreadable}'s part of “${title}” isn't a number.`)
       continue
     }
+    if (!addsUp(net, cost)) {
+      unread.push(`The amounts of “${title}” don't add up.`)
+      continue
+    }
 
     const entry = { day, title, category: cell(categoryAt), cost, net }
+    // Nobody's name is in it, so somebody renamed in Splitwise doesn't make
+    // everything new.
     const same = [entry.day, title, cost, Object.values(net).sort((a, b) => a - b).join(' ')].join('|')
     seen.set(same, (seen.get(same) || 0) + 1)
     entries.push({ key: `${same}|${seen.get(same)}`, ...entry, ...whatItIs(entry) })
@@ -96,6 +102,16 @@ export function parseSplitwiseCsv(text, currency) {
   return { people: involved.length > 0 ? involved : names, entries, totals, elsewhere, unread, problem: null }
 }
 
+// Whatever some are owed, the others owe, and nobody more than it cost. A cent
+// each may be Splitwise's rounding. With nobody owed, somebody who isn't in the
+// file paid.
+function addsUp(net, cost) {
+  const nets = Object.values(net)
+  const owed = nets.reduce((sum, cents) => sum + Math.max(0, cents), 0)
+  const left = nets.reduce((sum, cents) => sum + cents, 0)
+  return owed === 0 || (Math.abs(left) <= nets.length && owed <= cost + nets.length)
+}
+
 function whatItIs({ title, category, cost, net }) {
   const up = Object.keys(net).filter((name) => net[name] > 0)
   const down = Object.keys(net).filter((name) => net[name] < 0)
@@ -104,7 +120,7 @@ function whatItIs({ title, category, cost, net }) {
   // its own "settle all balances" under General, and names it in the
   // language of whoever pressed it.
   const isPayment = category.toLowerCase() === 'payment' || (isSettleUp(title) && net[up[0]] === cost)
-  if (isPayment && up.length === 1 && down.length === 1 && Math.abs(net[up[0]] + net[down[0]]) <= 1) {
+  if (isPayment && up.length === 1 && down.length === 1 && Math.abs(net[up[0]] - cost) <= 1) {
     return { kind: 'payment', payer: up[0], receiver: down[0] }
   }
 
@@ -122,7 +138,10 @@ function whatItIs({ title, category, cost, net }) {
 }
 
 function dayOf(text) {
-  const date = new Date(text)
+  const [iso] = text.match(/^\d{4}-\d{2}-\d{2}/) ?? []
+  const date = new Date(iso ? `${iso}T00:00:00Z` : text)
   if (Number.isNaN(date.getTime())) return null
-  return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : toDateInputValue(date)
+  // JavaScript makes 2 March of 30 February, and a year of any number.
+  if (iso) return date.toISOString().startsWith(iso) ? iso : null
+  return /\D/.test(text) && /\d{4}/.test(text) ? toDateInputValue(date) : null
 }

@@ -96,7 +96,7 @@ export function maybeTwice(entries, ids, here, found) {
     const receiver = entry.receiver ?? handedTo(entry)
     if (receiver) {
       for (const payment of payments) {
-        const same = payment.from === payer && payment.to === ids[receiver] && payment.amount === entry.cost
+        const same = payment.from === payer && payment.to === ids[receiver] && Math.abs(payment.amount - entry.cost) <= 1
         if (same) pairs.push({ entry, payment, days: daysApart(entry, payment) })
       }
     }

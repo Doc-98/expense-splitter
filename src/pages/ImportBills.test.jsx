@@ -138,10 +138,31 @@ describe('the receipt', () => {
     const user = await start(DINNER)
     await user.click(button('Add 1 bill'))
     expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was added: A bill has to be paid and shared in full')
+  })
 
-    api.addImport.mockRejectedValueOnce(Object.assign(new Error('Some of these are already here'), { code: 'P0001' }))
+  it('looks again when somebody has just brought some of it in, and keeps the answers', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const user = await start(DINNER, HAIRCUT)
+    await user.click(button('Look at that bill'))
+    await user.click(drawer().getByRole('button', { name: /Bob/ }))
+    await user.click(drawer().getByRole('button', { name: 'Done' }))
+    const refused = Object.assign(new Error('Some of these are already here'), { code: 'P0001' })
+    api.addImport.mockRejectedValue(refused)
+    api.fetchWhatsHere.mockRejectedValueOnce(new Error('Failed to fetch'))
+    await user.click(button('Add 2 bills'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose the file again')
+
+    // They made Carol a guest too, so she's who that is from now on.
+    const carol = { id: 'c', userId: null, name: 'Carol', avatarIcon: null, active: true }
+    api.fetchAllGroupMembers.mockResolvedValue([...MEMBERS, carol])
+    api.fetchWhatsHere.mockResolvedValue({ ...NOTHING, bills: [{ title: 'Dinner', note: 'Imported from Splitwise', at: '2026-03-05T00:00:00Z', payer: 'a', total: 3000 }] })
+    await user.click(button('Add 2 bills'))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("Somebody has just brought some of these in. Here's what's left."))
+    expect(screen.getByText('Already here, left alone').parentElement).toHaveTextContent('1')
+    api.addImport.mockReset().mockResolvedValue()
     await user.click(button('Add 1 bill'))
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Somebody has just brought some of these in.'))
+    await screen.findByText("They're in")
+    expect(api.addImport.mock.calls[0][0]).toMatchObject({ guests: [], new_bills: [{ title: 'Haircut', paid_by: 'b' }] })
   })
 
   it('takes it all back from there', async () => {
@@ -149,7 +170,7 @@ describe('the receipt', () => {
     await user.click(button('Add 1 bill'))
     await user.click(await screen.findByRole('button', { name: 'Take it all back' }))
     expect(await screen.findByText('Taken back. Household is as it was before.')).toBeInTheDocument()
-    expect(api.undoImport).toHaveBeenCalledWith(api.addImport.mock.calls[0][0].new_import_id)
+    expect(api.undoImport).toHaveBeenCalledWith(api.addImport.mock.calls[0][0].new_import_id, 'group-1')
   })
 
   it('leads back to the group when it is all here already', async () => {
@@ -262,7 +283,7 @@ describe('the last time', () => {
     await user.click(button('Take them back'))
     await user.click(drawer().getByRole('button', { name: 'Take them back' }))
     expect(await screen.findByText('Taken back. Household is as it was before.')).toBeInTheDocument()
-    expect(api.undoImport).toHaveBeenCalledWith('import-1')
+    expect(api.undoImport).toHaveBeenCalledWith('import-1', 'group-1')
     expect(screen.queryByText(/You brought in/)).not.toBeInTheDocument()
   })
 

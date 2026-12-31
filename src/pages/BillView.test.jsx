@@ -849,6 +849,13 @@ describe('a bill that was only money handed over', () => {
     expect(screen.getByText(/it stops counting as your spending/)).toBeInTheDocument()
   })
 
+  it('names both when neither is you', async () => {
+    db.bill.paid_by = 'm-bob'
+    db.items = [item('item-1', 'Debt', '14.60', 'm-carl')]
+    await renderBill()
+    expect(screen.getByRole('heading', { name: 'Did Bob just give Carl money?' })).toBeInTheDocument()
+  })
+
   it('asks nothing about an ordinary name, but offers it while editing', async () => {
     db.bill.title = 'Tickets'
     const { user } = await renderBill()

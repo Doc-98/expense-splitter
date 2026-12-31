@@ -253,14 +253,14 @@ function Bill({ groupId, billId }) {
   async function turnIntoPayment() {
     setError(null)
     setTurning('asking')
-    turnRef.current ??= asPayments([billId])
+    if (turnRef.current?.[0].bill_id !== billId) turnRef.current = asPayments([billId])
     try {
       // A name just typed goes along.
       while (billWritesPendingRef.current > 0 || itemWritesPendingRef.current.size > 0) await new Promise((resolve) => setTimeout(resolve, 50))
-      lettingGoRef.current = true
+      lettingGoRef.current = 'now'
       await turnIntoPayments(groupId, turnRef.current)
     } catch (err) {
-      lettingGoRef.current = false
+      lettingGoRef.current = err.code ? null : 'asked'
       setTurning(null)
       if (err.code) {
         setError(`It's still a bill: ${loadErrorMessage(err)}`)

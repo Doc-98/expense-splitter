@@ -188,7 +188,7 @@ begin
   if exists (
     select 1
     from jsonb_array_elements(new_bills) b
-    cross join lateral jsonb_array_elements(coalesce(b->'payers', '[]'::jsonb) || (b->'shares')) part
+    cross join lateral jsonb_array_elements(coalesce(nullif(b->'payers', 'null'::jsonb), '[]'::jsonb) || (b->'shares')) part
     where not exists (
       select 1 from group_members gm
       where gm.group_id = target_group_id and gm.id = (part->>'member_id')::uuid
@@ -205,10 +205,11 @@ begin
       from jsonb_array_elements(b->'shares') s
     ) shared
     cross join lateral (
-      select count(*) as people, sum((p->>'amount')::numeric(10,2)) as total
-      from jsonb_array_elements(coalesce(b->'payers', '[]'::jsonb)) p
+      select count(*) as people, sum((p->>'amount')::numeric(10,2)) as total,
+             coalesce(bool_and((p->>'amount')::numeric(10,2) > 0), true) as each_counts
+      from jsonb_array_elements(coalesce(nullif(b->'payers', 'null'::jsonb), '[]'::jsonb)) p
     ) paid
-    where not shared.each_counts
+    where not (shared.each_counts and paid.each_counts)
       or (b->>'paid_by' is null) = (paid.people = 0)
       or (paid.people > 0 and paid.total <> shared.total)
   ) then
@@ -276,6 +277,8 @@ as $$
 declare
   the_import imports%rowtype;
 begin
+  -- Nothing it added becomes a payment, or a bill again, while it goes.
+  perform pg_advisory_xact_lock(hashtextextended('import:' || group_id, 0)) from imports where id = target_import_id;
   select * into the_import from imports where id = target_import_id for update;
   if not found or not private.is_group_member(the_import.group_id) then
     raise exception 'Import not found';
