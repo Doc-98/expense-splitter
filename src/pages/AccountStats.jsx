@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
@@ -104,11 +104,18 @@ export default function AccountStats() {
     setOffset(nextOffset)
   }, [])
 
+  // This visit to the page, null once it's over. A slow answer that lands
+  // after leaving is dropped: signing out empties the cache, and it mustn't
+  // put the figures back.
+  const visitRef = useRef(null)
+
   // One RPC (get_account_stats) returns everything: live groups' own
   // figures per day, departed groups' snapshots, category names and each
   // group's balance. Budgets' thresholds are scoped to the account and
   // fetched alongside.
   const load = useCallback(async () => {
+    const visit = visitRef.current
+    const isOver = () => !visit || visitRef.current !== visit
     setError(null)
     try {
       const [statsData, thresholdsData] = await Promise.all([
@@ -117,6 +124,7 @@ export default function AccountStats() {
       ])
       // The page may still be opening, on its placeholder's ring.
       await travelEnded()
+      if (isOver()) return
       setPayload(statsData)
       setThresholds(thresholdsData)
       accountStatsPayloadCache.set(statsCacheKey(user.id, timeZone), { payload: statsData, thresholds: thresholdsData })
@@ -129,8 +137,8 @@ export default function AccountStats() {
       // state had already been set before the failure just stayed on
       // screen, incomplete, with no indication anything had gone wrong.
       await travelEnded()
+      if (isOver()) return
       setError(loadErrorMessage(err))
-    } finally {
       setLoaded(true)
     }
   }, [user.id, timeZone])
@@ -142,6 +150,10 @@ export default function AccountStats() {
   // faster to first paint. Depends only on [user.id, timeZone, load], so
   // this fires once per account.
   useEffect(() => {
+    visitRef.current = {}
+    const leave = () => {
+      visitRef.current = null
+    }
     const cached = accountStatsPayloadCache.get(statsCacheKey(user.id, timeZone))
     if (cached) {
       setPayload(cached.payload)
@@ -155,9 +167,10 @@ export default function AccountStats() {
         setError("You're offline and your stats aren't saved on this device yet. Reconnect to load them.")
         setLoaded(true)
       }
-      return
+      return leave
     }
     load()
+    return leave
   }, [user.id, timeZone, isOnline, load])
 
   const groupCount = (payload?.groups || []).length
@@ -267,10 +280,10 @@ export default function AccountStats() {
   const monthlyRows = stats.monthly
 
   // A departed group's row only shows for "all time" or when it has
-  // something in the selected period. Always shows every group across all
+  // something in the selected period, a refund included. Always shows every group across all
   // currencies, each formatted in its own currency.
   const byGroup = useMemo(
-    () => allGroupsStats.byGroup.filter((g) => !g.left || granularity === 'all' || g.paid > 0 || g.consumed > 0),
+    () => allGroupsStats.byGroup.filter((g) => !g.left || granularity === 'all' || g.paid !== 0 || g.consumed !== 0),
     [allGroupsStats, granularity]
   )
 

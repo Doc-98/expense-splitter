@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import AccountStats from './AccountStats'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { accountStatsPayloadCache, statsCacheKey } from '../lib/statsPayloadCache'
@@ -232,6 +232,41 @@ describe('Your Stats', () => {
 
     showPeriod('All time')
     expect((await screen.findAllByText(/Summer 2025/)).length).toBeGreaterThan(0)
+  })
+
+  it('keeps a left group whose only figure in the period is a refund', async () => {
+    serverPayload = {
+      ...PAYLOAD,
+      departed: [
+        {
+          snapshot_id: 'snap-3',
+          group_id: 'ski',
+          group_name: 'Ski week',
+          left_at: '2026-02-20T10:00:00+00:00',
+          balance: 0,
+          balance_settled: true,
+          days: [{ day: '2026-02-10', paid: 0, consumed: -800, categories: {} }],
+        },
+      ],
+    }
+    renderPage()
+    await waitFor(() => expect(share()).toBeTruthy())
+    openTab('Groups')
+    expect((await screen.findAllByText(/Ski week/)).length).toBeGreaterThan(0)
+  })
+
+  it("doesn't put the figures back in the cache when the answer lands after leaving the page", async () => {
+    let answer
+    mockRpc.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const { unmount } = renderPage()
+    await waitFor(() => expect(answer).toBeDefined())
+    unmount()
+    accountStatsPayloadCache.clear() // signing out
+    await act(async () => {
+      answer({ data: PAYLOAD, error: null })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(accountStatsPayloadCache.get(statsCacheKey('user-me', deviceTimeZone()))).toBeFalsy()
   })
 
   it('re-sums on a period switch without another get_account_stats call, and keeps the overall balance', async () => {

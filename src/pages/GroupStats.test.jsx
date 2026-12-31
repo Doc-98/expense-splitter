@@ -513,6 +513,24 @@ describe('Group Stats', () => {
     }
   })
 
+  it("shows none of the last group's figures while the next group's are on their way", async () => {
+    const { rerender } = renderPage(GroupStats)
+    await openTab('Bills')
+    expect(await screen.findByRole('link', { name: 'Dinner' })).toBeInTheDocument()
+    expect(total()).toBeTruthy()
+
+    mockRpc.mockImplementation(() => new Promise(() => {}))
+    paramsState.groupId = 'group-2'
+    rerender(
+      <CurrencyProvider>
+        <GroupStats />
+      </CurrencyProvider>
+    )
+    expect(screen.queryByRole('link', { name: 'Dinner' })).not.toBeInTheDocument()
+    expect(total()).toBeFalsy()
+    expect(document.body).not.toHaveTextContent(GROUP.name)
+  })
+
   it('ignores a slow response from a previous group after switching groups', async () => {
     let resolveSlowStats
     const slowPromise = new Promise((resolve) => {

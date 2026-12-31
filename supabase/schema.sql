@@ -3390,7 +3390,7 @@ begin
              coalesce(lower(regexp_replace(c.name, '^\s+|\s+$', '', 'g')), 'uncategorized') as cat_key,
              sum(mp.portion) as amount
       from my_portions mp
-      left join categories c on c.id = mp.cat_id
+      left join categories c on c.id = mp.cat_id and c.group_id = mp.group_id
       where mp.shares > 0
       group by mp.day, mp.group_id,
                coalesce(lower(regexp_replace(c.name, '^\s+|\s+$', '', 'g')), 'uncategorized')

@@ -362,6 +362,16 @@ select 'balance=' || (public.get_account_stats('UTC')->'groups'->0->>'balance');
 expect "get_account_stats: A sees their own figures" "$out" "paid=3000 consumed=1500"
 expect "  ...with the multi-payer credit" "$out" "paid=600 consumed=333"
 expect "  ...and their balance matches get_group_balances" "$out" "balance=1767"
+out=$(as_user $A "$stats_data
+reset role;
+insert into categories (id, group_id, name) values ('70000000-0000-0000-0000-0000000000c1', '$G', 'Own food'), ('70000000-0000-0000-0000-0000000000c2', '$G2', 'Not yours');
+update items set category_id = '70000000-0000-0000-0000-0000000000c2' where id = '$SI1';
+update items set category_id = '70000000-0000-0000-0000-0000000000c1' where id = '$SI2';
+set local role authenticated;
+select 'text=' || public.get_account_stats('UTC')::text;" "")
+expect "get_account_stats: a category of the bill's own group has its name" "$out" "own food"
+expect "  ...another group's category counts as uncategorized" "$out" "\"uncategorized\": 1500"
+reject "  ...and its name isn't given away" "$out" "not yours"
 out=$(as_user $CU "$stats_data
 select 'r=' || (public.get_account_stats('UTC')->'groups')::text || (public.get_account_stats('UTC')->'days')::text;" "")
 expect "get_account_stats: someone who left sees nothing of that group" "$out" "^r=\[\]\[\]\$"
