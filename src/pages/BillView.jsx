@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import AmountInput from '../components/AmountInput'
 import BackButton from '../components/BackButton'
@@ -9,6 +9,7 @@ import BillTools from '../components/BillTools'
 import ConfirmSheet from '../components/ConfirmSheet'
 import ItemNames from '../components/ItemNames'
 import ItemSheet from '../components/ItemSheet'
+import MoneyQuestion from '../components/MoneyQuestion'
 import PayerDrawer from '../components/PayerDrawer'
 import { PrintableBillRecap } from '../components/PrintableRecap'
 import QueuedBill from '../components/QueuedBill'
@@ -28,8 +29,10 @@ import { categoryColor } from '../lib/categoryPalette'
 import { buildBillCsvRows, downloadCsv, toCsv } from '../lib/csv'
 import { shortDay, today } from '../lib/dayWords'
 import { getGroupViewPreferences } from '../lib/groupViewPreferences'
+import { handedOver, soundsLikeMoney } from '../lib/handedMoney'
 import { groupItemsByCategory } from '../lib/itemGroups'
 import { scannedItemFields } from '../lib/itemMath'
+import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { round2 } from '../lib/money'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { growsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
@@ -41,6 +44,8 @@ import { useQueuedBill } from '../lib/receiptQueue'
 import { receiptMismatches } from '../lib/receiptTotal'
 import { formatBillRecap } from '../lib/recapText'
 import { countItems, sharersNote, totalReminder } from '../lib/splitWords'
+import { prefersReducedMotion } from '../lib/reducedMotion'
+import { asPayments, turnIntoPayments } from '../lib/turnedBills'
 import { useBillData } from '../lib/useBillData'
 import { useBillItemActions } from '../lib/useBillItemActions'
 import { useBillScan } from '../lib/useBillScan'
@@ -51,6 +56,8 @@ import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 
 // The entrance, last row included (.is-opening in motion.css).
 const OPENING_MS = 1200
+// The receipt shrinking away once it's a payment (money.css).
+const SHRINK_MS = 500
 
 // A saved bill: what it came to, who shares it and how much each one's part
 // is, and its items on a receipt. Tapping somebody shows their part of
@@ -74,6 +81,7 @@ export default function BillView() {
 
 function Bill({ groupId, billId }) {
   const stepBack = useStepBack()
+  const navigate = useNavigate()
   const { user } = useAuth()
   const { isOnline } = useOnlineStatus()
   const { format } = useCurrency()
@@ -104,6 +112,7 @@ function Bill({ groupId, billId }) {
     deletingIdsRef,
     itemWritesPendingRef,
     billWritesPendingRef,
+    lettingGoRef,
   } = useBillData({ groupId, billId })
 
   // Opened from its row in the list: the page grows out of it...
@@ -224,6 +233,46 @@ function Bill({ groupId, billId }) {
   const payers = billPayers.length ? choiceFromPayers(billPayers) : onePayer(bill?.paid_by ?? null)
   const payerSum = round2(billPayers.reduce((sum, p) => sum + Number(p.amount), 0))
   const payerMismatch = confirmed && ready && billPayers.length > 0 && payerSum !== total
+
+  // ---------- Only money handed over ----------
+
+  const handed = confirmed && ready && isOnline && shared && !queued ? handedOver({ paid_by: bill.paid_by, bill_payers: billPayers, items }) : null
+  const askMoney = handed && (editing || (!bill.real_bill && soundsLikeMoney(billTitle)))
+  // 'asking' until it's a payment, then 'turned'
+  const [turning, setTurning] = useState(null)
+  // The same if it's asked for again, so it can't be turned twice.
+  const turnRef = useRef(null)
+  const hereRef = useRef(true)
+  useEffect(() => {
+    hereRef.current = true
+    return () => {
+      hereRef.current = false
+    }
+  }, [])
+
+  async function turnIntoPayment() {
+    setError(null)
+    setTurning('asking')
+    if (turnRef.current?.[0].bill_id !== billId) turnRef.current = asPayments([billId])
+    try {
+      // A name just typed goes along.
+      while (billWritesPendingRef.current > 0 || itemWritesPendingRef.current.size > 0) await new Promise((resolve) => setTimeout(resolve, 50))
+      lettingGoRef.current = 'now'
+      await turnIntoPayments(groupId, turnRef.current)
+    } catch (err) {
+      lettingGoRef.current = err.code ? null : 'asked'
+      setTurning(null)
+      if (err.code) {
+        setError(`It's still a bill: ${loadErrorMessage(err)}`)
+        refreshBill()
+        refreshItems()
+      } else setError("No answer came back, so it may be a payment already or not. Try again: it can't be turned twice.")
+      return
+    }
+    setTurning('turned')
+    if (!prefersReducedMotion()) await new Promise((resolve) => setTimeout(resolve, SHRINK_MS))
+    if (hereRef.current) navigate(`/groups/${groupId}/history`, { replace: true, state: { open: turnRef.current[0].payment_id } })
+  }
 
   // ---------- Its items ----------
 
@@ -564,11 +613,22 @@ function Bill({ groupId, billId }) {
           </p>
         )}
       </div>
+      {askMoney && (
+        <MoneyQuestion
+          handed={handed}
+          me={me?.id}
+          nameOf={nameOf}
+          quiet={editing}
+          busy={turning !== null}
+          onPayment={turnIntoPayment}
+          onRealBill={() => saveBill({ real_bill: true })}
+        />
+      )}
     </div>
   )
 
   return (
-    <div className={`page bill-page ${queued ? 'has-queue' : ''} ${opening ? 'is-opening' : ''} ${editing ? 'is-editing' : ''}`}>
+    <div className={`page bill-page ${queued ? 'has-queue' : ''} ${opening ? 'is-opening' : ''} ${editing ? 'is-editing' : ''} ${turning === 'turned' ? 'is-turned' : ''}`} inert={turning !== null}>
       <header className="page-header bill-header">
         <BackButton to={`/groups/${groupId}`} onClick={closeBill} />
         {inHeader && !editing && (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useCurrency } from '../context/CurrencyContext'
@@ -11,6 +11,7 @@ import { paymentDay, paymentsByMonth, withLeaving } from '../lib/paymentHistory'
 import { getHistoryLook } from '../lib/paymentLooks'
 import { describeSides } from '../lib/payments'
 import { prefersReducedMotion } from '../lib/reducedMotion'
+import { sayRealBills, turnIntoBills } from '../lib/turnedBills'
 import { useOpening } from '../lib/useOpening'
 import { usePageArrived } from '../lib/usePageArrived'
 import { isNotFoundError } from '../lib/notFound'
@@ -52,6 +53,8 @@ export default function History() {
   usePageArrived()
   const { groupId } = useParams()
   const navigate = useNavigate()
+  // A bill just turned into a payment opens here on it.
+  const openAt = useLocation().state?.open ?? null
   const { user, session } = useAuth()
   const { isOnline } = useOnlineStatus()
   const canSync = Boolean(isOnline && !session?.isOfflineFallback)
@@ -66,7 +69,7 @@ export default function History() {
   const [payments, setPayments] = useState(cachedHistory?.payments ?? null) // null = still loading
   const [look] = useState(getHistoryLook)
   const [count, setCount] = useState(AT_ONCE)
-  const [openId, setOpenId] = useState(null)
+  const [openId, setOpenId] = useState(openAt)
   // The payment just undone, while it leaves: { payment, folding }.
   const [leaving, setLeaving] = useState(null)
   // From the yes until it's gone: one at a time, so each is seen leaving.
@@ -116,7 +119,7 @@ export default function History() {
       const data = await fetchAllRows(() =>
         supabase
           .from('payments')
-          .select('id, from_member, to_member, amount, created_by, created_at', { count: 'exact' })
+          .select('id, from_member, to_member, amount, created_by, created_at, turned_bills(id:bill->>id, title:bill->>title, turned_by, turned_at)', { count: 'exact' })
           .eq('group_id', groupId)
           .order('created_at', { ascending: false })
           .order('id', { ascending: true })
@@ -211,6 +214,24 @@ export default function History() {
     takeAway(payment)
   }
 
+  // Nothing to ask first: it can be a payment again just as easily.
+  async function turnBack(payment) {
+    if (!isOnline) return setUndoError(OFFLINE_READ_ONLY_MESSAGE)
+    setUndoError(null)
+    setUndoing(true)
+    try {
+      await turnIntoBills(groupId, [payment.id])
+    } catch (err) {
+      setUndoError(`Couldn't turn it back: ${loadErrorMessage(err)}`)
+      setUndoing(false)
+      return
+    }
+    // Without it, the bill only asks once more.
+    sayRealBills(groupId, [payment.turned_bills.id]).catch((err) => console.error('Failed to remember the real bill:', err))
+    undoneRef.current.add(payment.id)
+    takeAway(payment)
+  }
+
   // It's undone by now: this only shows it going.
   function takeAway(payment) {
     const finish = () => {
@@ -258,11 +279,17 @@ export default function History() {
   }
 
   const Look = LOOKS[look]
+  const openIndex = (payments ?? []).findIndex((p) => p.id === openAt)
+  useEffect(() => {
+    if (openIndex !== -1) pageRef.current?.querySelector('.history-row[aria-expanded="true"]')?.scrollIntoView({ block: 'center' })
+    // Once, when it's first here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openIndex !== -1])
   const listed = withLeaving(payments ?? [], leaving?.payment)
   const history = {
     payments: listed,
     months: paymentsByMonth(listed),
-    count,
+    count: Math.max(count, openIndex + 1),
     onEarlier: () => {
       const rows = () => pageRef.current?.querySelectorAll('.history-row') ?? []
       const before = rows().length
@@ -273,6 +300,7 @@ export default function History() {
     openId,
     onToggle: (id) => setOpenId((open) => (open === id ? null : id)),
     onUndo: undoPayment,
+    onTurnBack: turnBack,
     canUndo: isOnline && !undoing,
     me: myParticipantId,
     myUserId: user.id,

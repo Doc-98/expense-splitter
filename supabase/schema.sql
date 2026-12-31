@@ -6,7 +6,7 @@
 --   "create table profiles"           — Tables (profiles, groups, group_members,
 --                                       categories, recurring_bills, bills, items,
 --                                       item_renames, item_shares, bill_payers, payments,
---                                       departure_snapshots, spending_thresholds,
+--                                       imports, import_entries, turned_bills, departure_snapshots, spending_thresholds,
 --                                       group_budgets, bank_import_drafts,
 --                                       push_subscriptions, notification_preferences,
 --                                       group_notification_settings, push_outbox,
@@ -15,6 +15,8 @@
 --   "-- remove_group_member:"         — Member & group lifecycle RPCs (remove,
 --                                       transfer_admin, set_member_avatar,
 --                                       delete_guest_permanently, delete_all_group_bills,
+--                                       add_import, undo_import,
+--                                       turn_into_payments, turn_into_bills,
 --                                       delete_group, create_group, personal group,
 --                                       join_group_by_code, get_claim_people,
 --                                       claim_guest_profile)
@@ -273,6 +275,8 @@ create table bills (
   created_by uuid references auth.users(id) on delete set null,
   settled boolean not null default false,
   created_at timestamptz not null default now(),
+  -- It looks like money handed over, and somebody said it isn't.
+  real_bill boolean not null default false,
   constraint bills_paid_by_same_group_fkey
     foreign key (group_id, paid_by) references group_members (group_id, id) on delete no action,
   constraint bills_category_same_group_fkey
@@ -370,6 +374,50 @@ create table payments (
     foreign key (group_id, from_member) references group_members (group_id, id) on delete no action,
   constraint payments_to_member_same_group_fkey
     foreign key (group_id, to_member) references group_members (group_id, id) on delete no action
+);
+
+-- ---------------------------------------------------------------------------
+-- imports: one row for each time somebody brought bills in from another app.
+-- guest_ids are the people who joined with it. Written only by add_import()
+-- and undo_import().
+-- ---------------------------------------------------------------------------
+create table imports (
+  id uuid primary key,
+  group_id uuid not null references groups(id) on delete cascade,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  bill_count integer not null,
+  payment_count integer not null,
+  guest_ids uuid[] not null default '{}'
+);
+
+-- ---------------------------------------------------------------------------
+-- import_entries: what each of them added. entry_key is how
+-- src/lib/splitwiseImport.js recognises a line of the file when it's chosen
+-- again. Deleting the bill or the payment forgets the line too, so it can be
+-- brought in again.
+-- ---------------------------------------------------------------------------
+create table import_entries (
+  group_id uuid not null references groups(id) on delete cascade,
+  entry_key text not null,
+  import_id uuid not null references imports(id) on delete cascade,
+  bill_id uuid unique references bills(id) on delete cascade,
+  payment_id uuid unique references payments(id) on delete cascade,
+  primary key (group_id, entry_key),
+  constraint import_entries_one_thing check (num_nonnulls(bill_id, payment_id) = 1)
+);
+
+-- ---------------------------------------------------------------------------
+-- turned_bills: the bill a payment was, whole, for turning it back into one:
+-- its row, with `items`, each with `shares`. Written only by
+-- turn_into_payments() and turn_into_bills().
+-- ---------------------------------------------------------------------------
+create table turned_bills (
+  payment_id uuid primary key references payments(id) on delete cascade,
+  group_id uuid not null references groups(id) on delete cascade,
+  bill jsonb not null,
+  turned_by uuid references auth.users(id) on delete set null,
+  turned_at timestamptz not null default now()
 );
 
 -- ---------------------------------------------------------------------------
@@ -601,6 +649,11 @@ create table budget_alert_sent (
 create index bills_group_id_created_at_idx on bills (group_id, created_at desc);
 create index items_bill_id_idx on items (bill_id);
 create index payments_group_id_idx on payments (group_id);
+create index imports_group_id_idx on imports (group_id, created_at desc);
+create index imports_created_by_idx on imports (created_by);
+create index import_entries_import_id_idx on import_entries (import_id);
+create index turned_bills_group_id_idx on turned_bills (group_id);
+create index turned_bills_turned_by_idx on turned_bills (turned_by);
 create index categories_group_id_idx on categories (group_id);
 create index item_renames_group_id_updated_at_idx on item_renames (group_id, updated_at desc);
 create index recurring_bills_group_id_idx on recurring_bills (group_id);
@@ -671,6 +724,9 @@ alter table item_renames enable row level security;
 alter table item_shares enable row level security;
 alter table bill_payers enable row level security;
 alter table payments enable row level security;
+alter table imports enable row level security;
+alter table import_entries enable row level security;
+alter table turned_bills enable row level security;
 alter table departure_snapshots enable row level security;
 alter table spending_thresholds enable row level security;
 alter table group_budgets enable row level security;
@@ -728,6 +784,40 @@ as $$
         and gm.active = true
     );
 $$;
+
+-- Whether anything in their group still counts on this person: a bill, an
+-- item (one set aside too, also on a bill that's a payment now), a payment or
+-- a subscription.
+create function private.member_has_history(target_member_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    exists(select 1 from bills where paid_by = target_member_id)
+    or exists(select 1 from bill_payers where member_id = target_member_id)
+    or exists(select 1 from item_shares where member_id = target_member_id)
+    or exists(select 1 from payments where from_member = target_member_id or to_member = target_member_id)
+    or exists(
+      select 1 from recurring_bills
+      where paid_by = target_member_id or target_member_id = any(split_member_ids)
+    )
+    or exists(
+      select 1 from items i
+      join bills b on b.id = i.bill_id
+      join group_members gm on gm.group_id = b.group_id
+      where gm.id = target_member_id and i.set_aside::text like '%' || target_member_id || '%'
+    )
+    or exists(
+      select 1 from turned_bills t
+      join group_members gm on gm.group_id = t.group_id
+      where gm.id = target_member_id and (t.bill->'items')::text like '%' || target_member_id || '%'
+    );
+$$;
+
+revoke execute on function private.member_has_history(uuid) from public, anon, authenticated;
 
 create function private.prevent_group_id_change()
 returns trigger
@@ -958,6 +1048,15 @@ create policy "members can record payments" on payments
 
 create policy "members can delete payments" on payments
   for delete to authenticated using (private.is_group_member(group_id));
+
+-- What was brought in from another app: only add_import() and undo_import()
+-- write these.
+create policy "members can view imports" on imports
+  for select to authenticated using (private.is_group_member(group_id));
+create policy "members can view import entries" on import_entries
+  for select to authenticated using (private.is_group_member(group_id));
+create policy "members can view turned bills" on turned_bills
+  for select to authenticated using (private.is_group_member(group_id));
 
 -- departure_snapshots: strictly personal — only ever visible to and
 -- editable by the person it belongs to. Writing a new snapshot happens
@@ -1301,7 +1400,6 @@ declare
   target_active boolean;
   caller_participant_id uuid;
   current_admin_id uuid;
-  has_history boolean;
 begin
   select group_id, user_id, active into target_group_id, target_user_id, target_active
     from group_members where id = target_member_id;
@@ -1327,22 +1425,7 @@ begin
     raise exception 'Only the group admin can permanently delete a guest';
   end if;
 
-  select
-    exists(select 1 from bills where paid_by = target_member_id)
-    or exists(select 1 from bill_payers where member_id = target_member_id)
-    or exists(select 1 from item_shares where member_id = target_member_id)
-    or exists(select 1 from payments where from_member = target_member_id or to_member = target_member_id)
-    or exists(
-      select 1 from recurring_bills
-      where paid_by = target_member_id or target_member_id = any(split_member_ids)
-    )
-    or exists(
-      select 1 from items i join bills b on b.id = i.bill_id
-      where b.group_id = target_group_id and i.set_aside::text like '%' || target_member_id || '%'
-    )
-  into has_history;
-
-  if has_history then
+  if private.member_has_history(target_member_id) then
     raise exception 'This guest is still on at least one bill, payment, or recurring template — remove them from those first';
   end if;
 
@@ -1399,6 +1482,367 @@ begin
   end if;
 end;
 $$;
+
+-- ============================================================================
+-- add_import & undo_import: bills, payments and guests from another app,
+-- all of them or none.
+--
+-- add_import takes ids made by the client (new_import_id, and each bill's and
+-- guest's), so asking again after a lost answer adds nothing. new_bills are
+-- [{ id, key, title, note, at, paid_by, payers: [{ member_id, amount }],
+-- shares: [{ member_id, amount }] }], with either paid_by or payers; each
+-- share becomes an item of its own, for that person. new_payments are
+-- [{ id, key, from_member, to_member, amount, at }]. `key` is import_entries'.
+--
+-- Nobody is told about each of them: the pushes the triggers queue for bills
+-- dated today are taken out again.
+-- ============================================================================
+create function public.add_import(
+  target_group_id uuid,
+  new_import_id uuid,
+  guests jsonb,
+  new_bills jsonb,
+  new_payments jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+  if not private.is_group_member(target_group_id) then
+    raise exception 'Group not found';
+  end if;
+
+  -- One at a time for each group, so two people with the same file can't both
+  -- find that none of it is here.
+  perform pg_advisory_xact_lock(hashtextextended('import:' || target_group_id, 0));
+
+  if exists (select 1 from imports where id = new_import_id and group_id = target_group_id and created_by = uid) then
+    return;
+  end if;
+  if jsonb_array_length(new_bills) + jsonb_array_length(new_payments) = 0 then
+    raise exception 'There is nothing to add';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(new_bills || new_payments) line
+    join import_entries e on e.group_id = target_group_id and e.entry_key = line->>'key'
+  ) then
+    raise exception 'Some of these are already here';
+  end if;
+
+  insert into group_members (id, group_id, display_name, created_by)
+    select g.id, target_group_id, btrim(g.name), uid
+    from jsonb_to_recordset(guests) g(id uuid, name text);
+
+  -- Bills and payments can only name the group's own people by their foreign
+  -- keys; shares and payers have no such key.
+  if exists (
+    select 1
+    from jsonb_array_elements(new_bills) b
+    cross join lateral jsonb_array_elements(coalesce(nullif(b->'payers', 'null'::jsonb), '[]'::jsonb) || (b->'shares')) part
+    where not exists (
+      select 1 from group_members gm
+      where gm.group_id = target_group_id and gm.id = (part->>'member_id')::uuid
+    )
+  ) then
+    raise exception 'Everyone on a bill must belong to this group';
+  end if;
+  if exists (
+    select 1
+    from jsonb_array_elements(new_bills) b
+    cross join lateral (
+      select coalesce(sum((s->>'amount')::numeric(10,2)), 0) as total,
+             coalesce(bool_and((s->>'amount')::numeric(10,2) > 0), false) as each_counts
+      from jsonb_array_elements(b->'shares') s
+    ) shared
+    cross join lateral (
+      select count(*) as people, sum((p->>'amount')::numeric(10,2)) as total,
+             coalesce(bool_and((p->>'amount')::numeric(10,2) > 0), true) as each_counts
+      from jsonb_array_elements(coalesce(nullif(b->'payers', 'null'::jsonb), '[]'::jsonb)) p
+    ) paid
+    where not (shared.each_counts and paid.each_counts)
+      or (b->>'paid_by' is null) = (paid.people = 0)
+      or (paid.people > 0 and paid.total <> shared.total)
+  ) then
+    raise exception 'A bill has to be paid and shared in full';
+  end if;
+
+  insert into imports (id, group_id, created_by, bill_count, payment_count, guest_ids)
+    values (
+      new_import_id, target_group_id, uid, jsonb_array_length(new_bills), jsonb_array_length(new_payments),
+      array(select g.id from jsonb_to_recordset(guests) g(id uuid))
+    );
+
+  insert into bills (id, group_id, title, note, paid_by, created_by, created_at)
+    select b.id, target_group_id, b.title, b.note, b.paid_by, uid, coalesce(b.at, now())
+    from jsonb_to_recordset(new_bills) b(id uuid, title text, note text, paid_by uuid, at timestamptz);
+
+  insert into bill_payers (bill_id, member_id, amount)
+    select b.id, p.member_id, p.amount
+    from jsonb_to_recordset(new_bills) b(id uuid, payers jsonb)
+    cross join lateral jsonb_to_recordset(coalesce(b.payers, '[]'::jsonb)) p(member_id uuid, amount numeric(10,2));
+
+  with lines as materialized (
+    select gen_random_uuid() as id, b.id as bill_id, b.title, s.member_id, s.amount
+    from jsonb_to_recordset(new_bills) b(id uuid, title text, shares jsonb)
+    cross join lateral jsonb_to_recordset(b.shares) s(member_id uuid, amount numeric(10,2))
+  ), added as (
+    insert into items (id, bill_id, name, unit_price, quantity, total_price)
+      select id, bill_id, title, amount, 1, amount from lines
+  )
+  insert into item_shares (item_id, member_id, shares)
+    select id, member_id, 1 from lines;
+
+  insert into payments (id, group_id, from_member, to_member, amount, created_by, created_at)
+    select p.id, target_group_id, p.from_member, p.to_member, p.amount, uid, coalesce(p.at, now())
+    from jsonb_to_recordset(new_payments) p(id uuid, from_member uuid, to_member uuid, amount numeric(10,2), at timestamptz);
+
+  insert into import_entries (group_id, entry_key, import_id, bill_id)
+    select target_group_id, b.key, new_import_id, b.id
+    from jsonb_to_recordset(new_bills) b(id uuid, key text);
+  insert into import_entries (group_id, entry_key, import_id, payment_id)
+    select target_group_id, p.key, new_import_id, p.id
+    from jsonb_to_recordset(new_payments) p(id uuid, key text);
+
+  delete from push_outbox o
+    using import_entries e
+    where e.import_id = new_import_id
+      and o.group_id = target_group_id
+      and o.event_type in ('bill_created', 'payment_recorded')
+      and o.entity_id = coalesce(e.bill_id, e.payment_id);
+end;
+$$;
+
+revoke execute on function public.add_import(uuid, uuid, jsonb, jsonb, jsonb) from public, anon;
+grant execute on function public.add_import(uuid, uuid, jsonb, jsonb, jsonb) to authenticated;
+
+-- Everything an import added goes, with whatever was changed on it since. So
+-- do the guests who came with it, unless they have an account now or are on
+-- something else. For whoever brought it in, and the group's admin.
+create function public.undo_import(target_import_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  the_import imports%rowtype;
+begin
+  -- Nothing it added becomes a payment, or a bill again, while it goes.
+  perform pg_advisory_xact_lock(hashtextextended('import:' || group_id, 0)) from imports where id = target_import_id;
+  select * into the_import from imports where id = target_import_id for update;
+  if not found or not private.is_group_member(the_import.group_id) then
+    raise exception 'Import not found';
+  end if;
+  if the_import.created_by is distinct from auth.uid() and not public.is_group_admin(the_import.group_id) then
+    raise exception 'Only whoever brought these in, or the group''s admin, can take them back';
+  end if;
+
+  delete from bills where id in (select bill_id from import_entries where import_id = target_import_id);
+  delete from payments where id in (select payment_id from import_entries where import_id = target_import_id);
+  delete from group_members gm
+    where gm.id = any(the_import.guest_ids)
+      and gm.group_id = the_import.group_id
+      and gm.user_id is null
+      and not private.member_has_history(gm.id);
+  delete from imports where id = target_import_id;
+end;
+$$;
+
+revoke execute on function public.undo_import(uuid) from public, anon;
+grant execute on function public.undo_import(uuid) to authenticated;
+
+-- ============================================================================
+-- turn_into_payments & turn_into_bills: a bill one person paid and one other
+-- owes all of, "Debt", is money handed over. As a payment it stops counting
+-- as spending, and nobody's balance changes.
+--
+-- turn_into_payments takes [{ bill_id, payment_id }], the payment's id made by
+-- the client, so asking again after a lost answer changes nothing. All of
+-- them or none: if one has changed meanwhile, or isn't that kind of bill
+-- (handedOver() in src/lib/handedMoney.js has the same rule), nothing is
+-- turned. The payment has the bill's date and whoever wrote it down.
+--
+-- turn_into_bills puts back the very same bills, items and ids included. What
+-- isn't there any more, a category say, is left out. Payments that were never
+-- bills, or are bills again already, are passed over.
+--
+-- What an import added stays on its record either way. Nobody is notified.
+-- ============================================================================
+create function public.turn_into_payments(target_group_id uuid, turning jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  ids uuid[];
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+  if not private.is_group_member(target_group_id) then
+    raise exception 'Group not found';
+  end if;
+
+  -- One at a time for each group, with undo_import() too: it would miss a bill
+  -- that's turned back while it looks.
+  perform pg_advisory_xact_lock(hashtextextended('import:' || target_group_id, 0));
+
+  -- Those already turned by this same request are done.
+  select coalesce(array_agg(t.bill_id order by t.bill_id), '{}') into ids
+    from jsonb_to_recordset(turning) t(bill_id uuid, payment_id uuid)
+    where not exists (
+      select 1 from turned_bills d
+      where d.payment_id = t.payment_id and d.group_id = target_group_id and (d.bill->>'id')::uuid = t.bill_id
+    );
+  if cardinality(ids) = 0 then
+    return;
+  end if;
+
+  -- Nobody changes them from here on.
+  perform 1 from bills where id = any(ids) order by id for update;
+  perform 1 from items where bill_id = any(ids) order by id for update;
+  perform 1 from item_shares s where s.item_id in (select i.id from items i where i.bill_id = any(ids)) order by s.item_id, s.member_id for update;
+
+  if (
+    select count(*) from bills b
+    where b.id = any(ids)
+      and b.group_id = target_group_id
+      and b.paid_by is not null
+      and not exists (select 1 from bill_payers p where p.bill_id = b.id)
+      and (select coalesce(sum(i.total_price), 0) from items i where i.bill_id = b.id) > 0
+      -- Every item is one person's, always the same one, and not the payer.
+      and not exists (
+        select 1 from items i
+        where i.bill_id = b.id and (select count(*) from item_shares s where s.item_id = i.id) <> 1
+      )
+      and (
+        select count(distinct s.member_id) = 1 and bool_and(s.member_id <> b.paid_by)
+        from items i join item_shares s on s.item_id = i.id
+        where i.bill_id = b.id
+      )
+  ) <> cardinality(ids) then
+    raise exception 'Some of these have changed';
+  end if;
+
+  insert into payments (id, group_id, from_member, to_member, amount, created_by, created_at)
+    select t.payment_id, b.group_id, b.paid_by,
+      (select s.member_id from items i join item_shares s on s.item_id = i.id where i.bill_id = b.id limit 1),
+      (select sum(i.total_price) from items i where i.bill_id = b.id),
+      b.created_by, b.created_at
+    from jsonb_to_recordset(turning) t(bill_id uuid, payment_id uuid)
+    join bills b on b.id = t.bill_id
+    where b.id = any(ids);
+
+  insert into turned_bills (payment_id, group_id, bill, turned_by)
+    select t.payment_id, b.group_id,
+      to_jsonb(b) || jsonb_build_object('items', (
+        select jsonb_agg(
+          to_jsonb(i) || jsonb_build_object('shares', (
+            select jsonb_agg(jsonb_build_object('member_id', s.member_id, 'shares', s.shares))
+            from item_shares s where s.item_id = i.id
+          ))
+          order by i.created_at, i.ctid
+        )
+        from items i where i.bill_id = b.id
+      )),
+      uid
+    from jsonb_to_recordset(turning) t(bill_id uuid, payment_id uuid)
+    join bills b on b.id = t.bill_id
+    where b.id = any(ids);
+
+  update import_entries e
+    set bill_id = null, payment_id = t.payment_id
+    from jsonb_to_recordset(turning) t(bill_id uuid, payment_id uuid)
+    where e.bill_id = t.bill_id and t.bill_id = any(ids);
+
+  delete from bills where id = any(ids);
+
+  delete from push_outbox o
+    using jsonb_to_recordset(turning) t(bill_id uuid, payment_id uuid)
+    where o.event_type = 'payment_recorded' and o.entity_id = t.payment_id and t.bill_id = any(ids);
+end;
+$$;
+
+revoke execute on function public.turn_into_payments(uuid, jsonb) from public, anon;
+grant execute on function public.turn_into_payments(uuid, jsonb) to authenticated;
+
+create function public.turn_into_bills(target_group_id uuid, payment_ids uuid[])
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  ids uuid[];
+begin
+  if auth.uid() is null then
+    raise exception 'Not authenticated';
+  end if;
+  if not private.is_group_member(target_group_id) then
+    raise exception 'Group not found';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('import:' || target_group_id, 0));
+  perform 1 from payments where id = any(payment_ids) and group_id = target_group_id order by id for update;
+  select coalesce(array_agg(payment_id), '{}') into ids
+    from turned_bills where payment_id = any(payment_ids) and group_id = target_group_id;
+
+  -- Column by column: one added to bills or items later belongs here too
+  -- (supabase/db-checks/cases.sh fails without it).
+  insert into bills (id, group_id, title, note, paid_by, default_buyer_ids, category_id, recurring_bill_id, created_by, settled, created_at, real_bill)
+    select b.id, target_group_id, b.title, b.note, b.paid_by, b.default_buyer_ids,
+      (select c.id from categories c where c.id = b.category_id and c.group_id = target_group_id),
+      (select r.id from recurring_bills r where r.id = b.recurring_bill_id and r.group_id = target_group_id),
+      (select u.id from auth.users u where u.id = b.created_by),
+      b.settled, b.created_at, coalesce(b.real_bill, false)
+    from turned_bills t
+    cross join lateral jsonb_populate_record(null::bills, t.bill) b
+    where t.payment_id = any(ids);
+
+  insert into items (id, bill_id, name, unit_price, quantity, total_price, category_id, created_at, printed_name, name_suggested, set_aside)
+    select i.id, (t.bill->>'id')::uuid, i.name, i.unit_price, i.quantity, i.total_price,
+      (select c.id from categories c where c.id = i.category_id and c.group_id = target_group_id),
+      i.created_at, i.printed_name, coalesce(i.name_suggested, false), nullif(i.set_aside, 'null'::jsonb)
+    from turned_bills t
+    cross join lateral jsonb_array_elements(t.bill->'items') with ordinality listed(item, place)
+    cross join lateral jsonb_populate_record(null::items, listed.item) i
+    where t.payment_id = any(ids)
+    order by listed.place;
+
+  insert into item_shares (item_id, member_id, shares)
+    select (listed.item->>'id')::uuid, (share->>'member_id')::uuid, (share->>'shares')::numeric
+    from turned_bills t
+    cross join lateral jsonb_array_elements(t.bill->'items') listed(item)
+    cross join lateral jsonb_array_elements(listed.item->'shares') share
+    where t.payment_id = any(ids);
+
+  update import_entries e
+    set payment_id = null, bill_id = (t.bill->>'id')::uuid
+    from turned_bills t
+    where e.payment_id = t.payment_id and t.payment_id = any(ids);
+
+  delete from push_outbox o
+    using turned_bills t
+    where t.payment_id = any(ids)
+      and o.event_type in ('bill_created', 'recurring_bill_created')
+      and o.entity_id = (t.bill->>'id')::uuid
+      and o.created_at = now();
+
+  delete from payments where id = any(ids);
+end;
+$$;
+
+revoke execute on function public.turn_into_bills(uuid, uuid[]) from public, anon;
+grant execute on function public.turn_into_bills(uuid, uuid[]) to authenticated;
 
 -- ============================================================================
 -- set_group_budgets_enabled: admin-only toggle for groups.group_budgets_enabled.
@@ -3887,6 +4331,13 @@ grant update (display_name, active, avatar_icon) on group_members to authenticat
 
 revoke all on table public.item_renames from public, anon, authenticated;
 grant select, insert, update on table public.item_renames to authenticated;
+
+revoke all on table public.imports from public, anon, authenticated;
+grant select on table public.imports to authenticated;
+revoke all on table public.import_entries from public, anon, authenticated;
+grant select on table public.import_entries to authenticated;
+revoke all on table public.turned_bills from public, anon, authenticated;
+grant select on table public.turned_bills to authenticated;
 
 revoke all on table public.push_outbox from public, anon, authenticated;
 revoke all on table public.budget_alert_sent from public, anon, authenticated;

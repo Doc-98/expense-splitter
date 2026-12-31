@@ -97,7 +97,10 @@ function Row({ payment, history, gone }) {
         <span>
           {nameOf(from)} paid {nameOf(to, true)}
         </span>{' '}
-        <span className="history-day">{paymentDay(payment)}</span>
+        <span className="history-day">
+          {paymentDay(payment)}
+          {payment.turned_bills && ` · ${payment.turned_bills.title}`}
+        </span>
       </span>{' '}
       <span className={`mono ${amount.tone}`}>{amount.text}</span>
     </HistoryRow>

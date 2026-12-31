@@ -814,3 +814,71 @@ describe('items that arrive before the bill', () => {
     expect(document.querySelectorAll('.slip-item-row')).toHaveLength(2)
   })
 })
+
+describe('a bill that was only money handed over', () => {
+  beforeEach(() => {
+    navigate.mockReset()
+    db.bill.title = 'Debt'
+    db.items = [item('item-1', 'Debt', '14.60', 'm-bob')]
+  })
+  const turned = () => rpcCalls.filter((c) => c.fn === 'turn_into_payments')
+
+  it('asks, and opens the payment in History once it is one', async () => {
+    const { user } = await renderBill()
+    expect(screen.getByRole('heading', { name: 'Did you just give Bob money?' })).toBeInTheDocument()
+    expect(screen.getByText(/it stops counting as Bob's spending/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Yes, a payment' }))
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+    const [{ args }] = turned()
+    expect(args).toEqual({ target_group_id: 'group-1', turning: [{ bill_id: 'bill-1', payment_id: expect.any(String) }] })
+    expect(navigate).toHaveBeenCalledWith('/groups/group-1/history', { replace: true, state: { open: args.turning[0].payment_id } })
+  })
+
+  it('remembers that it is a real bill', async () => {
+    const { user } = await renderBill()
+    await user.click(screen.getByRole('button', { name: 'No, a real bill' }))
+    await waitFor(() => expect(screen.queryByText(/just give/)).toBeNull())
+    expect(writes).toMatchObject([{ table: 'bills', op: 'update', payload: { real_bill: true } }])
+  })
+
+  it('says whose spending it is from each side', async () => {
+    db.bill.paid_by = 'm-bob'
+    db.items = [item('item-1', 'Debt', '14.60', 'm-alice')]
+    await renderBill()
+    expect(screen.getByRole('heading', { name: 'Did Bob just give you money?' })).toBeInTheDocument()
+    expect(screen.getByText(/it stops counting as your spending/)).toBeInTheDocument()
+  })
+
+  it('names both when neither is you', async () => {
+    db.bill.paid_by = 'm-bob'
+    db.items = [item('item-1', 'Debt', '14.60', 'm-carl')]
+    await renderBill()
+    expect(screen.getByRole('heading', { name: 'Did Bob just give Carl money?' })).toBeInTheDocument()
+  })
+
+  it('asks nothing about an ordinary name, but offers it while editing', async () => {
+    db.bill.title = 'Tickets'
+    const { user } = await renderBill()
+    expect(screen.queryByRole('region', { name: 'Bill or payment' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Edit the bill' }))
+    expect(screen.getByRole('heading', { name: 'Only €14.60 handed to Bob?' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Turn it into a payment' }))
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+  })
+
+  it('never offers it for a bill somebody else shares', async () => {
+    db.items = [item('item-1', 'Debt', '14.60', 'm-bob', 'm-carl')]
+    await editBill()
+    expect(screen.queryByRole('region', { name: 'Bill or payment' })).toBeNull()
+  })
+
+  it('stays on the bill when no answer came, and asks for the same payment again', async () => {
+    db.fail = ['turn_into_payments']
+    const { user } = await renderBill()
+    await user.click(screen.getByRole('button', { name: 'Yes, a payment' }))
+    expect(await screen.findByText(/it can't be turned twice/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Yes, a payment' }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1))
+    expect(turned()[1]).toEqual(turned()[0])
+  })
+})

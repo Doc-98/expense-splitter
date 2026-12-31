@@ -604,38 +604,73 @@ const GROUPS = [
       {
         id: 'splitwise-import',
         title: 'Importing from Splitwise',
-        keywords: 'splitwise import migrate csv expense net balance match member guest',
+        keywords: 'splitwise import migrate csv export spreadsheet bring in history guest member name take back undo',
         body: (
-          <p>
-            Already tracking expenses in Splitwise? Export your group from Splitwise as a CSV,
-            then use <strong>Import bills from Splitwise</strong> in that group's{' '}
-            <strong>Group settings → Import and tidy up</strong> — realistically a one-time thing, so it isn't on
-            the group page itself. Each Splitwise expense becomes one bill, dated to match the
-            original, after matching each Splitwise name to an existing member or guest.
-          </p>
+          <>
+            <p>
+              Your Splitwise history can come along. In Splitwise, export your group as a spreadsheet. Then,
+              in Spesa, open that group's <strong>Group settings → Import and tidy up</strong>, tap{' '}
+              <strong>Bring in bills from Splitwise</strong> and choose the file.
+            </p>
+            <p>
+              You get one receipt with everything in it: bills, payments, and who's who. Tap the people to
+              change who a name is; anybody new joins as a guest. Nothing is added until you tap the button
+              at the bottom, and then it all goes in at once.
+            </p>
+            <p>
+              Changed your mind? <strong>Take it all back</strong> is right there, and the import page keeps
+              offering it for the last file you brought in. Anything changed on those bills since goes too.
+            </p>
+          </>
+        ),
+      },
+      {
+        id: 'money-bills',
+        title: 'Payments written down as bills',
+        keywords: 'payment bill debt loan paid back settle up transfer money not spending turn into convert real bill',
+        body: (
+          <>
+            <p>
+              Lent somebody money and wrote it down as a bill? Then it counts as spending, though nothing was
+              bought. <strong>Group settings → Import and tidy up → Payments among your bills</strong> finds
+              the ones with a name like "Debt" or "Loan" and turns those you choose into payments. Nobody
+              owes a cent more or less.
+            </p>
+            <p>
+              A single bill like that asks you on its own page. If the name says nothing, tap the pencil and
+              then <strong>Turn it into a payment</strong>: it's there whenever one person paid and one other
+              owes all of it.
+            </p>
+            <p>
+              Changed your mind? Tap the payment in <strong>History</strong>, then{' '}
+              <strong>Turn back into a bill</strong>. It comes back just as it was.
+            </p>
+          </>
         ),
       },
       {
         id: 'splitwise-review',
-        title: 'Splitwise: reviewing edge cases & the balance check',
-        keywords: 'splitwise review multiple payers proof check total balance skip',
+        title: 'Splitwise: bills to look at, and the balances',
+        keywords: 'splitwise review multiple payers check total balance match twice duplicate currency again leave out',
         body: (
           <>
             <p>
-              Splitwise only exports each person's net balance per expense, not each payer's exact
-              contribution — enough to reconstruct most expenses automatically, but not a personal
-              expense logged just for someone's own tracking (nets to exactly 0, indistinguishable
-              from "not involved"), or a real multiple-payer expense. Anything like that gets its
-              own quick review step right after matching people — one expense at a time, pick who
-              paid and who it's split with. <strong>Skip for now</strong> is always there; either
-              way it's tagged in the bill's own note, so the group's search always finds it again.
+              The file doesn't always say who paid. When several people did, or when somebody paid just for
+              themselves, Spesa asks you: tap who it was, or leave that bill out. Where the numbers point to
+              an answer, it's already chosen.
             </p>
             <p>
-              If Splitwise's export includes its own trailing balance summary, the import finishes
-              with a quick proof-check: green if this app's own math lands on the same balance
-              Splitwise had for everyone, or red listing exactly whose doesn't match and by how
-              much. Either way you can continue — it's there to help you spot a problem, not to
-              block you.
+              <strong>Money, not spending</strong> lists bills with names like "Debt" or "Loan". Turn on the
+              ones that were only money changing hands, and they come in as payments.
+            </p>
+            <p>
+              <strong>Balances</strong> tells you if everybody ends up where Splitwise has them. If not, it
+              shows who is off and by how much, and you can still go ahead.
+            </p>
+            <p>
+              You can bring in a newer file of the same group: what's already here is left alone. Something
+              that looks like a bill you added by hand is left out too, under <strong>Maybe here twice</strong>,
+              where you can turn it on. Bills in another currency than the group's stay behind.
             </p>
           </>
         ),
@@ -745,8 +780,8 @@ const GROUPS = [
                 <strong>Group budgets</strong>.
               </li>
               <li>
-                <strong>Import and tidy up</strong>: bills from Splitwise or a bank statement, and
-                categories for older bills.
+                <strong>Import and tidy up</strong>: bills from Splitwise or a bank statement,
+                payments among your bills, and categories for older bills.
               </li>
               <li>
                 <strong>Leave or delete</strong>.

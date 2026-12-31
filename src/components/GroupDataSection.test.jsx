@@ -40,6 +40,7 @@ describe('GroupDataSection', () => {
     const older = screen.getByRole('link', { name: /^Categorize older bills/ })
     expect(older).toHaveAttribute('href', '/groups/g1/categorize')
     expect(older).toHaveTextContent('4 without one')
+    expect(screen.getByRole('link', { name: /^Payments among your bills/ })).toHaveAttribute('href', '/groups/g1/payments-among-bills')
     expect(screen.queryByText(/bank statement/)).not.toBeInTheDocument()
     expect(mockFetchDraft).not.toHaveBeenCalled()
   })
@@ -50,6 +51,7 @@ describe('GroupDataSection', () => {
       'href',
       '/groups/g1/import-bank-statement'
     )
+    expect(screen.queryByText('Payments among your bills')).not.toBeInTheDocument()
   })
 
   it('resumes one that was left half way, counting only the money that went out', async () => {

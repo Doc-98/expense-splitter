@@ -201,9 +201,7 @@ fixes that came straight out of real use:
   code required by default — see [Receipt scanning](#receipt-scanning)
 - **Settlement**: each group's net balances come from the
   `get_group_balances()` Postgres function; `src/lib/settlement.js`
-  simplifies them into the minimum number of payments to settle up (and
-  still does the full math client-side where it's needed, e.g. checking a
-  Splitwise import)
+  simplifies them into the minimum number of payments to settle up
 
 ### Project structure
 
@@ -491,6 +489,10 @@ drop function if exists public.delete_recurring_bill cascade;
 drop function if exists public.set_bill_payers cascade;
 drop function if exists public.set_items_aside cascade;
 drop function if exists public.bring_items_back cascade;
+drop function if exists public.turn_into_payments cascade;
+drop function if exists public.turn_into_bills cascade;
+drop function if exists public.add_import cascade;
+drop function if exists public.undo_import cascade;
 drop function if exists public.get_or_create_guest_claim_token cascade;
 drop function if exists public.set_group_budgets_enabled cascade;
 drop function if exists public.is_group_admin cascade;
@@ -515,6 +517,9 @@ drop table if exists bank_import_drafts cascade;
 drop table if exists group_budgets cascade;
 drop table if exists spending_thresholds cascade;
 drop table if exists departure_snapshots cascade;
+drop table if exists turned_bills cascade;
+drop table if exists import_entries cascade;
+drop table if exists imports cascade;
 drop table if exists payments cascade;
 drop table if exists bill_payers cascade;
 drop table if exists item_shares cascade;
@@ -1025,7 +1030,7 @@ looks as [your own settings](#settings-page) and with the same shell.
 | Categories (`categories`) | `GroupCategoriesSection.jsx` |
 | Subscriptions (`subscriptions`) | `GroupSubscriptionsSection.jsx` |
 | Group budgets (`budgets`) | `GroupBudgetsSettingsSection.jsx` |
-| Import and tidy up (`data`) | `GroupDataSection.jsx`: Splitwise, categorizing older bills, and for Personal a bank statement |
+| Import and tidy up (`data`) | `GroupDataSection.jsx`: Splitwise, payments among your bills, categorizing older bills, and for Personal a bank statement |
 | Leave or delete (`danger`) | `GroupDangerZoneSection.jsx` |
 
 Each section fetches its own data (`useParams()` for `groupId`) rather than
@@ -1619,7 +1624,9 @@ object (`history`), with the sums in `src/lib/paymentHistory.js`:
 A tap on a payment opens who recorded it and when, with **Undo**. An undone
 payment stops counting at once; the row leaving is only a picture. The page
 starts with whole months, at least 20 payments, and "Show earlier payments" adds
-20 more; the totals always count everything.
+20 more; the totals always count everything. A payment that was a bill before says
+so, and has **Turn back into a bill** in place of Undo
+([Payments among your bills](#payments-among-your-bills)).
 
 Both choices are per device (`src/lib/paymentLooks.js`), in
 [Settings → Secret](#settings-page).
@@ -2002,40 +2009,90 @@ selecting bills and sharing them from the list itself is for.
 
 ### Importing from Splitwise
 
-`/groups/:groupId/import` (linked from Group settings → Import and tidy up) reads a
-Splitwise CSV export directly. Splitwise gives each row a **net balance** per person
-(positive = owed, negative = owes), not a raw share amount —
-`src/lib/splitwiseImport.js` reconstructs who paid and each person's actual
-share from that, dated to match the original expense. A settle-up transfer
-between two people (Splitwise's own `Payment` category) is recognized
-separately and imported as a real payment record instead of a bill literally
-titled "A paid B."
+`/groups/:groupId/import` (`ImportBills.jsx`, from Group settings → Import and tidy up)
+brings in a Splitwise export. The whole file becomes one receipt
+(`ImportSlip.jsx`): how much there is, who's who, what needs a look and whether
+the balances match. Each line opens a drawer (`ImportDrawers.jsx`), one button
+adds everything, and it can all be taken back.
+
+- **Reading the file** (`src/lib/splitwiseImport.js`). A row has a **net balance**
+  per person (positive = owed), not shares. With one person owed, who paid and
+  everybody's share follow from it. A `Payment` row becomes a payment between
+  people. Rows in another currency than the group's stay behind and are counted;
+  rows without a date or an amount, or whose numbers don't add up, are listed.
+- **Who's who** (`whoIsWho()` in `src/lib/splitwisePlan.js`). A name goes to who
+  had it on the entries already here, then to the member it fits: the same name,
+  the same first name, or a short form ("Ale" for "Alessandro"), as long as only
+  one fits. Anybody else joins as a guest.
+- **What's already here is left alone.** `import_entries` remembers every line
+  brought in; older imports are recognised by their note, title, day and amount.
+  Something added by hand with the same amount, a word of the title in common and
+  at most seven days between them shows as "Maybe here twice", and is left out
+  unless it's turned on.
+- **Money, not spending.** Bills with a name like "Debt", paid by one person and
+  owed whole by one other, can come in as payments, one name at a time. Splitwise's
+  own settle-up entries always do. See
+  [Payments among your bills](#payments-among-your-bills).
+- **The balances** are compared to the cent with the file's own "Total balance"
+  row, counting only what's in the file. A difference is shown with what may
+  explain it, and never blocks: the button says "Add them anyway".
 
 <details>
-<summary>What can't be reconstructed automatically, and proof-checking</summary>
+<summary>What the file can't say, and how it's added</summary>
 
-Two shapes can't be resolved from net balances alone, and go to a
-one-at-a-time review step instead of being guessed:
+Two kinds of bill can't be worked out from net balances, and have to be looked
+at before anything is added:
 
-- **Nobody has a positive net** — a personal expense logged just for
-  tracking (net comes out to exactly 0, indistinguishable from "not involved
-  at all").
-- **More than one person has a positive net** — a real multi-payer expense,
-  but Splitwise's export never states who contributed how much.
+- **More than one person is owed**: several paid, and the file doesn't say how
+  much each. `likelyAnswer()` suggests one its numbers add up to.
+- **Nobody is owed anything**: somebody paid for themselves, and the file doesn't
+  say who. It changes no balance.
 
-The review step: pick a payer (or "Multiple payers…") and who it's split
-with — checkboxes defaulting to an even split, with "Split unevenly…"
-available, the same amount-entry modal the rest of the app already uses.
-"Skip for now" imports with no payer set rather than forcing a decision.
+Either can be left out.
 
-**Proof-checking**: Splitwise's own export ends with a "Total balance" row
-stating each person's all-time net directly. After import,
-`checkImportBalances()` runs the app's real `computeBalances()` over
-everything just imported (plus the group's existing payments) and compares
-it against that row, a few cents' tolerance for rounding drift across
-hundreds of reconstructed shares. A mismatch is shown, never a hard stop —
-"Continue anyway" is always available.
+`add_import()` adds guests, bills, items, shares and payments in one
+transaction, so a lost connection never leaves half of it. The page makes the
+import's id: asking again with the same one adds nothing. It checks that
+everybody belongs to the group and that each bill is paid and shared in full,
+and it doesn't announce the bills one by one to the group. `undo_import()` takes
+back what one import added, including what was changed on it since, and the
+guests who came with it unless they're on something else by then. Whoever
+brought it in or the group's admin can do that, from the last page or, later,
+from the start page (the group's latest import only).
+
+About 1,100 rows take under half a second in the database, against 3,000 or so
+separate requests before.
 </details>
+
+### Payments among your bills
+
+Money handed over that was written down as a bill counts as somebody's spending,
+though nothing was bought. A bill paid by one person and owed whole by one other
+is worth exactly as much to everybody's balance as a payment between the two, so
+it can become one, and go back, without a cent moving.
+
+`src/lib/handedMoney.js` finds them: `handedOver()` checks the shape,
+`soundsLikeMoney()` the name. Splitwise's own names for settling up (English and
+Italian) are sure; words for debts, loans and paying back in a few languages are a
+maybe, and never turned without somebody saying so. The same two rules serve three
+places:
+
+- **`/groups/:groupId/payments-among-bills`** (`MoneyBills.jsx`, from Group settings →
+  Import and tidy up; not for Personal): all of them by name, the sure ones already
+  on. What's left off is remembered as a real bill (`bills.real_bill`) and not asked
+  about again.
+- **A bill's page** (`MoneyQuestion.jsx`): the question on a bill with such a name,
+  and "Turn it into a payment" while editing any bill of that shape.
+- **The [Splitwise import](#importing-from-splitwise)**, before anything is added.
+
+`turn_into_payments()` checks the shape again in the database, keeps the date and
+who made the bill, and puts the whole bill aside in `turned_bills`;
+`turn_into_bills()` brings it back as it was, items, category, note and all. The
+page names each payment before asking, so a request sent twice turns nothing
+twice, and nobody is notified. Both take the group's import lock, as
+`add_import()` and `undo_import()` do: taking an import back at the same moment
+would otherwise miss a bill that's just been turned back. An import recognises a line whether it's a bill or
+a payment now.
 
 ### Categorizing bills after an import
 
@@ -2088,12 +2145,14 @@ future run rather than retyped per group.
 | `profiles` | Display name per user, auto-created on signup |
 | `groups` | A household/trip/circle, with an invite code and `admin_id` |
 | `group_members` | Every participant — a real account (`user_id` set) or a guest (`user_id` null, `display_name` set directly). `active=false` = left/removed, kept not deleted |
-| `bills` | One receipt/expense. `paid_by`, `default_buyer_ids`, `category_id` |
+| `bills` | One receipt/expense. `paid_by`, `default_buyer_ids`, `category_id`; `real_bill` once somebody said it isn't just money handed over |
 | `bill_payers` | Rows only once a bill's switched to multiple payers — the source of truth for who fronted it when present, `paid_by` cleared |
 | `items` | One line item; `category_id` can override the bill's. A scanned one keeps the receipt's text in `printed_name`, and `name_suggested` while nobody has checked an AI's name for it. `set_aside` holds the items that became this one amount (see "Editing items") |
 | `item_shares` | Who owes how much of each item (`member_id`, weighted `shares`) |
 | `item_renames` | What a group calls a text printed on receipts, per shop (the bill's name), for the next scan |
 | `payments` | A recorded cash transfer between two participants |
+| `turned_bills` | The bill a payment used to be, whole, so that it can go back |
+| `imports` / `import_entries` | Each file brought in, and which line of it became which bill or payment |
 | `categories` | A group's own spending categories, seeded on creation |
 | `recurring_bills` | A repeating-bill template; each occurrence is a normal `bills` row, linked via `recurring_bill_id` |
 | `departure_snapshots` | A frozen personal record (day-by-day, with a category breakdown) for someone who left a group |

@@ -1415,3 +1415,212 @@ out=$(as_user $A "$SA_ONLY_ASIDE savepoint s; select public.delete_guest_permane
 expect "a guest on an item set aside can't be deleted for good" "$out" "still on at least one bill"
 out=$(as_user $A "$SA_ONLY_ASIDE delete from bills where id = '$SA_BILL'; select public.delete_guest_permanently('$GUEST');" "select 'guest=' || count(*) from group_members where id = '$GUEST';")
 expect "  ...until the bill is gone" "$out" "guest=0"
+
+echo "== bringing bills in from another app, and taking them back"
+IM=80000000-0000-0000-0000-000000000001; IM2=80000000-0000-0000-0000-000000000002; NEWG=80000000-0000-0000-0000-0000000000f0
+IB1=80000000-0000-0000-0000-0000000000b1; IB2=80000000-0000-0000-0000-0000000000b2; IP1=80000000-0000-0000-0000-0000000000d1
+IM_GUESTS="[{\"id\":\"$NEWG\",\"name\":\" Franco \"}]"
+IM_BILL1="{\"id\":\"$IB1\",\"key\":\"k1\",\"title\":\"Dinner\",\"note\":\"Imported from Splitwise (Dining out)\",\"at\":\"2024-03-02T11:00:00Z\",\"paid_by\":\"$MA\",\"shares\":[{\"member_id\":\"$MA\",\"amount\":10.01},{\"member_id\":\"$NEWG\",\"amount\":20}]}"
+IM_BILL2="{\"id\":\"$IB2\",\"key\":\"k2\",\"title\":\"Trip\",\"at\":null,\"paid_by\":null,\"payers\":[{\"member_id\":\"$MA\",\"amount\":6},{\"member_id\":\"$MB\",\"amount\":4}],\"shares\":[{\"member_id\":\"$MC\",\"amount\":10}]}"
+IM_PAY="{\"id\":\"$IP1\",\"key\":\"k3\",\"from_member\":\"$NEWG\",\"to_member\":\"$MA\",\"amount\":5.5,\"at\":\"2024-03-03T11:00:00Z\"}"
+IM_ADD="select public.add_import('$G', '$IM', '$IM_GUESTS', '[$IM_BILL1,$IM_BILL2]', '[$IM_PAY]');"
+IM_STATE="select 'b=' || (select count(*) from bills where id in ('$IB1','$IB2')) || ' p=' || (select count(*) from payments where id = '$IP1') || ' g=' || (select count(*) from group_members where id = '$NEWG') || ' i=' || (select count(*) from imports) || ' e=' || (select count(*) from import_entries);"
+
+out=$(as_user $B "$IM_ADD" "$IM_STATE
+select 'bill=' || b.title || ':' || to_char(b.created_at at time zone 'UTC', 'YYYY-MM-DD') || ':' || coalesce(right(b.paid_by::text, 1), '-') || ':' || right(b.created_by::text, 1) || ':' || (select string_agg(i.name || i.total_price || '>' || right(s.member_id::text, 2) || '*' || s.shares, '+' order by i.total_price) from items i join item_shares s on s.item_id = i.id where i.bill_id = b.id) from bills b where b.id in ('$IB1','$IB2') order by b.id;
+select 'payers=' || string_agg(right(member_id::text, 1) || amount, '+' order by member_id) from bill_payers where bill_id = '$IB2';
+select 'guest=[' || display_name || ']' from group_members where id = '$NEWG';
+select 'import=' || bill_count || '/' || payment_count || '/' || cardinality(guest_ids) from imports;
+select 'told=' || count(*) from push_outbox where event_type in ('bill_created', 'payment_recorded') and entity_id in ('$IB1','$IB2','$IP1');")
+expect "bills, payments and a guest come in together" "$out" "b=2 p=1 g=1 i=1 e=3$"
+expect "  ...with their date, payer and everybody's part" "$out" "bill=Dinner:2024-03-02:a:b:Dinner10.01>0a\*1.00\+Dinner20.00>f0\*1.00"
+expect "  ...or several payers" "$out" "payers=a6.00\+b4.00"
+expect "  ...the guest's name tidied" "$out" "guest=\[Franco\]"
+expect "  ...and what came is counted" "$out" "import=2/1/1"
+expect "nobody is told about each bill, not even one dated today" "$out" "told=0"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(as_user $B "select public.add_import('$G', '$IM', '$IM_GUESTS', '[${IM_BILL1/\"paid_by\"/\"payers\":null,\"paid_by\"}]', '[]');" "$IM_STATE")
+expect "a list of payers may be null" "$out" "b=1 p=0 g=1 i=1 e=1$"
+out=$(as_user $B "$IM_ADD $IM_ADD" "$IM_STATE")
+expect "the same request again adds nothing" "$out" "b=2 p=1 g=1 i=1 e=3$"
+reject "  ...without an error" "$out" "ERROR"
+out=$(as_user $A "$IM_ADD savepoint s; select public.add_import('$G', '$IM2', '[]', '[${IM_BILL1//$IB1/$IM2}]', '[]'); rollback to savepoint s;" "$IM_STATE")
+expect "the same line can't come in twice" "$out" "already here"
+out=$(as_user $A "$IM_ADD delete from bills where id = '$IB1'; select public.add_import('$G', '$IM2', '[]', '[$IM_BILL1]', '[]');" "$IM_STATE")
+expect "  ...unless its bill was deleted" "$out" "b=2 p=1 g=1 i=2 e=3$"
+
+im_refused() { # name guests bills payments pattern
+  out=$(as_user $B "savepoint s; select public.add_import('$G', '$IM', '$2', '$3', '$4'); rollback to savepoint s;" "$IM_STATE")
+  expect "$1" "$out" "$5"
+  expect "  ...and nothing at all came in" "$out" "b=0 p=0 g=0 i=0 e=0$"
+}
+im_refused "somebody from another group can't be on a bill" "$IM_GUESTS" "[$IM_BILL1,${IM_BILL2//$MC/$ME}]" "[]" "must belong to this group"
+im_refused "  ...pay one" "$IM_GUESTS" "[$IM_BILL1,${IM_BILL2//$MB/$ME}]" "[]" "must belong to this group"
+im_refused "  ...pay one alone" "$IM_GUESTS" "[${IM_BILL1/\"paid_by\":\"$MA\"/\"paid_by\":\"$ME\"}]" "[]" "bills_paid_by_same_group_fkey"
+im_refused "  ...or be in a payment" "$IM_GUESTS" "[$IM_BILL1]" "[${IM_PAY//$MA/$ME}]" "payments_to_member_same_group_fkey"
+im_refused "a bill nobody paid" "$IM_GUESTS" "[${IM_BILL1/\"paid_by\":\"$MA\"/\"paid_by\":null}]" "[]" "paid and shared in full"
+im_refused "a bill nobody shares" "[]" "[{\"id\":\"$IB1\",\"key\":\"k1\",\"title\":\"x\",\"paid_by\":\"$MA\",\"shares\":[]}]" "[]" "paid and shared in full"
+im_refused "payers who don't cover it" "[]" "[${IM_BILL2/\"amount\":4/\"amount\":3}]" "[]" "paid and shared in full"
+im_refused "  ...or one of them with nothing, or less" "[]" "[$(echo "$IM_BILL2" | sed 's/"amount":6}/"amount":12}/; s/"amount":4}/"amount":-2}/')]" "[]" "paid and shared in full"
+im_refused "nothing to add" "[]" "[]" "[]" "nothing to add"
+
+for who in "$CU removed-member" "$D stranger" "$E other-group"; do
+  set -- $who
+  out=$(as_user $1 "savepoint s; $IM_ADD rollback to savepoint s;" "$IM_STATE")
+  expect "$2 can't bring anything in" "$out" "Group not found"
+  out=$(as_user $B "$IM_ADD select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$1', true) \g /dev/null
+select 'sees=' || (select count(*) from imports) + (select count(*) from import_entries); savepoint s; select public.undo_import('$IM'); rollback to savepoint s;" "$IM_STATE")
+  expect "  ...see what was" "$out" "sees=0"
+  expect "  ...or take it back" "$out" "Import not found"
+  expect "  ...so it stays" "$out" "b=2 p=1 g=1 i=1 e=3$"
+done
+out=$(as_postgres "set local role anon; $IM_ADD")
+expect "signed out can't call it" "$out" "permission denied"
+out=$(as_postgres "set local role anon; select public.undo_import('$IM');")
+expect "  ...nor the way back" "$out" "permission denied"
+out=$(as_user $B "$IM_ADD savepoint s; update imports set created_by = '$A'; rollback to savepoint s; delete from import_entries;" "")
+expect "nobody can rewrite what an import was" "$out" "permission denied for table imports"
+expect "  ...or what it added" "$out" "permission denied for table import_entries"
+
+IM_AS_A="select set_config('request.jwt.claims', '{\"sub\":\"$A\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$A', true) \g /dev/null
+"
+out=$(as_user $B "$IM_ADD select 'before=' || count(*) from bills; select public.undo_import('$IM');" "$IM_STATE")
+expect "whoever brought it in can take it all back" "$out" "b=0 p=0 g=0 i=0 e=0$"
+reject "  ...without an error" "$out" "ERROR"
+out=$(as_user $B "$IM_ADD $IM_AS_A select public.undo_import('$IM');" "$IM_STATE")
+expect "so can the admin" "$out" "b=0 p=0 g=0 i=0 e=0$"
+out=$(as_user $A "$IM_ADD select set_config('request.jwt.claims', '{\"sub\":\"$B\",\"role\":\"authenticated\"}', true), set_config('request.jwt.claim.sub', '$B', true) \g /dev/null
+savepoint s; select public.undo_import('$IM'); rollback to savepoint s;" "$IM_STATE")
+expect "somebody else in the group can't" "$out" "Only whoever brought these in"
+expect "  ...so it stays" "$out" "b=2 p=1 g=1 i=1 e=3$"
+out=$(as_user $B "insert into bills (id, group_id, title) values ('$IM2', '$G', 'By hand'); $IM_ADD update bills set title = 'Renamed' where id = '$IB1'; select public.undo_import('$IM');" "$IM_STATE select 'other=' || count(*) from bills where id = '$IM2';")
+expect "a bill changed since goes too" "$out" "b=0 p=0"
+expect "  ...and one that didn't come with it stays" "$out" "other=1"
+out=$(as_user $B "$IM_ADD insert into payments (group_id, from_member, to_member, amount) values ('$G', '$NEWG', '$MB', 1); select public.undo_import('$IM');" "$IM_STATE")
+expect "a guest who's on something else by then stays" "$out" "b=0 p=0 g=1 i=0"
+reject "  ...without an error" "$out" "ERROR"
+out=$(as_user $B "$IM_ADD select public.undo_import('$IM'); $IM_ADD" "$IM_STATE")
+expect "what was taken back can come in again" "$out" "b=2 p=1 g=1 i=1 e=3$"
+out=$(as_user $A "$IM_ADD select public.delete_group('$G');" "$IM_STATE")
+expect "a group with an import can still be deleted" "$out" "b=0 p=0 g=0 i=0 e=0$"
+out=$(as_user $A "$IM_ADD select public.delete_all_group_bills('$G', true);" "$IM_STATE")
+expect "  ...and so can all its bills" "$out" "b=0 p=0 g=1 i=1 e=0$"
+
+echo "== turning bills that were only money into payments, and back"
+TB1=90000000-0000-0000-0000-0000000000b1; TB2=90000000-0000-0000-0000-0000000000b2; TBX=90000000-0000-0000-0000-0000000000b3
+TI1=90000000-0000-0000-0000-0000000000a1; TI2=90000000-0000-0000-0000-0000000000a2; TI3=90000000-0000-0000-0000-0000000000a3
+TP1=90000000-0000-0000-0000-0000000000d1; TP2=90000000-0000-0000-0000-0000000000d2; TCAT=90000000-0000-0000-0000-0000000000c1
+# "Debt": A paid, B owes all of it, on two items. "Loan": B paid, A owes it, dated now, with items set aside.
+TB_MAKE="insert into categories (id, group_id, name) values ('$TCAT', '$G', 'Turned');
+insert into bills (id, group_id, title, note, paid_by, category_id, default_buyer_ids, created_by, created_at) values
+  ('$TB1', '$G', 'Debt', 'for the tent', '$MA', '$TCAT', array['$MB']::uuid[], '$A', '2024-05-01T10:00:00Z');
+insert into items (id, bill_id, name, unit_price, quantity, total_price, category_id, created_at, printed_name) values
+  ('$TI1', '$TB1', 'First half', 5.05, 2, 10.10, '$TCAT', '2024-05-01T10:00:00Z', 'FRST'), ('$TI2', '$TB1', 'Second half', 0.01, 1, 0.01, null, '2024-05-01T10:00:00Z', null);
+insert into item_shares (item_id, member_id, shares) values ('$TI1', '$MB', 2), ('$TI2', '$MB', 1);
+insert into bills (id, group_id, title, paid_by, created_by) values ('$TB2', '$G', 'Loan', '$MB', '$B');
+insert into items (id, bill_id, name, total_price, set_aside) values ('$TI3', '$TB2', 'Loan', 7, '[{\"name\":\"x\",\"shares\":[{\"member_id\":\"$GUEST\",\"shares\":1}]}]');
+insert into item_shares (item_id, member_id) values ('$TI3', '$MA');"
+TB_LINK="insert into imports (id, group_id, created_by, bill_count, payment_count) values ('$IM', '$G', '$A', 1, 0); insert into import_entries (group_id, entry_key, import_id, bill_id) values ('$G', 'tk', '$IM', '$TB1');"
+TB_ALL="[{\"bill_id\":\"$TB1\",\"payment_id\":\"$TP1\"},{\"bill_id\":\"$TB2\",\"payment_id\":\"$TP2\"}]"
+TB_TURN="select public.turn_into_payments('$G', '$TB_ALL');"
+TB_BACK="select public.turn_into_bills('$G', array['$TP1','$TP2']::uuid[]);"
+TB_STATE="select 'b=' || (select count(*) from bills where id in ('$TB1','$TB2','$TBX')) || ' p=' || (select count(*) from payments where id in ('$TP1','$TP2')) || ' t=' || (select count(*) from turned_bills);"
+TB_OWED="select 'owed=' || string_agg(right(member_id::text, 2) || ':' || balance, ' ' order by member_id) from public.get_group_balances('$G');"
+TB_SUM="select 'same=' || md5(string_agg(x, '|' order by x)) from (select to_jsonb(b)::text x from bills b where id in ('$TB1','$TB2') union all select to_jsonb(i)::text from items i where bill_id in ('$TB1','$TB2') union all select to_jsonb(s)::text from item_shares s join items i on i.id = s.item_id where i.bill_id in ('$TB1','$TB2')) y;"
+as_whom() { echo "select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', true) is null, set_config('request.jwt.claim.sub', '$1', true) is null;"; }
+tb() { # sql check: with both bills there, as Bob
+  as_user $B "reset role; $TB_MAKE $TB_LINK set local role authenticated; $1" "$2"
+}
+
+out=$(tb "$TB_OWED $TB_TURN $TB_OWED" "$TB_STATE
+select 'pay=' || right(from_member::text, 1) || '>' || right(to_member::text, 1) || ':' || amount || ':' || right(created_by::text, 1) || ':' || to_char(created_at at time zone 'UTC', 'YYYY-MM-DD') from payments where id = '$TP1';
+select 'was=' || (bill->>'title') || ':' || right(turned_by::text, 1) from turned_bills where payment_id = '$TP1';
+select 'entry=' || (payment_id = '$TP1' and bill_id is null) from import_entries where entry_key = 'tk';
+select 'told=' || count(*) from push_outbox where event_type = 'payment_recorded' and entity_id in ('$TP1','$TP2');")
+expect "bills that were money become payments" "$out" "b=0 p=2 t=2"
+expect "  ...from who paid to who owed it, with their date and author" "$out" "pay=a>b:10.11:a:2024-05-01"
+expect "  ...knowing what they were, and who said so" "$out" "was=Debt:b"
+expect "  ...still what the import added" "$out" "entry=true"
+expect "  ...and nobody is told" "$out" "told=0"
+reject "  ...without an error" "$out" "ERROR"
+[ "$(echo "$out" | grep -c '^owed=')" = 2 ] && [ "$(echo "$out" | grep '^owed=' | sort -u | wc -l)" -eq 1 ] && owed=same || owed="different: $out"
+expect "  ...everybody owes what they did" "$owed" "^same$"
+
+out=$(tb "$TB_SUM $TB_TURN $TB_BACK $TB_SUM" "$TB_STATE
+select 'entry=' || (bill_id = '$TB1' and payment_id is null) from import_entries where entry_key = 'tk';
+select 'order=' || string_agg(name, ',' order by created_at, ctid) from items where bill_id = '$TB1';")
+expect "and back into bills" "$out" "b=2 p=0 t=0"
+expect "  ...still what the import added" "$out" "entry=true"
+expect "  ...their items in the same order" "$out" "order=First half,Second half"
+reject "  ...without an error" "$out" "ERROR"
+[ "$(echo "$out" | grep -c '^same=')" = 2 ] && [ "$(echo "$out" | grep '^same=' | sort -u | wc -l)" -eq 1 ] && same=same || same="different: $out"
+expect "  ...with every column as it was" "$same" "^same$"
+
+out=$(tb "$TB_TURN $TB_TURN" "$TB_STATE")
+expect "the same request again changes nothing" "$out" "b=0 p=2 t=2"
+reject "  ...without an error" "$out" "ERROR"
+out=$(tb "$TB_TURN $TB_BACK $TB_BACK" "$TB_STATE")
+expect "  ...nor on the way back" "$out" "b=2 p=0 t=0"
+reject "  ...without an error" "$out" "ERROR"
+out=$(tb "$TB_TURN reset role; delete from categories where id = '$TCAT'; set local role authenticated; $TB_BACK" "$TB_STATE select 'cat=' || coalesce(category_id::text, 'none') from bills where id = '$TB1';")
+expect "a category deleted meanwhile is left out" "$out" "b=2 p=0 t=0"
+expect "  ..." "$out" "cat=none"
+
+# Those that move a bill between what an import added and what it didn't wait for
+# each other: they all take the group's one lock, and it's the same one.
+TB_LOCKS="select 'locks=' || count(*) || '/' || count(distinct (classid, objid)) from pg_locks where locktype = 'advisory' and pid = pg_backend_pid();"
+out=$(tb "$TB_TURN" "$TB_LOCKS")
+expect "turning them is one at a time" "$out" "locks=1/1"
+out=$(tb "$TB_BACK" "$TB_LOCKS")
+expect "  ...and back" "$out" "locks=1/1"
+out=$(tb "$(as_whom $A) select public.undo_import('$IM');" "$TB_LOCKS")
+expect "  ...and taking an import back" "$out" "locks=1/1"
+out=$(tb "$TB_TURN $TB_BACK $(as_whom $A) select public.undo_import('$IM');" "$TB_LOCKS $TB_STATE")
+expect "  ...each waiting for the others" "$out" "locks=1/1"
+expect "  ...so what was turned back goes with its import" "$out" "b=1 p=0 t=0"
+
+tb_refused() { # name change
+  out=$(tb "reset role; $2 set local role authenticated; savepoint s; $TB_TURN rollback to savepoint s;" "$TB_STATE")
+  expect "$1" "$out" "Some of these have changed"
+  expect "  ...and nothing at all is turned" "$out" "p=0 t=0"
+}
+tb_refused "not one somebody else shares" "insert into item_shares (item_id, member_id) values ('$TI1', '$MC');"
+tb_refused "not one whose items are different people's" "update item_shares set member_id = '$MC' where item_id = '$TI2';"
+tb_refused "not one the payer is on" "update item_shares set member_id = '$MA' where item_id in ('$TI1', '$TI2');"
+tb_refused "not one with something nobody shares" "delete from item_shares where item_id = '$TI2';"
+tb_refused "not one several people paid" "insert into bill_payers (bill_id, member_id, amount) values ('$TB1', '$MA', 10.11);"
+tb_refused "not one nobody paid" "update bills set paid_by = null where id = '$TB1';"
+tb_refused "not one with no items" "delete from items where bill_id = '$TB1';"
+tb_refused "not one that comes to nothing" "update items set total_price = 0 where bill_id = '$TB1';"
+tb_refused "not one that's gone" "delete from bills where id = '$TB1';"
+out=$(tb "reset role; insert into bills (id, group_id, title, paid_by) values ('$TBX', '$G2', 'Theirs', '$ME'); set local role authenticated; savepoint s; select public.turn_into_payments('$G', '[{\"bill_id\":\"$TBX\",\"payment_id\":\"$TP1\"}]'); rollback to savepoint s;" "$TB_STATE")
+expect "not another group's" "$out" "Some of these have changed"
+expect "  ...so it stays" "$out" "b=3 p=0 t=0"
+
+for who in "$CU removed-member" "$D stranger" "$E other-group"; do
+  set -- $who
+  out=$(tb "$(as_whom $1) savepoint s; $TB_TURN rollback to savepoint s;" "$TB_STATE")
+  expect "$2 can't turn a bill" "$out" "Group not found"
+  out=$(tb "$TB_TURN $(as_whom $1) select 'sees=' || count(*) from turned_bills; savepoint s; $TB_BACK rollback to savepoint s;" "$TB_STATE")
+  expect "  ...see what was turned" "$out" "sees=0"
+  expect "  ...or turn it back" "$out" "Group not found"
+  expect "  ...so it stays" "$out" "b=0 p=2 t=2"
+done
+out=$(tb "$TB_TURN $(as_whom $E) select public.turn_into_bills('$G2', array['$TP1']::uuid[]);" "$TB_STATE")
+expect "nor through a group of their own" "$out" "b=0 p=2 t=2"
+out=$(as_postgres "set local role anon; $TB_TURN")
+expect "signed out can't call it" "$out" "permission denied"
+out=$(as_postgres "set local role anon; $TB_BACK")
+expect "  ...nor the way back" "$out" "permission denied"
+out=$(tb "$TB_TURN savepoint s; update turned_bills set bill = '{}'; rollback to savepoint s; insert into turned_bills (payment_id, group_id, bill) values ('$TP1', '$G', '{}');" "")
+expect "nobody can rewrite what a payment was" "$out" "permission denied for table turned_bills"
+out=$(tb "insert into payments (id, group_id, from_member, to_member, amount) values ('$TBX', '$G', '$MA', '$MB', 3); select public.turn_into_bills('$G', array['$TBX']::uuid[]);" "select 'kept=' || count(*) from payments where id = '$TBX';")
+expect "a payment that never was a bill stays one" "$out" "kept=1"
+out=$(tb "$TB_TURN $(as_whom $A) savepoint s; update group_members set active = false where id = '$GUEST'; select public.delete_guest_permanently('$GUEST'); rollback to savepoint s;" "")
+expect "a guest on what a bill had set aside can't be deleted for good" "$out" "still on at least one bill"
+out=$(tb "$TB_TURN $(as_whom $A) select public.undo_import('$IM');" "$TB_STATE")
+expect "taking an import back takes what was turned too" "$out" "b=0 p=1 t=1"
+out=$(tb "$TB_TURN $(as_whom $A) select public.delete_group('$G');" "$TB_STATE")
+expect "a group with turned bills can still be deleted" "$out" "b=0 p=0 t=0"
+reject "  ...without an error" "$out" "ERROR"

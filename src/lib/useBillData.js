@@ -65,7 +65,14 @@ export function useBillData({ groupId, billId }) {
   // bills and after unmount. Every loader checks it after its await, so a
   // slow response for the bill you just left never lands on the next one.
   const activeKeyRef = useRef(null)
-  const isCurrent = useCallback((key) => activeKeyRef.current === key, [])
+  // 'now' while it's being turned into a payment here: it goes, and nobody has
+  // to be told that it was deleted. 'asked' when no answer came to that.
+  const lettingGoRef = useRef(null)
+  const isCurrent = useCallback((key) => activeKeyRef.current === key && lettingGoRef.current !== 'now', [])
+  const leaveGone = useCallback(() => {
+    const notice = lettingGoRef.current === 'asked' ? 'This bill is a payment now.' : 'This bill was deleted.'
+    navigate(`/groups/${groupId}`, { state: { notice } })
+  }, [groupId, navigate])
   // The bill the state above was last loaded for (survives the effect's
   // cleanup, unlike activeKeyRef).
   const loadedKeyRef = useRef(null)
@@ -140,7 +147,7 @@ export function useBillData({ groupId, billId }) {
       // of anything a person could make sense of. Bounce back instead,
       // same as the realtime path in loadBill below.
       if (isNotFoundError(billResult.error)) {
-        navigate(`/groups/${groupId}`, { state: { notice: 'This bill was deleted.' } })
+        leaveGone()
         return
       }
       if (isNotFoundError(groupResult.error)) {
@@ -157,7 +164,7 @@ export function useBillData({ groupId, billId }) {
     } catch (err) {
       if (isCurrent(key)) setError(loadErrorMessage(err))
     }
-  }, [groupId, billId, navigate, isCurrent, confirm, showBill])
+  }, [groupId, billId, navigate, isCurrent, confirm, showBill, leaveGone])
 
   const loadBill = useCallback(async () => {
     // For realtime updates, and after the bill's own writes. What's being typed lives in
@@ -182,14 +189,14 @@ export function useBillData({ groupId, billId }) {
       // note/payer fields still editable, an item list that'll only ever
       // come back empty).
       if (isNotFoundError(loadError)) {
-        navigate(`/groups/${groupId}`, { state: { notice: 'This bill was deleted.' } })
+        leaveGone()
         return
       }
       setError(loadErrorMessage(loadError))
       return
     }
     showBill(billData)
-  }, [billId, groupId, navigate, isCurrent, loadWholeBill, showBill])
+  }, [billId, groupId, isCurrent, loadWholeBill, showBill, leaveGone])
 
   // See coalescedRunner.js — realtime handlers schedule(), this page's own
   // writes call refreshItems() and refreshBill().
@@ -255,6 +262,7 @@ export function useBillData({ groupId, billId }) {
         setCategories([])
       }
     }
+    if (loadedKeyRef.current !== key) lettingGoRef.current = null
     loadedKeyRef.current = key
 
     // Not opened before on this device, but the list it was tapped in has
@@ -340,5 +348,6 @@ export function useBillData({ groupId, billId }) {
     deletingIdsRef,
     itemWritesPendingRef,
     billWritesPendingRef,
+    lettingGoRef,
   }
 }

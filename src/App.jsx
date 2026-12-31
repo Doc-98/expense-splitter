@@ -55,6 +55,7 @@ const Settings = lazy(pageChunks['your-settings'])
 // the CSV/Splitwise parsing logic it pulls in, is only fetched by whoever
 // actually opens it.
 const ImportBills = lazy(() => import('./pages/ImportBills'))
+const MoneyBills = lazy(() => import('./pages/MoneyBills'))
 // Same reasoning as ImportBills above — a wizard almost nobody opens more
 // than once, right after a big import.
 const CategorizeBills = lazy(() => import('./pages/CategorizeBills'))
@@ -218,6 +219,7 @@ function Shell() {
             <Route path="stats" element={<RequireAuth><GroupStats /></RequireAuth>} />
             <Route path="stats/graphs" element={<Navigate to="../stats" replace />} />
             <Route path="import" element={<RequireAuth><ImportBills /></RequireAuth>} />
+            <Route path="payments-among-bills" element={<RequireAuth><MoneyBills /></RequireAuth>} />
             <Route path="import-bank-statement" element={<RequireAuth><ImportBankStatement /></RequireAuth>} />
             <Route path="categorize" element={<RequireAuth><CategorizeBills /></RequireAuth>} />
           </Route>

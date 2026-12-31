@@ -9,12 +9,15 @@ import { setActiveOfflineUser } from '../lib/offlineDb'
 import { clearOutboxMemoryState, enqueuePaymentDraft } from '../lib/offlineOutbox'
 import { createFakeIndexedDb } from '../testing/fakeIndexedDb'
 
-const { live, mockFrom, mockFetchAllGroupMembers, mockNavigate } = vi.hoisted(() => ({
+const { live, mockFrom, mockFetchAllGroupMembers, mockNavigate, place, turn } = vi.hoisted(() => ({
   live: {},
   mockFrom: vi.fn(),
   mockFetchAllGroupMembers: vi.fn(),
   mockNavigate: vi.fn(),
+  place: { state: null },
+  turn: { turnIntoBills: vi.fn(), sayRealBills: vi.fn() },
 }))
+vi.mock('../lib/turnedBills', () => turn)
 
 vi.mock('../supabaseClient', () => {
   const channel = {
@@ -31,6 +34,7 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-m
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ groupId: 'group-1' }),
   useNavigate: () => mockNavigate,
+  useLocation: () => place,
   Link: ({ to, children, ...props }) => (
     <a href={to} {...props}>
       {children}
@@ -97,6 +101,10 @@ beforeEach(() => {
   deleteResult = { error: null }
   held = null
   deleted.mockReset()
+  place.state = null
+  turn.turnIntoBills.mockReset().mockResolvedValue()
+  turn.sayRealBills.mockReset().mockResolvedValue()
+  Element.prototype.scrollIntoView = vi.fn()
   mockFetchAllGroupMembers.mockReset().mockResolvedValue(MEMBERS)
   mockFrom.mockReset().mockImplementation((table) =>
     table === 'groups'
@@ -145,6 +153,41 @@ describe.each(HISTORY_LOOKS)('History — %s', (look) => {
     await user.click(mine)
     expect(luca).toHaveAttribute('aria-expanded', 'false')
     expect(within(mine.parentElement).getByText(/^Recorded by you, /)).toBeInTheDocument()
+  })
+
+  it('opens on a bill just turned into a payment, however far back, and can turn it back', async () => {
+    const was = { id: 'b9', title: 'Debt', turned_by: 'user-me', turned_at: new Date().toISOString() }
+    payments = [...Array.from({ length: 25 }, (_, i) => pay(`n${i}`, 'marta', 'luca', '1.00', '2025-12-20')), { ...pay('old', 'me', 'luca', '14.60', '2024-11-18'), turned_bills: was }]
+    place.state = { open: 'old' }
+    turn.turnIntoBills.mockImplementation(async () => {
+      payments = payments.filter((p) => p.id !== 'old')
+    })
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    const debt = await row(/You.*paid Luca.*-€14\.60/)
+    expect(debt).toHaveAttribute('aria-expanded', 'true')
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+    const line = within(debt.parentElement)
+    expect(line.getByText('Was a bill called “Debt”. You turned it into a payment today.')).toBeInTheDocument()
+    expect(line.queryByRole('button', { name: 'Undo' })).toBeNull()
+
+    await user.click(line.getByRole('button', { name: 'Turn back into a bill' }))
+    await waitFor(() => expect(debt).not.toBeInTheDocument())
+    expect(turn.turnIntoBills).toHaveBeenCalledWith('group-1', ['old'])
+    expect(turn.sayRealBills).toHaveBeenCalledWith('group-1', ['b9'])
+    expect(deleted).not.toHaveBeenCalled()
+  })
+
+  it('keeps the payment when it can’t be turned back', async () => {
+    payments = [{ ...PAYMENTS[1], turned_bills: { id: 'b9', title: 'Debt', turned_by: null, turned_at: '2025-12-15T10:00:00Z' } }]
+    turn.turnIntoBills.mockRejectedValue(new Error('Group not found'))
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+    await user.click(await row(/You.*paid Marta/))
+    expect(screen.getByText(/Somebody turned it into a payment on .*2025/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Turn back into a bill' }))
+    expect(await screen.findByText(/Couldn't turn it back/)).toBeInTheDocument()
+    expect(await row(/You.*paid Marta/)).toBeInTheDocument()
   })
 
   it('asks before undoing, and takes the payment off the totals', async () => {

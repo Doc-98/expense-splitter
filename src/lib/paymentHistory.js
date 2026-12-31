@@ -1,4 +1,6 @@
+import { formatShortDate, toDateInputValue } from './billDate'
 import { groupItemsByDate } from './dateGroups'
+import { today } from './dayWords'
 import { roundCents } from './money'
 
 // What History adds up, from a group's payments, newest first.
@@ -59,6 +61,13 @@ export function recordedText(payment, members, myUserId) {
   const name = by && (by === myUserId ? 'you' : members.find((m) => m.userId === by)?.name)
   const time = dateOf(payment).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
   return `Recorded${name ? ` by ${name}` : ''}, ${paymentDay(payment)} at ${time}`
+}
+
+// "Was a bill called “Debt”. You turned it into a payment today."
+export function turnedText({ title, turned_at: at, turned_by: by }, members, myUserId) {
+  const name = by && (by === myUserId ? 'You' : members.find((m) => m.userId === by)?.name)
+  const when = toDateInputValue(at) === today() ? 'today' : `on ${formatShortDate(at)}`
+  return `Was a bill called “${title}”. ${name || 'Somebody'} turned it into a payment ${when}.`
 }
 
 // Puts a payment being undone back in its place while it leaves the page: a

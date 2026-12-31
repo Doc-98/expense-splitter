@@ -153,9 +153,7 @@ if you're testing another page:
   movement is what's tested. Keep the `useNavigate` stub one stable function: a
   new one on every render makes the page load again and again.
 
-`MultiPayerModal.test.jsx` is one of the first tests
-against `CurrencyContext` — and the first context in this suite worth
-wrapping for real (`<CurrencyProvider>{children}</CurrencyProvider>`
+`CurrencyContext` is worth wrapping for real (`<CurrencyProvider>{children}</CurrencyProvider>`
 around the component under test) instead of mocking `useCurrency()`.
 Unlike `AuthContext`, `CurrencyProvider` never touches Supabase or any
 browser API beyond `localStorage` on mount, so there's nothing to mock
@@ -170,7 +168,7 @@ knowing before you hit the same shape elsewhere:
   fallback used when there's no content at all, so it was never actually
   reached. Fixed by adding `aria-label` with the same string `title`
   already computes, same as the avatar-picker trigger fix above.
-- `MultiPayerModal`'s per-member `<label>` wraps three things — a
+- A per-member `<label>` in the old payer dialog wrapped three things — a
   checkbox, a name, *and* the amount `<input>` — not just the one control
   a `<label>` normally pairs with. That's enough to make the checkbox's
   computed name include the amount input's current *value* too (so it
@@ -306,8 +304,8 @@ along, just for a state bug instead of a missing `aria-label`. One
 smaller gotcha along the way: `toHaveTextContent('Carol owes You')` looks
 like it should work but doesn't — adjacent `<span>`s with no whitespace
 text node between them in the JSX concatenate with no space
-(`"CarolowesYou"`), the same trap `MultiPayerModal.test.jsx`
-already hit; asserting on each `<span>` individually side-steps it.
+(`"CarolowesYou"`), a trap this suite
+has hit more than once; asserting on each `<span>` individually side-steps it.
 
 `GroupSubscriptionsSection.test.jsx` is the largest and most-coupled
 component tested so far, and closes out this round of UI tests. Its own
@@ -403,7 +401,7 @@ lib functions at once, like `RecordPayment.test.jsx`/
 `SettleUp.test.jsx`, the latter
 also adding a realtime subscription — see `makeChannel()` there for the
 mock shape). If it's coupled to `CurrencyContext` instead of (or
-alongside) Supabase, follow `MultiPayerModal` — wrap it in a
+alongside) Supabase, follow `RecordPayment.test.jsx` — wrap it in a
 real `<CurrencyProvider>` rather than mocking `useCurrency()`. If it
 touches `navigator.share`/`navigator.clipboard` (or another real browser
 API jsdom doesn't stub by default), follow `InviteLink`/`ShareButton` —
