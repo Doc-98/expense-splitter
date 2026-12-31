@@ -97,6 +97,20 @@ async function allGuideLinks() {
   return links
 }
 
+it('shows one group of topics at a time', async () => {
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter>
+      <GuideSection compact />
+    </MemoryRouter>
+  )
+  const topics = () => [...document.querySelectorAll('.guide-section summary')].map((summary) => summary.textContent)
+  const before = topics()
+  await user.click(document.querySelectorAll('.guide-group-tab')[1])
+  expect(topics()).not.toHaveLength(0)
+  expect(topics().filter((topic) => before.includes(topic))).toEqual([])
+})
+
 describe('GuideSection links into Settings', () => {
   it('links each "Settings → …" mention to its section', async () => {
     const links = await allGuideLinks()

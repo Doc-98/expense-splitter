@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { MAX_PAGE_WAIT_MS, holdLaunch, isPageLoading } from './launchGate'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MAX_PAGE_WAIT_MS, holdLaunch, isPageLoading, onceUncovered } from './launchGate'
 
 describe('launchGate', () => {
   it('exposes MAX_PAGE_WAIT_MS as 2500', () => {
@@ -45,5 +45,43 @@ describe('launchGate', () => {
     expect(isPageLoading()).toBe(true)
     releaseC()
     expect(isPageLoading()).toBe(false)
+  })
+})
+
+describe('onceUncovered', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.useRealTimers()
+  })
+  const cover = () => {
+    document.body.innerHTML = '<div class="launch"></div>'
+    return document.querySelector('.launch')
+  }
+
+  it('starts at once when nothing is over the page', () => {
+    const start = vi.fn()
+    onceUncovered(start)
+    expect(start).toHaveBeenCalledOnce()
+  })
+
+  it('starts once when what is over the page has gone', () => {
+    const over = cover()
+    const start = vi.fn()
+    onceUncovered(start)
+    vi.advanceTimersByTime(1000)
+    expect(start).not.toHaveBeenCalled()
+    over.remove()
+    vi.advanceTimersByTime(1000)
+    expect(start).toHaveBeenCalledOnce()
+  })
+
+  it('never starts once it is called off', () => {
+    const over = cover()
+    const start = vi.fn()
+    onceUncovered(start)()
+    over.remove()
+    vi.advanceTimersByTime(1000)
+    expect(start).not.toHaveBeenCalled()
   })
 })

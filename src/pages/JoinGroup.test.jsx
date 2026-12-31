@@ -74,9 +74,22 @@ describe('opening an invite link', () => {
     expect(screen.getByText(/Group page/)).toHaveTextContent('{"welcome":{"names":["Marta","Luca"],"back":false}}')
   })
 
-  it('goes straight in with a tap or a key', async () => {
+  it('counts one person as a person', async () => {
+    db.members.mockResolvedValue([person('me', 'Alex'), person('m', 'Marta')])
     await open()
-    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(screen.getByText('1 person')).toBeInTheDocument()
+    await settle(2000)
+    expect(screen.getByText('2 people')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a tap', () => fireEvent.click(document.body)],
+    ['Enter', () => fireEvent.keyDown(document.body, { key: 'Enter' })],
+    ['Space', () => fireEvent.keyDown(document.body, { key: ' ' })],
+    ['Escape', () => fireEvent.keyDown(document.body, { key: 'Escape' })],
+  ])('goes straight in with %s', async (_, press) => {
+    await open()
+    press()
     expect(screen.getByText(/Group page/)).toBeInTheDocument()
   })
 

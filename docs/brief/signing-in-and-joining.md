@@ -11,25 +11,25 @@ The three pages people see first were plain forms and a loading line. Now they s
 ## Decisions already made
 Owner, 2026-12-30: version A of each mock-up. An invite link still joins at once; the group then opens with a welcome that has the way out. Claiming asks first. Your circle is white from the start and becomes the button with your name.
 
-Chosen by Claude while building, open to change: somebody returning to a group they had left gets a shorter welcome, without the way out; past 11 others the table shows "+N".
+Chosen by Claude while building, open to change: somebody returning to a group they had left gets a shorter welcome, without the way out; past 11 others the table shows ten and "+N" for the rest (14 others: "+4").
 
 ## Behaviour
 ### Signing in (`/login`)
 1. The page has a picture (hidden from screen readers), the title "Spesa", "Create an account" and "I already have one". Each button opens a `dialog`.
 2. Brought by an invite link it says "You've been invited to a group. You'll go straight to it."; by a claim link "Someone kept your place in a group. You'll go straight to it.". The way back to that link works as before.
-3. **"Take your place"** (new account): "Your name", "Email", "Password" (6 characters at least), "Create account". The empty place in the picture shows "?", then the initial of what's typed, in capitals; "?" again when it's emptied. A name of only spaces falls back to the part of the email before the @.
+3. **"Take your place"** (new account): "Your name", "Email", "Password" (6 characters at least: the browser itself refuses fewer), "Create account". The empty place in the picture shows "?", then the initial of what's typed, in capitals; "?" again when it's emptied. A name of only spaces falls back to the part of the email before the @.
 4. **"Welcome back"**: "Email", "Password", "Sign in", and two ways on, "Email me a link" and "Forgot it?".
-5. **"Sign in by email"**: an email without an account says so and creates none. **"A new password"**: never says whether the email has an account. Both keep the email already typed, and can go back.
+5. **"Sign in by email"**: an email without an account says so and creates none. **"A new password"**: "Check your email" whether or not the email has an account (Supabase answers the same); an error it does give, like too many emails, shows. Their buttons: "Email me a link" and "Use my password instead", "Email me a reset link" and "Back to signing in". Both keep the email already typed, and can go back.
 6. Where an email was sent, the dialog is "Check your email", says to which address, and has "Done".
 7. An error shows in the dialog as an `alert`, and the button can be pressed again. While a request is under way the button says "Please wait…" and is disabled. An answer to a form that was left in the meantime changes nothing.
 8. Once in, the circle flies to the header and becomes the button with your name. The real button is hidden until then, and always comes back: also when the name is slow or never comes. With reduced motion there's no flight. What's left of the page for a moment never holds the typed password.
-9. `/reset-password` has the same look: "Choose a new password", two fields, "Set new password"; an invalid link says so.
+9. `/reset-password` has the same look: "Choose a new password", two fields, "Set new password" ("Saving…" while it's under way); an invalid link says so.
 
 ### An invite link (`/join/<code>`)
 10. Already in the group: the group opens, with no scene and no welcome, and nothing is written.
 11. Otherwise it joins once, without asking. The scene: "There's a place for you", the group's name, how many people, their faces; then "You're in", you in the empty place, one more in the count. After about 3.1 seconds the group opens. A tap, Enter, Space or Escape goes straight in.
 12. The scene waits for what's over it to be gone, the launch animation or the sign-in page on its way out; until then a tap or a key doesn't skip it. With reduced motion, or a browser that can't animate, the group opens at once.
-13. The group opens with a dialog, once: "Welcome to Household", "With Marta and Luca." (six names at most, then "and 2 others"), three things to know, "Look around", and "Not my group, take me out". A refresh, or coming back to the group, doesn't bring it again.
+13. The group opens with a dialog, once: "Welcome to Household", "With Marta and Luca." (up to six names; past six, five and how many more: "…, Elena and 2 others"), three things to know, "Look around", and "Not my group, take me out". A refresh, or coming back to the group, doesn't bring it again.
 14. **"Not my group, take me out"** leaves the group the way Group settings does, then goes home with "You're out of Household.". While that's under way the dialog can't be closed. If it fails, it says why and stays.
 15. **Somebody who had left and comes back**: "Welcome back to Household", without the three things and without the way out, because old debts may be open. If it can't tell, it counts as coming back.
 16. If it can't tell whether you're in the group already, it joins nothing and says "Couldn't join that group — try again.".
@@ -60,7 +60,8 @@ Chosen by Claude while building, open to change: somebody returning to a group t
 - `src/components/Drawer.jsx`: `locked` keeps it open.
 - `src/lib/listNames.js`: `listNames(names)`. `src/lib/launchGate.js`: `onceUncovered(start)` → how to call it off.
 - `src/lib/takeSeat.js`: `takeSeat()`, called just before leaving `/login`; it needs a `.door` with a `[data-seat]`, and then a `.app-header .account-chip`.
-- Supabase calls: `join_group_by_code({ invite })`, `get_claim_preview({ token })`, `get_claim_people({ token })`, `claim_guest_profile({ token })`.
+- The scene and the flight into the group need `document.startViewTransition`, which jsdom lacks: without it the group opens at once.
+- Supabase calls: `join_group_by_code({ invite })`, `get_claim_preview({ token })`, `get_claim_people({ token })`, `claim_guest_profile({ token })`. Joining and claiming answer with the group's row, `{ id, name, … }`; `get_claim_preview` with `[{ guest_name, group_name }]`; `get_claim_people` with `[{ name, avatar_icon }]`. Joining first looks for the group by its code (a member can read it), then reads its members and your `departure_snapshots`: a row there, or an error, means coming back.
 
 ## For the cross-review
 - `supabase/migrations/20261230230000_claim_people.sql`: who can call it, what it gives away. New: somebody signed in with an unused link sees the members' names and avatars before claiming. Nothing is dropped or changed.

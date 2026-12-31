@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CurrencyProvider } from '../context/CurrencyProvider'
 import { savePendingRedirect } from '../lib/pendingRedirect'
@@ -68,6 +68,27 @@ describe('creating an account', () => {
   it('falls back to the email when the name is only spaces', async () => {
     await create({ name: '  ' })
     expect(auth.signUp.mock.calls[0][0].options.data.display_name).toBe('marta')
+  })
+
+  it('leads back to the invite from the email', async () => {
+    savePendingRedirect('/join/abc')
+    await create()
+    expect(auth.signUp.mock.calls[0][0].options.emailRedirectTo).toBe(`${window.location.origin}/join/abc`)
+    expect(await screen.findByRole('status')).toHaveTextContent('you go straight to your invite')
+  })
+
+  it('makes one account, even when pressed twice, and asks for six characters', async () => {
+    auth.signUp.mockReturnValue(new Promise(() => {}))
+    const { user, drawer } = await openForm('Create an account')
+    await user.type(drawer.getByLabelText('Your name'), 'Marta')
+    await user.type(drawer.getByLabelText('Email'), 'marta@example.com')
+    // The browser itself refuses fewer; jsdom doesn't.
+    expect(drawer.getByLabelText('Password')).toHaveAttribute('minlength', '6')
+    await user.type(drawer.getByLabelText('Password'), 'secret1')
+    const button = drawer.getByRole('button', { name: 'Create account' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(auth.signUp).toHaveBeenCalledOnce()
   })
 
   it('says nothing about an email when it is ready at once', async () => {

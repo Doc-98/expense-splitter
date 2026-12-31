@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import WelcomeDrawer from './WelcomeDrawer'
@@ -50,10 +50,13 @@ describe('the welcome to a group', () => {
     expect(await screen.findByText("Home: You're out of Household.")).toBeInTheDocument()
   })
 
-  it("can't be closed while it's taking you out", async () => {
+  it("asks once and can't be closed while it's taking you out", async () => {
     leave.mockReturnValue(new Promise(() => {}))
     const { user, onClose } = await open()
-    await user.click(screen.getByRole('button', { name: 'Not my group, take me out' }))
+    const out = screen.getByRole('button', { name: 'Not my group, take me out' })
+    fireEvent.click(out)
+    fireEvent.click(out)
+    expect(leave).toHaveBeenCalledOnce()
     await user.keyboard('{Escape}')
     await user.click(document.querySelector('.drawer-backdrop'))
     await new Promise((resolve) => setTimeout(resolve, 300))
