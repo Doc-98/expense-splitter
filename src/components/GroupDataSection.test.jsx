@@ -37,7 +37,7 @@ describe('GroupDataSection', () => {
   it('leads to Splitwise and to the older bills, saying how many there are', () => {
     renderSection({ isPersonal: false })
     expect(screen.getByRole('link', { name: /^Bring in bills from Splitwise/ })).toHaveAttribute('href', '/groups/g1/import')
-    const older = screen.getByRole('link', { name: /^Categorize older bills/ })
+    const older = screen.getByRole('link', { name: /^Sort bills into categories/ })
     expect(older).toHaveAttribute('href', '/groups/g1/categorize')
     expect(older).toHaveTextContent('4 without one')
     expect(screen.getByRole('link', { name: /^Payments among your bills/ })).toHaveAttribute('href', '/groups/g1/payments-among-bills')

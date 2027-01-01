@@ -2,18 +2,20 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { formatShortDate } from '../lib/billDate'
+import { fetchCategories } from '../lib/categories'
 import { addImport, fetchImportGroup, fetchLastImport, fetchWhatsHere, undoImport } from '../lib/imports'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { fetchAllGroupMembers } from '../lib/members'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { prefersReducedMotion } from '../lib/reducedMotion'
+import { sortIntoCategories } from '../lib/splitwiseCategories'
 import { parseSplitwiseCsv } from '../lib/splitwiseImport'
 import { alreadyHere, makePlan, maybeTwice, toRequest, whoIsWho } from '../lib/splitwisePlan'
 import { useConfirm } from '../lib/useConfirm'
 import { usePageArrived } from '../lib/usePageArrived'
 import BackButton from '../components/BackButton'
 import ConfirmSheet from '../components/ConfirmSheet'
-import { BalancesDrawer, LookDrawer, MoneyDrawer, TwiceDrawer, UnreadDrawer, WhoDrawer } from '../components/ImportDrawers'
+import { BalancesDrawer, CategoriesDrawer, LookDrawer, MoneyDrawer, TwiceDrawer, UnreadDrawer, WhoDrawer } from '../components/ImportDrawers'
 import ImportSlip from '../components/ImportSlip'
 import ReceiptSlip from '../components/ReceiptSlip'
 import RollingAmount from '../components/RollingAmount'
@@ -64,6 +66,8 @@ export default function ImportBills() {
   // Bills that were only money handed over, once they've been looked at.
   const [asPayments, setAsPayments] = useState(() => new Set())
   const [sawMoney, setSawMoney] = useState(false)
+  // The categories chosen instead of the likely ones, by their name on Splitwise.
+  const [picks, setPicks] = useState({})
   // { name, at } of the drawer that's open.
   const [drawer, setDrawer] = useState(null)
   const [undoing, setUndoing] = useState(false)
@@ -90,9 +94,13 @@ export default function ImportBills() {
     () => read && makePlan({ parsed: read.parsed, found: read.found, twice, answers, also, asPayments }),
     [read, twice, answers, also, asPayments]
   )
+  const sorting = useMemo(
+    () => plan && sortIntoCategories([...plan.bills.map((b) => b.entry), ...plan.toLookAt], read.categories, picks),
+    [plan, read, picks]
+  )
   // Kept until something in it changes: asked for again after an answer that
   // never came, it's the same request, and nothing is added twice.
-  const request = useMemo(() => plan && toRequest(groupId, plan, ids), [groupId, plan, ids])
+  const request = useMemo(() => plan && toRequest(groupId, plan, ids, sorting.categoryOf), [groupId, plan, ids, sorting])
 
   const groupName = group?.name || 'your group'
   const me = members.find((m) => m.userId && m.userId === user?.id)
@@ -101,13 +109,13 @@ export default function ImportBills() {
   // What the file says, next to what the group has now. Whoever was `picked`
   // for a name stays.
   async function compare(parsed, picked = {}) {
-    const [nextMembers, here] = await Promise.all([fetchAllGroupMembers(groupId), fetchWhatsHere(groupId)])
+    const [nextMembers, here, categories] = await Promise.all([fetchAllGroupMembers(groupId), fetchWhatsHere(groupId), fetchCategories(groupId)])
     const found = alreadyHere(parsed.entries, here)
     const fits = whoIsWho(parsed.people, nextMembers, found, parsed.entries)
     const taken = Object.values(picked)
     setMembers(nextMembers)
     setIds(Object.fromEntries(parsed.people.map((name) => [name, picked[name] ?? (taken.includes(fits[name]) ? null : fits[name])])))
-    setRead({ parsed, here, found })
+    setRead({ parsed, here, found, categories })
   }
 
   async function choose(e) {
@@ -128,6 +136,7 @@ export default function ImportBills() {
       setAlso(new Set())
       setAsPayments(new Set())
       setSawMoney(false)
+      setPicks({})
       await Promise.all([compare(parsed), wait(COUNT_MS)])
       setStage('ready')
     } catch (err) {
@@ -170,7 +179,7 @@ export default function ImportBills() {
       else setError("No answer came back, so they may be in or not. Try again: nothing goes in twice.")
       return
     }
-    setAdded({ id: request.new_import_id, bills: plan.bills.length, payments: plan.payments.length, off: plan.off, checked: Boolean(read.parsed.totals) })
+    setAdded({ id: request.new_import_id, bills: plan.bills.length, payments: plan.payments.length, off: plan.off, checked: Boolean(read.parsed.totals), unsorted: plan.bills.length - sorting.sorted })
     setStage('stamped')
     await wait(STAMP_MS)
     setStage('gone')
@@ -311,6 +320,7 @@ export default function ImportBills() {
             also={also}
             asPayments={asPayments}
             sawMoney={sawMoney}
+            sorting={sorting}
             personOf={personOf}
             stamped={stage === 'stamped' || stage === 'gone'}
             gone={stage === 'gone'}
@@ -347,10 +357,12 @@ export default function ImportBills() {
               See the group
             </button>
             <div className="import-after">
-              <button type="button" className="btn-secondary btn-with-icon" onClick={() => navigate(`/groups/${groupId}/categorize`)}>
-                <TagIcon size={18} />
-                Sort by category
-              </button>
+              {added.unsorted > 0 && (
+                <button type="button" className="btn-secondary btn-with-icon" onClick={() => navigate(`/groups/${groupId}/categorize`)}>
+                  <TagIcon size={18} />
+                  {added.unsorted === added.bills ? 'Sort by category' : `Sort the other ${added.unsorted.toLocaleString()}`}
+                </button>
+              )}
               <button type="button" className="btn-secondary btn-with-icon" disabled={!isOnline || undoing} onClick={() => takeBack(added.id)}>
                 <UndoIcon size={18} />
                 {undoing ? 'Taking it back…' : 'Take it all back'}
@@ -387,6 +399,14 @@ export default function ImportBills() {
             setSawMoney(true)
             setDrawer(null)
           }}
+        />
+      )}
+      {drawer?.name === 'categories' && (
+        <CategoriesDrawer
+          {...drawerProps}
+          sorting={sorting}
+          categories={read.categories}
+          onPick={(key, id) => setPicks((now) => ({ ...now, [key]: id }))}
         />
       )}
       {drawer?.name === 'balances' && (

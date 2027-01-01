@@ -44,16 +44,24 @@ Chosen by Claude while building, open to change: taking an import back also take
 ### Money, not spending
 20. Added 2026-12-31. A bill with a name like "Debt", "Loan" or "Prestito", paid by one and owed whole by one other, is listed under "Money, not spending". The button is "Look at the 3" until the drawer has been opened. In it, a switch per name, all off; on, those come in as payments from who paid to who owed. No balance changes. Rules: `docs/brief/payments-among-your-bills.md`.
 
+### Categories
+21. Added 2026-12-31. The "Categories" line says how many of the bills "come in sorted" ("121 of 123 come in sorted", "All come in sorted", "Comes in sorted" for a single bill, "None come in sorted yet"), with a bar in their colours. It isn't there when the file has no categories, or only "General".
+22. A category goes to the group's own with the same name, or to the one it's most likely called here ("Dining out" is "Eating out", "Bus/train" is "Transport", "Home - Other" is "Household"). None is ever made up. Without a likely one ("Food and drink - Other") its bills come in without a category.
+23. In the drawer: a row for each of the file's categories, first the ones without one here, then the most bills. Its button ("Choose", or the category's name) unfolds the group's categories. Picking one folds them away; picking the one it has takes it away again. No row changes place while the drawer is open.
+24. **"General" is not a category**: it's what Splitwise writes when nobody chose. So is an empty one. "2 bills have none on Splitwise. You can sort those by name afterwards." Only a group with a category called "General" gets it as a row.
+25. Once they're in, "Sort by category" is there only if some have none: "Sort the other 27" when others do.
+
 ## Contract
-- `supabase.rpc('add_import', { target_group_id, new_import_id, guests: [{ id, name }], new_bills: [{ id, key, title, note, at, paid_by, payers, shares }], new_payments: [{ id, key, from_member, to_member, amount, at }] })`. A bill has either `paid_by` or `payers`; `payers` and `shares` are `[{ member_id, amount }]`, in units (`22.5`), not cents.
+- `supabase.rpc('add_import', { target_group_id, new_import_id, guests: [{ id, name }], new_bills: [{ id, key, title, note, at, category_id, paid_by, payers, shares }], new_payments: [{ id, key, from_member, to_member, amount, at }] })`. A bill has either `paid_by` or `payers`; `payers` and `shares` are `[{ member_id, amount }]`, in units (`22.5`), not cents. `category_id` may be null or missing; one that isn't the group's own is left out, without an error.
 - `supabase.rpc('undo_import', { target_import_id })`.
-- `src/lib/imports.js` holds every call, so a test of the page only has to mock it and `fetchAllGroupMembers` (`src/lib/members.js`, `[{ id, userId, name, avatarIcon, active }]`):
+- `src/lib/imports.js` holds every call, so a test of the page only has to mock it, `fetchAllGroupMembers` (`src/lib/members.js`, `[{ id, userId, name, avatarIcon, active }]`) and `fetchCategories` (`src/lib/categories.js`, `[{ id, name, color }]`):
   - `fetchImportGroup(groupId)` → `{ name, currency_code, admin_id }` (`admin_id` is a member's id)
   - `fetchWhatsHere(groupId)` → `{ byKey: Map, bills: [{ title, note, at, payer, total }], payments: [{ from, to, amount, at }] }`, member ids and cents; `byKey` leads from an entry's key to one of those bills or payments
   - `fetchLastImport(groupId)` → `{ id, createdBy, at, bills, payments }` or `null`; `createdBy` is an account's id (`userId`), not a member's
   - `addImport(request)` (the arguments of `add_import` above), `undoImport(importId, groupId)` → nothing, or they throw. An error from the database has a `code`.
 - `parseSplitwiseCsv(text, currency)` → `{ people, entries: [{ key, kind: 'bill' | 'payment' | 'unclear', day, title, category, cost, net, payer, shares | receiver }], totals | null, elsewhere: { USD: 1 }, unread: ['why, in words'], problem | null }`, in cents. `net` and `totals` have only who isn't at zero. An entry's `key` has no names in it, on purpose: somebody renamed in Splitwise doesn't make everything new.
 - `src/lib/splitwisePlan.js`, plain functions: `alreadyHere(entries, here)` → a Map from key to what's here, `maybeTwice(entries, ids, here, found)` → `[{ entry, bill | payment }]`, `whoIsWho(people, members, found, entries)` → `{ name: member id | null }`.
+- `src/lib/splitwiseCategories.js`: `sortIntoCategories(entries, categories, picks)` → `{ rows: [{ key, name, bills, category | null }], sorted, without, categoryOf(entry) }`. `picks` is `{ [key]: category id | null }`, where a row's `key` is its name in lower case. `entries` are only the bills that come in, no payments; a row's `bills` is a number; `categoryOf` gives the category itself; `without` counts bills with no category on Splitwise, not those whose category has no match here.
 - Database errors: 'Group not found', 'There is nothing to add', 'Some of these are already here', 'Everyone on a bill must belong to this group', 'A bill has to be paid and shared in full', 'Import not found', 'Only whoever brought these in, or the group's admin, can take them back'.
 - Movements are skipped with reduced motion; the count takes 1.15 s and the stamp and roll 1.2 s otherwise.
 

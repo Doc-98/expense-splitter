@@ -190,6 +190,17 @@ export default function GroupStats() {
       setPayload(cached.payload)
       setLoaded(true)
     } else {
+      // Straight from another group: none of its figures under this one's name.
+      setGroupName('')
+      setIsPersonal(false)
+      setAdminId(null)
+      setGroupBudgetsEnabled(false)
+      setGroupBudgets([])
+      setMembers([])
+      setCategories([])
+      setPayload(null)
+      setError(null)
+      setLoaded(false)
       pageArrived()
     }
     if (!isOnline) {

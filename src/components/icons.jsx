@@ -573,3 +573,19 @@ export function UndoIcon({ size = 20, ...props }) {
     </svg>
   )
 }
+
+// A list and a pencil: look at what's in it and pick some.
+export function PickSomeIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M4 6h.01M4 12h.01M4 18h.01" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+      <path
+        d="M8.5 6H20M8.5 12h5M8.5 18h2M13.5 20.5l.6-2.8 5.3-5.3a1.55 1.55 0 012.2 2.2l-5.3 5.3z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}

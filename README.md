@@ -221,7 +221,7 @@ expense-splitter/
 │   ├── context/                # App-wide React context: auth, theme, currency (FooContext.js: context + hook; FooProvider.jsx: the provider)
 │   ├── lib/                    # Pure logic and Supabase calls — no JSX in here at all
 │   │   ├── settlement.js       #   the balance/debt-simplification math (see above)
-│   │   ├── billCategorization/ #   AI-assisted category guessing: index.js picks a strategy,
+│   │   ├── billCategorization/ #   sorting bills into categories (receipts.js), and guessing with AI: index.js picks a strategy,
 │   │   │   └── strategies/     #     one file per provider (Claude/Gemini/Ollama) behind it
 │   │   ├── bank-statement-parsing/  # same "index.js + swappable strategies/" shape, for
 │   │   ├── bankStatementColumns/    #   reading bank-statement files, guessing their columns,
@@ -811,8 +811,8 @@ Claude on one shared key) has been retired: it wasn't wired up to anything,
 yet any signed-in user could still call it on the project's key.
 
 The same Receipt scan/BYOK setup also powers a second, independent feature:
-[categorizing bills after an import](#categorizing-bills-after-an-import),
-by title alone, no image involved.
+guessing a category for a bill's name when
+[sorting bills into categories](#sorting-bills-into-categories), no image involved.
 </details>
 
 ## Editing items
@@ -1030,7 +1030,7 @@ looks as [your own settings](#settings-page) and with the same shell.
 | Categories (`categories`) | `GroupCategoriesSection.jsx` |
 | Subscriptions (`subscriptions`) | `GroupSubscriptionsSection.jsx` |
 | Group budgets (`budgets`) | `GroupBudgetsSettingsSection.jsx` |
-| Import and tidy up (`data`) | `GroupDataSection.jsx`: Splitwise, payments among your bills, categorizing older bills, and for Personal a bank statement |
+| Import and tidy up (`data`) | `GroupDataSection.jsx`: Splitwise, payments among your bills, sorting bills into categories, and for Personal a bank statement |
 | Leave or delete (`danger`) | `GroupDangerZoneSection.jsx` |
 
 Each section fetches its own data (`useParams()` for `groupId`) rather than
@@ -2033,6 +2033,11 @@ adds everything, and it can all be taken back.
   owed whole by one other, can come in as payments, one name at a time. Splitwise's
   own settle-up entries always do. See
   [Payments among your bills](#payments-among-your-bills).
+- **Categories come along** (`sortIntoCategories()` in `src/lib/splitwiseCategories.js`).
+  Each category in the file goes to the group's own one it's most likely to be, and
+  the "Categories" line shows them all to check, change or take away. "General" is what
+  Splitwise files a bill under when nobody chose, so those come in without one, and can be
+  sorted by name [afterwards](#sorting-bills-into-categories).
 - **The balances** are compared to the cent with the file's own "Total balance"
   row, counting only what's in the file. A difference is shown with what may
   explain it, and never blocks: the button says "Add them anyway".
@@ -2054,6 +2059,7 @@ Either can be left out.
 transaction, so a lost connection never leaves half of it. The page makes the
 import's id: asking again with the same one adds nothing. It checks that
 everybody belongs to the group and that each bill is paid and shared in full,
+leaves out a category that isn't the group's (any more),
 and it doesn't announce the bills one by one to the group. `undo_import()` takes
 back what one import added, including what was changed on it since, and the
 guests who came with it unless they're on something else by then. Whoever
@@ -2094,49 +2100,45 @@ twice, and nobody is notified. Both take the group's import lock, as
 would otherwise miss a bill that's just been turned back. An import recognises a line whether it's a bill or
 a payment now.
 
-### Categorizing bills after an import
+### Sorting bills into categories
 
-`/groups/:groupId/categorize` (from Group settings → Import and tidy up) catches up an
-import's uncategorized bills in two passes, both producing only *suggestions* — a
-bill only changes once you review and confirm:
+`/groups/:groupId/categorize` (`CategorizeBills.jsx`, from Group settings → Import and tidy up, and from the
+end of an import) takes the bills whose own category is empty, gathers them by name and goes through the
+names. Nothing is saved until the last page, and then it can all be taken back.
 
-1. **Free and instant** — reads Splitwise's own original category back out
-   of each bill's note and matches it against the group's own category
-   names (exact match, then a small alias table for common near-misses like
-   "Dining out" → "Eating out").
-2. **AI, for whatever's left** — classifies by title alone, using whichever
-   provider is already configured in Settings → Receipt scan. Never invents a new
-   category (only ever chooses from the group's existing list). Favors
-   guessing over `null`: since every suggestion is a pre-fill a person
-   reviews and can correct before anything is saved (here and on a bank
-   statement import alike, see `src/lib/billCategorization/classifyPrompt.js`),
-   a plausible guess is worth more than an empty one — `null` is reserved
-   for a title with genuinely nothing to go on (pure noise, a bare
-   reference number, an in-joke with no recognizable expense type), not
-   just "not fully sure."
+**What has an answer already** is only there to check (`toReceipts()` in
+`src/lib/billCategorization/receipts.js`). In this order: the category its items share, the one Splitwise had
+for it (kept in the bill's note, read by `matchCategoryByName()` as the import does: the same name, then what
+it may be called here, like "Dining out" → "Eating out", then the part of Splitwise's list it's in; "General"
+counts as none), or the one the group's other bills with the same name have, if they all agree. Names
+are compared without capitals, accents or extra spaces (`nameKey()`).
 
-<details>
-<summary>Title deduplication and keyword clustering</summary>
+**The other names come one at a time**, each on a receipt (`SortReceipts.jsx`), the one with the most bills
+first. They hang side by side: the strip on top, a swipe or a tap on a neighbour goes to another. A tap on a
+category stamps the whole receipt and, if it had none, moves on to the next one without. Tapping the same one
+again takes it off, and Undo takes back one step at a time. All the while the bills can be given to different
+categories: the list button ticks some of them, and the category tapped then tears them off to a receipt of
+their own (`moveBills()`; what ends up in the same category joins up again). A list of more than 10 unrolls
+over the categories at once, by date, amount or who paid, in parts that can be ticked as a whole
+(`BillTicks.jsx`, `inParts()`), and is rolled up again to choose where the ticked ones go.
 
-Titles are deduplicated before either pass runs (`buildTitleGroups()`) —
-every bill sharing the exact same title becomes one suggestion, which is
-also what keeps the AI pass cheap (distinct titles batched roughly 150 at a
-time, rather than one call per bill).
+**Check and save** (`SortCheck.jsx`) has everything as it would be saved: what you chose, what's still without
+a category, and what had an answer, with the reason. A drawer moves a whole name or only some of its bills.
+Tapping the category a name is in leaves it without one. With nothing to ask, this page comes first.
 
-The same real merchant often still splits across several *different* exact
-titles ("Lidl - martedì", "LIDL 12/03", "Lidl via Roma"). The review screen
-finds words recurring across multiple title groups
-(`findKeywordClusters()` — no stopword list or language assumption, just
-statistical frequency) and surfaces them as a "Common patterns" section with
-an "Apply to all" shortcut per word — purely a convenience for filling in
-the per-row dropdowns faster; nothing here is fed to the AI or applied on
-its own.
+**Saving** (`src/lib/sortedBills.js`) sets each category on its bills, 100 at a time, and only where there is
+still none: a bill somebody else sorted meanwhile stays as it is, and the page says so. If a part fails, what
+went through leaves the list and the rest can be saved again; what was going to a category deleted meanwhile is
+asked about again. "Take it back" clears only the bills that were saved, and only where the category is still the
+saved one. Choices not saved yet are kept for the group until the app is closed or somebody signs out, so leaving
+the page by mistake loses nothing.
 
-An optional free-text field lets you tell the AI something about your
-household's bills once — what language titles are in, local slang, what a
-cryptic one-word title like "Iliad" actually is — saved and reused for every
-future run rather than retyped per group.
-</details>
+**Ask AI**, on a receipt without a category, sends the names still without one (no amounts, dates or people)
+and the group's categories to the provider set up in Settings → Receipt scan, all in one go. Its answers are only
+marked as guesses: a person still taps each one. Names it couldn't tell, or that got no answer, can be asked again. So it prefers a plausible guess to none (see
+`classifyPrompt.js`, which the bank statement import uses too), and can only choose from the group's own
+categories. What the names mean in this household ("Iliad" is the internet) can be written in a field, kept for
+every later run. Without a provider the same button leads to where to set one up.
 
 ## How the data model works
 

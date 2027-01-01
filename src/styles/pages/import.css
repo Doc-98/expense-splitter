@@ -56,6 +56,8 @@
 .is-off:is(.import-line-says, .import-says, .import-owes) { color: var(--negative); }
 .import-faces { display: flex; flex-wrap: wrap; row-gap: 4px; padding: 6px 0 4px; }
 .import-faces > .face { width: 34px; height: 34px; margin-right: -4px; font-size: var(--text-sm); }
+.import-bar { display: flex; gap: 2px; height: 10px; margin-top: 8px; border-radius: var(--radius-pill); overflow: hidden; }
+.import-bar > span { flex: 1 0 0; min-width: 3px; background: var(--border); }
 .import-slip .pay-stamp { left: 50%; bottom: auto; top: 104px; margin-left: -62px; font-size: var(--text-4xl); }
 
 /* ---------- Its drawers ---------- */
@@ -77,6 +79,14 @@
 .import-drawer .payer-face-note { min-height: 16px; }
 .is-on > button > .payer-face-note { color: var(--accent-dark); }
 .set-card.import-twice { margin-top: 14px; }
+.set-card.import-categories { margin: 14px 0 0; padding: 0; list-style: none; }
+.import-category { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 6px 8px 6px 14px; }
+.import-category > svg { flex: none; color: var(--ink-soft); }
+.import-category > button { flex: none; width: auto; min-height: 44px; }
+.import-category > .import-person { max-width: 50%; padding: 0 12px; }
+.import-category > .import-person > span:last-child { line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
+.import-category .category-dot { width: 12px; height: 12px; margin: 0; }
+.import-drawer .import-after-rows { margin-top: 12px; }
 .import-owes { display: block; font-size: var(--text-sm); color: var(--ink-soft); }
 .import-owes.is-plus { color: var(--accent-dark); }
 .import-gap { font-size: var(--text-sm); color: var(--negative); }
@@ -94,6 +104,7 @@
   .import-stack > span:not(.import-stack-tick) { animation: import-drop 0.5s calc(var(--order) * 0.1s) cubic-bezier(0.3, 1.2, 0.4, 1) backwards; }
   .import-stack-tick { animation: person-in 0.4s 0.62s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
   .import-tick { animation: person-in 0.4s calc(0.15s + var(--order) * 0.07s) cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
+  .import-bar > span { transition: flex-grow 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .import-next { animation: import-next 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
 }
 @keyframes import-next { from { opacity: 0; transform: translateX(36px); } }

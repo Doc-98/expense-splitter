@@ -46,6 +46,25 @@ describe('matchCategoryByName', () => {
     expect(matchCategoryByName('Entertainment', categories).id).toBe('5')
   })
 
+  it('knows where Splitwise keeps a smaller one, and the rest of each', () => {
+    const cats = [...categories, { id: '6', name: 'Household' }]
+    const ids = (...names) => names.map((name) => matchCategoryByName(name, cats)?.id ?? null)
+    expect(ids('Bus/train', 'TV/Phone/Internet', 'Furniture', 'Pets', 'Movies')).toEqual(['3', '4', '6', '6', '5'])
+    expect(ids('Home - Other', 'Utilities - Other', 'Food and drink - Other')).toEqual(['6', '4', null])
+  })
+
+  it('takes the closest one the group has', () => {
+    const cats = [...categories, { id: '7', name: 'Travels' }, { id: '8', name: 'Pets' }]
+    expect(matchCategoryByName('Plane', cats).id).toBe('7')
+    expect(matchCategoryByName('Pets', cats).id).toBe('8')
+    expect(matchCategoryByName('Plane', categories).id).toBe('3')
+  })
+
+  it('makes nothing of General, which is what nobody chose', () => {
+    expect(matchCategoryByName('General', categories)).toBeNull()
+    expect(matchCategoryByName('General', [{ id: 'g', name: 'General' }]).id).toBe('g')
+  })
+
   it('prefers an exact name over an alias', () => {
     const cats = [{ id: 'a', name: 'Restaurant' }, { id: 'b', name: 'Eating out' }]
     expect(matchCategoryByName('Restaurant', cats).id).toBe('a')

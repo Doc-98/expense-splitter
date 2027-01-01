@@ -12,58 +12,60 @@ export function extractSplitwiseCategoryFromNote(note) {
   return match ? match[1].trim() : null
 }
 
-// Splitwise's own default category names, lowercased, mapped to the
-// closest match among this app's own default set (src/lib/categories.js)
-// — covers the common case where a group's categories are still close to
-// what create_group() seeded, without inventing anything new (a match has
-// to already exist in the group's own category list to ever get used; see
-// matchCategoryByName below). Not exhaustive of every custom category
-// Splitwise offers — those simply won't match anything here and fall
-// through to the AI pass, or stay uncategorized, same as any other name
-// that doesn't line up with what this group actually has.
-const SPLITWISE_CATEGORY_ALIASES = {
-  'dining out': 'eating out',
-  restaurant: 'eating out',
-  restaurants: 'eating out',
-  groceries: 'groceries',
-  transportation: 'transport',
-  taxi: 'transport',
-  parking: 'transport',
-  'gas/fuel': 'transport',
-  car: 'transport',
-  'medical expenses': 'health',
-  health: 'health',
-  utilities: 'bills & utilities',
-  electricity: 'bills & utilities',
-  heat: 'bills & utilities',
-  rent: 'bills & utilities',
-  mortgage: 'bills & utilities',
-  household: 'household',
-  'home supplies': 'household',
-  furniture: 'household',
-  electronics: 'household',
-  entertainment: 'other',
-  general: 'other',
-  life: 'other',
+// What Splitwise calls its categories, and what that may be called here, best
+// first. The names are this app's own defaults (src/lib/categories.js) and a
+// few that groups often add.
+const CALLED_HERE = {
+  'dining out': ['eating out'],
+  restaurant: ['eating out'],
+  restaurants: ['eating out'],
+  liquor: ['drinks', 'groceries'],
+  entertainment: ['other'],
+  home: ['household'],
+  'home supplies': ['household'],
+  rent: ['bills & utilities'],
+  mortgage: ['bills & utilities'],
+  life: ['other'],
+  gifts: ['gifts & parties'],
+  insurance: ['bills & utilities'],
+  'medical expenses': ['health'],
+  taxes: ['bills & utilities'],
+  transportation: ['transport'],
+  hotel: ['travel', 'travels', 'trips', 'holidays'],
+  plane: ['travel', 'travels', 'trips', 'holidays'],
+  utilities: ['bills & utilities'],
+  cleaning: ['household'],
+  heat: ['bills & utilities'],
 }
 
-// `rawName` is whatever text names a category — usually Splitwise's own
-// (from extractSplitwiseCategoryFromNote above), sometimes the AI's raw
-// suggestion. Only ever returns one of `categories` themselves (or null)
-// — this never invents a new category, exact match against the group's
-// own list first, then the alias table above as a fallback, both
-// case-insensitive/trimmed since neither Splitwise's nor a model's
-// capitalization is guaranteed to match this app's own.
+// Where Splitwise itself puts each one, for when nothing here is called like it.
+const PART_OF = Object.fromEntries(
+  Object.entries({
+    entertainment: ['games', 'movies', 'music', 'sports'],
+    home: ['electronics', 'furniture', 'household supplies', 'maintenance', 'pets', 'services'],
+    life: ['childcare', 'clothing', 'education', 'gifts'],
+    transportation: ['bicycle', 'bus/train', 'car', 'gas/fuel', 'hotel', 'parking', 'plane', 'taxi'],
+    utilities: ['electricity', 'heat/gas', 'trash', 'tv/phone/internet', 'water'],
+  }).flatMap(([whole, parts]) => parts.map((part) => [part, whole]))
+)
+
+const plain = (name) => (name || '').trim().toLowerCase()
+
+// "General" is what Splitwise files a bill under when nobody chose anything.
+export const isUnsorted = (rawName) => ['', 'general'].includes(plain(rawName))
+
+// `rawName` is whatever text names a category: Splitwise's own, or the AI's
+// raw suggestion. Only ever one of `categories`, or null: nothing is invented.
+// The same name first, then what Splitwise's name may be called here, then
+// the same two for the part of Splitwise's list it's in.
 export function matchCategoryByName(rawName, categories) {
-  if (!rawName) return null
-  const key = rawName.trim().toLowerCase()
-  if (!key) return null
-
-  const byName = new Map(categories.map((c) => [c.name.trim().toLowerCase(), c]))
-  if (byName.has(key)) return byName.get(key)
-
-  const aliasKey = SPLITWISE_CATEGORY_ALIASES[key]
-  if (aliasKey && byName.has(aliasKey)) return byName.get(aliasKey)
-
+  // "Home - Other" is the rest of Home.
+  const name = plain(rawName).replace(/ - other$/, '')
+  if (!name) return null
+  const byName = new Map(categories.map((c) => [plain(c.name), c]))
+  const whole = PART_OF[name]
+  for (const called of [plain(rawName), name, ...(CALLED_HERE[name] ?? []), whole, ...(CALLED_HERE[whole] ?? [])]) {
+    if (byName.has(called)) return byName.get(called)
+  }
   return null
 }

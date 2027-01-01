@@ -9,7 +9,7 @@ import { generateUuid } from './uuid'
 // are is handedMoney.js's.
 
 // How many ids fit in one address.
-const AT_ONCE = 100
+export const AT_ONCE = 100
 
 export async function fetchBillsAndPeople(groupId) {
   const [bills, members] = await Promise.all([fetchGroupBills(supabase, groupId), fetchAllGroupMembers(groupId)])
@@ -46,7 +46,7 @@ export async function sayRealBills(groupId, billIds, real = true) {
 }
 
 // The group page's own list, until it loads again.
-function changeListed(groupId, change) {
+export function changeListed(groupId, change) {
   const view = groupViewCache.get(groupId)
   if (view?.bills) groupViewCache.set(groupId, { ...view, bills: change(view.bills) })
 }

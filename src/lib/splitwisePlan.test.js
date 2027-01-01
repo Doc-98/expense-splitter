@@ -304,6 +304,12 @@ describe('the request', () => {
     })
   })
 
+  it('gives each bill the category it comes in with, if any', () => {
+    expect(request.new_bills.map((b) => b.category_id)).toEqual([null, null])
+    const sorted = toRequest('g', plan(parsed), IDS, (entry) => (entry === dinner ? { id: 'eat' } : null))
+    expect(sorted.new_bills.map((b) => b.category_id)).toEqual(['eat'])
+  })
+
   it('dates everything at midday, here', () => {
     const at = new Date(request.new_bills[0].at)
     expect([at.getFullYear(), at.getMonth(), at.getDate(), at.getHours()]).toEqual([2026, 2, 5, 12])

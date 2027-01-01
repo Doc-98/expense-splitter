@@ -304,8 +304,9 @@ const NOTE = 'Imported from Splitwise'
 const REVIEWED = ' — Splitwise import: reviewed manually'
 
 // add_import()'s arguments. Every id is made here, once, so the same request
-// sent twice adds everything once.
-export function toRequest(groupId, plan, ids) {
+// sent twice adds everything once. `categoryOf` gives the category an entry
+// comes in with, or null (splitwiseCategories.js).
+export function toRequest(groupId, plan, ids, categoryOf = () => null) {
   const guests = []
   const idOf = Object.fromEntries(
     [...plan.used].map((name) => {
@@ -330,6 +331,7 @@ export function toRequest(groupId, plan, ids) {
         id: generateUuid(),
         key: entry.key,
         title: entry.title,
+        category_id: categoryOf(entry)?.id ?? null,
         // Categorize reads Splitwise's own category back out of this.
         note: `${NOTE}${entry.category ? ` (${entry.category})` : ''}${reviewed ? REVIEWED : ''}`,
         at: momentOf(entry.day),

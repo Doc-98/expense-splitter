@@ -77,7 +77,7 @@ export default function GroupDataSection({ isPersonal }) {
         )}
         <Leads
           Icon={TagIcon}
-          label="Categorize older bills"
+          label="Sort bills into categories"
           hint={uncategorizedHint(uncategorized)}
           to={`/groups/${groupId}/categorize`}
           disabled={!isOnline}
