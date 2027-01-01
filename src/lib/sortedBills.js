@@ -23,7 +23,7 @@ async function inParts(groupId, byCategory, only, becomes) {
   const results = await Promise.all(
     parts.map(async ({ category, ids }) => {
       try {
-        return await only(supabase.from('bills').update({ category_id: becomes(category) }).in('id', ids), category).select('id')
+        return await only(supabase.from('bills').update({ category_id: becomes(category) }).eq('group_id', groupId).in('id', ids), category).select('id')
       } catch (error) {
         return { error }
       }

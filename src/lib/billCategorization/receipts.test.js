@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { billsByCategory, chosenHere, inParts, moveBills, toReceipts, totalOf, withoutGone } from './receipts'
+import { billsByCategory, chosenHere, inParts, moveBills, toGoBackTo, toReceipts, totalOf, withoutGone } from './receipts'
 
 const categories = [
   { id: 'eat', name: 'Eating out' },
@@ -149,11 +149,31 @@ it('leaves everything as it is when none of the bills to move are on the receipt
   expect(moveBills(receipts, 0, ['elsewhere'], 'food')).toEqual({ receipts, moved: 0, id: 0 })
 })
 
-it('takes what was going to a deleted category out of it', () => {
-  const at = (id, category) => ({ id, key: `${id}`, name: `${id}`, category, ask: true, own: true, bills: [] })
-  const [a, b, c] = withoutGone([at(0, 'food'), at(1, 'home'), at(2, null)], [{ id: 'home' }])
-  expect([a.category, a.own]).toEqual([null, false])
-  expect([b.category, b.own, c.category]).toEqual(['home', true, null])
+describe('after saving didn’t go as planned', () => {
+  const at = (id, key, category, ids, more) => ({
+    id, key, name: key, category, ask: true, own: true, why: null, bills: ids.map((b) => ({ id: b, at: `2026-01-0${b}` })), ...more,
+  })
+  const shown = (receipts) => receipts.map((r) => [r.key, r.category, r.ask, r.bills.map((b) => b.id).join('')])
+
+  it('asks again about what was going to a deleted category, on one receipt per name', () => {
+    const receipts = [
+      at(0, 'amazon', null, ['1', '3']),
+      at(1, 'amazon', 'food', ['2']),
+      at(2, 'sofa', 'food', ['4'], { ask: false, own: false, why: { from: 'splitwise', name: 'Food' } }),
+      at(3, 'lamp', 'home', ['5']),
+    ]
+    const left = withoutGone(receipts, [{ id: 'home' }])
+    expect(shown(left)).toEqual([['amazon', null, true, '321'], ['sofa', null, true, '4'], ['lamp', 'home', true, '5']])
+    expect(left[1]).toMatchObject({ own: false, why: null })
+  })
+
+  it('goes back to everything as it was, with what was changed since, and without what others sorted', () => {
+    const before = [at(0, 'amazon', 'home', ['1', '2', '3']), at(1, 'bar', 'food', ['4']), at(2, 'cafe', null, ['5'])]
+    const now = [at(0, 'amazon', 'health', ['2']), at(3, 'amazon', 'home', ['3']), at(2, 'cafe', null, ['5'])]
+    const back = toGoBackTo(before, now, new Set(['4']))
+    expect(shown(back)).toEqual([['amazon', 'home', true, '31'], ['cafe', null, true, '5'], ['amazon', 'health', true, '2']])
+    expect(new Set(back.map((r) => r.id)).size).toBe(3)
+  })
 })
 
 describe('inParts', () => {

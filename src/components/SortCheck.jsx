@@ -147,8 +147,8 @@ function MoveDrawer({ receipt, categories, words, returnTo, onMove, onClose }) {
   function pick(category, close) {
     if (picked !== undefined) return
     const some = many > 0 && many < bills.length
-    // Tapped again, a whole name that was asked about has none again.
-    const into = category === receipt.category && receipt.ask && !some ? null : category
+    // Tapped again, a whole name has none again.
+    const into = category === receipt.category && !some ? null : category
     setPicked(category)
     setTimeout(
       () => {

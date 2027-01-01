@@ -28,25 +28,25 @@ Chosen by Claude while building, open to change: other bills with the same name 
 ### Only some of a name's bills
 8. "Look at the 3 bills and pick some" (only with more than one) turns the receipt into a list. Each bill is a button with its day, who paid and for whom, and the amount; `aria-pressed` says if it's ticked. "Back to the whole receipt", or the page's own arrow, goes back and clears the ticks.
 9. With some ticked, a category takes only those: they get a receipt of their own. What ends up with the same name and category is one receipt again. No bill is ever on two, or lost.
-10. A list of more than 4 has "Unroll all 12". One of more than 10 is unrolled at once. Unrolled, the strip and the categories are away, and "Date", "Amount" and "Who paid" put it in order.
+10. A list of more than 4 has "Unroll all 12". One of more than 10 is unrolled at once. Unrolled, the strip and the categories are away (`inert`, still in the page), and "Date", "Amount" and "Who paid" put it in order.
 11. Each month, span of amounts or payer has a button, "All of December 2026, 12 bills", that ticks all of it or none (`aria-pressed` is `mixed` for some).
 12. "Roll it back up", or "Choose where these 11 go" with some ticked: then only the ticked ones are listed.
 
 ### Asking AI
 13. "Ask AI" on a receipt without a category opens a drawer: an optional field for what it should know, and "Ask". **Only the names still without a category, the group's categories and that field are sent**: no amounts, dates or people. Without an AI service it leads to where to set one up.
-14. An answer is only marked ("AI's guess: Home", and on the button); a person still taps. "AI couldn't tell" when it looked and couldn't. A name that got no answer can be asked about again, and if none did, the drawer says what went wrong.
+14. An answer is only marked ("AI's guess: Home", and on the button); a person still taps. "AI couldn't tell" when it looked and couldn't (`null`). Without a guess, "Ask AI" stays, and if no name got an answer, the drawer says what went wrong.
 
 ### Check and save
 15. Title "Check and save": how many of how many are sorted, "Nothing is saved yet.", "What you chose", "Without a category", and "Sorted already" by category with the reason ("As your other Lidl bills", "Was Furniture on Splitwise").
-16. Every name opens a drawer with its bills and the categories. With none ticked the whole name moves, otherwise only those.
-17. "Save 6 bills" sets each bill's category, **only where there's still none**. A bill somebody else sorted meanwhile keeps theirs, and the page says how many.
-18. Then "6 bills sorted", how many are left without one, "See the stats" and "Take it back". Taking back clears only what was saved here, and only where it's still that category.
-19. If part of it fails, an `alert` says how many went through; those leave the list, and the rest can be saved again. If a category was deleted meanwhile, it says which, and its bills have none again.
-20. Leaving the page and coming back goes on with what was chosen. Offline nothing can be chosen or saved, and an `alert` says so.
+16. Every name opens a drawer with its bills and the categories. With none ticked the whole name moves, otherwise only those. Its own category tapped again leaves the whole name without one.
+17. "Save 6 bills" sets each bill's category, **only where there's still none**. A bill somebody else sorted meanwhile keeps theirs, the page says how many, and it isn't to sort any more.
+18. Then "6 bills sorted", how many are left without one, "See the stats" and "Take it back". Taking back clears only what was saved here, and only where it's still that category. The page is then as it was, with what was changed between two tries.
+19. If part of it fails, an `alert` says how many went through; those leave the list, and the rest can be saved again. If a category was deleted meanwhile (the group's categories are read again after a failure), it also says which, and its bills are asked about again.
+20. Leaving the page and coming back goes on with what was chosen, until the app is closed or somebody signs out. Offline nothing can be chosen or saved, and an `alert` says so.
 
 ## Contract
 - `src/lib/turnedBills.js`: `fetchBillsAndPeople(groupId)` → `{ bills, members }`, bills as `get_group_bills()` gives them, members as `{ id, userId, name, active }`. `src/lib/categories.js`: `fetchCategories(groupId)` → `[{ id, name, color }]`.
-- `src/lib/sortedBills.js`: `saveCategories(groupId, byCategory)` and `clearCategories(groupId, byCategory)`, where `byCategory` is a Map from a category's id to bill ids → `{ done: Map, failed: Set, error }`. They don't throw.
+- `src/lib/sortedBills.js`: `saveCategories(groupId, byCategory)` and `clearCategories(groupId, byCategory)`, where `byCategory` is a Map from a category's id to bill ids → `{ done: Map, failed: Set, error }`: `done` from a category's id to bill ids, `failed` bill ids. They don't throw, and change only that group's bills.
 - `src/lib/billCategorization`: `classifyTitles(names, categoryNames, onProgress, hint)` → a Map from a name to a category's name or `null`; `resolveClassifyStrategy()` → `null` without a service.
 - `src/lib/billCategorization/receipts.js`, plain functions: `toReceipts(bills, categories, chosen)`, `moveBills(receipts, id, billIds, category)` → `{ receipts, moved, id }`, `billsByCategory(receipts)`, `inParts(bills, order, words)`.
 - With reduced motion everything is there at once, except that the next receipt still comes about a second after the tap.

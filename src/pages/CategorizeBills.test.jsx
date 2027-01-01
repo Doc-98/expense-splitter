@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CurrencyProvider } from '../context/CurrencyProvider'
+import { clearAllLruCaches } from '../lib/lruCache'
 import CategorizeBills from './CategorizeBills'
 
 const api = vi.hoisted(() => ({
@@ -180,6 +181,40 @@ describe('one receipt at a time', () => {
   })
 })
 
+it('stays where it is when a name that had a category gets another', async () => {
+  const { user } = await open()
+  await screen.findByText('Tap where it belongs')
+  await pick(user, 'Home')
+  await waitFor(() => expect(current()).toHaveAccessibleName(/^Corner/), { timeout: 2000 })
+  await user.click(button('Amazon, 3 bills, Home'))
+  await pick(user, 'Health')
+  await new Promise((resolve) => setTimeout(resolve, 1200))
+  expect(current()).toHaveAccessibleName('Amazon, 3 bills, Health')
+})
+
+it('forgets what wasn’t saved when somebody signs out', async () => {
+  const { user, unmount } = await open()
+  await screen.findByText('Tap where it belongs')
+  await pick(user, 'Home')
+  unmount()
+  clearAllLruCaches()
+  await open({ same: true })
+  expect(await screen.findByRole('button', { name: 'Amazon, 3 bills, no category yet' })).toBeInTheDocument()
+})
+
+it('chooses and saves nothing offline', async () => {
+  const { user, unmount } = await open()
+  await screen.findByText('Tap where it belongs')
+  await pick(user, 'Home')
+  await user.click(button('Go on, 1 without one'))
+  expect(button('Save 6 bills')).toBeEnabled()
+  unmount()
+  api.online = { isOnline: false }
+  await open({ same: true })
+  expect(screen.getByRole('alert')).toHaveTextContent(/offline/i)
+  expect(screen.queryByRole('button', { name: /^Save/ })).not.toBeInTheDocument()
+})
+
 describe('a name with many bills', () => {
   const bills = () => {
     n = 0
@@ -204,6 +239,19 @@ describe('a name with many bills', () => {
     await user.click(button('Who paid'))
     expect(button('All of You paid, 12 bills')).toHaveAttribute('aria-pressed', 'mixed')
   })
+
+  it('unrolls when asked if there are fewer, with the rest of the page out of reach', async () => {
+    n = 0
+    const { user } = await open({ bills: many(6, 'Market') })
+    const names = await screen.findByRole('group', { name: 'Names to sort' })
+    await go(user, 'Look at the 6 bills and pick some')
+    expect(names.closest('[inert]')).toBeNull()
+    await user.click(button('Unroll all 6'))
+    expect(names.closest('[inert]')).not.toBeNull()
+    expect(screen.getByRole('group', { name: 'Market is' }).closest('[inert]')).not.toBeNull()
+    await user.click(button('Roll it back up'))
+    expect(names.closest('[inert]')).toBeNull()
+  })
 })
 
 describe('asking AI', () => {
@@ -218,6 +266,8 @@ describe('asking AI', () => {
     await pick(user, "Home, AI's guess")
     expect(button('Amazon, 3 bills, Home')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText("AI couldn't tell")).toBeInTheDocument(), { timeout: 2000 })
+    // It may know with another hint.
+    expect(await screen.findByRole('button', { name: 'Ask AI' }, { timeout: 2000 })).toBeEnabled()
   })
 
   it('offers it again for a name that wasn’t asked about, or got no answer', async () => {
@@ -377,6 +427,55 @@ describe('check and save', () => {
     expect(drawer.queryByRole('button', { name: 'Home' })).not.toBeInTheDocument()
     await user.click(drawer.getByRole('button', { name: 'Health' }))
     expect(await screen.findByRole('button', { name: 'Save 1 bill' })).toBeEnabled()
+  })
+
+  it('says all of it when a category was deleted and the rest failed too', async () => {
+    const user = await atCheck()
+    await user.click(button('Choose a category for Corner'))
+    await user.click(within(screen.getByRole('dialog', { name: 'Corner' })).getByRole('button', { name: 'Health' }))
+    api.fetchCategories.mockResolvedValue(CATEGORIES.filter((c) => c.id !== 'home'))
+    api.saveCategories.mockResolvedValueOnce({
+      done: new Map([['food', idsOf('Lidl', 7, 8)]]),
+      failed: new Set([...idsOf('Amazon', 1, 2, 3), 'Sofa-9', ...idsOf('Corner', 4, 5)]),
+      error: new Error('No room'),
+    })
+    await user.click(await screen.findByRole('button', { name: 'Save 8 bills' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Somebody deleted Home meanwhile, so what you put there has no category again. 2 of 8 bills went through. Save again for the rest: No room'
+    )
+    // What Splitwise had said is a question now, too.
+    await user.click(screen.getByRole('link', { name: 'Back to the receipts' }))
+    expect(button('Sofa, 1 bill, no category yet')).toBeInTheDocument()
+  })
+
+  it('leaves a name that had an answer without one when its category is tapped again', async () => {
+    const user = await atCheck()
+    await user.click(button(/^Food/))
+    await user.click(button('Move Lidl'))
+    await user.click(within(screen.getByRole('dialog', { name: 'Lidl' })).getByRole('button', { name: 'Food', pressed: true }))
+    expect(await screen.findByRole('button', { name: 'Choose a category for Lidl' })).toBeInTheDocument()
+    expect(screen.getByText('Lidl has no category again')).toBeInTheDocument()
+    await user.click(button('Save 4 bills'))
+    expect([...api.saveCategories.mock.calls[0][1].keys()]).toEqual(['home'])
+  })
+
+  it('goes back to what was chosen last, and without what others sorted, when it’s taken back', async () => {
+    // Lidl goes through, Sofa is somebody else's by then, Amazon fails.
+    api.saveCategories.mockResolvedValueOnce({
+      done: new Map([['food', idsOf('Lidl', 7, 8)]]),
+      failed: new Set(idsOf('Amazon', 1, 2, 3)),
+      error: new Error('No room'),
+    })
+    const user = await atCheck()
+    await user.click(button('Save 6 bills'))
+    await user.click(await screen.findByRole('button', { name: 'Amazon, 3 bills: Home. Change' }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Amazon' })).getByRole('button', { name: 'Health' }))
+    await screen.findByRole('button', { name: 'Amazon, 3 bills: Health. Change' })
+    await user.click(button('Save 3 bills'))
+    expect(await screen.findByText('5 bills sorted')).toBeInTheDocument()
+    await user.click(button('Take it back'))
+    expect(await screen.findByRole('button', { name: 'Save 5 bills' })).toBeInTheDocument()
+    expect(button('Amazon, 3 bills: Health. Change')).toBeInTheDocument()
   })
 
   it('can take the rest back when only some of that goes through', async () => {

@@ -12,6 +12,7 @@ import InstallPrompt from './components/InstallPrompt'
 import PwaUpdater from './components/PwaUpdater'
 import ErrorBoundary from './components/ErrorBoundary'
 import GroupCurrencyRoute from './components/GroupCurrencyRoute'
+import PerGroup from './components/PerGroup'
 import { PageSkeleton } from './components/Skeleton'
 import { useShownPage } from './lib/browserMoves'
 import { useIgnoreStrayDrops } from './lib/fileDrop'
@@ -218,10 +219,12 @@ function Shell() {
             <Route path="settings" element={<RequireAuth><GroupSettings /></RequireAuth>} />
             <Route path="stats" element={<RequireAuth><GroupStats /></RequireAuth>} />
             <Route path="stats/graphs" element={<Navigate to="../stats" replace />} />
-            <Route path="import" element={<RequireAuth><ImportBills /></RequireAuth>} />
-            <Route path="payments-among-bills" element={<RequireAuth><MoneyBills /></RequireAuth>} />
-            <Route path="import-bank-statement" element={<RequireAuth><ImportBankStatement /></RequireAuth>} />
-            <Route path="categorize" element={<RequireAuth><CategorizeBills /></RequireAuth>} />
+            <Route element={<PerGroup />}>
+              <Route path="import" element={<RequireAuth><ImportBills /></RequireAuth>} />
+              <Route path="payments-among-bills" element={<RequireAuth><MoneyBills /></RequireAuth>} />
+              <Route path="import-bank-statement" element={<RequireAuth><ImportBankStatement /></RequireAuth>} />
+              <Route path="categorize" element={<RequireAuth><CategorizeBills /></RequireAuth>} />
+            </Route>
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

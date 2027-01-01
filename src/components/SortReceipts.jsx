@@ -153,7 +153,7 @@ export default function SortReceipts({ receipts, categories, guesses, words, vie
   // the list is unrolled: those belong to this one.
   const swipe = {
     onPointerDown(e) {
-      if (!e.button && !busy && !open && ticks.length === 0) press.current = { x: e.clientX, on: false }
+      if (!e.button && !busy && !open && ticks.length === 0) press.current = { x: e.clientX, by: 0, on: false }
     },
     onPointerMove(e) {
       // Let go of outside the rail.
@@ -166,11 +166,12 @@ export default function SortReceipts({ receipts, categories, guesses, words, vie
         stay()
         e.currentTarget.setPointerCapture?.(e.pointerId)
       }
+      press.current.by = by
       const pastTheEnd = (at === 0 && by > 0) || (at === receipts.length - 1 && by < 0)
       setDrag(pastTheEnd ? by / 3 : by)
     },
     onPointerUp() {
-      const by = press.current?.on ? drag : 0
+      const by = press.current?.on ? press.current.by : 0
       press.current = null
       if (by) go(at + (by < -TURN_PX ? 1 : by > TURN_PX ? -1 : 0))
     },
@@ -229,8 +230,8 @@ export default function SortReceipts({ receipts, categories, guesses, words, vie
                 picked={i === at && (open || only) ? ticks : []}
                 disabled={disabled}
                 onCome={() => !busy && go(i)}
-                onAsk={onAsk}
-                onPick={() => change({ ...fresh, picking: true, open: r.bills.length > LONG })}
+                onAsk={() => !busy && onAsk()}
+                onPick={() => !busy && change({ ...fresh, picking: true, open: r.bills.length > LONG })}
                 onBack={() => !busy && (open ? rollUp() : change(fresh))}
                 unroll={<Unroll bills={r.bills} open={open} only={only} onClick={() => change({ open: true, only: null })} />}
               >
@@ -350,7 +351,7 @@ function Receipt({ receipt, off, category, words, guess, picking, picked, disabl
                 ) : (
                   <>
                     <span>{guess === undefined ? 'No category yet' : guess ? `AI's guess: ${guess}` : "AI couldn't tell"}</span>
-                    {guess === undefined && receipt.key && (
+                    {!guess && receipt.key && (
                       <button type="button" className="btn-secondary" disabled={disabled} onClick={onAsk}>
                         <SuggestedIcon size={16} />
                         Ask AI

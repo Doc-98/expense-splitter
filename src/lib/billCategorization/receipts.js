@@ -106,11 +106,33 @@ export function moveBills(receipts, id, billIds, category) {
   return { receipts: next, moved: moved.length, id: now }
 }
 
+// Receipts of one name and category are one again, where the first of them was.
+function joined(receipts) {
+  const places = new Map()
+  for (const r of receipts) {
+    const place = JSON.stringify([r.key, r.category, r.ask])
+    const one = places.get(place)
+    places.set(place, one ? { ...one, own: one.own || r.own, bills: [...one.bills, ...r.bills].sort(newestFirst) } : r)
+  }
+  return [...places.values()]
+}
+
 // The same receipts once some categories are gone: what was going there has
-// none again.
+// none again, and a person is asked.
 export function withoutGone(receipts, categories) {
   const known = new Set(categories.map((c) => c.id))
-  return receipts.map((r) => (r.category && !known.has(r.category) ? { ...r, category: null, own: false } : r))
+  return joined(receipts.map((r) => (r.category && !known.has(r.category) ? { ...r, category: null, ask: true, own: false, why: null } : r)))
+}
+
+// What to go back to when saving is taken back: `before`, with the bills that
+// are still on the receipts `now` as they are there, as some may have been
+// changed after a part failed. Without the bills in `others`, a Set.
+export function toGoBackTo(before, now, others) {
+  const here = new Set(now.flatMap((r) => r.bills.map((b) => b.id)))
+  return joined([...before.map((r) => ({ ...r, bills: r.bills.filter((b) => !here.has(b.id)) })), ...now])
+    .map((r) => ({ ...r, bills: r.bills.filter((b) => !others.has(b.id)) }))
+    .filter((r) => r.bills.length > 0)
+    .map((r, id) => ({ ...r, id }))
 }
 
 // What a person chose, to go on from later: a bill's id to its category's.

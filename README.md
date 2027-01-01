@@ -2124,18 +2124,18 @@ over the categories at once, by date, amount or who paid, in parts that can be t
 
 **Check and save** (`SortCheck.jsx`) has everything as it would be saved: what you chose, what's still without
 a category, and what had an answer, with the reason. A drawer moves a whole name or only some of its bills.
-With nothing to ask, this page comes first.
+Tapping the category a name is in leaves it without one. With nothing to ask, this page comes first.
 
 **Saving** (`src/lib/sortedBills.js`) sets each category on its bills, 100 at a time, and only where there is
 still none: a bill somebody else sorted meanwhile stays as it is, and the page says so. If a part fails, what
-went through leaves the list and the rest can be saved again; what was going to a category deleted meanwhile has
-none again. "Take it back" clears only the bills that were
-saved, and only where the category is still the saved one. Choices not saved yet are kept for the group until the
-app is closed, so leaving the page by mistake loses nothing.
+went through leaves the list and the rest can be saved again; what was going to a category deleted meanwhile is
+asked about again. "Take it back" clears only the bills that were saved, and only where the category is still the
+saved one. Choices not saved yet are kept for the group until the app is closed or somebody signs out, so leaving
+the page by mistake loses nothing.
 
 **Ask AI**, on a receipt without a category, sends the names still without one (no amounts, dates or people)
 and the group's categories to the provider set up in Settings → Receipt scan, all in one go. Its answers are only
-marked as guesses: a person still taps each one. Names that got no answer can be asked again. So it prefers a plausible guess to none (see
+marked as guesses: a person still taps each one. Names it couldn't tell, or that got no answer, can be asked again. So it prefers a plausible guess to none (see
 `classifyPrompt.js`, which the bank statement import uses too), and can only choose from the group's own
 categories. What the names mean in this household ("Iliad" is the internet) can be written in a field, kept for
 every later run. Without a provider the same button leads to where to set one up.

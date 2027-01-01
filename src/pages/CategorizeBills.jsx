@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { matchCategoryByName } from '../lib/billCategorization/categoryMatch'
-import { billsByCategory, chosenHere, moveBills, toReceipts, withoutGone } from '../lib/billCategorization/receipts'
+import { billsByCategory, chosenHere, moveBills, toGoBackTo, toReceipts, withoutGone } from '../lib/billCategorization/receipts'
 import { fetchCategories } from '../lib/categories'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { listNames } from '../lib/listNames'
+import { createLruCache } from '../lib/lruCache'
 import { clearCategories, saveCategories } from '../lib/sortedBills'
 import { fetchBillsAndPeople } from '../lib/turnedBills'
 import { useBillWords } from '../lib/useBillWords'
@@ -22,12 +23,14 @@ import { CheckIcon, TagIcon } from '../components/icons'
 
 const WHOLE = { picking: false, ticks: [], open: false, only: null }
 
+const firstToAsk = (receipts) => (receipts.find((r) => r.ask && !r.category) ?? receipts[0])?.id
 const counted = (n) => (n === 1 ? '1 bill' : `${n.toLocaleString()} bills`)
 const sizeOf = (byCategory) => [...byCategory.values()].reduce((sum, ids) => sum + ids.length, 0)
 
 // What was chosen and not saved, by group, for whoever comes back to the page
-// before closing the app: a Map from a bill's id to its category's.
-const leftOff = new Map()
+// before closing the app: a Map from a bill's id to its category's. Signing
+// out forgets it, like every cache of this kind.
+const leftOff = createLruCache(5)
 
 // Sort into categories: every bill without one, by name. What has an answer
 // already (Splitwise's own category, other bills with the name) is only there
@@ -68,7 +71,7 @@ export default function CategorizeBills() {
         setMembers(here.members)
         setCategories(itsCategories)
         setReceipts(all)
-        setView({ now: (all.find((r) => r.ask && !r.category) ?? all[0])?.id, ...WHOLE })
+        setView({ now: firstToAsk(all), ...WHOLE })
         if (!all.some((r) => r.ask)) setStage('checking')
       })
       .catch((err) => !cancelled && setError(`Couldn't load this group's bills: ${loadErrorMessage(err)}`))
@@ -134,7 +137,7 @@ export default function CategorizeBills() {
   else if (stage === 'checking' && asks.length > 0) stepBack = () => setStage('asking')
 
   function finish() {
-    leftOff.delete(groupId)
+    leftOff.set(groupId, new Map())
     setError(null)
     setPast([])
     setStage('done')
@@ -148,13 +151,17 @@ export default function CategorizeBills() {
     const all = new Map(saved)
     for (const [category, ids] of done) all.set(category, [...(all.get(category) ?? []), ...ids])
     setSaved(all)
-    setTaken((t) => t + count - failed.size - sizeOf(done))
-    setBefore((b) => b ?? receipts)
+    const went = new Set([...done.values()].flat())
+    const others = new Set([...toSave.values()].flat().filter((id) => !went.has(id) && !failed.has(id)))
+    setTaken((t) => t + others.size)
+    setBefore((b) => toGoBackTo(b ?? receipts, receipts, others))
     if (!wrong) return finish()
     // What went through isn't to sort any more, and a category that's been
     // deleted meanwhile would fail every time.
     const still = await fetchCategories(groupId).catch(() => categories)
-    const gone = categories.filter((c) => toSave.has(c.id) && !still.some((s) => s.id === c.id)).map((c) => c.name)
+    const lostIn = (c) => (still.some((s) => s.id === c.id) ? 0 : (toSave.get(c.id) ?? []).filter((id) => failed.has(id)).length)
+    const gone = categories.filter((c) => lostIn(c) > 0)
+    const toRetry = failed.size - gone.reduce((sum, c) => sum + lostIn(c), 0)
     const rest = receipts.flatMap((r) => {
       const bills = r.category ? r.bills.filter((b) => failed.has(b.id)) : r.bills
       return bills.length > 0 ? [{ ...r, bills }] : []
@@ -164,13 +171,14 @@ export default function CategorizeBills() {
     setBefore((b) => withoutGone(b, still))
     setPast([])
     setStage('checking')
-    setError(
-      gone.length > 0
-        ? `Somebody deleted ${listNames(gone)} meanwhile, so what you put there has no category again.`
-        : count > failed.size
-        ? `${(count - failed.size).toLocaleString()} of ${counted(count)} went through. Save again for the rest: ${loadErrorMessage(wrong)}`
-        : `Nothing was saved: ${loadErrorMessage(wrong)}`
-    )
+    const through = count - failed.size
+    const says = []
+    if (gone.length > 0) says.push(`Somebody deleted ${listNames(gone.map((c) => c.name))} meanwhile, so what you put there has no category again.`)
+    if (through > 0) says.push(`${through.toLocaleString()} of ${counted(count)} went through.`)
+    if (through === 0 && gone.length === 0) says.push(`Nothing was saved: ${loadErrorMessage(wrong)}`)
+    // The error itself may be the deleted category's (23503: it isn't there).
+    else if (toRetry > 0) says.push(`Save again for the rest${wrong.code === '23503' ? '.' : `: ${loadErrorMessage(wrong)}`}`)
+    setError(says.join(' '))
   }
 
   async function takeBack() {
@@ -184,6 +192,7 @@ export default function CategorizeBills() {
       return
     }
     change(before)
+    setView({ now: firstToAsk(before), ...WHOLE })
     setSaved(new Map())
     setTaken(0)
     setBefore(null)

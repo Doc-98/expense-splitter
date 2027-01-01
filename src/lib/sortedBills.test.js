@@ -12,7 +12,7 @@ vi.mock('../supabaseClient', () => ({
         const query = {
           in: (_, ids) => ((asked.ids = ids), query),
           is: (column, value) => ((asked.only = [column, value]), query),
-          eq: (column, value) => ((asked.only = [column, value]), query),
+          eq: (column, value) => ((column === 'group_id' ? (asked.groupId = value) : (asked.only = [column, value])), query),
           select: async () => db.answer(asked),
         }
         return query
@@ -31,11 +31,11 @@ beforeEach(() => {
 })
 
 describe('saving what was sorted', () => {
-  it('sets each category on its bills, only where there is none yet', async () => {
+  it('sets each category on its bills, in this group and only where there is none yet', async () => {
     const { done, failed, error } = await saveCategories('g', new Map([['food', ['b1', 'b2']], ['home', ['b3']]]))
     expect(db.asked).toEqual([
-      { table: 'bills', values: { category_id: 'food' }, ids: ['b1', 'b2'], only: ['category_id', null] },
-      { table: 'bills', values: { category_id: 'home' }, ids: ['b3'], only: ['category_id', null] },
+      { table: 'bills', groupId: 'g', values: { category_id: 'food' }, ids: ['b1', 'b2'], only: ['category_id', null] },
+      { table: 'bills', groupId: 'g', values: { category_id: 'home' }, ids: ['b3'], only: ['category_id', null] },
     ])
     expect([...done]).toEqual([['food', ['b1', 'b2']], ['home', ['b3']]])
     expect(failed.size).toBe(0)
@@ -75,7 +75,7 @@ describe('saving what was sorted', () => {
 
 it('takes a category back only where it’s still the one saved', async () => {
   const { done } = await clearCategories('g', new Map([['food', ['b1']]]))
-  expect(db.asked).toEqual([{ table: 'bills', values: { category_id: null }, ids: ['b1'], only: ['category_id', 'food'] }])
+  expect(db.asked).toEqual([{ table: 'bills', groupId: 'g', values: { category_id: null }, ids: ['b1'], only: ['category_id', 'food'] }])
   expect(done.get('food')).toEqual(['b1'])
   expect(db.changeListed.mock.calls[0][1]([{ id: 'b1', category_id: 'food' }])).toEqual([{ id: 'b1', category_id: null }])
 })
