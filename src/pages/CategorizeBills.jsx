@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { matchCategoryByName } from '../lib/billCategorization/categoryMatch'
-import { billsByCategory, chosenHere, moveBills, toReceipts } from '../lib/billCategorization/receipts'
+import { billsByCategory, chosenHere, moveBills, toReceipts, withoutGone } from '../lib/billCategorization/receipts'
 import { fetchCategories } from '../lib/categories'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
+import { listNames } from '../lib/listNames'
 import { clearCategories, saveCategories } from '../lib/sortedBills'
 import { fetchBillsAndPeople } from '../lib/turnedBills'
 import { useBillWords } from '../lib/useBillWords'
@@ -50,7 +51,7 @@ export default function CategorizeBills() {
   const [guesses, setGuesses] = useState() // a name's key -> category id or null
   const [askingAi, setAskingAi] = useState(false)
   const [saved, setSaved] = useState(new Map()) // category id -> bill ids
-  const [taken, setTaken] = useState(0) // bills somebody else gave one before we did
+  const [taken, setTaken] = useState(0) // bills that had one by the time we saved
   const [before, setBefore] = useState(null) // the receipts as they were when saving began
   const [error, setError] = useState(null)
   const headingRef = useRef(null)
@@ -104,7 +105,9 @@ export default function CategorizeBills() {
     const are = part && moved > 1
     const said = into ? `${what} ${are ? 'are' : 'is'} in ${into}` : `${what} ${are ? 'have' : 'has'} no category again`
     setError(null)
-    setPast((p) => [...p, { receipts, view: { ...view, ticks: some ? ticks : [], open: false }, said }])
+    // Ticks made in a drawer are the drawer's own.
+    const was = stage === 'asking' ? { ...view, ticks: some ? ticks : [], open: false } : { ...WHOLE, now: view.now }
+    setPast((p) => [...p, { receipts, view: was, said }])
     change(next)
     setView((v) => ({ ...v, ...then, now: !some && v.now === id ? now : v.now }))
   }
@@ -112,7 +115,7 @@ export default function CategorizeBills() {
   function undo() {
     const last = past.at(-1)
     change(last.receipts)
-    setView(last.view)
+    setView(stage === 'asking' ? last.view : { ...WHOLE, now: last.view.now })
     setPast((p) => p.slice(0, -1))
   }
 
@@ -130,6 +133,14 @@ export default function CategorizeBills() {
   else if (stage === 'asking' && view.picking) stepBack = () => look(WHOLE)
   else if (stage === 'checking' && asks.length > 0) stepBack = () => setStage('asking')
 
+  function finish() {
+    leftOff.delete(groupId)
+    setError(null)
+    setPast([])
+    setStage('done')
+    window.scrollTo?.(0, 0)
+  }
+
   async function save() {
     setError(null)
     setStage('saving')
@@ -139,24 +150,24 @@ export default function CategorizeBills() {
     setSaved(all)
     setTaken((t) => t + count - failed.size - sizeOf(done))
     setBefore((b) => b ?? receipts)
-    if (!wrong) {
-      leftOff.delete(groupId)
-      setPast([])
-      setStage('done')
-      window.scrollTo?.(0, 0)
-      return
-    }
-    // What went through isn't to sort any more.
-    setReceipts(
-      receipts.flatMap((r) => {
-        const bills = r.category ? r.bills.filter((b) => failed.has(b.id)) : r.bills
-        return bills.length > 0 ? [{ ...r, bills }] : []
-      })
-    )
+    if (!wrong) return finish()
+    // What went through isn't to sort any more, and a category that's been
+    // deleted meanwhile would fail every time.
+    const still = await fetchCategories(groupId).catch(() => categories)
+    const gone = categories.filter((c) => toSave.has(c.id) && !still.some((s) => s.id === c.id)).map((c) => c.name)
+    const rest = receipts.flatMap((r) => {
+      const bills = r.category ? r.bills.filter((b) => failed.has(b.id)) : r.bills
+      return bills.length > 0 ? [{ ...r, bills }] : []
+    })
+    setCategories(still)
+    change(withoutGone(rest, still))
+    setBefore((b) => withoutGone(b, still))
     setPast([])
     setStage('checking')
     setError(
-      count > failed.size
+      gone.length > 0
+        ? `Somebody deleted ${listNames(gone)} meanwhile, so what you put there has no category again.`
+        : count > failed.size
         ? `${(count - failed.size).toLocaleString()} of ${counted(count)} went through. Save again for the rest: ${loadErrorMessage(wrong)}`
         : `Nothing was saved: ${loadErrorMessage(wrong)}`
     )
@@ -236,7 +247,7 @@ export default function CategorizeBills() {
               {withoutCount === 0
                 ? 'Every bill has a category.'
                 : `${counted(withoutCount)} you left out ${withoutCount === 1 ? 'stays' : 'stay'} without one.`}
-              {taken > 0 && ` ${counted(taken)} had been given one by somebody else meanwhile.`}
+              {taken > 0 && ` ${counted(taken)} already had one by then, and kept it.`}
             </p>
           </div>
           <div className="save-bar">
@@ -301,9 +312,16 @@ export default function CategorizeBills() {
           />
           <div className="save-bar">
             {past.length > 0 && <SaidRow said={lastSaid} onUndo={stage === 'saving' ? null : undo} />}
-            <button type="button" className="btn-primary" disabled={!isOnline || stage === 'saving' || count === 0} onClick={save}>
-              {stage === 'saving' ? 'Saving…' : count === 0 ? 'Nothing to save yet' : `Save ${counted(count)}`}
-            </button>
+            {count === 0 && savedCount > 0 ? (
+              // The rest didn't go through, and isn't to be saved after all.
+              <button type="button" className="btn-primary" onClick={finish}>
+                Done, {counted(savedCount)} saved
+              </button>
+            ) : (
+              <button type="button" className="btn-primary" disabled={!isOnline || stage === 'saving' || count === 0} onClick={save}>
+                {stage === 'saving' ? 'Saving…' : count === 0 ? 'Nothing to save yet' : `Save ${counted(count)}`}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -312,7 +330,10 @@ export default function CategorizeBills() {
         <AskAiDrawer
           names={[...toAsk.values()]}
           categories={categories}
-          onAnswers={(answers) => setGuesses(new Map([...toAsk].map(([key, name]) => [key, matchCategoryByName(answers.get(name), categories)?.id ?? null])))}
+          onAnswers={(answers) => {
+            const answered = [...toAsk].filter(([, name]) => answers.has(name))
+            setGuesses((now) => new Map([...(now ?? []), ...answered.map(([key, name]) => [key, matchCategoryByName(answers.get(name), categories)?.id ?? null])]))
+          }}
           onClose={() => setAskingAi(false)}
         />
       )}

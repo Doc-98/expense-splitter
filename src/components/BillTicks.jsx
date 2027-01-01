@@ -29,6 +29,15 @@ export default function BillTicks({ bills, ticks, torn = [], open, only, order, 
     listRef.current.scrollTop = 0
   }, [open, order])
 
+  // The button that unrolled it, or rolled it up, may be gone: on from here.
+  const was = useRef(open)
+  useEffect(() => {
+    if (was.current !== open && document.activeElement === document.body) {
+      listRef.current.parentElement.querySelector('button').focus({ preventScroll: true })
+    }
+    was.current = open
+  }, [open])
+
   const shown = open || !only ? bills : bills.filter((b) => only.includes(b.id))
   const parts = open ? inParts(shown, order, words) : [{ name: '', bills: shown }]
   let room = open && !all ? FIRST_ROWS : Infinity

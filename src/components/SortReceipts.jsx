@@ -156,6 +156,8 @@ export default function SortReceipts({ receipts, categories, guesses, words, vie
       if (!e.button && !busy && !open && ticks.length === 0) press.current = { x: e.clientX, on: false }
     },
     onPointerMove(e) {
+      // Let go of outside the rail.
+      if (e.pointerType === 'mouse' && !e.buttons) press.current = null
       if (!press.current) return
       const by = e.clientX - press.current.x
       if (!press.current.on && Math.abs(by) <= START_PX) return
@@ -222,14 +224,14 @@ export default function SortReceipts({ receipts, categories, guesses, words, vie
                 off={i - at}
                 category={categoryOf(r)}
                 words={words}
-                guess={guesses && (categories.find((c) => c.id === guesses.get(r.key))?.name ?? null)}
+                guess={guesses?.has(r.key) ? (categories.find((c) => c.id === guesses.get(r.key))?.name ?? null) : undefined}
                 picking={i === at && picking}
                 picked={i === at && (open || only) ? ticks : []}
                 disabled={disabled}
-                onCome={() => go(i)}
+                onCome={() => !busy && go(i)}
                 onAsk={onAsk}
                 onPick={() => change({ ...fresh, picking: true, open: r.bills.length > LONG })}
-                onBack={() => (open ? rollUp() : change(fresh))}
+                onBack={() => !busy && (open ? rollUp() : change(fresh))}
                 unroll={<Unroll bills={r.bills} open={open} only={only} onClick={() => change({ open: true, only: null })} />}
               >
                 <BillTicks

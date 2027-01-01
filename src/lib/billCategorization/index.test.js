@@ -40,16 +40,20 @@ describe('classifyEntries', () => {
 })
 
 describe('classifyTitles', () => {
-  it('still answers null for the titles of a failed batch', async () => {
-    mockClassify.mockRejectedValueOnce(new Error('offline'))
-    const results = await classifyTitles(['Coop'], ['Groceries'])
-    expect(results.get('Coop')).toBe(null)
+  it('answers null only when the model looked and couldn’t tell', async () => {
+    mockClassify.mockResolvedValue([null])
+    expect([...(await classifyTitles(['Coop'], ['Groceries']))]).toEqual([['Coop', null]])
   })
 
-  it('still answers null after a one-off server error (5xx)', async () => {
+  it('leaves out the titles of a batch that failed, keeping the others', async () => {
+    const many = Array.from({ length: CLASSIFY_BATCH_SIZE + 1 }, (_, i) => `Shop ${i}`)
+    mockClassify.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(['Groceries'])
+    expect([...(await classifyTitles(many, ['Groceries']))]).toEqual([[many.at(-1), 'Groceries']])
+  })
+
+  it('throws when nothing was answered at all', async () => {
     mockClassify.mockRejectedValueOnce(new AiProviderError('overloaded', { provider: 'Claude', status: 503 }))
-    const results = await classifyTitles(['Coop'], ['Groceries'])
-    expect(results.get('Coop')).toBe(null)
+    await expect(classifyTitles(['Coop'], ['Groceries'])).rejects.toThrow('overloaded')
   })
 })
 

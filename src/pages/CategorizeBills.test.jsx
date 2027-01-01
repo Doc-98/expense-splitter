@@ -97,6 +97,7 @@ beforeEach(() => {
   api.strategy = { id: 'ollama' }
   for (const fn of [api.navigate, api.classifyTitles]) fn.mockReset()
   const all = async (_, byCategory) => ({ done: new Map(byCategory), failed: new Set(), error: null })
+  api.fetchCategories.mockReset()
   api.saveCategories.mockReset().mockImplementation(all)
   api.clearCategories.mockReset().mockImplementation(all)
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
@@ -199,6 +200,7 @@ describe('a name with many bills', () => {
     // Rolled up, only the picked ones, with a way to the rest.
     expect(screen.getAllByRole('button', { name: /You paid/ })).toHaveLength(11)
     await user.click(button('Unroll all 12'))
+    expect(button('Date')).toHaveFocus()
     await user.click(button('Who paid'))
     expect(button('All of You paid, 12 bills')).toHaveAttribute('aria-pressed', 'mixed')
   })
@@ -216,6 +218,23 @@ describe('asking AI', () => {
     await pick(user, "Home, AI's guess")
     expect(button('Amazon, 3 bills, Home')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText("AI couldn't tell")).toBeInTheDocument(), { timeout: 2000 })
+  })
+
+  it('offers it again for a name that wasn’t asked about, or got no answer', async () => {
+    api.classifyTitles.mockResolvedValue(new Map())
+    const { user } = await open()
+    await screen.findByText('Tap where it belongs')
+    await pick(user, 'Home')
+    await waitFor(() => expect(current()).toHaveAccessibleName(/^Corner/), { timeout: 2000 })
+    await user.click(button('Ask AI'))
+    expect(screen.getByText(/for the one name/)).toBeInTheDocument()
+    await user.click(button('Ask'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(button('Ask AI')).toBeInTheDocument()
+    await user.click(button('Amazon, 3 bills, Home'))
+    await pick(user, 'Home')
+    expect(button('Ask AI')).toBeInTheDocument()
+    expect(screen.queryByText("AI couldn't tell")).not.toBeInTheDocument()
   })
 
   it('says what went wrong, and lets you ask again', async () => {
@@ -312,13 +331,61 @@ describe('check and save', () => {
     expect(await screen.findByRole('button', { name: 'Save 6 bills' })).toBeInTheDocument()
   })
 
+  it('undoes a move made in a drawer without leaving ticks behind on the receipts', async () => {
+    const user = await atCheck()
+    await user.click(button('Amazon, 3 bills: Home. Change'))
+    const drawer = within(screen.getByRole('dialog', { name: 'Amazon' }))
+    await user.click(drawer.getAllByRole('button', { name: /You paid/ })[1])
+    await user.click(drawer.getByRole('button', { name: 'Health' }))
+    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    await user.click(screen.getByRole('link', { name: 'Back to the receipts' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Amazon is in Home')
+    await user.click(button('Corner, 2 bills, no category yet'))
+    await pick(user, 'Food')
+    expect(button('Corner, 2 bills, Food')).toBeInTheDocument()
+  })
+
+  it('lets you finish, and take back what was saved, without the ones that failed', async () => {
+    api.saveCategories.mockResolvedValueOnce({
+      done: new Map([['food', idsOf('Lidl', 7, 8)], ['home', ['Sofa-9']]]),
+      failed: new Set(idsOf('Amazon', 1, 2, 3)),
+      error: new Error('No room'),
+    })
+    const user = await atCheck()
+    await user.click(button('Save 6 bills'))
+    await user.click(await screen.findByRole('button', { name: 'Amazon, 3 bills: Home. Change' }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Amazon' })).getByRole('button', { name: 'Home' }))
+    await user.click(await screen.findByRole('button', { name: 'Done, 3 bills saved' }))
+    expect(screen.getByText('3 bills sorted')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(button('Take it back'))
+    expect([...api.clearCategories.mock.calls[0][1].keys()]).toEqual(['food', 'home'])
+  })
+
+  it('says when a category was deleted meanwhile, and doesn’t offer it again', async () => {
+    const user = await atCheck()
+    api.fetchCategories.mockResolvedValue(CATEGORIES.filter((c) => c.id !== 'home'))
+    api.saveCategories.mockResolvedValueOnce({
+      done: new Map([['food', idsOf('Lidl', 7, 8)]]),
+      failed: new Set([...idsOf('Amazon', 1, 2, 3), 'Sofa-9']),
+      error: new Error('violates foreign key constraint'),
+    })
+    await user.click(button('Save 6 bills'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody deleted Home meanwhile, so what you put there has no category again.')
+    await user.click(button('Choose a category for Sofa'))
+    const drawer = within(screen.getByRole('dialog', { name: 'Sofa' }))
+    expect(drawer.queryByRole('button', { name: 'Home' })).not.toBeInTheDocument()
+    await user.click(drawer.getByRole('button', { name: 'Health' }))
+    expect(await screen.findByRole('button', { name: 'Save 1 bill' })).toBeEnabled()
+  })
+
   it('can take the rest back when only some of that goes through', async () => {
     api.clearCategories.mockResolvedValueOnce({ done: new Map(), failed: new Set(idsOf('Lidl', 7, 8)), error: new Error('No room') })
     const user = await atCheck()
     await user.click(button('Save 6 bills'))
     await user.click(await screen.findByRole('button', { name: 'Take it back' }))
     expect(await screen.findByRole('alert')).toHaveTextContent("2 bills couldn't be taken back: No room")
-    expect(screen.queryByText(/somebody else/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/already had one/)).not.toBeInTheDocument()
     await user.click(button('Take it back'))
     expect(api.clearCategories.mock.calls[1][1].get('food')).toEqual(idsOf('Lidl', 7, 8))
     expect(await screen.findByRole('button', { name: 'Save 6 bills' })).toBeInTheDocument()
@@ -329,7 +396,7 @@ describe('check and save', () => {
     const user = await atCheck()
     await user.click(button('Save 6 bills'))
     expect(await screen.findByText('2 bills sorted')).toBeInTheDocument()
-    expect(screen.getByText(/4 bills had been given one by somebody else meanwhile/)).toBeInTheDocument()
+    expect(screen.getByText(/4 bills already had one by then, and kept it/)).toBeInTheDocument()
   })
 
   it('comes first when there’s nothing to ask', async () => {

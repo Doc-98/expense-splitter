@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { billsByCategory, chosenHere, inParts, moveBills, toReceipts, totalOf } from './receipts'
+import { billsByCategory, chosenHere, inParts, moveBills, toReceipts, totalOf, withoutGone } from './receipts'
 
 const categories = [
   { id: 'eat', name: 'Eating out' },
@@ -142,6 +142,18 @@ it('gives what to save, and what to go on from', () => {
   expect(billsByCategory(next)).toEqual(new Map([['eat', ['1', '3']]]))
   expect(chosenHere(next)).toEqual(new Map([['1', 'eat']]))
   expect(totalOf(next[0].bills)).toBe(10)
+})
+
+it('leaves everything as it is when none of the bills to move are on the receipt', () => {
+  const receipts = [{ id: 0, key: 'a', name: 'A', category: null, ask: true, own: false, bills: [{ id: '1' }, { id: '2' }] }]
+  expect(moveBills(receipts, 0, ['elsewhere'], 'food')).toEqual({ receipts, moved: 0, id: 0 })
+})
+
+it('takes what was going to a deleted category out of it', () => {
+  const at = (id, category) => ({ id, key: `${id}`, name: `${id}`, category, ask: true, own: true, bills: [] })
+  const [a, b, c] = withoutGone([at(0, 'food'), at(1, 'home'), at(2, null)], [{ id: 'home' }])
+  expect([a.category, a.own]).toEqual([null, false])
+  expect([b.category, b.own, c.category]).toEqual(['home', true, null])
 })
 
 describe('inParts', () => {

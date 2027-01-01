@@ -8,9 +8,8 @@ import { isFatalAiError } from '../aiClients'
 // spatial/Tesseract fallback only reads pixels off a receipt photo, it
 // has no language model behind it at all, so it has nothing to offer a
 // "guess a category from this title" task. Whoever hasn't configured one
-// of the other three simply can't run the AI pass — see
-// CategorizeBills.jsx for how that's surfaced (the free, non-AI pass
-// still works regardless).
+// of the other three simply can't ask — see AskAiDrawer.jsx for how
+// that's surfaced (sorting by hand works regardless).
 export const CLASSIFY_STRATEGIES = [claudeTextStrategy, geminiTextStrategy, ollamaTextStrategy]
 
 export function resolveClassifyStrategy() {
@@ -23,8 +22,7 @@ export function resolveClassifyStrategy() {
 // enough to stay well clear of any provider's output-length limits (each
 // result is short: an index and a short category name) and to keep a
 // single failed call from losing more than a few hundred titles' worth of
-// suggestions. Exported for the pure planning logic to size progress
-// reporting against, and for tests.
+// suggestions. Exported for tests.
 export const CLASSIFY_BATCH_SIZE = 150
 
 // Runs every batch through whichever strategy is configured, tolerant of
@@ -35,7 +33,7 @@ export const CLASSIFY_BATCH_SIZE = 150
 // stops the run and is thrown, so the page can say what's wrong instead of
 // quietly reporting "no suggestions" for everything. `onBatch(batch, batchResults)` gets
 // each batch's answers (a category name or null per entry), or null in
-// place of the answers when that batch failed. `onProgress(done, total)`
+// place of the answers, and the error, when that batch failed. `onProgress(done, total)`
 // reports entry counts, not batch counts, so it stays meaningful
 // regardless of batch size.
 async function runBatches(entries, categoryNames, onProgress, extraContext, onBatch) {
@@ -49,29 +47,32 @@ async function runBatches(entries, categoryNames, onProgress, extraContext, onBa
 
   for (let start = 0; start < entries.length; start += CLASSIFY_BATCH_SIZE) {
     const batch = entries.slice(start, start + CLASSIFY_BATCH_SIZE)
-    let batchResults
+    let batchResults, error
     try {
       batchResults = await strategy.classify(batch, categoryNames, extraContext)
     } catch (err) {
       if (isFatalAiError(err)) throw err
       batchResults = null
+      error = err
     }
-    onBatch(batch, batchResults)
+    onBatch(batch, batchResults, error)
     done += batch.length
     onProgress?.(done, entries.length)
   }
 }
 
-// Plain titles (CategorizeBills.jsx): title -> suggested category name, or
-// null. A failed batch's titles stay unresolved (null) rather than aborting
-// the whole run, same as a title the model itself wasn't confident about —
-// a transient failure on one chunk of a thousand-plus bills shouldn't cost
-// every other chunk's already-successful suggestions.
+// Plain titles (AskAiDrawer.jsx): title -> suggested category name, or null
+// when the model looked and couldn't tell. A failed batch's titles are left
+// out, so they can be asked again, rather than costing every other batch's
+// answers; with no answers at all, what went wrong is thrown.
 export async function classifyTitles(titles, categoryNames, onProgress, extraContext) {
   const results = new Map()
-  await runBatches(titles, categoryNames, onProgress, extraContext, (batch, batchResults) => {
-    batch.forEach((title, i) => results.set(title, batchResults?.[i] ?? null))
+  let failed = null
+  await runBatches(titles, categoryNames, onProgress, extraContext, (batch, batchResults, error) => {
+    if (batchResults) batch.forEach((title, i) => results.set(title, batchResults[i] ?? null))
+    else failed = error
   })
+  if (failed && results.size === 0) throw failed
   return results
 }
 

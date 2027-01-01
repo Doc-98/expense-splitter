@@ -91,7 +91,7 @@ export function moveBills(receipts, id, billIds, category) {
   const from = receipts.find((r) => r.id === id)
   const some = billIds.length > 0 && billIds.length < from.bills.length
   const moved = some ? from.bills.filter((b) => billIds.includes(b.id)) : from.bills
-  if (category === from.category) return { receipts, moved: 0, id }
+  if (category === from.category || moved.length === 0) return { receipts, moved: 0, id }
   const same = receipts.find((r) => r.id !== id && r.key === from.key && r.ask === from.ask && r.category === category)
   const joined = (r) => ({ ...r, own: true, bills: [...r.bills, ...moved].sort(newestFirst) })
 
@@ -104,6 +104,13 @@ export function moveBills(receipts, id, billIds, category) {
   })
   const now = same ? same.id : next.find((r) => r.bills.includes(moved[0])).id
   return { receipts: next, moved: moved.length, id: now }
+}
+
+// The same receipts once some categories are gone: what was going there has
+// none again.
+export function withoutGone(receipts, categories) {
+  const known = new Set(categories.map((c) => c.id))
+  return receipts.map((r) => (r.category && !known.has(r.category) ? { ...r, category: null, own: false } : r))
 }
 
 // What a person chose, to go on from later: a bill's id to its category's.
