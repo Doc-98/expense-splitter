@@ -306,7 +306,10 @@ describe('Read-only offline mode across pages', () => {
     expect(mockFrom).not.toHaveBeenCalled()
   })
 
-  it('GroupStats and AccountStats render cached payloads offline without network calls and disable Mark settled', () => {
+  it('GroupStats and AccountStats render cached payloads offline without network calls and disable Mark settled', ({ onTestFinished }) => {
+    // The stats open on this month.
+    vi.setSystemTime(new Date('2026-12-19T12:00:00'))
+    onTestFinished(() => vi.useRealTimers())
     const tz = deviceTimeZone()
     groupStatsPayloadCache.set(statsCacheKey('g1', tz), {
       groupName: 'Rome Trip',

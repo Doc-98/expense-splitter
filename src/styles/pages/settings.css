@@ -127,22 +127,6 @@
    only padding-top/border-top need setting here. */
 .section-always-divided { padding-top: var(--space-lg); border-top: 1px solid var(--border); }
 
-/* CategorizeBills.jsx's review rows — a bill title can run considerably
-   longer than a member/category name (the only other things this list
-   style has shown so far), so unlike every other .member-list-item this
-   one actually needs to handle overflow: the title truncates with an
-   ellipsis instead of pushing its row's <select> off screen. */
-.categorize-row-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.categorize-row-select { flex-shrink: 0; max-width: 45%; margin-left: var(--space-sm); }
-
-.categorize-hint-label { display: block; font-size: var(--text-sm); margin: var(--space-sm) 0 var(--space-lg); }
-.categorize-hint { width: 100%; margin-top: var(--space-xs); resize: vertical; }
-
 /* ImportBankStatement.jsx's one-at-a-time review card — a single
    transaction at a time (see the page's own comment on why: a full list
    of 200 rows felt overwhelming, and made a long statement's genuine
@@ -160,8 +144,7 @@
   padding: var(--space-md);
   margin: var(--space-sm) 0;
 }
-/* Deliberately NOT .categorize-row-title's usual single-line ellipsis —
-   this is the review screen's whole job (confirm every transaction is
+/* Never cut to a single line: this is the review screen's whole job (confirm every transaction is
    right before it becomes a bill), so the description needs to be fully
    readable, not clipped. Wraps across as many lines as it needs instead;
    most cards (short merchant names) don't even notice, only the
@@ -218,11 +201,6 @@
    indicator. Native <progress>, styled to match the app's own accent
    rather than the browser default. */
 .bank-tx-progress { width: 100%; height: 8px; accent-color: var(--accent); margin: 4px 0 var(--space-sm); }
-
-/* Sits inline next to a "Common patterns" row's Apply button — the only
-   feedback that a click actually did something, since the effect itself
-   (rows further down the page changing) is easy to miss entirely. */
-.categorize-cluster-applied { color: var(--accent-dark); font-size: var(--text-xs); white-space: nowrap; }
 
 /* ---------- Settings page ---------- */
 

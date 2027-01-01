@@ -10,6 +10,10 @@ export function foldText(text) {
     .toLowerCase()
 }
 
+// Bills with the same name: the whole title, whatever its case, accents and
+// extra spaces.
+export const nameKey = (title) => foldText(title).trim().replace(/\s+/g, ' ')
+
 const wordsOf = (foldedText) => foldedText.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
 const searchableText = (bill) => foldText(`${bill.title || ''} ${bill.note || ''}`)
 

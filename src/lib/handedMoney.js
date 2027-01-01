@@ -1,4 +1,4 @@
-import { foldText } from './billFilters'
+import { foldText, nameKey } from './billFilters'
 import { roundCents } from './money'
 
 // Money handed from one person to another that was written down as a bill:
@@ -52,7 +52,7 @@ export function handedOver({ paid_by: from, bill_payers: payers, items }) {
 export function byName(things) {
   const groups = new Map()
   for (const thing of things) {
-    const name = foldText(thing.title).trim().replace(/\s+/g, ' ')
+    const name = nameKey(thing.title)
     if (!groups.has(name)) groups.set(name, { title: thing.title.trim(), sure: isSettleUp(name), list: [] })
     groups.get(name).list.push(thing)
   }

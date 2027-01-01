@@ -6,6 +6,7 @@ import { byName } from '../lib/handedMoney'
 import { listNames } from '../lib/listNames'
 import { prefersReducedMotion } from '../lib/reducedMotion'
 import { answered, isOwn, likelyAnswer, likelyPayers } from '../lib/splitwisePlan'
+import CategoryGrid from './CategoryGrid'
 import Drawer from './Drawer'
 import { PersonFace } from './ImportSlip'
 import { Card, Fold, Toggle } from './SettingsParts'
@@ -330,14 +331,12 @@ export function CategoriesDrawer({ sorting, categories, onPick, onClose }) {
                   </button>
                 </div>
                 <Fold open={open === row.key} id={`import-category-${i}`}>
-                  <div className="category-grid" role="group" aria-label={`${row.name} is`}>
-                    {categories.map((category) => (
-                      <button key={category.id} type="button" aria-pressed={category.id === row.category?.id} onClick={() => pick(row, category)}>
-                        <span className="category-dot" style={{ background: categoryColor(category.color) }} aria-hidden="true" />
-                        <span>{category.name}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <CategoryGrid
+                    label={`${row.name} is`}
+                    categories={categories}
+                    value={row.category?.id}
+                    onPick={(id) => pick(row, categories.find((c) => c.id === id))}
+                  />
                 </Fold>
               </li>
             ))}

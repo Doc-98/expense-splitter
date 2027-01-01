@@ -10,12 +10,23 @@
   margin-right: 8px;
   flex-shrink: 0;
 }
-/* A group's categories to choose one from, two in a row. */
-.category-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; background: var(--accent-light); }
+/* A group's categories to choose one from (CategoryGrid.jsx), two in a row;
+   three, with the dot above the name, when there are more than eight. */
+.category-grid { --columns: 2; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 8px; padding: 10px; background: var(--accent-light); }
 .category-grid > button { display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 4px 11px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 500; line-height: 1.2; text-align: left; cursor: pointer; }
 .category-grid > button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .category-grid > button > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .category-grid .category-dot { width: 12px; height: 12px; margin: 0; }
+.category-grid > button:disabled { cursor: default; opacity: 0.55; }
+.category-grid > .is-hint { border: 2px dashed var(--accent); padding: 3px 10px; }
+.category-grid.is-many { --columns: 3; }
+.is-many > button { flex-direction: column; justify-content: center; gap: 4px; min-height: 52px; padding: 3px 6px; font-size: var(--text-sm); line-height: 1.15; text-align: center; }
+.is-many > .is-hint { padding: 2px 5px; }
+.is-many > button > span:last-child { max-width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .category-grid > .is-hopping { animation: category-hop 0.52s cubic-bezier(0.3, 1.4, 0.5, 1); }
+}
+@keyframes category-hop { 35% { transform: scale(1.06) translateY(-4px); background: var(--accent-light); } }
 .color-swatch-row { display: flex; gap: var(--space-xs); flex-wrap: wrap; align-items: center; }
 .color-swatch {
   width: 22px;

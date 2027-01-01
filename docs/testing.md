@@ -12,8 +12,9 @@ this app can ship), bank statement parsing and column detection
 (`bankStatementRows.js`, `bankStatementDetection.js`), where the
 bank-import wizard's category suggestions come from and what leaves the
 device for them (`bankStatementEvidence.js`, `bankStatementReview.js`,
-`bankCategoryMappings.js`), the AI categorization
-prompt/response handling (`billCategorization/classifyPrompt.js`), CSV
+`bankCategoryMappings.js`), which bill goes into which
+category and why (`billCategorization/receipts.js`, `sortedBills.js`), the AI
+categorization prompt/response handling (`billCategorization/classifyPrompt.js`), CSV
 parsing/export (`csv.js`), and the smaller date/number-formatting helpers
 each of those leans on.
 

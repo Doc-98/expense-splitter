@@ -175,8 +175,7 @@ const GROUPS = [
         body: (
           <p>
             If you have an AI service configured, both the CSV/Excel and PDF paths use it to
-            suggest a category for every transaction — the same pass PDF imports and{' '}
-            <strong>/categorize</strong> already use — and, for CSV/Excel specifically, to
+            suggest a category for every transaction — and, for CSV/Excel specifically, to
             double-check the automatic column match against a few sample rows (only overriding it,
             with a notice to double-check dates and amounts, when the two genuinely disagree).
             Since CSV/Excel's own column match already works standalone without AI, that
@@ -516,7 +515,7 @@ const GROUPS = [
       {
         id: 'categories',
         title: 'Categories: tracking how you spend, not just how much',
-        keywords: 'category categories tag tagging budget groceries stats menu rename delete',
+        keywords: 'category categories tag tagging budget groceries stats menu rename delete sort older bills import splitwise undo tear',
         body: (
           <>
             <p>
@@ -530,6 +529,14 @@ const GROUPS = [
               receipt in one tap — the common case. If one item genuinely belongs somewhere else
               (a gift picked up during a grocery run), tap the small colored dot on that item to
               override it just for that line.
+            </p>
+            <p>
+              Bills without one, from Splitwise or from before, are sorted in{' '}
+              <strong>Group settings → Import and tidy up → Sort bills into categories</strong>.
+              What can be told from Splitwise or your other bills is filled in already. The other
+              names come one receipt at a time: tap a category to stamp it. If only some of its
+              bills belong there, tap the list with the pencil and tick them first. Nothing is
+              saved until you&apos;ve checked it all on the last page.
             </p>
             <p>
               <Glyph Icon={PieChartIcon} /> Group Stats then breaks down spending by category, so
@@ -782,7 +789,7 @@ const GROUPS = [
               </li>
               <li>
                 <strong>Import and tidy up</strong>: bills from Splitwise or a bank statement,
-                payments among your bills, and categories for older bills.
+                payments among your bills, and sorting bills into categories.
               </li>
               <li>
                 <strong>Leave or delete</strong>.

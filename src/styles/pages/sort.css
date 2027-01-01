@@ -1,0 +1,186 @@
+/* Sort into categories: the receipts to go through, the list of one name's
+   bills, and the page to check before saving (CategorizeBills.jsx,
+   SortReceipts.jsx, BillTicks.jsx, SortCheck.jsx).
+   Layer: pages (see src/styles.css for the order). */
+
+.sort-page { padding-bottom: 0; }
+.sort-page > .save-bar, .sort-page .sort-checking > .save-bar { margin-top: auto; }
+.sort-page .save-bar { border-top-color: transparent; }
+.sort-page .save-bar > button { width: 100%; min-height: 52px; font-size: var(--text-lg); }
+.sort-page h1:focus-visible { outline: none; }
+.sort-asking, .sort-checking { flex: 1; display: flex; flex-direction: column; }
+.sort-asking .save-bar { margin-top: 0; padding-top: 10px; }
+
+/* What folds away while a list is unrolled. */
+.sort-below { flex: none; display: grid; grid-template-rows: 1fr; margin: 0 calc(-1 * var(--space-md)); }
+.sort-below > div { min-width: 0; min-height: 0; padding: 0 var(--space-md); overflow: hidden; }
+.sort-below[data-shut] { grid-template-rows: 0fr; opacity: 0; }
+.sort-below[data-shut] > div { visibility: hidden; }
+
+/* ---------- The names, along the top ---------- */
+.sort-strip { display: flex; gap: 6px; margin: 0 calc(-1 * var(--space-md)); padding: 2px var(--space-md) 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.sort-strip::-webkit-scrollbar { display: none; }
+.sort-strip > button { flex: none; display: inline-flex; align-items: center; gap: 7px; max-width: 220px; min-height: 44px; padding: 0 13px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.sort-strip > [aria-current] { padding: 0 12px; border: 2px solid var(--ink); font-weight: 600; }
+.sort-strip .category-dot, .sort-todo { flex: none; width: 11px; height: 11px; margin: 0; }
+.sort-todo { border: 1.5px dashed var(--border-strong); border-radius: 50%; }
+
+/* ---------- The receipts, hanging side by side ----------
+   As tall as there's room for, whatever's on them: a list scrolls inside. */
+.sort-asking > .slip-slot { flex: none; margin: 0 calc(-1 * var(--space-md)) -3px; border-radius: 0; }
+.sort-rail { container-type: size; position: relative; z-index: 1; flex: 1 0 280px; margin: 0 calc(-1 * var(--space-md)); overflow-x: clip; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; cursor: grab; }
+.is-open .sort-rail { cursor: auto; }
+.sort-track { --slip: min(360px, 100cqw - 76px); display: grid; justify-items: center; align-items: start; }
+.sort-slip { grid-area: 1 / 1; position: relative; width: var(--slip); transform: translateX(calc(var(--off) * (var(--slip) + 12px) + var(--drag, 0px))) scale(0.96); transform-origin: 50% 0; opacity: 0.6; }
+.sort-slip.is-now { transform: translateX(var(--drag, 0px)); opacity: 1; }
+.sort-slip .slip-sheet { display: flex; flex-direction: column; padding-bottom: 18px; }
+.sort-head { position: relative; flex: none; margin-bottom: 6px; padding-bottom: 10px; border-bottom: 2px dashed var(--border); text-align: center; }
+.sort-head > h2 { margin: 0; padding: 0 34px; font-family: var(--font-display); font-size: 1.5rem; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.sort-head > p { margin: 0; font-size: var(--text-md); color: var(--ink-soft); }
+.sort-head > .icon-btn { position: absolute; top: -6px; right: -12px; width: 44px; height: 44px; color: var(--accent-dark); }
+.sort-head.is-picking { display: flex; align-items: center; gap: 8px; text-align: left; }
+.is-picking > h2 { flex: 1; min-width: 0; padding: 0; font-size: var(--text-2xl); -webkit-line-clamp: 1; }
+.is-picking > p { flex: none; }
+.sort-head.is-picking > .icon-btn { position: relative; inset: auto; margin: -8px -8px -8px -13px; color: var(--ink); }
+.sort-lines { margin: 0; padding: 0; list-style: none; font-size: var(--text-md); line-height: 25px; color: var(--ink-soft); }
+.sort-lines > li { display: flex; gap: 8px; }
+.sort-lines > li > :nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sort-lines > li > span:first-child { flex: none; }
+.sort-lines .mono { flex: none; font-weight: 500; color: var(--ink); }
+.sort-spot { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; margin-top: 8px; padding-left: 12px; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--ink-soft); }
+.sort-spot > span:first-child { flex: 1; min-width: 0; }
+.sort-spot > .btn-secondary { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: var(--radius-sm); font-size: var(--text-md); }
+.sort-spot.is-filled { padding: 0; border-color: transparent; }
+.sort-spot > span.sort-stamp { flex: 0 1 auto; padding: 2px 12px; border: 3px solid; border-radius: var(--radius-sm); font-family: var(--font-display); font-size: var(--text-base); font-weight: 600; line-height: 1.5; color: var(--ink); transform: rotate(-3deg); overflow-wrap: anywhere; }
+
+/* ---------- One name's bills, to tick ---------- */
+.sort-list { --edge: 18px; margin: 0 calc(-1 * var(--edge)); }
+.sort-rows { max-height: calc(100cqh - 98px); padding: 0 var(--edge); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.is-open > .sort-rows { max-height: calc(100cqh - 130px); }
+.sort-rows::-webkit-scrollbar { display: none; }
+.sort-rows::after { content: ''; position: sticky; z-index: 1; bottom: 0; display: block; height: 30px; margin: -14px calc(-1 * var(--edge)) 0; background: linear-gradient(transparent, var(--surface) 85%); pointer-events: none; }
+.sort-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 4px 0; border: none; border-bottom: 1px solid var(--border); background: none; color: var(--ink); font: inherit; font-size: var(--text-md); text-align: left; cursor: pointer; }
+.sort-row:last-child { border-bottom: none; }
+.sort-row-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sort-row-words > span { display: block; font-weight: 500; line-height: 1.35; }
+.sort-row-words > .set-sub { font-size: var(--text-xs); font-weight: 400; }
+.sort-row > .mono { flex: none; font-weight: 500; }
+.sort-row[aria-pressed='true'] :is(.sort-row-words > span:first-child, .mono) { font-weight: 600; }
+.sort-row:focus-visible, .sort-part-head:focus-visible { outline-offset: -2px; }
+.sort-tick { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1.5px solid var(--border-strong); border-radius: 50%; color: transparent; }
+[aria-pressed='true'] > .sort-tick { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+
+/* Where one part ends and the next begins: not a bill, so nothing like one. */
+.sort-part + .sort-part { margin-top: 18px; }
+.sort-part-head { position: sticky; z-index: 1; top: 0; display: flex; align-items: baseline; gap: 8px; width: calc(100% + 2 * var(--edge)); min-height: 44px; margin: 0 calc(-1 * var(--edge)) 2px; padding: 0 var(--edge); border: none; background: var(--accent-light); color: var(--accent-dark); font: inherit; line-height: 44px; text-align: left; white-space: nowrap; cursor: pointer; }
+.sort-part-head > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-display); font-size: 1.0625rem; font-weight: 600; }
+.sort-part-head > span { flex: 1 0 auto; font-size: var(--text-sm); }
+.sort-part-head > .sort-part-all { flex: none; align-self: center; padding: 0 11px; border: 1px solid var(--accent-dark); border-radius: var(--radius-pill); background: var(--surface); font-weight: 600; line-height: 28px; }
+.sort-part-head[aria-pressed='true'] > .sort-part-all { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+
+.sort-orders { display: flex; padding: 0 var(--edge); }
+.sort-orders > button { flex: 1; min-height: 44px; padding: 5px 2px; border: none; background: none; color: var(--ink-soft); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.sort-orders > button > span { display: flex; align-items: center; justify-content: center; height: 34px; border-radius: var(--radius-pill); }
+.sort-orders > [aria-pressed='true'] { color: var(--accent-dark); font-weight: 600; }
+.sort-orders > [aria-pressed='true'] > span { background: var(--accent-light); }
+
+.sort-pull { position: absolute; z-index: 3; left: 50%; bottom: -15px; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; margin-left: -17px; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface); color: var(--accent-dark); cursor: pointer; }
+.sort-pull::after { content: ''; position: absolute; inset: -6px; }
+.sort-pull > svg { transform: rotate(90deg); }
+
+/* ---------- What just happened, and the categories ---------- */
+.sort-said { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; }
+.sort-said > p { min-width: 0; margin: 0; font-size: var(--text-md); line-height: 1.3; color: var(--ink-soft); overflow-wrap: anywhere; }
+.sort-undo { position: relative; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.sort-undo::after { content: ''; position: absolute; inset: -8px -6px -6px; }
+.sort-undo:active { background: var(--accent-light); }
+.sort-said + .category-grid { margin-top: 6px; }
+.category-grid.sort-grid { gap: 6px; padding: 3px; margin-inline: -3px; background: none; }
+
+/* A narrow phone: less of the neighbours. */
+@container (max-width: 340px) {
+  .sort-track { --slip: calc(100cqw - 44px); }
+  .sort-head > h2 { font-size: 1.25rem; }
+  .sort-part-head > b { font-size: var(--text-md); }
+}
+/* A short one: the categories matter more than the button under them, which
+   then comes after scrolling. Not while a list is unrolled: it closes it. */
+@media (max-height: 740px) {
+  .sort-rail { flex-basis: 250px; }
+  .sort-page:not(.is-open) .sort-asking > .save-bar { position: static; }
+}
+
+/* ---------- Check and save ---------- */
+.sort-count { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--ink-soft); }
+.sort-count > .mono { font-size: var(--text-5xl); font-weight: 600; color: var(--ink); }
+.sort-nothing { margin: 8px 0 0; }
+.sort-checking > section:last-of-type { margin-bottom: var(--space-md); }
+.sort-checking .money-turn { color: var(--ink-soft); }
+.sort-name { display: flex; align-items: center; gap: 10px; min-height: 62px; margin: 0; padding: 8px 14px; }
+.sort-name .is-strong { font-weight: 600; }
+.set-card > .sort-name { padding: 8px 14px; }
+.sort-name > .btn-secondary { flex: none; padding: 0 14px; border-radius: var(--radius-md); font-size: var(--text-md); }
+.sort-chosen { flex: none; display: inline-flex; align-items: center; gap: 8px; max-width: 48%; min-height: 44px; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 600; line-height: 1.2; text-align: left; cursor: pointer; }
+.sort-chosen:disabled { opacity: 0.55; cursor: default; }
+.sort-chosen > .category-dot { width: 12px; height: 12px; margin: 0; }
+.sort-chosen > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.sort-pile { margin: 0; padding: 0; list-style: none; background: var(--surface-tint); }
+.sort-pile > li { border-top: 1px solid var(--border); }
+.sort-checking > .save-bar > .sort-said { margin-bottom: 4px; }
+
+/* ---------- Its drawers ---------- */
+.sort-drawer { display: flex; flex-direction: column; overflow: hidden auto; }
+.sort-drawer > * { flex: none; }
+.sort-drawer > .muted { margin: 0 0 8px; }
+.sort-drawer .sort-below { margin-inline: 0; }
+.sort-drawer .sort-below > div { padding: 12px 3px 0; margin: 0 -3px; }
+.sort-drawer .category-grid.sort-grid { padding: 3px 0; margin-inline: 0; }
+.sort-holds { position: relative; margin: 0 calc(-1 * var(--space-lg)); border-block: 1px solid var(--border); }
+.sort-holds:has(> .sort-pull) { margin-bottom: 12px; }
+.sort-holds > .sort-list { --edge: var(--space-lg); margin: 0; }
+.sort-drawer .sort-rows { max-height: min(252px, 34dvh); }
+.sort-drawer.is-long .sort-rows { max-height: calc(92dvh - 236px); }
+.sort-hint { display: block; margin: 14px 0 0; font-size: var(--text-md); color: var(--ink); }
+.sort-set-up { text-align: center; }
+
+/* ---------- Saved ---------- */
+.sort-take-back { margin-top: 10px; }
+.sort-ring { position: relative; width: 210px; height: 210px; margin-bottom: 26px; }
+.sort-ring > .spending-ring { position: static; width: 100%; height: 100%; }
+.sort-ring > .mono { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: var(--text-5xl); font-weight: 600; }
+
+/* As long as TEAR_MS and TOSS_MS in SortReceipts.jsx, REST_MS in BillTicks.jsx. */
+@media (prefers-reduced-motion: no-preference) {
+  .sort-below { transition: grid-template-rows 0.42s cubic-bezier(0.3, 0.8, 0.3, 1), opacity 0.25s; }
+  .sort-below > div { transition: visibility 0.42s; }
+  .sort-strip > button { transition: border-color 0.2s; }
+  .sort-strip .category-dot { animation: pop-in 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
+  .sort-track { transition: opacity 0.2s; }
+  .sort-track.is-empty { opacity: 0; }
+  .sort-track:not(.is-dragged) > .sort-slip { transition: transform 0.45s cubic-bezier(0.25, 0.9, 0.3, 1), opacity 0.3s; }
+  .sort-asking .sort-slip .slip-paper { animation: slip-print 0.5s cubic-bezier(0.3, 0.5, 0.3, 1) backwards; }
+  .sort-rows { animation: sort-grow 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .sort-drawer .sort-rows { animation: none; transition: max-height 0.42s cubic-bezier(0.3, 0.8, 0.3, 1); }
+  .sort-row.is-torn { animation: sort-tear 0.33s cubic-bezier(0.5, 0, 0.8, 0.4) both; }
+  .sort-tick { transition: background 0.15s, border-color 0.15s; }
+  .sort-stamp { animation: sort-stamp 0.36s cubic-bezier(0.3, 1.5, 0.5, 1) backwards; }
+  .sort-pull > svg { animation: sort-pull 2.2s ease-in-out 1s 3; }
+  .sort-tossed { animation: sort-toss 0.56s calc(var(--order) * 0.13s) cubic-bezier(0.5, -0.2, 0.7, 0.6) both; }
+  .sort-checking { animation: sort-page-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .sort-ring .spending-ring-arc { animation: ring-draw 0.95s 0.1s cubic-bezier(0.3, 0.7, 0.2, 1) backwards; }
+}
+.sort-tossed { position: absolute; z-index: 3; left: 50%; top: 40px; padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font-size: var(--text-md); font-weight: 600; white-space: nowrap; translate: -50% 0; pointer-events: none; }
+@keyframes sort-grow { from { max-height: 110px; } }
+@keyframes sort-tear {
+  40% { transform: translateX(10px) rotate(1.5deg); opacity: 1; }
+  100% { transform: translate(70px, -24px) rotate(6deg); opacity: 0; }
+}
+@keyframes sort-stamp { from { opacity: 0; transform: rotate(-3deg) scale(2); } }
+@keyframes sort-pull { 50% { transform: rotate(90deg) translateX(3px); } }
+@keyframes sort-page-in { from { opacity: 0; transform: translateX(28px); } }
+@keyframes sort-toss {
+  0% { opacity: 0; transform: translateY(-14px) scale(0.8); }
+  25% { opacity: 1; transform: none; }
+  90% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(0.3); }
+}

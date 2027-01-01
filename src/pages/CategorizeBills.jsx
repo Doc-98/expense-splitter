@@ -1,452 +1,320 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
-import { supabase } from '../supabaseClient'
-import { fetchAllRows } from '../lib/fetchAllRows'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { matchCategoryByName } from '../lib/billCategorization/categoryMatch'
+import { billsByCategory, chosenHere, moveBills, toReceipts } from '../lib/billCategorization/receipts'
 import { fetchCategories } from '../lib/categories'
 import { loadErrorMessage } from '../lib/loadErrorMessage'
-import { billTotal } from '../lib/billFilters'
-import { usePageArrived } from '../lib/usePageArrived'
-import { useCurrency } from '../context/CurrencyContext'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
-import { getReceiptSettings, setReceiptSettings } from '../lib/receiptSettings'
-import { buildTitleGroups, applyAiSuggestions } from '../lib/billCategorization/plan'
-import { classifyTitles, resolveClassifyStrategy } from '../lib/billCategorization'
-import { findKeywordClusters } from '../lib/billCategorization/keywordClusters'
+import { clearCategories, saveCategories } from '../lib/sortedBills'
+import { fetchBillsAndPeople } from '../lib/turnedBills'
+import { useBillWords } from '../lib/useBillWords'
+import { usePageArrived } from '../lib/usePageArrived'
+import { categoryColor } from '../lib/categoryPalette'
+import AskAiDrawer from '../components/AskAiDrawer'
 import BackButton from '../components/BackButton'
-import { LoadingState, SkeletonLines } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
+import { LoadingState, SkeletonRows } from '../components/Skeleton'
+import SortCheck from '../components/SortCheck'
+import SortReceipts, { SaidRow } from '../components/SortReceipts'
+import SpendingRing from '../components/SpendingRing'
 import { CheckIcon, TagIcon } from '../components/icons'
 
-// Supabase/Postgres queries have a practical limit on how many IDs belong
-// in one `.in(...)` — a single category can end up covering bills from
-// many different merchants pooled together (unlike a title group, which
-// realistically never gets anywhere near this size), so the actual write
-// step chunks by this regardless of how many distinct titles fed into it.
-const UPDATE_CHUNK_SIZE = 200
+const WHOLE = { picking: false, ticks: [], open: false, only: null }
 
-function chunk(array, size) {
-  const chunks = []
-  for (let i = 0; i < array.length; i += size) chunks.push(array.slice(i, i + size))
-  return chunks
-}
+const counted = (n) => (n === 1 ? '1 bill' : `${n.toLocaleString()} bills`)
+const sizeOf = (byCategory) => [...byCategory.values()].reduce((sum, ids) => sum + ids.length, 0)
 
-// Confidence tiers, most trustworthy first — Splitwise's own category was
-// a person's real judgment at the time, the AI's is a guess from a bare
-// title alone, and "none" is exactly the bills this whole wizard can't
-// save you from looking at by hand. Purely a *display* order (which
-// section a group's row renders under); nothing here affects what gets
-// written.
-const TIER_LABELS = {
-  splitwise: "From Splitwise's own category",
-  ai: 'AI suggested',
-  none: 'Needs your input',
-}
+// What was chosen and not saved, by group, for whoever comes back to the page
+// before closing the app: a Map from a bill's id to its category's.
+const leftOff = new Map()
 
+// Sort into categories: every bill without one, by name. What has an answer
+// already (Splitwise's own category, other bills with the name) is only there
+// to check; the names nothing is known about come one at a time, on a
+// receipt (SortReceipts.jsx). Nothing is saved until the page after that
+// (SortCheck.jsx), and it can all be taken back. Which bill goes where is
+// receipts.js's.
 export default function CategorizeBills() {
   usePageArrived()
   const { groupId } = useParams()
+  const navigate = useNavigate()
   const { isOnline } = useOnlineStatus()
-  const { format } = useCurrency()
 
-  // 'loading' -> 'landing' -> 'running' -> 'review' -> 'done'
-  const [step, setStep] = useState('loading')
-  const [error, setError] = useState(null)
+  const [members, setMembers] = useState([])
   const [categories, setCategories] = useState([])
-  const [bills, setBills] = useState([])
-  const [progress, setProgress] = useState(null) // { done, total } | null, only while AI is running
-  const [groups, setGroups] = useState([])
-  // groupKey -> category id, or '' for "leave uncategorized" — seeded
-  // from each group's own suggestion once runCategorization() finishes,
-  // then freely editable per row before anything is actually saved.
-  const [selections, setSelections] = useState({})
-  const [applying, setApplying] = useState(false)
-  const [appliedCount, setAppliedCount] = useState(0)
-  // Free-text context for the AI pass (language, ambiguous-word notes,
-  // recurring-bill shorthand) — saved via receiptSettings so it's filled
-  // in once and applies to every group's run, not retyped each time.
-  const [hint, setHint] = useState(() => getReceiptSettings().categorizeHint)
+  const [receipts, setReceipts] = useState(null) // null = still loading
+  // 'asking', 'checking', 'saving', 'done' or 'undoing'
+  const [stage, setStage] = useState('asking')
+  const [view, setView] = useState({ now: 0, ...WHOLE })
+  const [past, setPast] = useState([]) // what Undo goes back to
+  const [guesses, setGuesses] = useState() // a name's key -> category id or null
+  const [askingAi, setAskingAi] = useState(false)
+  const [saved, setSaved] = useState(new Map()) // category id -> bill ids
+  const [taken, setTaken] = useState(0) // bills somebody else gave one before we did
+  const [before, setBefore] = useState(null) // the receipts as they were when saving began
+  const [error, setError] = useState(null)
+  const headingRef = useRef(null)
+  const words = useBillWords(members)
 
   useEffect(() => {
-    if (!isOnline) {
-      setStep('landing')
-      return
-    }
+    if (!isOnline || receipts) return
     let cancelled = false
-    async function load() {
-      try {
-        const [categoriesData, billsData] = await Promise.all([
-          fetchCategories(groupId),
-          fetchAllRows(() =>
-            supabase
-              .from('bills')
-              .select('id, title, note, items(total_price)', { count: 'exact' })
-              .eq('group_id', groupId)
-              .is('category_id', null)
-              .order('id', { ascending: true })
-          ),
-        ])
+    Promise.all([fetchBillsAndPeople(groupId), fetchCategories(groupId)])
+      .then(([here, itsCategories]) => {
         if (cancelled) return
-        setCategories(categoriesData)
-        // Each bill's total is only needed as human-facing context on the
-        // review screen (see the doc comment on buildTitleGroups() in
-        // plan.js for why it's deliberately never sent to the AI) —
-        // computed once here with the same billTotal() helper every other
-        // page uses, rather than carrying the raw `items` rows around.
-        setBills(billsData.map((bill) => ({ ...bill, total: billTotal(bill) })))
-        setStep('landing')
-      } catch (err) {
-        if (cancelled) return
-        setError(loadErrorMessage(err))
-        setStep('landing')
-      }
-    }
-    load()
+        const all = toReceipts(here.bills, itsCategories, leftOff.get(groupId))
+        setError(null)
+        setMembers(here.members)
+        setCategories(itsCategories)
+        setReceipts(all)
+        setView({ now: (all.find((r) => r.ask && !r.category) ?? all[0])?.id, ...WHOLE })
+        if (!all.some((r) => r.ask)) setStage('checking')
+      })
+      .catch((err) => !cancelled && setError(`Couldn't load this group's bills: ${loadErrorMessage(err)}`))
     return () => {
       cancelled = true
     }
-  }, [groupId, isOnline])
+  }, [groupId, isOnline, receipts])
 
-  const classifyStrategy = resolveClassifyStrategy()
+  // The button that led here is gone.
+  useEffect(() => {
+    if (stage !== 'asking' && document.activeElement === document.body) headingRef.current?.focus({ preventScroll: true })
+  }, [stage])
 
-  async function runCategorization() {
-    setStep('running')
+  const asks = useMemo(() => (receipts ?? []).filter((r) => r.ask), [receipts])
+  // Each name once, however many receipts it's on.
+  const toAsk = useMemo(() => new Map(asks.filter((r) => !r.category && r.key).map((r) => [r.key, r.name])), [asks])
+  const toSave = useMemo(() => billsByCategory(receipts ?? []), [receipts])
+  const count = sizeOf(toSave)
+  const lastSaid = past.at(-1)?.said ?? ''
+
+  function change(next) {
+    setReceipts(next)
+    leftOff.set(groupId, chosenHere(next))
+  }
+
+  function move(id, ticks, category, then = {}) {
+    const from = receipts.find((r) => r.id === id)
+    const { receipts: next, moved, id: now } = moveBills(receipts, id, ticks, category)
+    if (moved === 0) return
+    const some = moved < from.bills.length
+    const part = some || receipts.filter((r) => r.key === from.key).length > 1
+    const into = categories.find((c) => c.id === category)?.name
+    const what = part ? `${moved} of ${from.name}` : from.name
+    const are = part && moved > 1
+    const said = into ? `${what} ${are ? 'are' : 'is'} in ${into}` : `${what} ${are ? 'have' : 'has'} no category again`
     setError(null)
-    setProgress(null)
-    try {
-      let nextGroups = buildTitleGroups(bills, categories)
-      const unresolvedTitles = nextGroups.filter((g) => g.source === 'none').map((g) => g.title)
-
-      if (unresolvedTitles.length > 0 && classifyStrategy) {
-        const categoryNames = categories.map((c) => c.name)
-        const aiResults = await classifyTitles(
-          unresolvedTitles,
-          categoryNames,
-          (done, total) => setProgress({ done, total }),
-          hint
-        )
-        nextGroups = applyAiSuggestions(nextGroups, aiResults, categories)
-      }
-
-      const tierOrder = { splitwise: 0, ai: 1, none: 2 }
-      nextGroups.sort((a, b) => tierOrder[a.source] - tierOrder[b.source] || b.billIds.length - a.billIds.length)
-
-      setGroups(nextGroups)
-      setSelections(Object.fromEntries(nextGroups.map((g) => [g.key, g.suggestedCategoryId || ''])))
-      setStep('review')
-    } catch (err) {
-      setError(err.message)
-      setStep('landing')
-    } finally {
-      setProgress(null)
-    }
+    setPast((p) => [...p, { receipts, view: { ...view, ticks: some ? ticks : [], open: false }, said }])
+    change(next)
+    setView((v) => ({ ...v, ...then, now: !some && v.now === id ? now : v.now }))
   }
 
-  function updateSelection(key, categoryId) {
-    setSelections((s) => ({ ...s, [key]: categoryId }))
+  function undo() {
+    const last = past.at(-1)
+    change(last.receipts)
+    setView(last.view)
+    setPast((p) => p.slice(0, -1))
   }
 
-  // Recomputed whenever the groups change, not on every render — findKeywordClusters()
-  // walks every group's title each time it runs, and groups themselves only change once
-  // (when runCategorization() finishes).
-  const keywordClusters = useMemo(() => findKeywordClusters(groups), [groups])
-  // keyword -> category id chosen in that cluster's own picker, kept separate from
-  // `selections` so picking a bulk category doesn't itself change anything until
-  // "Apply" is clicked — the per-row selects below stay the single source of truth
-  // for what's actually going to be saved.
-  const [clusterPicks, setClusterPicks] = useState({})
-  // keyword -> the category id that was actually applied, so the row can show
-  // "Applied ✓" feedback — otherwise a click had no visible effect at all
-  // beyond the (easy to miss) row selects further down the page changing.
-  // Cleared implicitly: it's only ever compared against the current pick, so
-  // changing the picker after applying makes the feedback disappear on its
-  // own without needing a separate reset.
-  const [appliedClusterPicks, setAppliedClusterPicks] = useState({})
+  const look = (what) => setView((v) => ({ ...v, ...what }))
 
-  function applyToKeywordCluster(cluster) {
-    const categoryId = clusterPicks[cluster.keyword]
-    if (!categoryId) return
-    setSelections((s) => {
-      const next = { ...s }
-      for (const key of cluster.groupKeys) next[key] = categoryId
-      return next
-    })
-    setAppliedClusterPicks((a) => ({ ...a, [cluster.keyword]: categoryId }))
+  function check() {
+    look(WHOLE)
+    setStage('checking')
+    window.scrollTo?.(0, 0)
   }
 
-  const resolvedBillCount = groups.reduce((sum, g) => (selections[g.key] ? sum + g.billIds.length : sum), 0)
+  // What the page's own arrow does first, if anything.
+  let stepBack = null
+  if (stage === 'asking' && view.open) stepBack = () => look({ open: false, only: view.ticks.length > 0 ? view.ticks : null })
+  else if (stage === 'asking' && view.picking) stepBack = () => look(WHOLE)
+  else if (stage === 'checking' && asks.length > 0) stepBack = () => setStage('asking')
 
-  async function applyCategorization() {
-    setApplying(true)
+  async function save() {
     setError(null)
-    try {
-      const billIdsByCategory = new Map()
-      for (const group of groups) {
-        const categoryId = selections[group.key]
-        if (!categoryId) continue
-        if (!billIdsByCategory.has(categoryId)) billIdsByCategory.set(categoryId, [])
-        billIdsByCategory.get(categoryId).push(...group.billIds)
-      }
-
-      const requests = []
-      for (const [categoryId, billIds] of billIdsByCategory) {
-        for (const idsChunk of chunk(billIds, UPDATE_CHUNK_SIZE)) {
-          requests.push({ promise: supabase.from('bills').update({ category_id: categoryId }).in('id', idsChunk), count: idsChunk.length })
-        }
-      }
-
-      // Fired in parallel and awaited as a whole — a category spanning more
-      // than one chunk means a network failure partway through can leave
-      // some chunks committed and others not. Counting exactly how many
-      // bills succeeded (rather than just "it worked"/"it didn't") is what
-      // stops that from reading as a total failure when most of it actually
-      // went through, and what makes "try again" a safe, honest suggestion:
-      // this is a plain UPDATE, so re-submitting the whole batch again just
-      // re-sets the same category_id on the bills that already got it —
-      // never a duplicate, unlike an insert-based operation would risk.
-      const results = await Promise.all(requests.map((r) => r.promise))
-      const succeededCount = results.reduce((sum, r, i) => (r.error ? sum : sum + requests[i].count), 0)
-      const failedCount = resolvedBillCount - succeededCount
-
-      if (failedCount > 0) {
-        const firstError = results.find((r) => r.error)?.error
-        setAppliedCount(succeededCount)
-        setError(
-          succeededCount > 0
-            ? `Categorized ${succeededCount} of ${resolvedBillCount} bills — the rest failed: ${firstError?.message || 'unknown error'}. Try again to pick up where this left off.`
-            : firstError?.message || 'Could not categorize these bills — try again.'
-        )
-        return
-      }
-
-      setAppliedCount(resolvedBillCount)
-      setStep('done')
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setApplying(false)
+    setStage('saving')
+    const { done, failed, error: wrong } = await saveCategories(groupId, toSave)
+    const all = new Map(saved)
+    for (const [category, ids] of done) all.set(category, [...(all.get(category) ?? []), ...ids])
+    setSaved(all)
+    setTaken((t) => t + count - failed.size - sizeOf(done))
+    setBefore((b) => b ?? receipts)
+    if (!wrong) {
+      leftOff.delete(groupId)
+      setPast([])
+      setStage('done')
+      window.scrollTo?.(0, 0)
+      return
     }
+    // What went through isn't to sort any more.
+    setReceipts(
+      receipts.flatMap((r) => {
+        const bills = r.category ? r.bills.filter((b) => failed.has(b.id)) : r.bills
+        return bills.length > 0 ? [{ ...r, bills }] : []
+      })
+    )
+    setPast([])
+    setStage('checking')
+    setError(
+      count > failed.size
+        ? `${(count - failed.size).toLocaleString()} of ${counted(count)} went through. Save again for the rest: ${loadErrorMessage(wrong)}`
+        : `Nothing was saved: ${loadErrorMessage(wrong)}`
+    )
   }
+
+  async function takeBack() {
+    setError(null)
+    setStage('undoing')
+    const { failed, error: wrong } = await clearCategories(groupId, saved)
+    if (wrong) {
+      setSaved((now) => new Map([...now].map(([category, ids]) => [category, ids.filter((id) => failed.has(id))])))
+      setStage('done')
+      setError(`${counted(failed.size)} couldn't be taken back: ${loadErrorMessage(wrong)}`)
+      return
+    }
+    change(before)
+    setSaved(new Map())
+    setTaken(0)
+    setBefore(null)
+    setStage('checking')
+  }
+
+  const isDone = stage === 'done' || stage === 'undoing'
+  const savedCount = sizeOf(saved)
+  const without = (receipts ?? []).filter((r) => !r.category)
+  const withoutCount = without.reduce((sum, r) => sum + r.bills.length, 0)
 
   return (
-    <div className="page">
+    <div className={`page sort-page ${view.open && stage === 'asking' ? 'is-open' : ''}`}>
       <header className="page-header">
-        <BackButton to={`/groups/${groupId}/settings`} />
-        <h1>Categorize bills</h1>
+        <BackButton
+          to={`/groups/${groupId}/settings`}
+          label={stepBack ? (stage === 'checking' ? 'Back to the receipts' : 'Back') : undefined}
+          onClick={(e) => {
+            if (!stepBack) return
+            e.preventDefault()
+            stepBack()
+          }}
+        />
+        <h1 ref={headingRef} tabIndex={-1}>
+          {(stage === 'checking' || stage === 'saving') && receipts?.length > 0 ? 'Check and save' : 'Sort into categories'}
+        </h1>
       </header>
 
-      {!isOnline ? (
-        <p className="status-error" role="alert">{OFFLINE_READ_ONLY_MESSAGE}</p>
-      ) : (
-        <>
-          {error && <p className="status-error" role="alert">{error}</p>}
-
-      {step === 'loading' && (
-        <LoadingState label="Loading bills…">
-          <SkeletonLines count={3} />
-        </LoadingState>
+      {!isOnline && (
+        <p className="status-error" role="alert">
+          {OFFLINE_READ_ONLY_MESSAGE}
+        </p>
+      )}
+      {error && (
+        <p className="status-error" role="alert">
+          {error}
+        </p>
       )}
 
-      {step === 'landing' && (
+      {receipts === null ? (
+        isOnline &&
+        !error && (
+          <LoadingState label="Looking through your bills…">
+            <SkeletonRows count={4} withNote withAmount />
+          </LoadingState>
+        )
+      ) : isDone ? (
         <>
-          <p className="muted">
-            For bills — usually from a Splitwise import — that never got a category. Two passes: first,
-            free and instant, matching whatever category Splitwise itself had for a bill (kept in its
-            note when it was imported) against your own category names; then, for whatever's left, the
-            same AI setup you use for scanning receipts guesses from the bill's title alone. Nothing is
-            saved until you've reviewed and confirmed every suggestion on the next screen.
-          </p>
-
-          {categories.length === 0 ? (
-            <EmptyState
-              icon={TagIcon}
-              title="No categories yet"
-              action={
-                <Link to={`/groups/${groupId}/settings`} className="btn-secondary">
-                  Group settings
-                </Link>
-              }
-            >
-              Add some categories in Group settings first, then come back.
-            </EmptyState>
-          ) : bills.length === 0 ? (
-            <EmptyState
-              icon={CheckIcon}
-              title="Every bill has a category"
-              action={
-                <Link to={`/groups/${groupId}`} className="btn-secondary">
-                  Back to the group
-                </Link>
-              }
-            >
-              Nothing to do here.
-            </EmptyState>
-          ) : (
-            <>
-              <p>
-                <strong>{bills.length}</strong> bill{bills.length === 1 ? '' : 's'} with no category.
-              </p>
-              {!classifyStrategy && (
-                <p className="muted">
-                  No AI service configured, so only the free Splitwise-matching pass will run — the rest
-                  will be listed as needing your own input rather than guessed at. Set one up in{' '}
-                  <Link to="/scan-settings">Receipt scan</Link> (the exact same setup used for scanning
-                  receipts) for AI help with the rest too.
-                </p>
-              )}
-              {classifyStrategy && (
-                <label className="categorize-hint-label">
-                  Anything worth telling the AI before it guesses? (optional — saved for next time)
-                  <textarea
-                    className="categorize-hint"
-                    rows={3}
-                    value={hint}
-                    onChange={(e) => setHint(e.target.value)}
-                    onBlur={() => setReceiptSettings({ categorizeHint: hint })}
-                    placeholder={
-                      'e.g. Titles are mostly Italian. "Gas" means the gas utility bill, not fuel. ' +
-                      '"Iliad" is our internet bill, "Crunchy" is a Crunchyroll subscription.'
-                    }
-                  />
-                </label>
-              )}
-              <button type="button" className="btn-primary confirm-btn" onClick={runCategorization}>
-                Categorize bills
-              </button>
-            </>
-          )}
+          <div className="import-middle" role="status">
+            <div className="sort-ring" aria-hidden="true">
+              <SpendingRing
+                slices={categories.map((c) => ({ key: c.id, color: categoryColor(c.color), amount: saved.get(c.id)?.length ?? 0 }))}
+                whole={savedCount}
+                picked={[]}
+              />
+              <span className="mono">{savedCount.toLocaleString()}</span>
+            </div>
+            <h2>{counted(savedCount)} sorted</h2>
+            <p>
+              They count under their category in your stats now.{' '}
+              {withoutCount === 0
+                ? 'Every bill has a category.'
+                : `${counted(withoutCount)} you left out ${withoutCount === 1 ? 'stays' : 'stay'} without one.`}
+              {taken > 0 && ` ${counted(taken)} had been given one by somebody else meanwhile.`}
+            </p>
+          </div>
+          <div className="save-bar">
+            <button type="button" className="btn-primary" onClick={() => navigate(`/groups/${groupId}/stats`)}>
+              See the stats
+            </button>
+            <button type="button" className="btn-secondary sort-take-back" disabled={stage === 'undoing' || !isOnline || savedCount === 0} onClick={takeBack}>
+              {stage === 'undoing' ? 'Taking it back…' : 'Take it back'}
+            </button>
+          </div>
         </>
-      )}
-
-      {step === 'running' && (
-        <div className="inline-progress" role="status">
-          <span className="inline-spinner" aria-hidden="true" />
-          <span>{progress ? `Asking AI about ${progress.done} of ${progress.total} titles…` : 'Matching against your categories…'}</span>
+      ) : receipts.length === 0 ? (
+        <EmptyState
+          icon={CheckIcon}
+          title="Every bill has a category"
+          action={
+            <Link to={`/groups/${groupId}`} className="btn-secondary">
+              Back to the group
+            </Link>
+          }
+        >
+          Nothing to do here.
+        </EmptyState>
+      ) : categories.length === 0 ? (
+        <EmptyState
+          icon={TagIcon}
+          title="No categories yet"
+          action={
+            <Link to={`/groups/${groupId}/settings?section=categories`} className="btn-secondary">
+              Add some
+            </Link>
+          }
+        >
+          This group needs some before its bills can be sorted.
+        </EmptyState>
+      ) : stage === 'asking' ? (
+        <SortReceipts
+          receipts={asks}
+          categories={categories}
+          guesses={guesses}
+          words={words}
+          view={view}
+          said={lastSaid}
+          canUndo={past.length > 0}
+          disabled={!isOnline}
+          onView={look}
+          onMove={move}
+          onUndo={undo}
+          onAsk={() => setAskingAi(true)}
+          onFinish={check}
+        />
+      ) : (
+        <div className="sort-checking">
+          <SortCheck
+            receipts={receipts}
+            categories={categories}
+            words={words}
+            savedSome={savedCount > 0}
+            disabled={!isOnline || stage === 'saving'}
+            headingRef={headingRef}
+            onMove={move}
+          />
+          <div className="save-bar">
+            {past.length > 0 && <SaidRow said={lastSaid} onUndo={stage === 'saving' ? null : undo} />}
+            <button type="button" className="btn-primary" disabled={!isOnline || stage === 'saving' || count === 0} onClick={save}>
+              {stage === 'saving' ? 'Saving…' : count === 0 ? 'Nothing to save yet' : `Save ${counted(count)}`}
+            </button>
+          </div>
         </div>
       )}
 
-      {step === 'review' && (
-        <>
-          <p>
-            <strong>{resolvedBillCount}</strong> of <strong>{bills.length}</strong> bills will be
-            categorized. Change any suggestion below, or set it to "Leave uncategorized" to skip it —
-            nothing is saved until you confirm.
-          </p>
-
-          {keywordClusters.length > 0 && (
-            <div>
-              <h2 className="settings-section-title">Common patterns</h2>
-              <p className="muted">
-                These words show up across several differently-titled bills — likely the same merchant
-                typed a bit differently each time (a date, a location, a note). Pick a category and apply
-                it to every one of them at once; you can still change any individual row afterward. A word
-                that shows up in most of your bills is left out here on purpose — it's more likely a
-                connector than a merchant name.
-              </p>
-              <ul className="member-list">
-                {keywordClusters.map((cluster) => (
-                  <li key={cluster.keyword} className="member-list-item">
-                    <span className="categorize-row-title">
-                      "{cluster.keyword}"
-                      <span className="muted">
-                        {' '}
-                        ({cluster.groupKeys.length} titles, {cluster.billCount} bill
-                        {cluster.billCount === 1 ? '' : 's'})
-                      </span>
-                    </span>
-                    <span className="member-list-actions">
-                      <select
-                        className="categorize-row-select"
-                        value={clusterPicks[cluster.keyword] || ''}
-                        onChange={(e) =>
-                          setClusterPicks((p) => ({ ...p, [cluster.keyword]: e.target.value }))
-                        }
-                      >
-                        <option value="">Choose category…</option>
-                        {categories.map((cat) => (
-                          <option key={cat.id} value={cat.id}>
-                            {cat.name}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="btn-link"
-                        disabled={!clusterPicks[cluster.keyword]}
-                        onClick={() => applyToKeywordCluster(cluster)}
-                      >
-                        Apply to all
-                      </button>
-                      {appliedClusterPicks[cluster.keyword] &&
-                        appliedClusterPicks[cluster.keyword] === clusterPicks[cluster.keyword] && (
-                          <span className="categorize-cluster-applied">
-                            Applied to {cluster.billCount} bill{cluster.billCount === 1 ? '' : 's'} ✓
-                          </span>
-                        )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {['splitwise', 'ai', 'none'].map((tier) => {
-            const tierGroups = groups.filter((g) => g.source === tier)
-            if (tierGroups.length === 0) return null
-            return (
-              <div key={tier}>
-                <h2 className="settings-section-title">{TIER_LABELS[tier]}</h2>
-                <ul className="member-list">
-                  {tierGroups.map((group) => (
-                    <li key={group.key} className="member-list-item">
-                      <span className="categorize-row-title">
-                        {group.title}
-                        <span className="muted">
-                          {' '}
-                          ({group.billIds.length} bill{group.billIds.length === 1 ? '' : 's'}, total{' '}
-                          {format(group.totalAmount)})
-                        </span>
-                      </span>
-                      <select
-                        className="categorize-row-select"
-                        value={selections[group.key] || ''}
-                        onChange={(e) => updateSelection(group.key, e.target.value)}
-                      >
-                        <option value="">Leave uncategorized</option>
-                        {categories.map((cat) => (
-                          <option key={cat.id} value={cat.id}>
-                            {cat.name}
-                          </option>
-                        ))}
-                      </select>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )
-          })}
-
-          <button
-            type="button"
-            className="btn-primary confirm-btn"
-            disabled={resolvedBillCount === 0 || applying}
-            onClick={applyCategorization}
-          >
-            {applying ? 'Applying…' : `Apply to ${resolvedBillCount} bill${resolvedBillCount === 1 ? '' : 's'}`}
-          </button>
-        </>
-      )}
-
-      {step === 'done' && (
-        <>
-          <p className="status-success" role="status">
-            Categorized {appliedCount} bill{appliedCount === 1 ? '' : 's'}.
-          </p>
-          <Link to={`/groups/${groupId}/settings`} className="btn-primary confirm-btn">
-            Done
-          </Link>
-        </>
-      )}
-        </>
+      {askingAi && (
+        <AskAiDrawer
+          names={[...toAsk.values()]}
+          categories={categories}
+          onAnswers={(answers) => setGuesses(new Map([...toAsk].map(([key, name]) => [key, matchCategoryByName(answers.get(name), categories)?.id ?? null])))}
+          onClose={() => setAskingAi(false)}
+        />
       )}
     </div>
   )

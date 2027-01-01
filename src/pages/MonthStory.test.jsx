@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -34,11 +34,14 @@ const open = (month = '2026-11') =>
 const next = (user) => user.click(screen.getByRole('button', { name: 'Next page' }))
 
 beforeEach(() => {
+  // Months are named, and compared, as of today.
+  vi.setSystemTime(new Date('2026-12-19T12:00:00'))
   localStorage.clear()
   online.value = true
   mockStats.mockReset().mockResolvedValue(PAYLOAD)
   mockPrices.mockReset().mockResolvedValue([])
 })
+afterEach(() => vi.useRealTimers())
 
 describe('Your month', () => {
   it('goes through the month, page by page, and back', async () => {
