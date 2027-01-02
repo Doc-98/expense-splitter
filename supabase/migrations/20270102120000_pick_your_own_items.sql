@@ -1,16 +1,20 @@
 -- Everybody picks their own items on a bill, also by link without signing in
 -- (docs/brief/pick-your-own-items.md). Four new tables and their functions.
 -- Nothing that's stored changes, and nothing is removed: the one constraint
--- that's replaced only allows two more kinds of notification, and
--- get_group_bills gains `picking` on the bills that are being picked.
+-- that's replaced only allows two more kinds of notification. Three functions
+-- are replaced: get_group_bills gains `picking` on the bills that are being
+-- picked, set_items_aside refuses on those, and a guest who's on one can't be
+-- deleted for good (member_has_history).
 -- ---------------------------------------------------------------------------
 -- bill_pickings: one bill's round of everybody picking their own items. Who
 -- has `link` can open it without signing in, until it's settled, turned off
 -- (closed_at) or a week old. told_at: when everybody was told that all have
 -- picked. changed_at changes with every pick, so open pages hear about it.
 --   bill_pickers  its people; link_key belongs to the phone that picks as
---                 somebody by link, and `unsigned` is somebody with an
---                 account whose items were picked that way
+--                 somebody by link, and before_link is what they had before
+--                 that ({ item: units }). `unsigned` is somebody with an
+--                 account whose items were picked that way, and unsigned_told
+--                 that they've had a notification about it
 --   picked_items  its items: 'everyone' (nobody has to pick it), 'open', or
 --                 'decided' (item_shares stays as it is)
 --   item_picks    who has how many of an open item. item_shares always
@@ -36,7 +40,9 @@ create table bill_pickers (
   started_at timestamptz,
   done_at timestamptz,
   link_key uuid,
+  before_link jsonb,
   unsigned boolean not null default false,
+  unsigned_told boolean not null default false,
   primary key (bill_id, member_id)
 );
 
@@ -166,7 +172,8 @@ $$;
 
 -- Whether a phone with only the link can choose this person: not done, and
 -- nobody is picking as them yet. What a member tapped for a guest doesn't
--- count: somebody with an account may have tapped it themselves.
+-- count, nor what was picked by an earlier link. Somebody with an account may
+-- have tapped it themselves.
 create function private.can_claim_picker(k bill_pickers)
 returns boolean
 language sql
@@ -175,7 +182,7 @@ security definer
 set search_path = public
 as $$
   select k.done_at is null and gm.active and (
-    (k.link_key is null and gm.user_id is null)
+    (k.link_key is null and (gm.user_id is null or k.unsigned))
     or not exists (
       select 1 from item_picks ip join picked_items pi on pi.item_id = ip.item_id
       where pi.bill_id = k.bill_id and ip.member_id = k.member_id
@@ -306,8 +313,9 @@ end;
 $$;
 
 -- After any change: settled for good once nothing is left to do, and when the
--- last one is done, a notification for everybody else, once.
-create function private.picking_changed(target_bill_id uuid)
+-- last one is done (`actor`), a notification for everybody else, once. One
+-- that hasn't gone out yet when somebody goes on picking is taken back.
+create function private.picking_changed(target_bill_id uuid, actor uuid default auth.uid())
 returns void
 language plpgsql
 security definer
@@ -317,10 +325,20 @@ declare
   now_at jsonb := private.picking_summary(target_bill_id);
   p bill_pickings%rowtype;
 begin
-  select * into p from bill_pickings where bill_id = target_bill_id;
-  if now_at->>'phase' <> 'picking' and p.settled_at is null and p.told_at is null and (now_at->>'live')::boolean then
+  -- Its items go with a bill that's deleted, or a whole group.
+  if not exists (select 1 from bills where id = target_bill_id) then
+    return;
+  end if;
+  select * into p from bill_pickings where bill_id = target_bill_id for no key update;
+  if now_at->>'phase' = 'picking' then
+    delete from push_outbox where event_type = 'everybody_picked' and entity_id = target_bill_id
+      and target_user_id is null and processed_at is null and locked_at is null;
+    if found then
+      p.told_at := null;
+    end if;
+  elsif p.settled_at is null and p.told_at is null and (now_at->>'live')::boolean then
     insert into push_outbox (event_type, group_id, actor_user_id, entity_id, deliver_after)
-      values ('everybody_picked', p.group_id, auth.uid(), target_bill_id, now() + interval '15 seconds')
+      values ('everybody_picked', p.group_id, actor, target_bill_id, now() + interval '15 seconds')
       on conflict do nothing;
     p.told_at := now();
   end if;
@@ -332,10 +350,24 @@ begin
 end;
 $$;
 
--- The picking of a bill of the caller's own group, with the bill locked until
--- the end of the transaction. Not "for update": that would also hold up
--- somebody adding an item, and two of those could end up waiting for each
--- other.
+-- Everybody who changes who had what on a bill takes turns here, until the
+-- end of the transaction. Not "for update": that would also hold up
+-- everything that only points at the bill. Its items can't be removed
+-- meanwhile either: who removes one has it locked before anything here runs,
+-- so waiting for that has to come before the rest (keep_picking).
+create function private.take_turns(target_bill_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform 1 from bills where id = target_bill_id for no key update;
+  perform 1 from items where bill_id = target_bill_id order by id for key share;
+end;
+$$;
+
+-- The same for somebody of the group, with the picking.
 create function private.hold_picking(target_bill_id uuid)
 returns bill_pickings
 language plpgsql
@@ -345,7 +377,7 @@ as $$
 declare
   p bill_pickings%rowtype;
 begin
-  perform 1 from bills where id = target_bill_id for no key update;
+  perform private.take_turns(target_bill_id);
   select * into p from bill_pickings where bill_id = target_bill_id;
   if p.bill_id is null or not private.is_group_member(p.group_id) then
     raise exception 'Nobody is picking on this bill';
@@ -355,9 +387,9 @@ end;
 $$;
 
 -- How many pieces of an item somebody has now. More than there are gives them
--- what's left. Anything changed means they aren't done.
+-- what's left. Anything changed means they aren't done. Says whether it did.
 create function private.put_pick(target_bill_id uuid, target_item_id uuid, person_id uuid, units integer)
-returns void
+returns boolean
 language plpgsql
 security definer
 set search_path = public
@@ -387,7 +419,7 @@ begin
     wanted := least(wanted, 1);
   end if;
   if wanted = before then
-    return;
+    return false;
   end if;
 
   if wanted = 0 then
@@ -399,23 +431,40 @@ begin
   update bill_pickers set started_at = coalesce(started_at, now()), done_at = null
     where bill_id = target_bill_id and member_id = person_id;
   perform private.spread_item(target_item_id);
+  return true;
 end;
 $$;
 
--- Somebody with an account has picked or confirmed for themselves, signed in:
--- nothing is unsigned any more, and a phone that was picking as them by link
--- isn't any longer.
+-- No phone picks as this person by link any longer, and nothing of theirs is
+-- unsigned. A notification about it that hasn't gone out yet is taken back.
+create function private.let_go_of_picker(target_bill_id uuid, person_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from push_outbox o using group_members gm
+    where gm.id = person_id and o.target_user_id = gm.user_id
+      and o.event_type = 'picked_as_you' and o.entity_id = target_bill_id
+      and o.processed_at is null and o.locked_at is null;
+  update bill_pickers set link_key = null, before_link = null, unsigned = false, unsigned_told = unsigned_told and not found
+    where bill_id = target_bill_id and member_id = person_id;
+end;
+$$;
+
+-- The same once somebody with an account has picked or confirmed for
+-- themselves, signed in.
 create function private.take_over_picker(target_bill_id uuid, person_id uuid)
 returns void
 language sql
 security definer
 set search_path = public
 as $$
-  update bill_pickers k set unsigned = false, link_key = null
-    from group_members gm
+  select private.let_go_of_picker(k.bill_id, k.member_id)
+    from bill_pickers k join group_members gm on gm.id = k.member_id
     where k.bill_id = target_bill_id and k.member_id = person_id
-      and gm.id = k.member_id and gm.user_id = auth.uid()
-      and (k.unsigned or k.link_key is not null);
+      and gm.user_id = auth.uid() and (k.unsigned or k.link_key is not null);
 $$;
 
 -- The same picking, for the group: with its link, while that works.
@@ -463,7 +512,8 @@ declare
   line record;
   the_state text;
 begin
-  select * into the_bill from bills where id = target_bill_id for no key update;
+  perform private.take_turns(target_bill_id);
+  select * into the_bill from bills where id = target_bill_id;
   if not found or not private.is_group_member(the_bill.group_id) then
     raise exception 'Bill not found';
   end if;
@@ -487,8 +537,10 @@ begin
     insert into bill_pickings (bill_id, group_id, started_by) values (target_bill_id, the_bill.group_id, auth.uid());
   else
     update bill_pickings set link = gen_random_uuid(), started_by = auth.uid(),
-      expires_at = now() + interval '7 days', closed_at = null, told_at = null
+      expires_at = now() + interval '7 days', closed_at = null
       where bill_id = target_bill_id;
+    -- No phone can use its key with the new link.
+    update bill_pickers set link_key = null, before_link = null where bill_id = target_bill_id;
     delete from item_picks k using picked_items p
       where p.item_id = k.item_id and p.bill_id = target_bill_id and k.member_id <> all(people);
     delete from bill_pickers where bill_id = target_bill_id and member_id <> all(people);
@@ -537,7 +589,13 @@ begin
     end if;
     perform private.spread_item(line.id);
   end loop;
+  if not exists (select 1 from picked_items where bill_id = target_bill_id and state = 'open') then
+    raise exception 'Leave at least one item to pick';
+  end if;
 
+  -- Whoever is waited for now makes it worth telling everybody again.
+  update bill_pickings set told_at = null
+    where bill_id = target_bill_id and private.picking_summary(target_bill_id)->>'phase' = 'picking';
   perform private.picking_changed(target_bill_id);
   return private.picking_for_group(target_bill_id);
 end;
@@ -560,6 +618,9 @@ begin
     select target_bill_id, gm.id from group_members gm
     where gm.id = person_id and gm.group_id = p.group_id and gm.active
     on conflict do nothing;
+  if not found then
+    return private.picking_for_group(target_bill_id);
+  end if;
   perform private.spread_item(pi.item_id) from picked_items pi where pi.bill_id = target_bill_id;
   update bill_pickings set told_at = null where bill_id = target_bill_id;
   perform private.picking_changed(target_bill_id);
@@ -596,6 +657,12 @@ begin
   end if;
   perform private.put_pick(target_bill_id, target_item_id, person_id, units);
   perform private.take_over_picker(target_bill_id, person_id);
+  -- Not the phone's own, so it stays if that turns out to be somebody else.
+  update bill_pickers k set before_link = (k.before_link - target_item_id::text) || (
+      select coalesce(jsonb_object_agg(ip.item_id, ip.units), '{}'::jsonb) from item_picks ip
+      where ip.item_id = target_item_id and ip.member_id = person_id
+    )
+    where k.bill_id = target_bill_id and k.member_id = person_id and k.before_link is not null;
   perform private.picking_changed(target_bill_id);
   return private.picking_for_group(target_bill_id);
 end;
@@ -611,13 +678,13 @@ set search_path = public
 as $$
 begin
   perform private.hold_picking(target_bill_id);
+  if not exists (select 1 from bill_pickers where bill_id = target_bill_id and member_id = person_id) then
+    raise exception 'That person isn''t on this bill';
+  end if;
   perform private.take_over_picker(target_bill_id, person_id);
   if (private.picking_summary(target_bill_id)->>'live')::boolean then
     update bill_pickers set started_at = coalesce(started_at, now()), done_at = case when is_done then coalesce(done_at, now()) end
       where bill_id = target_bill_id and member_id = person_id;
-    if not found then
-      raise exception 'That person isn''t on this bill';
-    end if;
   elsif not is_done then
     raise exception 'Picking is over on this bill';
   end if;
@@ -783,7 +850,8 @@ begin
 end;
 $$;
 
--- Tells somebody with an account that their items are picked without signing in.
+-- Tells somebody with an account that their items are picked without signing
+-- in, once a picking.
 create function private.picked_unsigned(the_bill_id uuid, person_id uuid)
 returns void
 language plpgsql
@@ -792,13 +860,18 @@ set search_path = public
 as $$
 declare
   the_user_id uuid;
+  told boolean;
 begin
-  update bill_pickers k set unsigned = true
-    from group_members gm
+  select gm.user_id, k.unsigned_told into the_user_id, told
+    from bill_pickers k join group_members gm on gm.id = k.member_id
     where k.bill_id = the_bill_id and k.member_id = person_id and not k.unsigned
-      and gm.id = k.member_id and gm.user_id is not null and gm.user_id is distinct from auth.uid()
-    returning gm.user_id into the_user_id;
-  if the_user_id is not null then
+      and gm.user_id is not null and gm.user_id is distinct from auth.uid();
+  if not found then
+    return;
+  end if;
+  update bill_pickers set unsigned = true, unsigned_told = true
+    where bill_id = the_bill_id and member_id = person_id;
+  if not told then
     insert into push_outbox (event_type, group_id, target_user_id, entity_id, deliver_after)
       select 'picked_as_you', p.group_id, the_user_id, the_bill_id, now() + interval '2 minutes'
       from bill_pickings p where p.bill_id = the_bill_id
@@ -818,7 +891,8 @@ as $$
 $$;
 
 -- "I'm Franco": the phone gets a key to pick as him from now on. Without a
--- `key` in the answer somebody else already is.
+-- `key` in the answer somebody else already is. What a member had tapped for
+-- a guest before is remembered, for leave_pick_link().
 create function public.claim_pick_link(link_token uuid, person_id uuid)
 returns jsonb
 language plpgsql
@@ -829,11 +903,18 @@ declare
   the_bill_id uuid := private.linked_bill(link_token);
   new_key uuid := gen_random_uuid();
 begin
-  perform 1 from bills where id = the_bill_id for no key update;
+  perform private.take_turns(the_bill_id);
   if private.linked_bill(link_token) is null then
     return null;
   end if;
-  update bill_pickers k set link_key = new_key, started_at = coalesce(started_at, now())
+  update bill_pickers k set link_key = new_key, started_at = coalesce(started_at, now()),
+      before_link = coalesce(k.before_link, (
+        select jsonb_object_agg(ip.item_id, ip.units)
+        from item_picks ip
+        join picked_items pi on pi.item_id = ip.item_id
+        join group_members gm on gm.id = ip.member_id
+        where pi.bill_id = the_bill_id and ip.member_id = person_id and gm.user_id is null
+      ), '{}'::jsonb)
     where k.bill_id = the_bill_id and k.member_id = person_id and private.can_claim_picker(k)
       and private.picking_summary(the_bill_id)->>'phase' <> 'settled';
   if not found then
@@ -856,15 +937,16 @@ declare
   the_bill_id uuid := private.linked_bill(link_token);
   my_id uuid;
 begin
-  perform 1 from bills where id = the_bill_id for no key update;
+  perform private.take_turns(the_bill_id);
   if private.linked_bill(link_token) is null then
     return null;
   end if;
   select member_id into my_id from bill_pickers where bill_id = the_bill_id and link_key = picker_key;
   if my_id is not null and private.picking_summary(the_bill_id)->>'phase' <> 'settled' then
-    perform private.put_pick(the_bill_id, target_item_id, my_id, units);
-    perform private.picked_unsigned(the_bill_id, my_id);
-    perform private.picking_changed(the_bill_id);
+    if private.put_pick(the_bill_id, target_item_id, my_id, units) then
+      perform private.picked_unsigned(the_bill_id, my_id);
+      perform private.picking_changed(the_bill_id);
+    end if;
   end if;
   return private.picking_by_link(the_bill_id, picker_key);
 end;
@@ -880,24 +962,28 @@ declare
   the_bill_id uuid := private.linked_bill(link_token);
   my_id uuid;
 begin
-  perform 1 from bills where id = the_bill_id for no key update;
+  perform private.take_turns(the_bill_id);
   if private.linked_bill(link_token) is null then
     return null;
   end if;
   select member_id into my_id from bill_pickers where bill_id = the_bill_id and link_key = picker_key;
   if my_id is not null and private.picking_summary(the_bill_id)->>'phase' <> 'settled' then
-    update bill_pickers set done_at = case when is_done then coalesce(done_at, now()) end
-      where bill_id = the_bill_id and member_id = my_id;
-    if is_done then
-      perform private.picked_unsigned(the_bill_id, my_id);
+    update bill_pickers set done_at = case when is_done then now() end
+      where bill_id = the_bill_id and member_id = my_id and (done_at is not null) <> coalesce(is_done, false);
+    if found then
+      if is_done then
+        perform private.picked_unsigned(the_bill_id, my_id);
+      end if;
+      -- Somebody with an account was the last one, signed in or not.
+      perform private.picking_changed(the_bill_id, coalesce((select user_id from group_members where id = my_id), auth.uid()));
     end if;
-    perform private.picking_changed(the_bill_id);
   end if;
   return private.picking_by_link(the_bill_id, picker_key);
 end;
 $$;
 
--- "Not you?": everything picked as that person goes, and the name is free.
+-- "Not you?": everything this phone picked as that person goes, and the name
+-- is free. What a member tapped for them comes back, as far as it's still there.
 create function public.leave_pick_link(link_token uuid, picker_key uuid)
 returns jsonb
 language plpgsql
@@ -907,66 +993,126 @@ as $$
 declare
   the_bill_id uuid := private.linked_bill(link_token);
   my_id uuid;
+  before jsonb;
   line uuid;
 begin
-  perform 1 from bills where id = the_bill_id for no key update;
+  perform private.take_turns(the_bill_id);
   if private.linked_bill(link_token) is null then
     return null;
   end if;
-  select member_id into my_id from bill_pickers where bill_id = the_bill_id and link_key = picker_key;
+  select member_id, coalesce(before_link, '{}'::jsonb) into my_id, before
+    from bill_pickers where bill_id = the_bill_id and link_key = picker_key;
   if my_id is not null and private.picking_summary(the_bill_id)->>'phase' <> 'settled' then
-    for line in
-      delete from item_picks k using picked_items p
-        where p.item_id = k.item_id and p.bill_id = the_bill_id and k.member_id = my_id
-        returning k.item_id
-    loop
-      perform private.spread_item(line);
+    for line in select item_id from picked_items where bill_id = the_bill_id and state = 'open' loop
+      perform private.put_pick(the_bill_id, line, my_id, coalesce((before->>line::text)::integer, 0));
     end loop;
-    update bill_pickers set link_key = null, started_at = null, done_at = null, unsigned = false
-      where bill_id = the_bill_id and member_id = my_id;
+    update bill_pickers k set done_at = null, started_at = case when exists (
+        select 1 from item_picks ip join picked_items pi on pi.item_id = ip.item_id
+        where pi.bill_id = the_bill_id and ip.member_id = my_id
+      ) then k.started_at end
+      where k.bill_id = the_bill_id and k.member_id = my_id;
+    perform private.let_go_of_picker(the_bill_id, my_id);
     perform private.picking_changed(the_bill_id);
   end if;
   return private.picking_by_link(the_bill_id, null);
 end;
 $$;
 
--- An item added while it isn't settled can be picked like the others, and a
--- corrected quantity changes what's left. Once the items are one amount
--- instead (set_items_aside) there's nothing to pick any more.
+-- An item added while it isn't settled can be picked like the others, and is
+-- everybody's at first. A corrected quantity changes what's left, and so does
+-- an item that's removed, which can be the last thing to settle. Once the
+-- items are one amount instead (set_items_aside) there's nothing to pick.
 create function private.keep_picking()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  line items%rowtype := case when tg_op = 'DELETE' then old else new end;
 begin
-  if not exists (select 1 from bill_pickings where bill_id = new.bill_id) then
+  if not exists (select 1 from bill_pickings where bill_id = line.bill_id) then
+    return line;
+  end if;
+  if tg_op = 'DELETE' then
+    -- Not the bill: whoever holds that waits for this item (take_turns). Two
+    -- who remove the last ones take turns here.
+    perform 1 from bill_pickings where bill_id = line.bill_id for no key update;
+  else
+    perform 1 from bills where id = line.bill_id for no key update;
+  end if;
+  if tg_when = 'BEFORE' then
+    -- What's settled by now stays so.
+    if tg_op = 'UPDATE' and private.picking_summary(line.bill_id)->>'phase' = 'settled' then
+      perform private.picking_changed(line.bill_id);
+    end if;
+    return line;
+  end if;
+  if tg_op = 'INSERT' and jsonb_array_length(coalesce(line.set_aside, '[]'::jsonb)) > 0 then
+    delete from bill_pickings where bill_id = line.bill_id;
     return null;
   end if;
-  if tg_op = 'INSERT' then
-    if jsonb_array_length(coalesce(new.set_aside, '[]'::jsonb)) > 0 then
-      delete from bill_pickings where bill_id = new.bill_id;
-      return null;
-    end if;
-    if private.picking_summary(new.bill_id)->>'phase' <> 'settled' then
-      insert into picked_items (item_id, bill_id) values (new.id, new.bill_id) on conflict do nothing;
-    end if;
-  elsif private.picking_summary(new.bill_id)->>'phase' <> 'settled' then
-    perform private.spread_item(new.id);
+  if tg_op = 'INSERT' and private.picking_summary(line.bill_id)->>'phase' <> 'settled' then
+    insert into picked_items (item_id, bill_id) values (line.id, line.bill_id) on conflict do nothing;
+    perform private.spread_item(line.id);
+  -- With the new quantity there may be nothing left, and then this settles it.
+  elsif tg_op = 'UPDATE' and exists (select 1 from bill_pickings where bill_id = line.bill_id and settled_at is null) then
+    perform private.spread_item(line.id);
   end if;
-  update bill_pickings set changed_at = clock_timestamp() where bill_id = new.bill_id;
+  perform private.picking_changed(line.bill_id);
   return null;
 end;
 $$;
+
+-- First of all, before what else an item's triggers hold.
+create trigger trg_keep_picking_added_first
+  before insert on public.items
+  for each row execute function private.keep_picking();
 
 create trigger trg_keep_picking_added
   after insert on public.items
   for each row execute function private.keep_picking();
 
+create trigger trg_keep_picking_quantity_first
+  before update of quantity on public.items
+  for each row when (old.quantity is distinct from new.quantity)
+  execute function private.keep_picking();
+
 create trigger trg_keep_picking_quantity
   after update of quantity on public.items
   for each row when (old.quantity is distinct from new.quantity)
   execute function private.keep_picking();
+
+create trigger trg_keep_picking_removed
+  after delete on public.items
+  for each row execute function private.keep_picking();
+
+-- Somebody who leaves the group isn't waited for any more, and is again once
+-- they're back.
+create function private.keep_picking_people()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  line uuid;
+begin
+  for line in
+    select p.bill_id from bill_pickings p join bill_pickers k on k.bill_id = p.bill_id
+    where k.member_id = new.id and p.settled_at is null order by p.bill_id
+  loop
+    perform 1 from bills where id = line for no key update;
+    perform private.picking_changed(line);
+  end loop;
+  return null;
+end;
+$$;
+
+create trigger trg_keep_picking_people
+  after update of active on public.group_members
+  for each row when (old.active is distinct from new.active)
+  execute function private.keep_picking_people();
 
 -- Only for the functions above: nobody calls these directly.
 do $$
@@ -979,7 +1125,7 @@ begin
     where n.nspname = 'private' and p.proname in (
       'is_counted', 'picking_left', 'picking_summary', 'can_claim_picker', 'picking_state', 'spread_item',
       'picking_changed', 'hold_picking', 'put_pick', 'take_over_picker', 'picking_for_group', 'linked_bill',
-      'picking_by_link', 'picked_unsigned', 'keep_picking'
+      'picking_by_link', 'picked_unsigned', 'let_go_of_picker', 'take_turns', 'keep_picking', 'keep_picking_people'
     )
   loop
     execute format('revoke execute on function %s from public, anon, authenticated', f.signature);
@@ -1062,6 +1208,87 @@ begin
     left join payers p on p.bill_id = gb.id
     left join pickings pk on pk.bill_id = gb.id
   );
+end;
+$$;
+
+create or replace function private.member_has_history(target_member_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    exists(select 1 from bills where paid_by = target_member_id)
+    or exists(select 1 from bill_payers where member_id = target_member_id)
+    or exists(select 1 from item_shares where member_id = target_member_id)
+    or exists(select 1 from payments where from_member = target_member_id or to_member = target_member_id)
+    or exists(
+      select 1 from recurring_bills
+      where paid_by = target_member_id or target_member_id = any(split_member_ids)
+    )
+    or exists(
+      select 1 from items i
+      join bills b on b.id = i.bill_id
+      join group_members gm on gm.group_id = b.group_id
+      where gm.id = target_member_id and i.set_aside::text like '%' || target_member_id || '%'
+    )
+    or exists(
+      select 1 from turned_bills t
+      join group_members gm on gm.group_id = t.group_id
+      where gm.id = target_member_id and (t.bill->'items')::text like '%' || target_member_id || '%'
+    )
+    or exists(
+      select 1 from bill_pickers k join bill_pickings p on p.bill_id = k.bill_id
+      where k.member_id = target_member_id and p.settled_at is null
+    );
+$$;
+
+create or replace function public.set_items_aside(target_bill_id uuid, buyer_ids uuid[])
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  the_bill bills%rowtype;
+  listed jsonb;
+  amount numeric;
+  amount_id uuid;
+begin
+  select * into the_bill from bills where id = target_bill_id for update;
+  if not found then
+    raise exception 'Bill not found';
+  end if;
+  if public.get_picking(target_bill_id)->>'phase' <> 'settled' then
+    raise exception 'People are still picking their items on this bill';
+  end if;
+
+  -- ctid: a scan's items share one created_at, and this is how they're listed.
+  select
+    jsonb_agg(
+      to_jsonb(i) - 'id' - 'bill_id' || jsonb_build_object('shares', (
+        select coalesce(jsonb_agg(jsonb_build_object('member_id', s.member_id, 'shares', s.shares)), '[]'::jsonb)
+        from item_shares s where s.item_id = i.id
+      ))
+      order by i.created_at, i.ctid
+    ),
+    sum(i.total_price)
+  into listed, amount
+  from items i
+  where i.bill_id = target_bill_id;
+
+  if listed is null or jsonb_array_length(listed) < 2 then
+    return;
+  end if;
+
+  delete from items where bill_id = target_bill_id;
+  insert into items (bill_id, name, unit_price, quantity, total_price, set_aside)
+    values (target_bill_id, the_bill.title, amount, 1, amount, listed)
+    returning id into amount_id;
+  insert into item_shares (item_id, member_id, shares)
+    select amount_id, gm.id, 1 from group_members gm
+    where gm.group_id = the_bill.group_id and gm.id = any(buyer_ids);
 end;
 $$;
 

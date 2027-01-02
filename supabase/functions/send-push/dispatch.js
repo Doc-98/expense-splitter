@@ -120,7 +120,8 @@ async function resolveBillEvent(supabase, row) {
 
   if (!group) return { skip: true }
   const totalAmount = (items || []).reduce((sum, item) => sum + Number(item.total_price || 0), 0)
-  if (totalAmount <= 0) return { skip: true }
+  const isPicking = row.event_type === 'everybody_picked' || row.event_type === 'picked_as_you'
+  if (totalAmount <= 0 && !isPicking) return { skip: true }
 
   const itemIds = (items || []).map((i) => i.id)
   const { data: shares } =
@@ -152,11 +153,16 @@ async function resolveBillEvent(supabase, row) {
   }
 
   // Once everybody has picked their own items, all of them hear about it, also
-  // who had nothing.
-  const isPicking = row.event_type === 'everybody_picked' || row.event_type === 'picked_as_you'
+  // who had nothing. Either may not be true any more by the time it goes out.
   if (isPicking) {
-    const { data: pickers } = await supabase.from('bill_pickers').select('member_id').eq('bill_id', bill.id)
+    const { data: pickers } = await supabase.from('bill_pickers').select('member_id, done_at, unsigned').eq('bill_id', bill.id)
     if (!pickers?.length) return { skip: true }
+    const memberById = new Map((members || []).map((m) => [m.id, m]))
+    const noLongerTrue =
+      row.event_type === 'everybody_picked'
+        ? pickers.some((p) => !p.done_at && memberById.get(p.member_id)?.active)
+        : !pickers.some((p) => p.unsigned && memberById.get(p.member_id)?.user_id === row.target_user_id)
+    if (noLongerTrue) return { skip: true }
     involvedMemberIds.clear()
     for (const p of pickers) involvedMemberIds.add(p.member_id)
   }
@@ -463,11 +469,14 @@ export async function processOutboxRow(supabase, appServer, row, { now = new Dat
   for (const userId of recipients) {
     const prefs = prefsByUser[userId]
     const tz = tzByUser[userId]
-    if (
-      !row.target_user_id &&
-      prefs?.quiet_hours_enabled &&
-      isInQuietHours(now, tz, prefs.quiet_hours_start, prefs.quiet_hours_end)
-    ) {
+    const isQuiet =
+      prefs?.quiet_hours_enabled && isInQuietHours(now, tz, prefs.quiet_hours_start, prefs.quiet_hours_end)
+    // For one person from the start, so the row itself waits: another for the
+    // same person would count as a duplicate of it.
+    if (isQuiet && row.event_type === 'picked_as_you') {
+      return { sent: 0, transientError: null, deferUntil: nextQuietHoursEnd(now, tz, prefs.quiet_hours_start, prefs.quiet_hours_end) }
+    }
+    if (isQuiet && !row.target_user_id) {
       const deliverAt = nextQuietHoursEnd(now, tz, prefs.quiet_hours_start, prefs.quiet_hours_end)
       const { error: deferErr } = await supabase.from('push_outbox').insert({
         event_type: row.event_type,
@@ -540,7 +549,12 @@ export async function drainOutboxRows(supabase, appServer, rows, { now = () => n
       const result = await processOutboxRow(supabase, appServer, row, { now: currentNow })
       sent += result.sent || 0
 
-      if (result.transientError && (row.attempts || 0) + 1 < MAX_ATTEMPTS) {
+      if (result.deferUntil) {
+        await supabase
+          .from('push_outbox')
+          .update({ locked_at: null, deliver_after: result.deferUntil.toISOString() })
+          .eq('id', row.id)
+      } else if (result.transientError && (row.attempts || 0) + 1 < MAX_ATTEMPTS) {
         const backoffMs = Math.min(30 * 60000, 60000 * Math.pow(2, row.attempts || 0))
         const nextPayloadMeta =
           Array.isArray(result.retrySubscriptionIds) && result.retrySubscriptionIds.length > 0

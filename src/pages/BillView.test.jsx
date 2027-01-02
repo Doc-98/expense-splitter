@@ -105,7 +105,7 @@ vi.mock('../supabaseClient', () => {
         const error = db.fail.includes(fn) ? { message: 'Not saved' } : null
         db.fail = db.fail.filter((name) => name !== fn)
         if (!error) functions[fn]?.(args)
-        return Promise.resolve({ data: fn === 'get_picking' ? db.picking : null, error })
+        return Promise.resolve({ data: fn === 'get_picking' && !error ? db.picking : null, error })
       },
       channel: () => channel,
       removeChannel: () => {},
@@ -347,6 +347,17 @@ describe('while everybody is picking their own items', () => {
     await waitFor(() => expect(itemsLeft()[2]).toEqual(['Bread', 3, ['m-alice', 'm-bob']]))
   })
 
+  it('leaves it alone while it can’t be told, until trying again works', async () => {
+    db.fail = ['get_picking']
+    const { user } = await editBill()
+    expect(await screen.findByText(/Couldn’t tell whether people are picking/)).toBeInTheDocument()
+    expect(person('Bob')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Split the total' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(person('Bob')).toBeEnabled())
+    expect(screen.queryByText(/Couldn’t tell whether/)).toBeNull()
+  })
+
   it('can be changed by hand again once it is settled', async () => {
     db.picking = picking('settled')
     await editBill()
@@ -429,7 +440,7 @@ describe('scanning onto a bill', () => {
     await waitFor(() => expect(db.items.map((it) => it.name)).toEqual(['Milk']))
   })
 
-  it.each([['insert item_shares'], ['delete items']])('leaves the amount as it was when "%s" fails', async (step) => {
+  it.each([['upsert item_shares'], ['delete items']])('leaves the amount as it was when "%s" fails', async (step) => {
     mockRead.mockResolvedValue({ items: [MILK], total: 9 })
     const { user } = await editBill()
     await scanOnto(user)

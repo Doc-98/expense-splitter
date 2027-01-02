@@ -173,11 +173,11 @@ function Bill({ groupId, billId }) {
   const shared = Boolean(group) && !group.is_personal && (activeMembers.length > 1 || parts.length > 1)
 
   // Everybody picking their own items on it. Who had what is changed there
-  // until it's settled, so it can't be here.
+  // until it's settled, so it can't be here, nor while that isn't known.
   const pickingLive = usePicking(billId, isOnline && shared)
   const { picking } = pickingLive
   const unsettled = Boolean(picking) && picking.phase !== 'settled'
-  const sharesLocked = shared && (unsettled || (picking === undefined && !pickingLive.failed))
+  const sharesLocked = shared && (unsettled || picking === undefined)
 
   // Who a new item is split with: the bill's own choice if there is one,
   // otherwise everyone. Never somebody who has left since.
@@ -303,7 +303,7 @@ function Bill({ groupId, billId }) {
   // Nothing is lost either way: the items wait on the amount that takes their
   // place, and come back as they were.
   async function changeHow(next) {
-    if (switching) return
+    if (switching || sharesLocked) return
     setError(null)
     const sharing = parts.filter((p) => p.items.length).map((p) => p.id)
     const swap = next === 'items' ? aside.length > 0 && bringItemsBack : items.length > 1 && (() => setItemsAside(sharing.length ? sharing : defaultBuyerIds))
@@ -532,6 +532,14 @@ function Bill({ groupId, billId }) {
           <BillSplit people={people} total={total} slices={!editing} disabled={editing && (!isOnline || sharesLocked)} onPerson={editing ? toggleSharing : flip} />
         )}
         {editing && unsettled && <p className="pick-sub pick-locked">Who had what is changed by picking, until everything is settled.</p>}
+        {editing && shared && picking === undefined && pickingLive.failed && (
+          <p className="status-error" role="alert">
+            Couldn&rsquo;t tell whether people are picking on this bill, so who had what can&rsquo;t be changed yet.{' '}
+            <button type="button" className="btn-link" disabled={!isOnline} onClick={pickingLive.reload}>
+              Try again
+            </button>
+          </p>
+        )}
         {shared && ready && unassigned !== 0 && (
           <p className="split-unassigned">{format(unassigned)} isn't shared by anyone yet.</p>
         )}

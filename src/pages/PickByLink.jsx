@@ -50,7 +50,7 @@ function Link({ link }) {
           <WhoAreYou {...pickLink} link={link} signedIn={signedIn} isOnline={isOnline} />
         )
       ) : (
-        <LinkPage>
+        <LinkPage className={answer?.settled && answer.me ? 'pick-end' : ''}>
           {answer === undefined ? (
             failed || !isOnline ? (
               <div className="pick-message">
@@ -293,9 +293,9 @@ function AllDone({ person, title, payers, me, amount }) {
 // came to, and nothing else of the bill.
 function Settled({ me, name, title, payers, part }) {
   return (
-    <div className="pick-end">
+    <>
       <AllDone person={{ id: me, name }} title={title} payers={payers} me={me} amount={Number(part)} />
       <p className="pick-end-note">Everybody has picked, so this is final. You can close this page.</p>
-    </div>
+    </>
   )
 }

@@ -30,7 +30,7 @@ Chosen by Claude, open to change: people can be left out of a bill while setting
 1. On the page of an itemized bill (2 items or more) in a shared group with 2 or more people still in it: the button "Let everyone pick theirs". Not in the Personal space, not for one amount, not offline.
 2. It opens a drawer, "Is everybody here?": everyone who shares something on the bill is in, the group's other people can be tapped in, and anyone can be tapped out (never below 2). "Add a guest" adds one to the group and to the bill on the spot.
 3. "What's for everyone anyway?": a tick per item. Ticked at first: whatever was for everyone the last time the group picked an item with that name, and items that cost nothing or less. "Ticked like last time." is only said when that ticked something.
-4. "Show the QR code" starts it, and shows the code, "Copy link", "Share link" and everybody's status: not yet, picking, done. "Pick mine" goes on to your own.
+4. "Show the QR code" starts it (at least one item has to be left to pick), and shows the code, "Copy link", "Share link" and everybody's status: not yet, picking, done. "Pick mine" goes on to your own.
 5. What some people already had is kept: an item shared by only some of those on the bill starts as picked by them. One shared by everybody who was on it is still to be picked, also by somebody who's only added now.
 6. While it isn't settled, the bill page has "2 of 6 have picked" in the same place. It opens the code again, where a guest can still be added and the link turned off.
 
@@ -48,10 +48,10 @@ Chosen by Claude, open to change: people can be left out of a bill while setting
 17. Others' picks show up by themselves: at once when signed in, within a few seconds by link.
 
 ### Without a login (`/pick/:link`)
-18. "Who are you?" lists only people who aren't done and whom nobody is picking as yet, guest or account, and says who has already picked. A guest is still listed if all they have is what a member tapped for them.
+18. "Who are you?" lists only people who aren't done and whom nobody is picking as yet, guest or account, and says who has already picked. A guest is still listed if all they have is what a member tapped for them, and so is anybody whose items were picked by an earlier link.
 19. Somebody with an account: "Marta has an account. You can pick without signing in. Marta gets a notification about it and can change what you picked." with "Go on as Marta" and "Sign in instead". After signing in you're back on the bill.
 20. Only the phone that chose a name can change that name's picks by link, also later on. If another phone chooses it before anything is picked, the first one is asked again who it is.
-21. "Not you?" asks again. Anything picked there as that person is taken out first, after asking.
+21. "Not you?" asks again. Anything picked there as that person is taken out first, after asking. What a member had tapped for a guest comes back, as far as it's still there.
 22. Done: "All done, Franco", what Franco owes and to whom, that the page can be closed, who's missing, "Change my picks".
 23. Once settled, that phone sees Franco's final part and nothing else of the bill. Any other sees that the link has stopped working.
 24. A signed-in device of the group goes on to the bill's own pick page. A signed-in person who isn't in the group is asked like anyone else.
@@ -65,8 +65,9 @@ Chosen by Claude, open to change: people can be left out of a bill while setting
 ### Around it
 29. On the group page the bill's row says "2 of 6 have picked" ("all have picked" when nobody is missing) and has "Pick yours", "Finish yours", "Waiting for 3" or "3 to check". Until all have picked it opens the pick page; then the bill.
 30. Under the group's balance, on Settle up and on Record a payment: "Esselunga isn't finished yet, so this can still change."
-31. While it isn't settled, the bill page doesn't change who had what (names, prices and quantities can still be corrected), and it can't become one amount. A new item can be picked like the others. A changed quantity changes what's left.
-32. Notifications, both only for accounts, with the "New bills" switch and the group's mute: "Everybody has picked" to all the bill's people except whoever finished last, and "Somebody picked as you without signing in". Without details by default, like the others.
+31. While it isn't settled, the bill page doesn't change who had what (names, prices and quantities can still be corrected), and it can't become one amount. A new item can be picked like the others, and is everybody's until then. A changed quantity or a removed item changes what's left, and can settle it. When it can't be told whether people are picking, who had what stays locked, with "Try again".
+32. Notifications, both only for accounts, with the "New bills" switch and the group's mute: "Everybody has picked" to all the bill's people except whoever finished last, and "Somebody picked as you without signing in". Without details by default, like the others. Neither goes out when it's no longer true by then (somebody went on picking, or Marta has picked or said it's right). Somebody hears the second one once per picking, and after their quiet hours.
+33. Somebody who leaves the group isn't waited for any more. A guest on a bill that isn't settled can't be deleted for good.
 
 ## What the link can do
 **The rule: whoever has the link sees that one bill, and can change only who had what for one person whom nobody is picking as.**
@@ -80,13 +81,13 @@ Chosen by Claude, open to change: people can be left out of a bill while setting
 
 - The link holds a random UUID. So does the key a phone gets for the name it chose; the key never leaves that phone's storage except to the functions, and no function or table hands it out.
 - Signed out, no table can be read, and only the five functions that take a link can be called.
-- An unknown, expired or turned-off link all answer the same: `null`.
+- An unknown, expired or turned-off link all answer the same: `null`. One of a settled bill answers `{ settled: true }` to a phone without a key, which the page shows the same way.
 - A person's id, an item's id or a key from another bill is refused.
 
 ## Contract
 Everything returns the picking as it is now, or `null` when there is none. Functions for the group need an active member of the bill's group, and otherwise fail.
 
-- `start_picking(target_bill_id, person_ids uuid[], everyone_item_ids uuid[])`. Again on a bill that isn't settled: a new link, and the picks stay.
+- `start_picking(target_bill_id, person_ids uuid[], everyone_item_ids uuid[])`. Again on a bill that isn't settled: a new link, and the picks stay. Phones that were picking by the old link choose their name again.
 - `get_picking(target_bill_id)`, `add_to_picking(target_bill_id, person_id)`, `stop_picking(target_bill_id)`
 - `set_pick(target_bill_id, target_item_id, person_id, units int)`: `units` is how many they have now, not a change; 0 takes it out; more than is left gives what's left.
 - `set_picking_done(target_bill_id, person_id, is_done bool)`: `false` also means "picking".
