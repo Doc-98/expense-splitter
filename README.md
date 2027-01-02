@@ -1208,7 +1208,8 @@ and iOS/iPadOS 16.4+ when installed to the Home Screen:
      (`https://<project-ref>.supabase.co`) and `push_worker_secret` in Supabase
      Vault so the `dispatch-push-outbox` `pg_cron` job can wake `send-push`.
   5. Deploy the Edge Function: `supabase functions deploy send-push`. Again after
-     every change to it: merging doesn't deploy it.
+     every change to it, unless Supabase's GitHub integration is on: that deploys
+     it on every push to `master`.
 
 ## Updates section, and the service worker
 
