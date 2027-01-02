@@ -34,8 +34,10 @@ const {
 // neither of the earlier pages needed. CurrencyContext is wrapped for
 // real, same reasoning as RecordPayment.test.jsx — it
 // never touches Supabase or any browser API beyond localStorage.
+// Which bills are still being picked on is asked apart from the balances.
+const { unfinished } = vi.hoisted(() => ({ unfinished: [] }))
 vi.mock('../supabaseClient', () => ({
-  supabase: { from: mockFrom, rpc: mockRpc, channel: mockChannel, removeChannel: mockRemoveChannel },
+  supabase: { from: mockFrom, rpc: (name, args) => (name === 'get_unfinished_bills' ? Promise.resolve({ data: unfinished, error: null }) : mockRpc(name, args)), channel: mockChannel, removeChannel: mockRemoveChannel },
 }))
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-me' } }) }))

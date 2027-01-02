@@ -8,7 +8,10 @@ import { useCurrency } from '../context/CurrencyContext'
 import { categoryColor } from '../lib/categoryPalette'
 import { OFFLINE_READ_ONLY_MESSAGE } from '../lib/onlineStatus'
 import { growIntoBill, growsOn } from '../lib/pageGrowth'
+import { billPath, rowSays } from '../lib/picking'
+import { useOpenPage } from '../lib/useOpenPage'
 import BillActionsMenu from './BillActionsMenu'
+import { FlagIcon } from './icons'
 
 // The group page's bill list: this page of bills under month and day
 // dividers, each row a link to the bill with its ⋮ menu, swipe-to-delete
@@ -45,6 +48,7 @@ export default function GroupBillList({
 }) {
   const { format } = useCurrency()
   const navigate = useNavigate()
+  const openPage = useOpenPage()
   // Which bill (if any) is mid-rename via the ⋮ menu's own "Rename" —
   // an id and a draft string: the draft needs to live in state independently of the bill
   // list itself so typing doesn't touch the real title until Save actually
@@ -142,6 +146,9 @@ export default function GroupBillList({
 
   function renderBill(bill) {
     const category = categoryById.get(bill.category_id)
+    // While people are still picking their own items on it.
+    const picking = bill.picking ? rowSays(bill.picking) : null
+    const note = picking?.note ?? bill.note
     const billLabel = (
       <span className="bill-row-label">
         {categories.length > 0 && (
@@ -151,9 +158,9 @@ export default function GroupBillList({
         )}
         <span className="card-list-item-main">
           <span className="card-list-item-title">{bill.title}</span>
-          {(categories.length > 0 || bill.note) && (
+          {(categories.length > 0 || note) && (
             <span className="card-list-item-note">
-              {[categories.length > 0 && (category?.name || 'Uncategorized'), bill.note].filter(Boolean).join(' · ')}
+              {[categories.length > 0 && (category?.name || 'Uncategorized'), note].filter(Boolean).join(' · ')}
             </span>
           )}
         </span>
@@ -186,7 +193,13 @@ export default function GroupBillList({
             in the bill to lend to or borrow from — in the Personal space
             it's always just your own money, so this line never says
             anything a personal user doesn't already know. */}
-        {group &&
+        {picking ? (
+          <span className={`pick-badge is-${picking.tone}`}>
+            {picking.tone === 'check' && <FlagIcon size={13} />}
+            {picking.label}
+          </span>
+        ) : (
+          group &&
           !group.is_personal &&
           showLentBorrowedStatus &&
           (uninvolved ? (
@@ -199,7 +212,8 @@ export default function GroupBillList({
             <span className="bill-amount-status balance-positive">
               You lent <span className="balance-amount">{format(net)}</span>
             </span>
-          ))}
+          ))
+        )}
       </span>
     )
     const flatIndex = flatIndexById.get(bill.id) ?? -1
@@ -248,7 +262,7 @@ export default function GroupBillList({
       )
     } else {
       const billBind = bindBillRow(bill)
-      const path = `/groups/${groupId}/bills/${bill.id}`
+      const path = billPath(groupId, bill)
       // One bordered rectangle for the whole row — the ⋮ menu sits inside it,
       // at the far right, replacing what used to be a decorative chevron
       // that didn't actually do anything. It's a fixed sibling of the
@@ -270,6 +284,8 @@ export default function GroupBillList({
               // held (into select mode) and not a tap, or it's open already.
               onClick={(e) => {
                 billBind.row.onClick?.(e)
+                if (e.defaultPrevented) return
+                if (picking?.to === 'pick') return openPage(e, 'pick', path)
                 if (String(bill.id) === activeBillId || !growsOn(e)) return
                 e.preventDefault()
                 growIntoBill(bill.id, () => navigate(path))

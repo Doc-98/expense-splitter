@@ -27,8 +27,12 @@ describe('the sign-in page', () => {
     expect(screen.getByText(/You've been invited to a group/)).toBeInTheDocument()
     unmount()
     savePendingRedirect('/claim/abc')
-    render(<Login />, { wrapper: CurrencyProvider })
+    const claiming = render(<Login />, { wrapper: CurrencyProvider })
     expect(screen.getByText(/kept your place in a group/)).toBeInTheDocument()
+    claiming.unmount()
+    savePendingRedirect('/pick/abc')
+    render(<Login />, { wrapper: CurrencyProvider })
+    expect(screen.getByText(/a bill to pick your items on/)).toBeInTheDocument()
   })
 
   it('puts you in the empty place as you type your name', async () => {

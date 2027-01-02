@@ -528,6 +528,7 @@ export function useGroupViewData(groupId) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bills', filter: groupFilter }, onBillChange('bills'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, onBillChange('items'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'item_shares' }, onBillChange('item_shares'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bill_pickings', filter: groupFilter }, onBillChange('bill_pickings'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: groupFilter }, () =>
         settlementRunner.schedule()
       )

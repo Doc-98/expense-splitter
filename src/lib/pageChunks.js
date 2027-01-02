@@ -7,6 +7,7 @@ export const pageChunks = {
   record: () => import('../pages/RecordPayment'),
   stats: () => import('../pages/GroupStats'),
   settings: () => import('../pages/GroupSettings'),
+  pick: () => import('../pages/PickItems'),
   'your-stats': () => import('../pages/AccountStats'),
   'your-settings': () => import('../pages/Settings'),
 }

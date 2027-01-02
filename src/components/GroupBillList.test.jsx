@@ -128,6 +128,25 @@ describe('GroupBillList — empty, single, many, and large lists', () => {
     expect(screen.getByRole('button', { name: 'Actions for Espresso' })).toBeInTheDocument()
   })
 
+  it('says where picking is on a bill, and leads there', () => {
+    const picking = { phase: 'picking', people: 6, done: 2, waiting: 4, left: 3, me: 'none' }
+    render(
+      <BillListHarness
+        bills={[
+          makeBill(0, 0, { title: 'Market', note: 'A note', picking }),
+          makeBill(1, 0, { title: 'Dinner', picking: { ...picking, phase: 'checking', done: 6, waiting: 0, me: 'done' } }),
+        ]}
+      />
+    )
+    const market = screen.getByRole('link', { name: /Market/ })
+    expect(market).toHaveTextContent('2 of 6 have picked')
+    expect(market).toHaveTextContent('Pick yours')
+    expect(market).toHaveAttribute('href', '/groups/group-1/bills/bill-0/pick')
+    const dinner = screen.getByRole('link', { name: /Dinner/ })
+    expect(dinner).toHaveTextContent('3 to check')
+    expect(dinner).toHaveAttribute('href', '/groups/group-1/bills/bill-1')
+  })
+
   it('renders bills across multiple date groups in exact order without drops or duplicates', () => {
     const bills = [
       makeBill(0, 0, { title: 'Dinner' }),

@@ -47,6 +47,8 @@ const Guide = lazy(() => import('./pages/Guide'))
 const GroupSettings = lazy(pageChunks.settings)
 const GroupStats = lazy(pageChunks.stats)
 const AccountStats = lazy(pageChunks['your-stats'])
+const PickItems = lazy(pageChunks.pick)
+const PickByLink = lazy(() => import('./pages/PickByLink'))
 const MonthStory = lazy(() => import('./pages/MonthStory'))
 const ScanSettings = lazy(() => import('./pages/ScanSettings'))
 const Settings = lazy(pageChunks['your-settings'])
@@ -178,7 +180,8 @@ function Shell() {
           remounting (and, for InstallPrompt, re-running its own "have I
           already shown this" check) on every route change. */}
       <Launch />
-      <InstallPrompt />
+      {/* Somebody who only scanned a bill's code isn't asked to install it. */}
+      {!location.pathname.startsWith('/pick/') && <InstallPrompt />}
       <PwaUpdater />
       <ErrorBoundary resetKey={location.pathname}>
         <Routes>
@@ -190,6 +193,8 @@ function Shell() {
               states of its own (still-loading / invalid-or-expired link /
               ready) itself, with a message that actually says which. */}
           <Route path="/reset-password" element={<ResetPassword />} />
+          {/* From a scanned code, with or without an account. */}
+          <Route path="/pick/:link" element={<Suspense fallback={<PageSkeleton />}><PickByLink /></Suspense>} />
           <Route path="/join/:code" element={<RequireAuth><JoinGroup /></RequireAuth>} />
           <Route path="/claim/:token" element={<RequireAuth><ClaimGuest /></RequireAuth>} />
           <Route path="/about" element={<RequireAuth><About /></RequireAuth>} />
@@ -213,6 +218,7 @@ function Shell() {
               <Route path="bills/new" element={<NewBill />} />
               <Route path="bills/:billId" element={<BillView />} />
             </Route>
+            <Route path="bills/:billId/pick" element={<RequireAuth><PickItems /></RequireAuth>} />
             <Route path="settle-up" element={<RequireAuth><SettleUp /></RequireAuth>} />
             <Route path="history" element={<RequireAuth><History /></RequireAuth>} />
             <Route path="record-payment" element={<RequireAuth><RecordPayment /></RequireAuth>} />

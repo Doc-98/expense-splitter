@@ -12,7 +12,7 @@ import PageLink from './PageLink'
 //
 // `hold` keeps the figures as they were while the ink of a bill just saved
 // covers them. `justAdded` is true while that bill is arriving: the balance
-// then says how much it moved.
+// then says how much it moved. `note` is said under it.
 export default function GroupBalanceSummary({
   groupId,
   settlement,
@@ -22,6 +22,7 @@ export default function GroupBalanceSummary({
   netBalanceStyle = 'top',
   hold = false,
   justAdded = false,
+  note = null,
 }) {
   const { format } = useCurrency()
   // Settlement's own from/to are member ids, same as everywhere else this
@@ -114,6 +115,7 @@ export default function GroupBalanceSummary({
           </>
         )}
       </div>
+      {note && <p className="unfinished-note">{note}</p>}
       {/* Settle up is deliberately the loud one here (.btn-primary, its own
           icon) — it's the action that actually resolves something; Record
           a payment and History are both just navigation to their own pages

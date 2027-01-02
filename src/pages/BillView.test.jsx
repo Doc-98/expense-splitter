@@ -101,11 +101,11 @@ vi.mock('../supabaseClient', () => {
     supabase: {
       from: (table) => query(table),
       rpc: (fn, args) => {
-        rpcCalls.push({ fn, args })
+        if (fn !== 'get_picking') rpcCalls.push({ fn, args })
         const error = db.fail.includes(fn) ? { message: 'Not saved' } : null
         db.fail = db.fail.filter((name) => name !== fn)
         if (!error) functions[fn]?.(args)
-        return Promise.resolve({ data: null, error })
+        return Promise.resolve({ data: fn === 'get_picking' ? db.picking : null, error })
       },
       channel: () => channel,
       removeChannel: () => {},
@@ -139,6 +139,7 @@ beforeEach(() => {
   clearAllLruCaches()
   writes.length = 0
   rpcCalls.length = 0
+  db.picking = null
   window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
   mockFetchAllGroupMembers.mockResolvedValue(MEMBERS)
   mockRead.mockReset().mockReturnValue(new Promise(() => {}))
@@ -288,6 +289,50 @@ describe('looking at a bill', () => {
     render(page())
     expect(await screen.findByRole('button', { name: 'Bob, €22.00' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Edit the bill' })).toBeDisabled()
+  })
+})
+
+describe('while everybody is picking their own items', () => {
+  const picking = (phase) => {
+    const person = (id, name) => ({ id, name, avatar: null, account: true, active: true, status: 'none', unsigned: false, free: true })
+    return {
+      phase,
+      live: phase === 'picking',
+      link: null,
+      bill: { title: 'Dinner', currency: 'EUR', total: 42, payers: [] },
+      people: [person('m-alice', 'Alice'), person('m-bob', 'Bob')],
+      items: db.items.map((it) => ({ id: it.id, name: it.name, price: 1, quantity: 1, state: 'open', picks: {}, shares: {} })),
+    }
+  }
+  beforeEach(() => {
+    db.items = [item('item-1', 'Pasta', '30.00', 'm-alice', 'm-bob'), item('item-2', 'Wine', '12.00', 'm-alice', 'm-bob')]
+  })
+
+  it('leaves who had what to them, but not the rest', async () => {
+    db.picking = picking('picking')
+    const { user } = await editBill()
+    expect(await screen.findByText(/Who had what is changed by picking/)).toBeInTheDocument()
+    expect(person('Bob')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Split the total' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: /^Wine/ }))
+    const sheet = within(screen.getByRole('dialog'))
+    expect(sheet.getByLabelText('Price')).toBeEnabled()
+    expect(sheet.queryByRole('button', { name: /Bob/ })).toBeNull()
+  })
+
+  it('gives a new item to everybody who is picking', async () => {
+    db.picking = picking('picking')
+    const { user } = await editBill()
+    await screen.findByText(/Who had what is changed by picking/)
+    await addItem(user, 'Bread', '3')
+    await waitFor(() => expect(itemsLeft()[2]).toEqual(['Bread', 3, ['m-alice', 'm-bob']]))
+  })
+
+  it('can be changed by hand again once it is settled', async () => {
+    db.picking = picking('settled')
+    await editBill()
+    await waitFor(() => expect(person('Bob')).toBeEnabled())
+    expect(screen.queryByText(/Who had what is changed by picking/)).toBeNull()
   })
 })
 

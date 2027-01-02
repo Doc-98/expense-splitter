@@ -335,6 +335,7 @@ export function useBillData({ groupId, billId }) {
     billPayers,
     setBillPayers,
     allMembers,
+    setAllMembers,
     categories,
     items,
     setItems,

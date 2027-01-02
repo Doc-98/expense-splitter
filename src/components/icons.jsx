@@ -589,3 +589,35 @@ export function PickSomeIcon({ size = 20, ...props }) {
     </svg>
   )
 }
+
+// A hand about to tap: everybody picks their own items.
+export function PickIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M9 11.5V5.2a1.7 1.7 0 013.4 0V11l5.1 1.1a2.6 2.6 0 012 3l-.7 3.4a3.4 3.4 0 01-3.3 2.7h-3.3a4 4 0 01-3.2-1.6L5.6 15A1.6 1.6 0 018 12.9L9 14"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+export function FlagIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M6 21V4M6 4.5h11.5L15 8.5l2.5 4H6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function CopyIcon({ size = 20, ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="2" />
+      <path d="M5 15V6a2 2 0 012-2h9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  )
+}
