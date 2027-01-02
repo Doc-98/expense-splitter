@@ -16,9 +16,9 @@ export const APP_VERSION = import.meta.env.VITE_APP_VERSION
 // way to summarize "what a human would care about" from a commit message
 // alone) — replace this list with each PR that ships something visible.
 export const WHATS_NEW = [
-  'Sorting older bills into categories is a new page: one receipt per name, one tap to stamp it, and you check everything before it\'s saved',
-  'When some bills of a name belong elsewhere, tick them and tear them off: a long list unrolls, and whole months can be ticked at once',
-  'Categories come along from Splitwise: each one goes to yours, and you can check and change them before anything is added',
-  'A group you left stays in your stats even when all you had there was a refund',
-  'Going from one group\'s stats to another\'s no longer shows the first one\'s figures for a moment',
+  'Everyone can pick their own items: open a bill with items and tap "Let everyone pick theirs"',
+  'It shows a QR code: whoever scans it picks on their own phone, also without an account',
+  'One phone can go round too: tap a face, then tap what that person had',
+  'Everything you tap is saved at once, and the bill and the group say who still has to pick',
+  'What nobody picked is pointed out, until somebody says it was for everyone or who had it',
 ]

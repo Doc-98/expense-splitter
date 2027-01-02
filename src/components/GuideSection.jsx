@@ -312,6 +312,44 @@ const GROUPS = [
         ),
       },
       {
+        id: 'pick-your-own',
+        title: 'Everyone picks their own items',
+        keywords: 'pick claim own items qr code scan link guest without account restaurant supermarket receipt basket who had what',
+        body: (
+          <>
+            <p>
+              Open a bill split by item and tap <strong>Let everyone pick theirs</strong>. Say who was
+              there, tick what was for everyone anyway, and show the <strong>QR code</strong> or send
+              the link. People in the group can also just open the bill and tap{' '}
+              <strong>Pick yours</strong>.
+            </p>
+            <ul>
+              <li>
+                Tap what you had and it lands in your basket. If two people tap the same thing, they
+                share it. Of six beers you can take two.
+              </li>
+              <li>
+                Every tap is saved at once. <strong>That's all I had</strong> tells the others you're
+                done, and you can still change it until everything is settled.
+              </li>
+              <li>
+                Only one phone around? Tap somebody's face and pick for them.
+              </li>
+            </ul>
+            <p>
+              Whoever scans the code needs no account: they say who they are and pick. The link shows
+              that bill and nothing else, and stops working once everything is settled, or after 7
+              days. If somebody picks as a person who has an account, that person is told.
+            </p>
+            <p>
+              What nobody picked is shared by everyone for now. The bill points it out until somebody
+              says it really was <strong>For everyone</strong>, or who had it. Until then the group says
+              that what's owed can still change.
+            </p>
+          </>
+        ),
+      },
+      {
         id: 'everyones-part',
         title: "Everyone's part of a bill",
         keywords: 'share recap summary who owes what lent borrowed paid person items breakdown',
