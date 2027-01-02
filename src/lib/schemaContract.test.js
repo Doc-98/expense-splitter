@@ -218,7 +218,8 @@ describe('db hardening batch 1 migration & schema.sql', () => {
       })
 
       it('uses ON DELETE NO ACTION on item_shares.member_id', () => {
-        expect(sql).not.toMatch(/member_id\s+uuid\s+not\s+null\s+references\s+(?:public\.)?group_members\s*\(\s*id\s*\)\s+on\s+delete\s+cascade/i)
+        const itemShares = sql.match(/create table item_shares \([\s\S]*?\n\);/i)?.[0] ?? sql
+        expect(itemShares).not.toMatch(/member_id\s+uuid\s+not\s+null\s+references\s+(?:public\.)?group_members\s*\(\s*id\s*\)\s+on\s+delete\s+cascade/i)
         expect(sql).toMatch(/on\s+delete\s+no\s+action/i)
       })
 

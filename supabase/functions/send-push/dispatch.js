@@ -151,6 +151,16 @@ async function resolveBillEvent(supabase, row) {
     }
   }
 
+  // Once everybody has picked their own items, all of them hear about it, also
+  // who had nothing.
+  const isPicking = row.event_type === 'everybody_picked' || row.event_type === 'picked_as_you'
+  if (isPicking) {
+    const { data: pickers } = await supabase.from('bill_pickers').select('member_id').eq('bill_id', bill.id)
+    if (!pickers?.length) return { skip: true }
+    involvedMemberIds.clear()
+    for (const p of pickers) involvedMemberIds.add(p.member_id)
+  }
+
   const activeRealMembers = (members || []).filter((m) => m.active && m.user_id)
   const memberByUserId = new Map(activeRealMembers.map((m) => [m.user_id, m]))
   const candidateUserIds = activeRealMembers

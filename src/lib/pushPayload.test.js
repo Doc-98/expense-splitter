@@ -279,6 +279,48 @@ describe('send-push payload, privacy, quiet hours, and recipients', () => {
     })
   })
 
+  describe('picking your own items', () => {
+    const event = { groupId: 'g1', groupName: 'Trip', billId: 'b1', billTitle: 'Market', recipientShare: 9.67, currencyCode: 'EUR' }
+
+    it('says nothing of the bill in private mode, and opens the right page', () => {
+      expect(buildNotificationPayload({ ...event, eventType: 'everybody_picked' }, 'private')).toEqual({
+        title: 'Trip',
+        body: 'Everybody has picked their items',
+        url: '/groups/g1/bills/b1',
+        tag: 'picked-b1',
+      })
+      expect(buildNotificationPayload({ ...event, eventType: 'picked_as_you' }, 'private')).toEqual({
+        title: 'Trip',
+        body: 'Somebody picked items as you, without signing in',
+        url: '/groups/g1/bills/b1/pick',
+        tag: 'picked-as-you-b1',
+      })
+    })
+
+    it('names the bill in detailed mode', () => {
+      expect(buildNotificationPayload({ ...event, eventType: 'everybody_picked' }, 'detailed').body).toBe(
+        'Everybody has picked on Market. Your part is €9.67'
+      )
+      expect(buildNotificationPayload({ ...event, eventType: 'picked_as_you' }, 'detailed').body).toBe(
+        'Somebody picked as you on Market, without signing in'
+      )
+    })
+
+    it('follows the switch for new bills and the group’s mute', () => {
+      for (const eventType of ['everybody_picked', 'picked_as_you']) {
+        expect(
+          filterRecipients({
+            eventType,
+            candidateUserIds: ['u1', 'u2', 'u3'],
+            preferencesByUser: { u2: { bills_enabled: false } },
+            mutedByUser: { u3: true },
+          })
+        ).toEqual(['u1'])
+      }
+      expect(filterRecipients({ eventType: 'everybody_picked', actorUserId: 'u1', candidateUserIds: ['u1', 'u2'] })).toEqual(['u2'])
+    })
+  })
+
   describe('filterRecipients', () => {
     it('excludes actor, muted members, and users who turned off the event type', () => {
       const recipients = filterRecipients({

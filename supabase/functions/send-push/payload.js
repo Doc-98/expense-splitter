@@ -118,6 +118,8 @@ export function formatCurrencyAmount(amount, currencyCode = 'EUR') {
 function prefKeyForEvent(eventType) {
   switch (eventType) {
     case 'bill_created':
+    case 'everybody_picked':
+    case 'picked_as_you':
       return 'bills_enabled'
     case 'payment_recorded':
       return 'payments_enabled'
@@ -143,10 +145,13 @@ export function filterRecipients({
   const prefKey = prefKeyForEvent(eventType)
   const excludeActor =
     eventType === 'bill_created' ||
+    eventType === 'everybody_picked' ||
     eventType === 'payment_recorded' ||
     (eventType === 'budget_alert' && !isPersonalScope && Boolean(actorUserId))
   const checkGroupMute =
     eventType === 'bill_created' ||
+    eventType === 'everybody_picked' ||
+    eventType === 'picked_as_you' ||
     eventType === 'payment_recorded' ||
     eventType === 'recurring_bill_created' ||
     (eventType === 'budget_alert' && !isPersonalScope)
@@ -205,6 +210,29 @@ export function buildNotificationPayload(event, privacyMode = 'private') {
         url,
         tag,
       }
+    }
+
+    // Everybody on a bill has picked their own items.
+    case 'everybody_picked': {
+      const url = `/groups/${groupId}/bills/${billId}`
+      const tag = `picked-${billId}`
+      if (mode === 'private') {
+        return { title: groupName, body: 'Everybody has picked their items', url, tag }
+      }
+      const title = (event?.billTitle || 'a bill').trim() || 'a bill'
+      const part = formatCurrencyAmount(event?.recipientShare, currencyCode)
+      return { title: groupName, body: `Everybody has picked on ${title}. Your part is ${part}`, url, tag }
+    }
+
+    // Somebody with the bill's link said they're you, without signing in.
+    case 'picked_as_you': {
+      const url = `/groups/${groupId}/bills/${billId}/pick`
+      const tag = `picked-as-you-${billId}`
+      if (mode === 'private') {
+        return { title: groupName, body: 'Somebody picked items as you, without signing in', url, tag }
+      }
+      const title = (event?.billTitle || 'a bill').trim() || 'a bill'
+      return { title: groupName, body: `Somebody picked as you on ${title}, without signing in`, url, tag }
     }
 
     case 'payment_recorded': {
