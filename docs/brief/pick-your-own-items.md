@@ -31,7 +31,7 @@ Chosen by Claude, open to change: people can be left out of a bill while setting
 2. It opens a drawer, "Is everybody here?": everyone who shares something on the bill is in, the group's other people can be tapped in, and anyone can be tapped out (never below 2). "Add a guest" adds one to the group and to the bill on the spot.
 3. "What's for everyone anyway?": a tick per item. Ticked at first: whatever was for everyone the last time the group picked an item with that name, and items that cost nothing or less. "Ticked like last time." is only said when that ticked something.
 4. "Show the QR code" starts it, and shows the code, "Copy link", "Share link" and everybody's status: not yet, picking, done. "Pick mine" goes on to your own.
-5. What some people already had is kept: an item shared by only some of the people starts as picked by them.
+5. What some people already had is kept: an item shared by only some of those on the bill starts as picked by them. One shared by everybody who was on it is still to be picked, also by somebody who's only added now.
 6. While it isn't settled, the bill page has "2 of 6 have picked" in the same place. It opens the code again, where a guest can still be added and the link turned off.
 
 ### Picking (`/groups/:groupId/bills/:billId/pick`, and `/pick/:link`)

@@ -459,6 +459,7 @@ declare
   the_bill bills%rowtype;
   people uuid[];
   goes_on boolean;
+  sharing integer; -- how many people were on the bill until now
   line record;
   the_state text;
 begin
@@ -494,6 +495,8 @@ begin
   end if;
   insert into bill_pickers (bill_id, member_id) select target_bill_id, unnest(people) on conflict do nothing;
 
+  select count(distinct s.member_id) into sharing
+    from item_shares s join items i on i.id = s.item_id where i.bill_id = target_bill_id;
   for line in
     select i.id, private.is_counted(i.quantity) as counted, i.quantity, p.state,
            coalesce(s.sharers, 0) as sharers, coalesce(s.outside, 0) as outside, s.total, s.even, s.whole
@@ -510,7 +513,9 @@ begin
       the_state := 'everyone';
     elsif line.state is not null then
       the_state := case when line.state = 'everyone' then 'open' else line.state end;
-    elsif line.sharers = 0 or line.outside > 0 or (line.sharers = cardinality(people) and line.even) then
+    -- Shared by everybody: nobody has said yet who had it. Somebody who's
+    -- only just been added doesn't change that.
+    elsif line.sharers = 0 or line.outside > 0 or (line.even and line.sharers in (cardinality(people), sharing)) then
       the_state := 'open';
     elsif line.counted and line.whole and line.total = line.quantity then
       the_state := 'units';

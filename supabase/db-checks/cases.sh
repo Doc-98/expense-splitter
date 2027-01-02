@@ -1744,6 +1744,12 @@ expect "what some already had stays theirs" "$out" "bread:b1$"
 expect "  ...pieces too" "$out" "units=1,3,3"
 expect "  ...and a split by hand isn't touched" "$out" "cheese=decided"
 expect "  ...as it was" "$out" "cheese:a2,b1,g1$"
+out=$(as_postgres "$PK_BILL delete from item_shares where member_id = '$GUEST'; delete from item_shares where item_id = '$PCHEESE' and member_id = '$MB';
+$(as_who $A) $PK_START reset role; $PK_PHASE $(pk_sh bread $PBREAD) $(pk_sh beer $PBEER) $(pk_sh cheese $PCHEESE) select 'picks=' || count(*) from item_picks;")
+expect "somebody added at the start finds everything to pick" "$out" "left=2"
+expect "  ...and shares it meanwhile" "$out" "bread:a1,b1,g1$"
+expect "  ...but not what somebody already had" "$out" "cheese:a1$"
+expect "  ...and nothing else counts as picked" "$out" "picks=1$"
 
 out=$(pk "$(pick $PBEER $MA 2) update items set quantity = 3, total_price = 6 where id = '$PBEER';" "$(pk_sh beer $PBEER)")
 expect "a corrected quantity changes what's left" "$out" "beer:a7,b1,g1$"
