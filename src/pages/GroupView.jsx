@@ -37,6 +37,7 @@ import WelcomeDrawer from '../components/WelcomeDrawer'
 import { useInk } from '../context/InkContext'
 import { expireAddedBill, rememberListVisit, useAddedBill } from '../lib/addedBill'
 import { closePage, growsOn, pageArrived } from '../lib/pageGrowth'
+import { billPath, unfinishedLine } from '../lib/picking'
 import { useStepBack } from '../lib/pageTrail'
 
 const BILLS_PAGE_SIZE = 15
@@ -236,7 +237,7 @@ export default function GroupView({ activeBillId = null, printable = true, place
     disabled: selectMode,
     onOpen: (index) => {
       const bill = visibleBills[index]
-      if (bill) navigate(`/groups/${groupId}/bills/${bill.id}`)
+      if (bill) navigate(billPath(groupId, bill))
     },
   })
 
@@ -370,6 +371,7 @@ export default function GroupView({ activeBillId = null, printable = true, place
     }
   }
 
+  const unfinished = unfinishedLine((bills ?? []).filter((bill) => bill.picking).map((bill) => bill.title))
   const personalRecap = group?.is_personal ? buildPersonalSpaceRecap(group, bills, categories) : null
 
   return (
@@ -507,6 +509,7 @@ export default function GroupView({ activeBillId = null, printable = true, place
           netBalanceStyle={netBalanceStyle}
           hold={covering}
           justAdded={Boolean(added)}
+          note={unfinished}
         />
       )}
       {groupOutbox.total > 0 && (

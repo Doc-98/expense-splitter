@@ -6,6 +6,10 @@ import { supabase } from '../supabaseClient'
 import { loadErrorMessage } from './loadErrorMessage'
 import { createOptimisticWrites } from './optimisticWrites'
 
+// Whoever shares an item already stays as they are. While people are picking
+// their own items, a new one is shared by all of them from the start.
+const shareOut = (rows) => supabase.from('item_shares').upsert(rows, { onConflict: 'item_id,member_id', ignoreDuplicates: true })
+
 // Every change the bill page makes to its items: adding one (by hand or a
 // whole scanned receipt), editing it, who shares it, removing it, and
 // putting one amount in place of all of them and back. Takes what useBillData
@@ -44,9 +48,7 @@ export function useBillItemActions({
       return null
     }
     if (buyerIds.length) {
-      const { error: sharesError } = await supabase
-        .from('item_shares')
-        .insert(buyerIds.map((id) => ({ item_id: inserted.id, member_id: id, shares: 1 })))
+      const { error: sharesError } = await shareOut(buyerIds.map((id) => ({ item_id: inserted.id, member_id: id, shares: 1 })))
       // The item itself exists either way: a failure here just leaves it
       // with nobody, fixable from its own sheet, not worth losing it over.
       if (sharesError) setError(sharesError.message)
@@ -165,7 +167,7 @@ export function useBillItemActions({
       // them unassigned, fixable from each one's sheet, not worth losing
       // the scanned items over.
       if (shareRows.length) {
-        const { error: sharesError } = await supabase.from('item_shares').insert(shareRows)
+        const { error: sharesError } = await shareOut(shareRows)
         if (sharesError) {
           setError(sharesError.message)
           if (replacing) {
@@ -226,10 +228,7 @@ export function useBillItemActions({
           if (deleteError) throw deleteError
         }
         if (added.length) {
-          const { error: insertError } = await supabase.from('item_shares').upsert(
-            added.map((a) => ({ ...a, item_id: item.id })),
-            { onConflict: 'item_id,member_id', ignoreDuplicates: true }
-          )
+          const { error: insertError } = await shareOut(added.map((a) => ({ ...a, item_id: item.id })))
           if (insertError) throw insertError
         }
       },

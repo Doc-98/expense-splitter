@@ -1641,3 +1641,307 @@ expect "taking an import back takes what was turned too" "$out" "b=0 p=1 t=1"
 out=$(tb "$TB_TURN $(as_whom $A) select public.delete_group('$G');" "$TB_STATE")
 expect "a group with turned bills can still be deleted" "$out" "b=0 p=0 t=0"
 reject "  ...without an error" "$out" "ERROR"
+
+echo "== everybody picks their own items"
+# A bill in Trip for Alice, Bob and the guest Gina: bread, six beers, cheese
+# by weight, milk, and a discount. Everybody shares everything at first.
+PK=a0000000-0000-0000-0000-000000000001
+PBREAD=b0000000-0000-0000-0000-000000000001; PBEER=b0000000-0000-0000-0000-000000000002
+PCHEESE=b0000000-0000-0000-0000-000000000003; PMILK=b0000000-0000-0000-0000-000000000004
+POFF=b0000000-0000-0000-0000-000000000005
+PK_BILL="insert into bills (id, group_id, title, paid_by, created_by) values ('$PK', '$G', 'Market', '$MA', '$A');
+insert into items (id, bill_id, name, unit_price, quantity, total_price) values
+  ('$PBREAD', '$PK', 'Bread', 3, 1, 3), ('$PBEER', '$PK', 'Beer', 2, 6, 12), ('$PCHEESE', '$PK', 'Cheese', 8, 0.75, 6),
+  ('$PMILK', '$PK', 'Milk', 1.5, 2, 3), ('$POFF', '$PK', 'Discount', -1, 1, -1);
+insert into item_shares (item_id, member_id) select i.id, m.id from items i, group_members m where i.bill_id = '$PK' and m.id in ('$MA', '$MB', '$GUEST');"
+as_who() { echo "reset role; $(as_whom $1) set local role authenticated;"; }
+as_anon() { echo "reset role; select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true) \\g /dev/null \\\\
+set local role anon;"; }
+PK_START="select public.start_picking('$PK', array['$MA','$MB','$GUEST']::uuid[], array['$PMILK','$POFF']::uuid[]) as s \\g /dev/null \\\\
+select public.get_picking('$PK')->>'link' as link \\gset \\\\"
+# pk <sql> <check as postgres>: with the bill being picked, as Alice; :'link' is its link.
+pk() { as_postgres "$PK_BILL $(as_who $A) $PK_START
+$1
+reset role; $2"; }
+# An item's shares as name=shares, and every item that doesn't add up.
+pk_sh() { echo "select '$1:' || coalesce(string_agg(case member_id when '$MA' then 'a' when '$MB' then 'b' else 'g' end || trim_scale(shares), ',' order by member_id), 'nobody') from item_shares where item_id = '$2';"; }
+PK_PHASE="select 'phase=' || (s->>'phase') || ' live=' || (s->>'live') || ' wait=' || (s->>'waiting') || ' left=' || (s->>'left') from private.picking_summary('$PK') s;"
+pick() { echo "select public.set_pick('$PK', '$1', '$2', $3) \\g /dev/null \\\\"; }
+done_() { echo "select public.set_picking_done('$PK', '$1', ${2:-true}) \\g /dev/null \\\\"; }
+PK_ALL_DONE="$(done_ $MA) $(done_ $MB) $(done_ $GUEST)"
+PK_KEY="$(as_anon) select public.claim_pick_link(:'link', '$GUEST')->>'key' as key \\gset \\\\"
+
+out=$(pk "" "$PK_PHASE $(pk_sh beer $PBEER) select 'states=' || string_agg(state, ',' order by item_id) from picked_items where bill_id = '$PK';")
+expect "starting waits for everybody" "$out" "phase=picking live=true wait=3 left=3"
+expect "  ...and leaves everything shared" "$out" "beer:a1,b1,g1"
+expect "  ...with what was ticked for everyone" "$out" "states=open,open,open,everyone,everyone"
+reject "  ...without an error" "$out" "ERROR"
+
+out=$(pk "$(pick $PBREAD $MA 1)" "$(pk_sh bread $PBREAD)")
+expect "the first tap makes it yours" "$out" "bread:a1$"
+out=$(pk "$(pick $PBREAD $MA 1) $(pick $PBREAD $MB 1)" "$(pk_sh bread $PBREAD)")
+expect "two people split it" "$out" "bread:a1,b1$"
+out=$(pk "$(pick $PBREAD $MA 1) $(pick $PBREAD $MA 0)" "$(pk_sh bread $PBREAD)")
+expect "taken out again it's everybody's" "$out" "bread:a1,b1,g1$"
+out=$(pk "$(pick $PCHEESE $MB 5)" "$(pk_sh cheese $PCHEESE)")
+expect "what goes by weight is one thing" "$out" "cheese:b1$"
+out=$(pk "$(pick $PBEER $MA 2)" "$(pk_sh beer $PBEER)")
+expect "two of six beers, the rest is everybody's" "$out" "beer:a10,b4,g4$"
+out=$(pk "$(pick $PBEER $MA 2) $(pick $PBEER $MB 9) $(pick $PBEER $GUEST 1)" "$(pk_sh beer $PBEER) select 'units=' || sum(units) from item_picks where item_id = '$PBEER';")
+expect "never more beers than there are" "$out" "units=6"
+expect "  ...so the last one gets nothing" "$out" "beer:a2,b4$"
+out=$(pk "$(pick $PBEER $MA -3)" "$(pk_sh beer $PBEER)")
+expect "fewer than none is none" "$out" "beer:a1,b1,g1$"
+for bad in "$PMILK $MA something-for-everyone" "$PBREAD $MC somebody-not-on-it" "$PBREAD $ME somebody-of-another-group"; do
+  set -- $bad
+  out=$(pk "savepoint s; $(pick $1 $2 1) rollback to savepoint s;" "select 'picks=' || count(*) from item_picks;")
+  expect "can't pick: $3" "$out" "can't be picked|isn't on this bill"
+  expect "  ...nothing is written" "$out" "picks=0"
+done
+
+out=$(pk "$PK_ALL_DONE" "$PK_PHASE select 'told=' || count(*) from push_outbox where event_type = 'everybody_picked' and entity_id = '$PK';")
+expect "everybody done, with things left" "$out" "phase=checking live=true wait=0 left=3"
+expect "  ...and told once" "$out" "told=1"
+out=$(pk "$PK_ALL_DONE $(pick $PBREAD $MB 1)" "$PK_PHASE")
+expect "picking again means not done" "$out" "phase=picking live=true wait=1 left=2"
+out=$(pk "$PK_ALL_DONE $(done_ $MB false) $(done_ $MB)" "select 'told=' || count(*) from push_outbox where event_type = 'everybody_picked' and entity_id = '$PK';")
+expect "  ...and nobody's told twice" "$out" "told=1"
+out=$(pk "savepoint s; select public.settle_left('$PK', array['$PBREAD']::uuid[]); rollback to savepoint s;" "$PK_PHASE")
+expect "nothing is settled while somebody picks" "$out" "Somebody is still picking"
+out=$(pk "$PK_ALL_DONE select public.settle_left('$PK', array['$PBREAD','$PBEER','$PCHEESE']::uuid[]) \\g /dev/null \\\\" "$PK_PHASE $(pk_sh bread $PBREAD) select 'kept=' || (settled_at is not null) from bill_pickings where bill_id = '$PK';")
+expect "all of it was for everyone: settled" "$out" "phase=settled live=false wait=0 left=0"
+expect "  ...for good" "$out" "kept=true"
+expect "  ...and shared" "$out" "bread:a1,b1,g1$"
+out=$(pk "$(pick $PBEER $MA 2) $PK_ALL_DONE select public.settle_left('$PK', array['$PBEER']::uuid[]) \\g /dev/null \\\\" "$PK_PHASE $(pk_sh beer $PBEER)")
+expect "the rest of the beers was for everyone" "$out" "left=2"
+expect "  ...and whose two were whose stays" "$out" "beer:a10,b4,g4$"
+out=$(pk "$(pick $PBEER $MA 2) $PK_ALL_DONE select public.settle_left('$PK', array['$PBEER']::uuid[], array['$MB','$GUEST']::uuid[]) \\g /dev/null \\\\" "$PK_PHASE $(pk_sh beer $PBEER)")
+expect "two people had the rest of the beers" "$out" "beer:a4,b4,g4$"
+out=$(pk "$PK_ALL_DONE select public.settle_left('$PK', array['$PBREAD']::uuid[], array['$MB']::uuid[]) \\g /dev/null \\\\" "$PK_PHASE $(pk_sh bread $PBREAD)")
+expect "somebody had the bread" "$out" "bread:b1$"
+out=$(pk "$PK_ALL_DONE savepoint s; select public.settle_left('$PK', array['$PBREAD']::uuid[], array['$MC']::uuid[]); rollback to savepoint s;" "$PK_PHASE")
+expect "not somebody who isn't on it" "$out" "isn't on this bill"
+
+out=$(pk "$(pick $PBREAD $MA 1) select public.stop_picking('$PK') \\g /dev/null \\\\
+savepoint s; $(pick $PBREAD $MB 1) rollback to savepoint s; $(as_anon) select 'open=' || coalesce(public.open_pick_link(:'link')::text, 'null');" "$PK_PHASE")
+expect "turned off: the rest can be checked" "$out" "phase=checking live=false wait=2 left=2|phase=checking live=false wait=3 left=2"
+expect "  ...nothing is picked any more" "$out" "Picking is over"
+expect "  ...and the link is dead" "$out" "open=null"
+out=$(pk "reset role; update bill_pickings set expires_at = now() - interval '1 minute'; $(as_anon) select 'open=' || coalesce(public.open_pick_link(:'link')::text, 'null');" "$PK_PHASE")
+expect "a week later the link is dead too" "$out" "open=null"
+expect "  ...and the bill is there to check" "$out" "phase=checking live=false"
+out=$(pk "$(pick $PBREAD $MA 1) select :'link' as old \\gset \\\\
+$PK_START
+select 'same=' || (:'old' = :'link'); $(as_anon) select 'old=' || coalesce(public.open_pick_link(:'old')::text, 'null');" "$(pk_sh bread $PBREAD)")
+expect "starting again makes a new link" "$out" "same=false"
+expect "  ...the old one is dead" "$out" "old=null"
+expect "  ...and the picks stay" "$out" "bread:a1$"
+
+out=$(as_postgres "$PK_BILL delete from item_shares where item_id = '$PBREAD' and member_id <> '$MB'; update item_shares set shares = 3 where item_id = '$PBEER' and member_id = '$MA'; delete from item_shares where item_id = '$PBEER' and member_id = '$GUEST'; update item_shares set shares = 3 where item_id = '$PBEER';
+update item_shares set shares = 2 where item_id = '$PCHEESE' and member_id = '$MA';
+$(as_who $A) $PK_START reset role; $PK_PHASE $(pk_sh bread $PBREAD) $(pk_sh beer $PBEER) $(pk_sh cheese $PCHEESE) select 'units=' || string_agg(units::text, ',' order by units) from item_picks; select 'cheese=' || state from picked_items where item_id = '$PCHEESE';")
+expect "what some already had stays theirs" "$out" "bread:b1$"
+expect "  ...pieces too" "$out" "units=1,3,3"
+expect "  ...and a split by hand isn't touched" "$out" "cheese=decided"
+expect "  ...as it was" "$out" "cheese:a2,b1,g1$"
+out=$(as_postgres "$PK_BILL delete from item_shares where member_id = '$GUEST'; delete from item_shares where item_id = '$PCHEESE' and member_id = '$MB';
+$(as_who $A) $PK_START reset role; $PK_PHASE $(pk_sh bread $PBREAD) $(pk_sh beer $PBEER) $(pk_sh cheese $PCHEESE) select 'picks=' || count(*) from item_picks;")
+expect "somebody added at the start finds everything to pick" "$out" "left=2"
+expect "  ...and shares it meanwhile" "$out" "bread:a1,b1,g1$"
+expect "  ...but not what somebody already had" "$out" "cheese:a1$"
+expect "  ...and nothing else counts as picked" "$out" "picks=1$"
+
+out=$(pk "$(pick $PBEER $MA 2) update items set quantity = 3, total_price = 6 where id = '$PBEER';" "$(pk_sh beer $PBEER)")
+expect "a corrected quantity changes what's left" "$out" "beer:a7,b1,g1$"
+out=$(pk "insert into items (id, bill_id, name, unit_price, quantity, total_price) values ('$TBX', '$PK', 'Eggs', 2, 1, 2); $(pick $TBX $MB 1)" "$(pk_sh eggs $TBX) $PK_PHASE")
+expect "something added can be picked too" "$out" "eggs:b1$"
+reject "  ...without an error" "$out" "ERROR"
+expect "  ...and is everybody's until then" "$(pk "insert into items (id, bill_id, name, unit_price, quantity, total_price) values ('$TBX', '$PK', 'Eggs', 2, 1, 2);" "$(pk_sh eggs $TBX)")" "eggs:a1,b1,g1$"
+PK_ASIDE="select public.set_items_aside('$PK', array['$MA','$MB']::uuid[])"
+out=$(pk "$(pick $PBREAD $MA 1) savepoint s; $PK_ASIDE; rollback to savepoint s;" "$PK_PHASE select 'picks=' || count(*) from item_picks;")
+expect "it can't become one amount meanwhile" "$out" "People are still picking"
+expect "  ...so no picks are lost" "$out" "picks=1"
+out=$(pk "$PK_ALL_DONE savepoint s; $PK_ASIDE; rollback to savepoint s;" "$PK_PHASE")
+expect "  ...nor while something is left to check" "$out" "People are still picking"
+out=$(pk "$PK_ALL_DONE select public.settle_left('$PK', array['$PBREAD','$PBEER','$PCHEESE']::uuid[]) \\g /dev/null \\\\ $PK_ASIDE \\g /dev/null \\\\" "select 'pickings=' || count(*) from bill_pickings;")
+expect "as one amount there's nothing left to pick" "$out" "pickings=0"
+reject "  ...without an error" "$out" "ERROR"
+
+PK_KEPT="select 'kept=' || (settled_at is not null) from bill_pickings where bill_id = '$PK';"
+PK_BEERS_LEFT="$(pick $PBREAD $MA 1) $(pick $PCHEESE $MA 1) $(pick $PBEER $MA 2) $PK_ALL_DONE"
+out=$(pk "$PK_BEERS_LEFT update items set quantity = 2 where id = '$PBEER'; update items set quantity = 6 where id = '$PBEER';" "$PK_PHASE $PK_KEPT $(pk_sh beer $PBEER)")
+expect "settled by a corrected quantity is for good too" "$out" "phase=settled"
+expect "  ...and written down" "$out" "kept=true"
+expect "  ...so nobody's share changes afterwards" "$out" "beer:a2$"
+out=$(pk "$PK_BEERS_LEFT delete from items where id = '$PBEER';" "$PK_PHASE $PK_KEPT")
+expect "removing the last thing left settles it" "$out" "phase=settled"
+expect "  ...for good" "$out" "kept=true"
+out=$(pk "$(pick $PBREAD $MA 1) $(pick $PCHEESE $MA 1) $(pick $PBEER $MA 6) reset role; update bill_pickings set expires_at = now() - interval '1 minute'; update item_shares set shares = 5 where item_id = '$PBEER'; $(as_who $A) update items set quantity = 8 where id = '$PBEER';" "$PK_PHASE $PK_KEPT $(pk_sh beer $PBEER)")
+expect "over after a week, a quantity doesn't open it again" "$out" "phase=settled"
+expect "  ...or undo a split made since" "$out" "beer:a5$"
+
+PK_TOLD="select 'told=' || count(*) || ' by ' || coalesce(max(actor_user_id::text), 'nobody') from push_outbox where event_type = 'everybody_picked' and entity_id = '$PK';"
+out=$(pk "$(done_ $MA) $(done_ $GUEST) reset role; update group_members set active = false where id = '$MB';" "$PK_PHASE $PK_TOLD")
+expect "the last one waited for leaves the group" "$out" "phase=checking live=true wait=0"
+expect "  ...and everybody hears that all have picked" "$out" "told=1"
+out=$(pk "$(done_ $MA) $(done_ $GUEST) reset role; update group_members set active = false where id = '$MB'; update group_members set active = true where id = '$MB';" "$PK_PHASE $PK_TOLD")
+expect "  ...until they're back" "$out" "phase=picking live=true wait=1"
+expect "  ...and it's taken back" "$out" "told=0"
+out=$(pk "$PK_ALL_DONE $(done_ $MB false)" "$PK_TOLD")
+expect "somebody goes on before it has gone out: nobody hears it" "$out" "told=0"
+out=$(pk "$PK_ALL_DONE reset role; update push_outbox set processed_at = now() where event_type = 'everybody_picked'; $(as_who $A) $(done_ $MB false) $(done_ $MB)" "$PK_TOLD")
+expect "  ...afterwards they aren't told again" "$out" "told=1"
+out=$(pk "$PK_ALL_DONE reset role; update push_outbox set processed_at = now() where event_type = 'everybody_picked'; $(as_who $A) $PK_START select public.add_to_picking('$PK', '$MB') \\g /dev/null \\\\" "$PK_TOLD")
+expect "  ...nor by starting again with everybody done" "$out" "told=1"
+
+out=$(pk "savepoint s; select public.start_picking('$PK', array['$MA','$MB']::uuid[], array['$PBREAD','$PBEER','$PCHEESE','$PMILK','$POFF']::uuid[]); rollback to savepoint s;" "$PK_PHASE")
+expect "there has to be something to pick" "$out" "Leave at least one item"
+out=$(pk "select public.stop_picking('$PK') \\g /dev/null \\\\ savepoint s; select public.set_picking_done('$PK', '$MC', true); rollback to savepoint s;" "")
+expect "nobody is done who isn't on it" "$out" "isn't on this bill"
+out=$(pk "reset role; delete from item_shares where member_id = '$GUEST'; update group_members set active = false where id = '$GUEST'; $(as_whom $A) savepoint s; select public.delete_guest_permanently('$GUEST'); rollback to savepoint s;" "")
+expect "a guest who's on it can't be deleted for good" "$out" "still on at least one bill"
+out=$(pk "$(pick $PBREAD $MA 1) $(pick $PCHEESE $MA 1) $(pick $PBEER $MA 6) reset role; update bill_pickings set expires_at = now() - interval '1 minute'; delete from item_shares where member_id = '$GUEST'; update group_members set active = false where id = '$GUEST'; update bill_pickings set settled_at = null; $(as_whom $A) select public.delete_guest_permanently('$GUEST');" "$PK_PHASE select 'guest=' || count(*) from group_members where id = '$GUEST';")
+expect "  ...but can once it's over with nothing left" "$out" "guest=0"
+out=$(pk "insert into group_members (id, group_id, display_name) values ('$TBX', '$G', 'New guest'); select public.add_to_picking('$PK', '$TBX') \\g /dev/null \\\\ $(pick $PBEER $MA 2)" "$PK_PHASE select 'beer=' || sum(shares) || '/' || count(*) from item_shares where item_id = '$PBEER'; select 'milk=' || count(*) from item_shares where item_id = '$PMILK';")
+expect "a guest added late is waited for" "$out" "wait=4"
+expect "  ...and shares what's for everyone" "$out" "milk=4"
+expect "  ...and what nobody picked" "$out" "beer=24.00/4"
+
+echo "== picking by link, signed out"
+out=$(pk "$(as_anon) select public.open_pick_link(:'link')::text;" "")
+expect "the link opens the bill" "$out" '"title": "Market"'
+expect "  ...and who can be picked as" "$out" '"name": "Gina \(guest\)"'
+for hidden in "Trip the-group's-name" "$G its-id" "$A an-account-id" "test.local an-email" "TRIPCODE the-invite-code" "30000000-0000 a-claim-link" "link_key a-phone's-key" "expires_at when-it-ends"; do
+  set -- $hidden
+  reject "  ...but not $2" "$out" "$1"
+done
+out=$(pk "$PK_KEY select public.pick_by_link(:'link', :'key', '$PBREAD', 1) \\g /dev/null \\\\
+select 'hides=' || (position(:'key' in public.open_pick_link(:'link')::text) = 0); select 'me=' || (public.open_pick_link(:'link', :'key')->>'me');" "$(pk_sh bread $PBREAD)")
+expect "a phone picks as the guest" "$out" "bread:g1$"
+expect "  ...its key is never shown to others" "$out" "hides=true"
+expect "  ...and it's known again" "$out" "me=$GUEST"
+out=$(pk "$PK_KEY select public.pick_by_link(:'link', :'key', '$PBREAD', 1) \\g /dev/null \\\\
+select 'again=' || coalesce(public.claim_pick_link(:'link', '$GUEST')->>'key', 'refused');" "$(pk_sh bread $PBREAD)")
+expect "a second phone can't pick as the same person" "$out" "again=refused"
+out=$(pk "$(pick $PBREAD $GUEST 1) $(as_anon) select 'free=' || (public.claim_pick_link(:'link', '$GUEST')->>'key' is not null);" "")
+expect "a guest somebody else tapped something for can still pick" "$out" "free=true"
+out=$(pk "$(pick $PBREAD $MB 1) $(as_anon) select 'free=' || (public.claim_pick_link(:'link', '$MB')->>'key' is not null);" "")
+expect "somebody with an account who picks can't be picked as" "$out" "free=false"
+out=$(pk "$(done_ $GUEST) $(as_anon) select 'free=' || (public.claim_pick_link(:'link', '$GUEST')->>'key' is not null);" "")
+expect "nor somebody who's done" "$out" "free=false"
+out=$(pk "$(as_anon) select 'free=' || (public.claim_pick_link(:'link', '$ME')->>'key' is not null) || (public.claim_pick_link(:'link', '$MC')->>'key' is not null);" "")
+expect "nor somebody who isn't on the bill" "$out" "free=falsefalse"
+out=$(pk "$(as_anon) select public.pick_by_link(:'link', gen_random_uuid(), '$PBREAD', 1)->>'me' is null as nobody; select public.pick_by_link(:'link', null, '$PBREAD', 1) \\g /dev/null \\\\
+select public.finish_by_link(:'link', null, true) \\g /dev/null \\\\ select public.leave_pick_link(:'link', null) \\g /dev/null \\\\" "$(pk_sh bread $PBREAD) select 'changed=' || count(*) from bill_pickers where started_at is not null or done_at is not null;")
+expect "without a key nothing changes" "$out" "bread:a1,b1,g1$"
+expect "  ...nobody is done either" "$out" "changed=0"
+out=$(pk "$PK_KEY savepoint s; select public.pick_by_link(:'link', :'key', '70000000-0000-0000-0000-00000000000f', 1); rollback to savepoint s; select 'unknown=' || coalesce(public.pick_by_link(gen_random_uuid(), :'key', '$PBREAD', 1)::text, 'null');" "")
+expect "not an item of another bill" "$out" "can't be picked"
+expect "a link that's made up opens nothing" "$out" "unknown=null"
+out=$(pk "$(as_anon) select public.claim_pick_link(:'link', '$MB')->>'key' as key \\gset \\\\
+select public.pick_by_link(:'link', :'key', '$PBREAD', 1) \\g /dev/null \\\\ select public.pick_by_link(:'link', :'key', '$PCHEESE', 1) \\g /dev/null \\\\" "select 'unsigned=' || unsigned from bill_pickers where member_id = '$MB'; select 'told=' || count(*) || ' ' || max(target_user_id::text) from push_outbox where event_type = 'picked_as_you';")
+expect "picking as somebody with an account says so" "$out" "unsigned=t"
+expect "  ...and tells them, once" "$out" "told=1 $B"
+out=$(pk "$(as_anon) select public.claim_pick_link(:'link', '$MB')->>'key' as key \\gset \\\\
+select public.pick_by_link(:'link', :'key', '$PBREAD', 1) \\g /dev/null \\\\ $(as_who $B) $(pick $PBREAD $MB 0) $(as_anon) select 'me=' || coalesce(public.pick_by_link(:'link', :'key', '$PBREAD', 1)->>'me', 'nobody');" "$(pk_sh bread $PBREAD) select 'unsigned=' || unsigned from bill_pickers where member_id = '$MB';")
+expect "  ...they can take it over" "$out" "me=nobody"
+expect "  ...for good" "$out" "bread:a1,b1,g1$"
+expect "  ...and it's signed" "$out" "unsigned=f"
+out=$(pk "$PK_KEY select public.pick_by_link(:'link', :'key', '$PBEER', 3) \\g /dev/null \\\\ select public.finish_by_link(:'link', :'key', true) \\g /dev/null \\\\
+select public.leave_pick_link(:'link', :'key') \\g /dev/null \\\\" "$(pk_sh beer $PBEER) select 'left=' || (link_key is null and started_at is null and done_at is null) from bill_pickers where member_id = '$GUEST';")
+expect "\"Not you?\" takes their picks out" "$out" "beer:a1,b1,g1$"
+expect "  ...and frees the name" "$out" "left=t"
+PK_LEAVE="select public.leave_pick_link(:'link', :'key') \\g /dev/null \\\\"
+lpick() { echo "select public.pick_by_link(:'link', :'key', '$1', $2) \\g /dev/null \\\\"; }
+out=$(pk "$(pick $PBREAD $GUEST 1) $(pick $PBEER $GUEST 2) $PK_KEY $(lpick $PBREAD 0) $(lpick $PBEER 5) $(lpick $PCHEESE 1) $PK_LEAVE" "select 'picks=' || string_agg(units::text, ',' order by item_id) from item_picks; select 'free=' || private.can_claim_picker(k) || ' ' || (started_at is not null) from bill_pickers k where member_id = '$GUEST';")
+expect "  ...but what a member tapped for a guest comes back" "$out" "picks=1,2$"
+expect "  ...and the guest can still pick" "$out" "free=true true"
+out=$(pk "$(pick $PBEER $GUEST 4) $PK_KEY $(lpick $PBEER 0) $(as_who $A) $(pick $PBEER $MA 5) $(as_anon) $PK_LEAVE" "$(pk_sh beer $PBEER)")
+expect "  ...as far as it's still there" "$out" "beer:a5,g1$"
+out=$(pk "$PK_KEY $(lpick $PBREAD 1) $(as_who $A) $(pick $PCHEESE $GUEST 1) $(as_anon) $PK_LEAVE" "$(pk_sh bread $PBREAD) $(pk_sh cheese $PCHEESE)")
+expect "  ...also when it was tapped meanwhile" "$out" "cheese:g1$"
+expect "  ...and not what the phone had" "$out" "bread:a1,b1,g1$"
+
+PK_AS_BOB="$(as_anon) select public.claim_pick_link(:'link', '$MB')->>'key' as key \\gset \\\\"
+PK_BOB_TOLD="select 'bob=' || count(*) from push_outbox where event_type = 'picked_as_you'; select 'unsigned=' || unsigned from bill_pickers where member_id = '$MB';"
+PK_SENT="reset role; update push_outbox set processed_at = now() where event_type = 'picked_as_you'; $(as_anon)"
+LFINISH="select public.finish_by_link(:'link', :'key', true) \\g /dev/null \\\\"
+out=$(pk "$PK_AS_BOB $(lpick $PBREAD 0)" "$PK_BOB_TOLD")
+expect "a tap that changes nothing tells nobody" "$out" "bob=0"
+expect "  ...and picks nothing unsigned" "$out" "unsigned=f"
+out=$(pk "$PK_AS_BOB $(lpick $PBREAD 1) $PK_LEAVE" "$PK_BOB_TOLD")
+expect "\"Not you?\" before it has gone out takes the notification back" "$out" "bob=0"
+out=$(pk "$PK_AS_BOB $(lpick $PBREAD 1) $PK_LEAVE $PK_AS_BOB $(lpick $PBREAD 1)" "$PK_BOB_TOLD")
+expect "  ...and the next one still tells them" "$out" "bob=1"
+out=$(pk "$PK_AS_BOB $LFINISH $PK_SENT $PK_LEAVE $PK_AS_BOB $LFINISH $PK_SENT $PK_LEAVE $PK_AS_BOB $(lpick $PBREAD 1)" "$PK_BOB_TOLD")
+expect "going round and round tells them once" "$out" "bob=1"
+expect "  ...and still says it's unsigned" "$out" "unsigned=t"
+out=$(pk "$PK_AS_BOB $(lpick $PBREAD 1) $(as_who $B) $(done_ $MB)" "$PK_BOB_TOLD")
+expect "they say it's right before it has gone out: nothing to tell" "$out" "bob=0"
+out=$(pk "$(done_ $MA) $(done_ $GUEST) $PK_AS_BOB $LFINISH" "$PK_TOLD")
+expect "the last one by link isn't told that all have picked" "$out" "told=1 by $B"
+
+PK_AGAIN="$(as_who $A) $PK_START $(as_anon)"
+out=$(pk "$PK_KEY $(lpick $PBREAD 1) $PK_AGAIN select 'old=' || coalesce(public.pick_by_link(:'link', :'key', '$PCHEESE', 1)->>'me', 'nobody'); select 'again=' || (public.claim_pick_link(:'link', '$GUEST')->>'key' is not null);" "$(pk_sh bread $PBREAD)")
+expect "with a new link an old key does nothing" "$out" "old=nobody"
+expect "  ...and the guest can go on" "$out" "again=true"
+expect "  ...with what they had" "$out" "bread:g1$"
+out=$(pk "$PK_AS_BOB $(lpick $PBREAD 1) $PK_AGAIN select 'again=' || (public.claim_pick_link(:'link', '$MB')->>'key' is not null);" "")
+expect "  ...and so can whoever was picking unsigned" "$out" "again=true"
+PK_BOB_AGAIN="$PK_AS_BOB $(lpick $PBREAD 1) $PK_AGAIN"
+PK_BOB_FREE="select 'free=' || private.can_claim_picker(k) || ' ' || (link_key is null) from bill_pickers k where member_id = '$MB';"
+out=$(pk "$PK_BOB_AGAIN $(as_who $A) $(pick $PBEER $MB 2) $PK_AS_BOB $(lpick $PBREAD 0) $(lpick $PCHEESE 1) $PK_LEAVE" "select 'picks=' || string_agg(units::text, ',' order by item_id) || ' ' || count(*) from item_picks; $PK_BOB_TOLD $PK_BOB_FREE $(pk_sh bread $PBREAD) $(pk_sh cheese $PCHEESE)")
+expect "  ...and \"Not you?\" with the new link gives back what they had" "$out" "picks=1,2 2$"
+expect "  ...not what this phone picked" "$out" "cheese:a1,b1,g1$"
+expect "  ...still unsigned, and told about it" "$out" "unsigned=t"
+expect "  ...once" "$out" "bob=1"
+expect "  ...so they can still go on" "$out" "free=true true"
+out=$(pk "$PK_BOB_AGAIN $PK_AS_BOB reset role; delete from items where id = '$PBREAD'; $(as_anon) $PK_LEAVE" "$PK_BOB_TOLD $PK_BOB_FREE")
+expect "  ...and nothing is unsigned once none of it is left" "$out" "unsigned=f"
+out=$(pk "$PK_BOB_AGAIN $PK_AS_BOB $(as_who $B) $(pick $PBREAD $MB 1) $(done_ $MB) $(as_anon) $PK_LEAVE" "$PK_BOB_TOLD $(pk_sh bread $PBREAD)")
+expect "  ...or once they've said so themselves" "$out" "unsigned=f"
+expect "  ...which the phone can't undo" "$out" "bread:b1$"
+PK_END="$PK_KEY select public.pick_by_link(:'link', :'key', '$PBREAD', 1) \\g /dev/null \\\\ select public.finish_by_link(:'link', :'key', true) \\g /dev/null \\\\
+$(as_who $A) $(done_ $MA) $(done_ $MB) select public.settle_left('$PK', array['$PBEER','$PCHEESE']::uuid[]) \\g /dev/null \\\\"
+out=$(pk "$PK_END $(as_anon) select 'mine=' || public.open_pick_link(:'link', :'key')::text; select 'other=' || public.open_pick_link(:'link')::text;
+select 'late=' || (public.pick_by_link(:'link', :'key', '$PBREAD', 0)->>'part'); select 'claim=' || (public.claim_pick_link(:'link', '$MA')->>'key' is not null);" "$(pk_sh bread $PBREAD)")
+expect "once settled the phone sees its own part" "$out" 'mine=.*"part": 9.67'
+reject "  ...and not the items" "$out" "mine=.*Cheese"
+expect "  ...another phone sees nothing of it" "$out" 'other=\{"me": null, "member": null, "settled": true\}'
+expect "  ...and nothing can change" "$out" "bread:g1$"
+expect "  ...by anyone" "$out" "claim=false"
+out=$(pk "$(as_who $B) select 'member=' || (public.open_pick_link(:'link')->'member'->>'bill_id'); $(as_who $E) select 'stranger=' || coalesce(public.open_pick_link(:'link')->>'member', 'null');" "")
+expect "somebody of the group is sent to the bill" "$out" "member=$PK"
+expect "  ...and somebody else isn't" "$out" "stranger=null"
+
+echo "== who can't touch a picking"
+for who in "$CU removed-member" "$D stranger" "$E other-group"; do
+  set -- $who
+  for call in "start_picking('$PK', array['$MA','$MB']::uuid[])" "add_to_picking('$PK', '$MC')" "stop_picking('$PK')" "set_pick('$PK', '$PBREAD', '$MA', 1)" "set_picking_done('$PK', '$MA', true)" "settle_left('$PK', array['$PBREAD']::uuid[])"; do
+    out=$(pk "$(as_who $1) savepoint s; select public.$call; rollback to savepoint s;" "$PK_PHASE")
+    expect "$2 can't ${call%%(*}" "$out" "Bill not found|Nobody is picking"
+  done
+  out=$(pk "$(as_who $1) select 'sees=' || coalesce(public.get_picking('$PK')::text, 'null') || (select count(*) from bill_pickings) || public.get_unfinished_bills('$G') || public.get_usual_for_everyone('$G');" "")
+  expect "  ...or see it" "$out" "sees=null0\[\]\[\]"
+done
+for t in bill_pickings bill_pickers picked_items item_picks; do
+  out=$(pk "savepoint s; insert into $t default values; rollback to savepoint s; $(as_anon) savepoint s; select * from $t; rollback to savepoint s;" "")
+  expect "$t can't be written directly, or read signed out" "$(grep -c "permission denied for table $t" <<<"$out")" "2"
+done
+out=$(pk "savepoint s; select link_key from bill_pickers; rollback to savepoint s;" "")
+expect "a phone's key can't be read by the group" "$out" "permission denied"
+out=$(as_postgres "select 'anon=' || string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute') and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e');")
+expect "signed out, only the link's five functions can be called" "$out" "anon=claim_pick_link,finish_by_link,leave_pick_link,open_pick_link,pick_by_link$"
+out=$(as_postgres "select 'private=' || count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and (has_function_privilege('anon', p.oid, 'execute') or (has_function_privilege('authenticated', p.oid, 'execute') and p.proname like any(array['%pick%', 'spread%', 'put%', 'linked%', 'let_go%', 'take_turns', 'is_counted'])));")
+expect "  ...and none of the inner ones" "$out" "private=0"
+
+out=$(pk "$(pick $PBREAD $MB 1) $(as_who $B) select 'list=' || ((public.get_group_bills('$G', null, array['$PK']::uuid[]))->0->'picking')::text; select 'unfinished=' || public.get_unfinished_bills('$G')::text;" "")
+expect "the group's list says where it is" "$out" 'list=\{"me": "some", "done": 0, "left": 2, "phase": "picking", "people": 3, "waiting": 3\}'
+expect "  ...and so do the balances" "$out" "unfinished=.*Market"
+out=$(pk "$PK_END select 'list=' || ((public.get_group_bills('$G', null, array['$PK']::uuid[]))->0 ? 'picking'); select 'unfinished=' || public.get_unfinished_bills('$G')::text; select 'usual=' || public.get_usual_for_everyone('$G')::text;" "")
+expect "settled, nothing is said about it" "$out" "list=false"
+expect "  ...anywhere" "$out" "unfinished=\[\]"
+expect "  ...but what was for everyone is known next time" "$out" '"name": "Milk", "everyone": true'
+out=$(pk "$(as_who $A) select public.delete_group('$G');" "select 'pickings=' || count(*) from bill_pickings;")
+expect "a group with a bill being picked can be deleted" "$out" "pickings=0"
+reject "  ...without an error" "$out" "ERROR"

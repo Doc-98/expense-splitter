@@ -67,6 +67,7 @@ describe('pending redirect', () => {
   it('names why someone is being asked to sign in', () => {
     expect(pendingRedirectReason('/join/abc')).toBe('join')
     expect(pendingRedirectReason('/claim/tok')).toBe('claim')
+    expect(pendingRedirectReason('/pick/tok')).toBe('pick')
     expect(pendingRedirectReason('/groups/1')).toBeNull()
     expect(pendingRedirectReason(null)).toBeNull()
   })

@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import AmountInput from '../components/AmountInput'
 import BackButton from '../components/BackButton'
+import BillPicking from '../components/BillPicking'
 import BillSplit from '../components/BillSplit'
 import BillTiles from '../components/BillTiles'
 import BillTools from '../components/BillTools'
@@ -36,6 +37,7 @@ import { loadErrorMessage } from '../lib/loadErrorMessage'
 import { round2 } from '../lib/money'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { growsOn, isGrowingInto, pageArrived, shrinkIntoRow } from '../lib/pageGrowth'
+import { fetchAllGroupMembers } from '../lib/members'
 import { createOptimisticWrites } from '../lib/optimisticWrites'
 import { useStepBack } from '../lib/pageTrail'
 import { parseAmount } from '../lib/parseNumber'
@@ -52,6 +54,7 @@ import { useBillScan } from '../lib/useBillScan'
 import { useConfirm } from '../lib/useConfirm'
 import { SPLIT_MEDIA_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { useOpening } from '../lib/useOpening'
+import { usePicking } from '../lib/usePicking'
 import { useSwipeToDelete } from '../lib/useSwipeToDelete'
 
 // The entrance, last row included (.is-opening in motion.css).
@@ -99,6 +102,7 @@ function Bill({ groupId, billId }) {
     billPayers,
     setBillPayers,
     allMembers,
+    setAllMembers,
     categories,
     items,
     setItems,
@@ -168,6 +172,13 @@ function Bill({ groupId, billId }) {
   // Nobody to split with in the Personal space, or in a group of one.
   const shared = Boolean(group) && !group.is_personal && (activeMembers.length > 1 || parts.length > 1)
 
+  // Everybody picking their own items on it. Who had what is changed there
+  // until it's settled, so it can't be here, nor while that isn't known.
+  const pickingLive = usePicking(billId, isOnline && shared)
+  const { picking } = pickingLive
+  const unsettled = Boolean(picking) && picking.phase !== 'settled'
+  const sharesLocked = shared && (unsettled || picking === undefined)
+
   // Who a new item is split with: the bill's own choice if there is one,
   // otherwise everyone. Never somebody who has left since.
   const activeIds = activeMembers.map((m) => m.id)
@@ -175,7 +186,7 @@ function Bill({ groupId, billId }) {
   // Until a second item is added, whoever shares the first. Not of an amount
   // that has others waiting.
   const firstBuyers = items.length === 1 && !aside.length ? items[0].item_shares.map((s) => s.member_id).filter((id) => activeIds.includes(id)) : []
-  const defaultBuyerIds = firstBuyers.length ? firstBuyers : chosenBuyers.length ? chosenBuyers : activeIds
+  const defaultBuyerIds = unsettled ? picking.people.map((p) => p.id) : firstBuyers.length ? firstBuyers : chosenBuyers.length ? chosenBuyers : activeIds
 
   const { addItem, addScannedItems, setItemsAside, bringItemsBack, setBuyers, deleteItem, updateItem, setAmount, keepNames, putPrintedBack, suggestNames } =
     useBillItemActions({
@@ -292,7 +303,7 @@ function Bill({ groupId, billId }) {
   // Nothing is lost either way: the items wait on the amount that takes their
   // place, and come back as they were.
   async function changeHow(next) {
-    if (switching) return
+    if (switching || sharesLocked) return
     setError(null)
     const sharing = parts.filter((p) => p.items.length).map((p) => p.id)
     const swap = next === 'items' ? aside.length > 0 && bringItemsBack : items.length > 1 && (() => setItemsAside(sharing.length ? sharing : defaultBuyerIds))
@@ -307,7 +318,7 @@ function Bill({ groupId, billId }) {
   // Tapped while editing: in or out of the amount, or of every item.
   function toggleSharing(id) {
     if (!isOnline) return setError(OFFLINE_READ_ONLY_MESSAGE)
-    if (switching) return
+    if (switching || sharesLocked) return
     const leaving = known.length ? parts.some((p) => p.id === id && p.items.length) : defaultBuyerIds.includes(id)
     const change = (ids) => (leaving ? ids.filter((x) => x !== id) : [...ids.filter((x) => x !== id), id])
     for (const item of items) setBuyers(item, change(item.item_shares.map((s) => s.member_id)))
@@ -316,6 +327,7 @@ function Bill({ groupId, billId }) {
 
   // The first item's people go on to the next ones, once there is one.
   const keepFirstBuyers = () => {
+    if (unsettled) return
     const usual = chosenBuyers.length ? chosenBuyers : activeIds
     if (!firstBuyers.length || (firstBuyers.length === usual.length && firstBuyers.every((id) => usual.includes(id)))) return
     saveBill({ default_buyer_ids: firstBuyers.length < activeIds.length ? firstBuyers : null })
@@ -499,7 +511,7 @@ function Bill({ groupId, billId }) {
         </p>
         <Fold open={editing}>
           <div className="bill-switch">
-            <SplitSwitch how={switching ? switched.to : how} onChange={changeHow} alone={!shared} disabled={!isOnline} />
+            <SplitSwitch how={switching ? switched.to : how} onChange={changeHow} alone={!shared} disabled={!isOnline || sharesLocked} />
           </div>
         </Fold>
         <div className="split-figure" hidden={missing} inert={switching}>
@@ -517,7 +529,16 @@ function Bill({ groupId, billId }) {
           </p>
         </div>
         {shared && (editing || known.length > 0) && (
-          <BillSplit people={people} total={total} slices={!editing} disabled={editing && !isOnline} onPerson={editing ? toggleSharing : flip} />
+          <BillSplit people={people} total={total} slices={!editing} disabled={editing && (!isOnline || sharesLocked)} onPerson={editing ? toggleSharing : flip} />
+        )}
+        {editing && unsettled && <p className="pick-sub pick-locked">Who had what is changed by picking, until everything is settled.</p>}
+        {editing && shared && picking === undefined && pickingLive.failed && (
+          <p className="status-error" role="alert">
+            Couldn&rsquo;t tell whether people are picking on this bill, so who had what can&rsquo;t be changed yet.{' '}
+            <button type="button" className="btn-link" disabled={!isOnline} onClick={pickingLive.reload}>
+              Try again
+            </button>
+          </p>
         )}
         {shared && ready && unassigned !== 0 && (
           <p className="split-unassigned">{format(unassigned)} isn't shared by anyone yet.</p>
@@ -551,6 +572,22 @@ function Bill({ groupId, billId }) {
         )}
         {error && <p className="status-error">{error}</p>}
         {bill?.note?.trim() && !editing && <p className="bill-note">{bill.note}</p>}
+        {shared && ready && !editing && !queued && (
+          <BillPicking
+            live={pickingLive}
+            canStart={activeMembers.length > 1 && items.length > 1 && how === 'items' && !reading}
+            groupId={groupId}
+            billId={billId}
+            billTitle={billTitle}
+            members={allMembers}
+            items={items}
+            myId={me?.id}
+            nameOf={nameOf}
+            disabled={!canEdit}
+            onChanged={refreshItems}
+            onGuest={async () => setAllMembers(await fetchAllGroupMembers(groupId))}
+          />
+        )}
       </div>
 
       {/* The items can be here before the bill is. While they aren't, what's
@@ -673,7 +710,7 @@ function Bill({ groupId, billId }) {
         <ItemSheet
           key={openItem}
           item={opened}
-          people={shared ? allMembers.filter((m) => m.active || opened?.item_shares.some((s) => s.member_id === m.id)) : []}
+          people={shared && !sharesLocked ? allMembers.filter((m) => m.active || opened?.item_shares.some((s) => s.member_id === m.id)) : []}
           startWith={defaultBuyerIds}
           myId={me?.id}
           nameOf={nameOf}

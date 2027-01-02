@@ -166,7 +166,7 @@ describe.each(HISTORY_LOOKS)('History — %s', (look) => {
     renderPage()
     const debt = await row(/You.*paid Luca.*-€14\.60/)
     expect(debt).toHaveAttribute('aria-expanded', 'true')
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1))
     const line = within(debt.parentElement)
     expect(line.getByText('Was a bill called “Debt”. You turned it into a payment today.')).toBeInTheDocument()
     expect(line.queryByRole('button', { name: 'Undo' })).toBeNull()

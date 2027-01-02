@@ -94,4 +94,12 @@ describe('affectedBills', () => {
     expect(r.affectedBills('item_shares', del({ item_id: 'x', member_id: 'm' }))).toBeNull()
     expect(r.affectedBills('bills', del({ id: 'foreign' }))).toBeNull()
   })
+
+  it("traces picking on a bill to that bill", () => {
+    const r = loaded()
+    expect(r.affectedBills('bill_pickings', update({ bill_id: 'bill-1' }))).toEqual(['bill-1'])
+    expect(r.affectedBills('bill_pickings', del({ bill_id: 'bill-1' }))).toEqual(['bill-1'])
+    expect(r.affectedBills('bill_pickings', update({ bill_id: 'foreign-bill' }))).toBeNull()
+    expect(createRealtimeRelevance().affectedBills('bill_pickings', update({ bill_id: 'x' }))).toBe(ALL_BILLS)
+  })
 })

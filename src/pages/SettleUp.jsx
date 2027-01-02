@@ -13,6 +13,7 @@ import { useCoalescedRunner } from '../lib/coalescedRunner'
 import { useResync, resyncOnRejoin } from '../lib/realtimeResync'
 import { OFFLINE_READ_ONLY_MESSAGE, useOnlineStatus } from '../lib/onlineStatus'
 import { usePageArrived } from '../lib/usePageArrived'
+import UnfinishedNote from '../components/UnfinishedNote'
 import BackButton from '../components/BackButton'
 import { LoadingState, SkeletonRows } from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
@@ -295,6 +296,7 @@ export default function SettleUp() {
       {groupError && <p className="status-error">{groupError}</p>}
       {error && <p className="status-error">{error}</p>}
       {confirmation && <ConfirmedStatus>{confirmation}</ConfirmedStatus>}
+      <UnfinishedNote groupId={groupId} />
 
       {settlement === null ? (
         <LoadingState label="Loading balances…">

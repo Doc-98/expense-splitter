@@ -11,6 +11,7 @@ import { KeyIcon, MailIcon } from '../components/icons'
 const REASON_NOTES = {
   join: "You've been invited to a group. You'll go straight to it.",
   claim: "Someone kept your place in a group. You'll go straight to it.",
+  pick: "There's a bill to pick your items on. You'll go straight back to it.",
 }
 
 const FORMS = {
@@ -41,7 +42,7 @@ const ask = {
     if (data.session) return {}
     return {
       sent: reason
-        ? `We sent a link to ${email}. Open it, and you go straight to your invite.`
+        ? `We sent a link to ${email}. Open it, and you go straight to ${reason === 'pick' ? 'the bill' : 'your invite'}.`
         : `We sent a link to ${email}. Open it and your account is ready.`,
     }
   },

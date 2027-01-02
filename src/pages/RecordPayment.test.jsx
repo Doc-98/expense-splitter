@@ -28,7 +28,9 @@ const { mockFrom, mockRpc, mockFetchAllGroupMembers, mockNavigate } = vi.hoisted
 // mirror-the-actual-chain-shape approach as GroupGeneralSection.test.jsx)
 // and a lib function for the rest (fetchAllGroupMembers, same boundary
 // GroupMembersSection.test.jsx already mocks).
-vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom, rpc: mockRpc } }))
+// Which bills are still being picked on is asked apart from the balances.
+const { unfinished } = vi.hoisted(() => ({ unfinished: [] }))
+vi.mock('../supabaseClient', () => ({ supabase: { from: mockFrom, rpc: (name, args) => (name === 'get_unfinished_bills' ? Promise.resolve({ data: unfinished, error: null }) : mockRpc(name, args)) } }))
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-me' } }) }))
 // BackButton renders a real react-router-dom <Link> (to={`/groups/${groupId}`})
@@ -83,6 +85,7 @@ beforeEach(() => {
   mockNavigate.mockReset()
   spill.mockReset().mockImplementation(({ onCovered }) => onCovered())
   mockRpc.mockReset().mockResolvedValue({ data: [], error: null })
+  unfinished.length = 0
   localStorage.clear()
   // Straight to the end of every movement, unless a test asks otherwise.
   stubMotion(false)
@@ -114,6 +117,12 @@ describe.each(['faces', 'slip'])('RecordPayment — %s', (look) => {
   it("shows the group's name in the back button once it loads", async () => {
     renderPage()
     expect(await loaded()).toBeInTheDocument()
+  })
+
+  it('says which bills can still change what is owed', async () => {
+    unfinished.push({ id: 'b1', title: 'Market' })
+    renderPage()
+    expect(await screen.findByText('Market isn’t finished yet, so this can still change.')).toBeInTheDocument()
   })
 
   it('keeps Record payment disabled until both people and a valid amount are set', async () => {

@@ -65,6 +65,12 @@ export function createRealtimeRelevance() {
       return itemToBill.has(row.item_id) ? [itemToBill.get(row.item_id)] : null
     }
 
+    if (table === 'bill_pickings') {
+      // Its primary key is the bill's own.
+      if (!ready) return ALL_BILLS
+      return billIds.has(row.bill_id) ? [row.bill_id] : null
+    }
+
     return ALL_BILLS
   }
 

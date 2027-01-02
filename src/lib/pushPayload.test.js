@@ -279,6 +279,48 @@ describe('send-push payload, privacy, quiet hours, and recipients', () => {
     })
   })
 
+  describe('picking your own items', () => {
+    const event = { groupId: 'g1', groupName: 'Trip', billId: 'b1', billTitle: 'Market', recipientShare: 9.67, currencyCode: 'EUR' }
+
+    it('says nothing of the bill in private mode, and opens the right page', () => {
+      expect(buildNotificationPayload({ ...event, eventType: 'everybody_picked' }, 'private')).toEqual({
+        title: 'Trip',
+        body: 'Everybody has picked their items',
+        url: '/groups/g1/bills/b1',
+        tag: 'picked-b1',
+      })
+      expect(buildNotificationPayload({ ...event, eventType: 'picked_as_you' }, 'private')).toEqual({
+        title: 'Trip',
+        body: 'Somebody picked items as you, without signing in',
+        url: '/groups/g1/bills/b1/pick',
+        tag: 'picked-as-you-b1',
+      })
+    })
+
+    it('names the bill in detailed mode', () => {
+      expect(buildNotificationPayload({ ...event, eventType: 'everybody_picked' }, 'detailed').body).toBe(
+        'Everybody has picked on Market. Your part is €9.67'
+      )
+      expect(buildNotificationPayload({ ...event, eventType: 'picked_as_you' }, 'detailed').body).toBe(
+        'Somebody picked as you on Market, without signing in'
+      )
+    })
+
+    it('follows the switch for new bills and the group’s mute', () => {
+      for (const eventType of ['everybody_picked', 'picked_as_you']) {
+        expect(
+          filterRecipients({
+            eventType,
+            candidateUserIds: ['u1', 'u2', 'u3'],
+            preferencesByUser: { u2: { bills_enabled: false } },
+            mutedByUser: { u3: true },
+          })
+        ).toEqual(['u1'])
+      }
+      expect(filterRecipients({ eventType: 'everybody_picked', actorUserId: 'u1', candidateUserIds: ['u1', 'u2'] })).toEqual(['u2'])
+    })
+  })
+
   describe('filterRecipients', () => {
     it('excludes actor, muted members, and users who turned off the event type', () => {
       const recipients = filterRecipients({
@@ -491,6 +533,57 @@ describe('send-push payload, privacy, quiet hours, and recipients', () => {
         entity_id: 'b1',
         attempts: 1,
         payload_meta: { retry_subscription_ids: ['sub-c1'] },
+      })
+    })
+
+    describe('while people pick their own items', () => {
+      // Alice and Bob on a bill of a group, Bob's phone asleep from 22 to 8.
+      async function send(event_type, { pickers, total = 30, active = true, at = '2026-12-21T12:00:00Z', target_user_id = null, actor_user_id = null }) {
+        const supabase = makeDispatchSupabase({
+          tables: {
+            bills: [{ id: 'b1', group_id: 'g1', title: 'Dinner', paid_by: 'mA', created_by: 'uA', recurring_bill_id: null }],
+            groups: [{ id: 'g1', name: 'Trip', currency_code: 'EUR', is_personal: false }],
+            items: [{ id: 'i1', bill_id: 'b1', total_price: total }],
+            bill_pickers: pickers.map((p) => ({ bill_id: 'b1', unsigned: false, done_at: null, ...p })),
+            group_members: [
+              { id: 'mA', group_id: 'g1', user_id: 'uA', display_name: 'Alice', active: true },
+              { id: 'mB', group_id: 'g1', user_id: 'uB', display_name: 'Bob', active },
+            ],
+            profiles: [{ id: 'uB', display_name: 'Bob', time_zone: 'Europe/Rome' }],
+            notification_preferences: [{ user_id: 'uB', quiet_hours_enabled: true, quiet_hours_start: '22:00', quiet_hours_end: '08:00' }],
+            push_subscriptions: ['A', 'B'].map((x) => ({ id: `sub-${x}`, user_id: `u${x}`, endpoint: x, p256dh: 'k', auth: 'a' })),
+          },
+        })
+        const pushed = []
+        const appServer = { subscribe: ({ endpoint }) => ({ pushTextMessage: async () => pushed.push(endpoint) }) }
+        const row = { id: 'o1', event_type, group_id: 'g1', actor_user_id, target_user_id, entity_id: 'b1', payload_meta: {}, attempts: 0 }
+        await drainOutboxRows(supabase, appServer, [row], { now: () => new Date(at) })
+        const [{ patch }] = supabase.updates.filter((u) => u.table === 'push_outbox')
+        return { pushed, patch, inserts: supabase.inserts }
+      }
+      const done = '2026-12-21T11:59:00Z'
+
+      it('says all have picked only if that is still so', async () => {
+        const all = [{ member_id: 'mA', done_at: done }, { member_id: 'mB', done_at: done }]
+        const one = [{ member_id: 'mA', done_at: done }, { member_id: 'mB' }]
+        expect((await send('everybody_picked', { pickers: all, actor_user_id: 'uB' })).pushed).toEqual(['A'])
+        expect((await send('everybody_picked', { pickers: one })).pushed).toEqual([])
+        // Nobody waits for somebody who left.
+        expect((await send('everybody_picked', { pickers: one, active: false })).pushed).toEqual(['A'])
+      })
+
+      it('says somebody picked as you only while it is unsigned, whatever the bill comes to', async () => {
+        const bob = (unsigned) => ({ pickers: [{ member_id: 'mA', unsigned: true }, { member_id: 'mB', unsigned }], target_user_id: 'uB' })
+        expect((await send('picked_as_you', bob(true))).pushed).toEqual(['B'])
+        expect((await send('picked_as_you', { ...bob(true), total: 0 })).pushed).toEqual(['B'])
+        expect((await send('picked_as_you', bob(false))).pushed).toEqual([])
+      })
+
+      it('keeps that for after the quiet hours, in the same row', async () => {
+        const { pushed, patch, inserts } = await send('picked_as_you', { pickers: [{ member_id: 'mB', unsigned: true }], target_user_id: 'uB', at: '2026-12-21T22:00:00Z' })
+        expect(pushed).toEqual([])
+        expect(inserts).toEqual([])
+        expect(patch).toEqual({ locked_at: null, deliver_after: '2026-12-22T07:00:00.000Z' })
       })
     })
 

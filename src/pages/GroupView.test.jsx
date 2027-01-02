@@ -245,6 +245,21 @@ describe('GroupView — loading', () => {
   })
 })
 
+describe('GroupView — bills people are still picking on', () => {
+  it('says under the balance which ones can still change it, until they are finished', async () => {
+    server.get('bill-a').picking = { phase: 'picking', people: 6, done: 2, waiting: 4, left: 3, me: 'none' }
+    await renderLoaded()
+    expect(screen.getByText('Dinner isn’t finished yet, so this can still change.')).toBeInTheDocument()
+    expect(screen.getByText('Dinner').closest('a')).toHaveAttribute('href', '/groups/group-1/bills/bill-a/pick')
+
+    delete server.get('bill-a').picking
+    fire('bill_pickings', 'UPDATE', { bill_id: 'bill-a', group_id: 'group-1' })
+    await settle()
+    expect(screen.queryByText(/so this can still change/)).toBeNull()
+    expect(screen.getByText('Dinner').closest('a')).toHaveAttribute('href', '/groups/group-1/bills/bill-a')
+  })
+})
+
 describe('GroupView — realtime changes patch just the affected bill', () => {
   it('re-fetches only the bill an item change belongs to', async () => {
     await renderLoaded()

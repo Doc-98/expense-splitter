@@ -28,6 +28,7 @@ import { prefersReducedMotion } from '../lib/reducedMotion'
 import { useReturnWithNotice } from '../lib/pageTrail'
 import { useOpening } from '../lib/useOpening'
 import { usePageArrived } from '../lib/usePageArrived'
+import UnfinishedNote from '../components/UnfinishedNote'
 import BackButton from '../components/BackButton'
 import PaymentCircle from '../components/PaymentCircle'
 import PaymentFaces from '../components/PaymentFaces'
@@ -321,6 +322,7 @@ export default function RecordPayment() {
         </div>
       )}
 
+      <UnfinishedNote groupId={groupId} />
       <form onSubmit={submit} className="pay-form">
         <fieldset disabled={formDisabled || submitting}>
           <Look form={form} />

@@ -101,11 +101,11 @@ vi.mock('../supabaseClient', () => {
     supabase: {
       from: (table) => query(table),
       rpc: (fn, args) => {
-        rpcCalls.push({ fn, args })
+        if (fn !== 'get_picking') rpcCalls.push({ fn, args })
         const error = db.fail.includes(fn) ? { message: 'Not saved' } : null
         db.fail = db.fail.filter((name) => name !== fn)
         if (!error) functions[fn]?.(args)
-        return Promise.resolve({ data: null, error })
+        return Promise.resolve({ data: fn === 'get_picking' && !error ? db.picking : null, error })
       },
       channel: () => channel,
       removeChannel: () => {},
@@ -139,6 +139,7 @@ beforeEach(() => {
   clearAllLruCaches()
   writes.length = 0
   rpcCalls.length = 0
+  db.picking = null
   window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
   mockFetchAllGroupMembers.mockResolvedValue(MEMBERS)
   mockRead.mockReset().mockReturnValue(new Promise(() => {}))
@@ -291,6 +292,80 @@ describe('looking at a bill', () => {
   })
 })
 
+describe('while everybody is picking their own items', () => {
+  const picking = (phase) => {
+    const person = (id, name) => ({ id, name, avatar: null, account: true, active: true, status: 'none', unsigned: false, free: true })
+    return {
+      phase,
+      live: phase === 'picking',
+      link: null,
+      bill: { title: 'Dinner', currency: 'EUR', total: 42, payers: [] },
+      people: [person('m-alice', 'Alice'), person('m-bob', 'Bob')],
+      items: db.items.map((it) => ({ id: it.id, name: it.name, price: 1, quantity: 1, state: 'open', picks: {}, shares: {} })),
+    }
+  }
+  beforeEach(() => {
+    db.items = [item('item-1', 'Pasta', '30.00', 'm-alice', 'm-bob'), item('item-2', 'Wine', '12.00', 'm-alice', 'm-bob')]
+  })
+
+  const start = () => screen.queryByRole('button', { name: 'Let everyone pick theirs' })
+
+  it('can be started by two people or more on two items or more', async () => {
+    await renderBill()
+    expect(await screen.findByRole('button', { name: 'Let everyone pick theirs' })).toBeEnabled()
+  })
+
+  it.each([
+    ['in the Personal space', () => (db.isPersonal = true)],
+    ['on a single item', () => db.items.pop()],
+    ['when everybody else has left the group', () => mockFetchAllGroupMembers.mockResolvedValue(MEMBERS.map((m) => ({ ...m, active: m.id === 'm-alice' })))],
+  ])('can’t be started %s', async (_, arrange) => {
+    arrange()
+    await renderBill()
+    // Time for the picking to be asked for, and the button to appear if it would.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(start()).toBeNull()
+  })
+
+  it('leaves who had what to them, but not the rest', async () => {
+    db.picking = picking('picking')
+    const { user } = await editBill()
+    expect(await screen.findByText(/Who had what is changed by picking/)).toBeInTheDocument()
+    expect(person('Bob')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Split the total' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: /^Wine/ }))
+    const sheet = within(screen.getByRole('dialog'))
+    expect(sheet.getByLabelText('Price')).toBeEnabled()
+    expect(sheet.queryByRole('button', { name: /Bob/ })).toBeNull()
+  })
+
+  it('gives a new item to everybody who is picking', async () => {
+    db.picking = picking('picking')
+    const { user } = await editBill()
+    await screen.findByText(/Who had what is changed by picking/)
+    await addItem(user, 'Bread', '3')
+    await waitFor(() => expect(itemsLeft()[2]).toEqual(['Bread', 3, ['m-alice', 'm-bob']]))
+  })
+
+  it('leaves it alone while it can’t be told, until trying again works', async () => {
+    db.fail = ['get_picking']
+    const { user } = await editBill()
+    expect(await screen.findByText(/Couldn’t tell whether people are picking/)).toBeInTheDocument()
+    expect(person('Bob')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Split the total' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(person('Bob')).toBeEnabled())
+    expect(screen.queryByText(/Couldn’t tell whether/)).toBeNull()
+  })
+
+  it('can be changed by hand again once it is settled', async () => {
+    db.picking = picking('settled')
+    await editBill()
+    await waitFor(() => expect(person('Bob')).toBeEnabled())
+    expect(screen.queryByText(/Who had what is changed by picking/)).toBeNull()
+  })
+})
+
 describe('scanning onto a bill', () => {
   const MILK = { name: 'Milk', unit_price: 4, quantity: 1, total_price: 4 }
   const scanned = async (receiptTotal) => {
@@ -365,7 +440,7 @@ describe('scanning onto a bill', () => {
     await waitFor(() => expect(db.items.map((it) => it.name)).toEqual(['Milk']))
   })
 
-  it.each([['insert item_shares'], ['delete items']])('leaves the amount as it was when "%s" fails', async (step) => {
+  it.each([['upsert item_shares'], ['delete items']])('leaves the amount as it was when "%s" fails', async (step) => {
     mockRead.mockResolvedValue({ items: [MILK], total: 9 })
     const { user } = await editBill()
     await scanOnto(user)

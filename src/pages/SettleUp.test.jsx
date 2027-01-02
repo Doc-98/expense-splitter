@@ -34,8 +34,10 @@ const {
 // neither of the earlier pages needed. CurrencyContext is wrapped for
 // real, same reasoning as RecordPayment.test.jsx — it
 // never touches Supabase or any browser API beyond localStorage.
+// Which bills are still being picked on is asked apart from the balances.
+const { unfinished } = vi.hoisted(() => ({ unfinished: [] }))
 vi.mock('../supabaseClient', () => ({
-  supabase: { from: mockFrom, rpc: mockRpc, channel: mockChannel, removeChannel: mockRemoveChannel },
+  supabase: { from: mockFrom, rpc: (name, args) => (name === 'get_unfinished_bills' ? Promise.resolve({ data: unfinished, error: null }) : mockRpc(name, args)), channel: mockChannel, removeChannel: mockRemoveChannel },
 }))
 vi.mock('../lib/members', () => ({ fetchAllGroupMembers: mockFetchAllGroupMembers }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-me' } }) }))
@@ -108,6 +110,7 @@ function balancesFixture() {
 }
 
 beforeEach(() => {
+  unfinished.length = 0
   groupsSelectResult = { data: { id: 'group-1', name: 'Beach Trip' }, error: null }
   rpcResult = { data: balancesFixture(), error: null }
   mockFrom.mockReset().mockImplementation((table) => {
@@ -152,6 +155,12 @@ describe('SettleUp — loading', () => {
     // No `await`/`findBy` — asserts the *first* render already has it,
     // seeded from the cache, not the still-pending fetch above.
     expect(screen.getByText('Carol')).toBeInTheDocument()
+  })
+
+  it('says which bills can still change it', async () => {
+    unfinished.push({ id: 'b1', title: 'Market' })
+    renderPage()
+    expect(await screen.findByText('Market isn’t finished yet, so this can still change.')).toBeInTheDocument()
   })
 
   it("shows an error when the group itself can't be loaded", async () => {

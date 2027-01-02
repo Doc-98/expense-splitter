@@ -60,5 +60,6 @@ export function emailRedirectUrl(origin, now = Date.now()) {
 export function pendingRedirectReason(path) {
   if (path?.startsWith('/join/')) return 'join'
   if (path?.startsWith('/claim/')) return 'claim'
+  if (path?.startsWith('/pick/')) return 'pick'
   return null
 }

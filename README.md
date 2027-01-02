@@ -20,6 +20,8 @@ alone, and to start picking it up along the way.
 - 📸 Scan a receipt (free on-device OCR, or your own Gemini/Claude/Ollama
   key), several at once if you like, or add items by hand, with live settle-up as you go
 - 👥 Split a bill across anyone, including guests with no account at all
+- 📱 Let everyone pick their own items off the receipt, by scanning a QR code —
+  no account needed
 - 💳 Front a bill with more than one payer, each with their own amount
 - 🏷️ Tag bills and items by category — see not just how much you spend, but
   on what — and set a personal monthly budget per category
@@ -161,6 +163,7 @@ fixes that came straight out of real use:
 - [Receipt scanning](#receipt-scanning)
 - [Editing items](#editing-items)
 - [Who splits a bill](#who-splits-a-bill)
+- [Everyone picks their own items](#everyone-picks-their-own-items)
 - [Backdating a bill](#backdating-or-postdating-a-bill)
 - [Settings page](#settings-page)
 - [Opening animation](#opening-animation)
@@ -393,7 +396,7 @@ anything a person sees.
    security policy, and the profile-creation trigger.
 3. **Database → Replication → supabase_realtime** → enable for `bills`,
    `items`, `item_shares`, `bill_payers`, `payments`, `group_members`,
-   `categories` — this is what makes edits show up live on every phone
+   `categories`, `bill_pickings` — this is what makes edits show up live on every phone
    without refreshing.
 4. **Authentication → Sign In / Providers** → confirm **Email** is on
    (default).
@@ -505,6 +508,20 @@ drop function if exists public.delete_guest_permanently cascade;
 drop function if exists public.claim_guest_profile cascade;
 drop function if exists public.get_claim_preview cascade;
 drop function if exists public.get_claim_people cascade;
+drop function if exists public.get_picking cascade;
+drop function if exists public.start_picking cascade;
+drop function if exists public.add_to_picking cascade;
+drop function if exists public.stop_picking cascade;
+drop function if exists public.set_pick cascade;
+drop function if exists public.set_picking_done cascade;
+drop function if exists public.settle_left cascade;
+drop function if exists public.get_usual_for_everyone cascade;
+drop function if exists public.get_unfinished_bills cascade;
+drop function if exists public.open_pick_link cascade;
+drop function if exists public.claim_pick_link cascade;
+drop function if exists public.pick_by_link cascade;
+drop function if exists public.finish_by_link cascade;
+drop function if exists public.leave_pick_link cascade;
 drop function if exists public.join_group_by_code cascade;
 drop function if exists public.set_group_currency cascade;
 drop function if exists public.get_or_create_personal_group_with_currency cascade;
@@ -518,6 +535,10 @@ drop table if exists group_budgets cascade;
 drop table if exists spending_thresholds cascade;
 drop table if exists departure_snapshots cascade;
 drop table if exists turned_bills cascade;
+drop table if exists item_picks cascade;
+drop table if exists picked_items cascade;
+drop table if exists bill_pickers cascade;
+drop table if exists bill_pickings cascade;
 drop table if exists import_entries cascade;
 drop table if exists imports cascade;
 drop table if exists payments cascade;
@@ -888,6 +909,38 @@ The figures come from `computeBillParts()` in `src/lib/billParts.js`, on top of
 so the two always agree. What nobody shares is said under the faces. Nothing is
 stored or fetched for it, so it works offline too.
 
+## Everyone picks their own items
+
+On a saved bill with items, **Let everyone pick theirs** opens picking
+(`BillPicking.jsx`, `PickSetup.jsx`): who was there (guests can be added on the
+spot), and what was for everyone anyway, ticked like last time
+(`get_usual_for_everyone()`). Then there are three ways, which mix freely:
+
+- **In the group:** `/groups/:groupId/bills/:billId/pick` (`PickItems.jsx`). A tap
+  on a line puts it in your basket, and a tap on a face picks for that person.
+- **By link or QR code:** `/pick/:link` (`PickByLink.jsx`), without signing in. It
+  asks "Who are you?" among those who can still pick, and keeps a key on the phone
+  (`spesa-pick-<link>`) so that it's known again. A signed-in member is taken to the
+  page in the group.
+- **By hand:** one person hands everything out on one phone.
+
+A thing two people pick is shared; a counted one ("Beer ×6") is picked by the
+piece, and what's left of it is everyone's. Each tap is saved on its own and shown
+before the answer is in (`liveAnswer.js`). Changes reach the members through the
+`bill_pickings` row in realtime, and a phone with the link asks every 4 seconds.
+
+A bill goes through three phases: **picking**, **checking** once everybody is done
+but something is left, and **settled**. What nobody picked is shared by everyone
+from the start, so the balances always add up, and the bill asks about it
+(`PickLeft.jsx`) until somebody says it was for everyone or who had it. Until it's
+settled, who had what can't be changed on the bill page, its row in the group says
+where it stands, and the group total, Settle up and Record a payment say that it can
+still change (`UnfinishedNote.jsx`).
+
+The rules are in the database (`private.spread_item()` and the functions around
+it); `src/lib/picking.js` only says what they come to. The brief is
+[`docs/brief/pick-your-own-items.md`](docs/brief/pick-your-own-items.md).
+
 ## Backdating (or postdating) a bill
 
 There's no separate date column — `created_at` already doubles as a bill's
@@ -1133,6 +1186,8 @@ and iOS/iPadOS 16.4+ when installed to the Home Screen:
   categories, and amounts from OS notifications — or **Detailed**), and turn on
   **Quiet hours** using your time zone from `Settings → Profile`. What to be told
   about is there once one of your devices gets notifications.
+  **New bills** also covers picking your own items: when everybody has picked, and
+  when somebody picked as you without signing in.
 - **Per-group mute (`Group settings → Mute this group`)**: silence any shared group for
   your own account without other members or admins seeing it.
 - **Calm delivery**: new bills wait in a 2-minute server outbox (`push_outbox`,
@@ -1152,7 +1207,8 @@ and iOS/iPadOS 16.4+ when installed to the Home Screen:
   4. Enable the `pg_net` extension in Supabase and store `project_url`
      (`https://<project-ref>.supabase.co`) and `push_worker_secret` in Supabase
      Vault so the `dispatch-push-outbox` `pg_cron` job can wake `send-push`.
-  5. Deploy the Edge Function: `supabase functions deploy send-push`.
+  5. Deploy the Edge Function: `supabase functions deploy send-push`. Again after
+     every change to it: merging doesn't deploy it.
 
 ## Updates section, and the service worker
 
@@ -2151,6 +2207,9 @@ every later run. Without a provider the same button leads to where to set one up
 | `bill_payers` | Rows only once a bill's switched to multiple payers — the source of truth for who fronted it when present, `paid_by` cleared |
 | `items` | One line item; `category_id` can override the bill's. A scanned one keeps the receipt's text in `printed_name`, and `name_suggested` while nobody has checked an AI's name for it. `set_aside` holds the items that became this one amount (see "Editing items") |
 | `item_shares` | Who owes how much of each item (`member_id`, weighted `shares`) |
+| `bill_pickings` | Everybody picking their own items on a bill: its link, until when it works, and when it was settled |
+| `bill_pickers` | Who takes part, when they were done, and the key of the phone that picks as them |
+| `picked_items` / `item_picks` | How each item stands (`open`, `everyone`, `decided`), and who picked how many of it. `item_shares` follows from these |
 | `item_renames` | What a group calls a text printed on receipts, per shop (the bill's name), for the next scan |
 | `payments` | A recorded cash transfer between two participants |
 | `turned_bills` | The bill a payment used to be, whole, so that it can go back |
@@ -2309,7 +2368,17 @@ project, built as time and interest allow.
 - Group names and invite codes are only visible to members; joining a group
   goes through the `join_group_by_code()` Postgres function so `groups`
   itself doesn't need to be publicly readable.
-- None of the database functions can be called signed out, and trigger
+- Five database functions can be called signed out, all for a bill's pick link:
+  `open_pick_link()`, `claim_pick_link()`, `pick_by_link()`, `finish_by_link()` and
+  `leave_pick_link()`. The link is a random UUID that only the group's members can
+  read. It shows that one bill's title, items, prices and payers, and the names
+  and avatars of those who take part, and lets a phone pick as somebody who hasn't picked yet; nothing
+  else of the group. It stops working when everything is settled, when somebody turns
+  it off, or after 7 days; once settled, a phone sees only its own part. A phone can
+  change only the picks of the person it claimed, by a key kept in `bill_pickers`,
+  which no one can read through the API. Somebody with an account is told when they
+  are picked for like this.
+- No other database function can be called signed out, and trigger
   functions can't be called through the API at all. Neither can
   `generate_due_recurring_bills()`, which makes every group's due
   subscription bills: only the hourly scheduled job runs it, and the app
