@@ -567,7 +567,7 @@ function Bill({ groupId, billId }) {
         {shared && ready && !editing && !queued && (
           <BillPicking
             live={pickingLive}
-            canStart={items.length > 1 && how === 'items' && !reading}
+            canStart={activeMembers.length > 1 && items.length > 1 && how === 'items' && !reading}
             groupId={groupId}
             billId={billId}
             billTitle={billTitle}

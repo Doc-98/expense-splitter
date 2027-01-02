@@ -28,6 +28,8 @@ vi.mock('./components/InstallPrompt', () => ({ default: () => null }))
 vi.mock('./components/AppHeader', () => ({ default: () => null }))
 vi.mock('./pages/JoinGroup', () => ({ default: () => <p>Join page</p> }))
 vi.mock('./pages/ClaimGuest', () => ({ default: () => <p>Claim page</p> }))
+vi.mock('./pages/PickByLink', () => ({ default: () => <p>Pick by link page</p> }))
+vi.mock('./pages/PickItems', () => ({ default: () => <p>Pick items page</p> }))
 vi.mock('./pages/Groups', () => ({ default: () => <p>Groups page</p> }))
 // Pulls in the PWA plugin's virtual module, which only exists in a real build.
 vi.mock('./pages/Settings', () => ({ default: () => null }))
@@ -81,6 +83,20 @@ describe('opening an invite link while signed out', () => {
     render(<App />)
     expect(await screen.findAllByText('Join page')).not.toHaveLength(0)
     expect(window.location.pathname).toBe('/join/abc123')
+  })
+})
+
+describe('picking your own items while signed out', () => {
+  it('opens a scanned link as it is, without asking to sign in', async () => {
+    await openAt('/pick/00000000-0000-4000-8000-00000000000a')
+    expect(screen.getByText('Pick by link page')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/pick/00000000-0000-4000-8000-00000000000a')
+  })
+
+  it('still asks for it on the group’s own page', async () => {
+    await openAt('/groups/g1/bills/b1/pick')
+    expect(window.location.pathname).toBe('/login')
+    expect(screen.queryByText('Pick items page')).toBeNull()
   })
 })
 

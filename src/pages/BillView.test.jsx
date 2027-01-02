@@ -308,6 +308,25 @@ describe('while everybody is picking their own items', () => {
     db.items = [item('item-1', 'Pasta', '30.00', 'm-alice', 'm-bob'), item('item-2', 'Wine', '12.00', 'm-alice', 'm-bob')]
   })
 
+  const start = () => screen.queryByRole('button', { name: 'Let everyone pick theirs' })
+
+  it('can be started by two people or more on two items or more', async () => {
+    await renderBill()
+    expect(await screen.findByRole('button', { name: 'Let everyone pick theirs' })).toBeEnabled()
+  })
+
+  it.each([
+    ['in the Personal space', () => (db.isPersonal = true)],
+    ['on a single item', () => db.items.pop()],
+    ['when everybody else has left the group', () => mockFetchAllGroupMembers.mockResolvedValue(MEMBERS.map((m) => ({ ...m, active: m.id === 'm-alice' })))],
+  ])('can’t be started %s', async (_, arrange) => {
+    arrange()
+    await renderBill()
+    // Time for the picking to be asked for, and the button to appear if it would.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(start()).toBeNull()
+  })
+
   it('leaves who had what to them, but not the rest', async () => {
     db.picking = picking('picking')
     const { user } = await editBill()

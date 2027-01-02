@@ -66,6 +66,15 @@ describe('picking in the group', () => {
     expect(api.fake.asked('set_pick').at(-1).units).toBe(0)
   })
 
+  it('says what a shared thing costs you out of its price, and who has it too', async () => {
+    api.fake.pickFor('m-bob', 'bread')
+    const user = open()
+    await user.click(await line('Bread'))
+    expect(await line('Bread')).toHaveTextContent(/with Bob.*of €3\.00/)
+    await user.click(await line('Cheese'))
+    expect(await line('Cheese')).not.toHaveTextContent('of €')
+  })
+
   it('counts pieces, up to what is left', async () => {
     api.fake.pickFor('m-bob', 'beer', 4)
     const user = open()

@@ -110,6 +110,7 @@ function balancesFixture() {
 }
 
 beforeEach(() => {
+  unfinished.length = 0
   groupsSelectResult = { data: { id: 'group-1', name: 'Beach Trip' }, error: null }
   rpcResult = { data: balancesFixture(), error: null }
   mockFrom.mockReset().mockImplementation((table) => {
@@ -154,6 +155,12 @@ describe('SettleUp — loading', () => {
     // No `await`/`findBy` — asserts the *first* render already has it,
     // seeded from the cache, not the still-pending fetch above.
     expect(screen.getByText('Carol')).toBeInTheDocument()
+  })
+
+  it('says which bills can still change it', async () => {
+    unfinished.push({ id: 'b1', title: 'Market' })
+    renderPage()
+    expect(await screen.findByText('Market isn’t finished yet, so this can still change.')).toBeInTheDocument()
   })
 
   it("shows an error when the group itself can't be loaded", async () => {

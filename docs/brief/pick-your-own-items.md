@@ -27,7 +27,7 @@ Chosen by Claude, open to change: people can be left out of a bill while setting
 
 ## Behaviour
 ### Starting
-1. On the page of an itemized bill (2 items or more) in a shared group of 2 or more: the button "Let everyone pick theirs". Not in the Personal space, not for one amount, not offline.
+1. On the page of an itemized bill (2 items or more) in a shared group with 2 or more people still in it: the button "Let everyone pick theirs". Not in the Personal space, not for one amount, not offline.
 2. It opens a drawer, "Is everybody here?": everyone who shares something on the bill is in, the group's other people can be tapped in, and anyone can be tapped out (never below 2). "Add a guest" adds one to the group and to the bill on the spot.
 3. "What's for everyone anyway?": a tick per item. Ticked at first: whatever was for everyone the last time the group picked an item with that name, and items that cost nothing or less. "Ticked like last time." is only said when that ticked something.
 4. "Show the QR code" starts it, and shows the code, "Copy link", "Share link" and everybody's status: not yet, picking, done. "Pick mine" goes on to your own.
@@ -36,7 +36,7 @@ Chosen by Claude, open to change: people can be left out of a bill while setting
 
 ### Picking (`/groups/:groupId/bills/:billId/pick`, and `/pick/:link`)
 7. The people on top (signed in): tap one to pick for them. A tick means done. Yours first.
-8. Every open item is a line. Tapping it makes it yours, tapping again takes it out. The line gets your face and says what it costs you, "of €3.20", and who you share it with.
+8. Every open item is a line. Tapping it makes it yours, tapping again takes it out. The line gets your face and says what it costs you ("€1.60 of €3.20" when it isn't all yours) and who you share it with.
 9. Two people on one item split it equally.
 10. A counted item ("×6") is picked piece by piece with − and +, and "The rest". "4 of 6 left"; "all taken" when there's none for you.
 11. Two people after the last piece: the first gets it, the other's page shows that it's gone. Never more pieces than there are.
