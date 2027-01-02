@@ -58,13 +58,13 @@ Chosen by Claude, open to change: people can be left out of a bill while setting
 
 ### What nobody picked
 25. It's shared equally by all the people of that bill until somebody confirms. Nobody's balance leaves it out.
-26. In `checking` the bill page has a card: "Nobody picked these 3", each with its price and everyone's part for now. Of a counted item, only what's left: "Beer, 2 of 6".
+26. In `checking` the bill page has a card: "Nobody picked these 3", each with its price and everyone's part for now. Of a counted item, only what's left: "Beer, 2 of 6" ("Beer ×6" when that's all of them).
 27. "For everyone", or "Somebody had it" and their faces. Several at once: "All 3 were for everyone". Then "Everything is settled".
 28. If somebody picked without signing in as a person with an account, the bill says "Marta's items were picked without signing in." until Marta picks, or says it's right.
 
 ### Around it
-29. On the group page the bill's row says "2 of 6 have picked" and has "Pick yours", "Finish yours", "Waiting for 3" or "3 to check". Until all have picked it opens the pick page; then the bill.
-30. Under the group's balance, and on the payment page: "Esselunga isn't finished yet, so this can still change."
+29. On the group page the bill's row says "2 of 6 have picked" ("all have picked" when nobody is missing) and has "Pick yours", "Finish yours", "Waiting for 3" or "3 to check". Until all have picked it opens the pick page; then the bill.
+30. Under the group's balance, on Settle up and on Record a payment: "Esselunga isn't finished yet, so this can still change."
 31. While it isn't settled, the bill page doesn't change who had what (names, prices and quantities can still be corrected), and it can't become one amount. A new item can be picked like the others. A changed quantity changes what's left.
 32. Notifications, both only for accounts, with the "New bills" switch and the group's mute: "Everybody has picked" to all the bill's people except whoever finished last, and "Somebody picked as you without signing in". Without details by default, like the others.
 
@@ -93,7 +93,7 @@ Everything returns the picking as it is now, or `null` when there is none. Funct
 - `settle_left(target_bill_id, item_ids uuid[], person_ids uuid[] default null)`: `null` is for everyone. Only in `checking`.
 - `get_usual_for_everyone(target_group_id)` → `[{ name, printed_name, everyone }]`, latest first. `get_unfinished_bills(target_group_id)` → `[{ id, title }]`.
 - By link, also signed out: `open_pick_link(link_token, picker_key default null)`, `claim_pick_link(link_token, person_id)`, `pick_by_link(link_token, picker_key, target_item_id, units)`, `finish_by_link(link_token, picker_key, is_done)`, `leave_pick_link(link_token, picker_key)`.
-- The picking: `{ phase, live, bill: { title, currency, total, payers: [{ id, name }] }, people: [{ id, name, avatar, account, active, status: 'none'|'picking'|'done', unsigned, free }], items: [{ id, name, price, quantity, state: 'everyone'|'open'|'decided', picks: { person: units }, shares: { person: shares } }] }`, and for members also `link` and `expires_at`. By link: `{ member: { group_id, bill_id } | null, me, picking }`, plus `key` from `claim_pick_link`, and `{ settled: true, title, currency, payers, part }` at the end (all but `settled` only with the right key). With a key that's no longer valid `me` is `null` and nothing changes.
+- The picking: `{ phase, live, bill: { title, currency, total, payers: [{ id, name }] }, people: [{ id, name, avatar, account, active, status: 'none'|'picking'|'done', unsigned, free }], items: [{ id, name, price, quantity, state: 'everyone'|'open'|'decided', picks: { person: units }, shares: { person: shares } }] }`, and for members also `link` and `expires_at`. By link: `{ member: { group_id, bill_id } | null, me, picking }`, plus `key` from `claim_pick_link`, and `{ settled: true, title, currency, payers, name, part }` at the end (all but `settled` only with the right key). With a key that's no longer valid `me` is `null` and nothing changes.
 - `get_group_bills()` has `picking: { phase, people, done, waiting, left, me: 'none'|'some'|'done'|null }` on a bill that has one and isn't settled.
 - `item_shares` is always complete: picks and leftovers are written into it in the same transaction, so balances, stats and recaps need to know nothing about picking. For a counted item with `n` people, `k` pieces of yours and `l` left, your shares are `k·n + l`.
 - `src/lib/picking.js`: plain functions for the lines, parts and sentences, from the picking above.
