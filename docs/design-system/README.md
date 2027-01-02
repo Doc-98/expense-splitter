@@ -46,6 +46,7 @@ Spesa splits receipts and shared expenses between friends, live, on a phone. The
 - **A file coming in**: its entries count up, the receipt prints, and once it's added it's stamped, rolls back up and lands in a pile (`ImportSlip`, about 2s after the tap).
 - **Bills that were only money** slide out of their list one after the other (0.5s each, 0.07s apart), and a coin hops from one face to the other (`MoneyBills`, 1s).
 - **Sorting into categories**: a tap stamps the receipt and the next one slides in, ticked bills tear off, and at the end the names drop into their categories (`SortReceipts`).
+- **Picking your own items**: the name you tap flies into the basket while your face lands on its line; the receipt itself stays where it is (`PickItems`).
 - **What opens also leaves**: a pop-up slides back out the way it came (0.24s), a highlight glides to the next choice instead of jumping (0.34s), and the floating buttons step aside while a phone's page is scrolled down.
 - **Amounts roll** to their new value (0.85s, `cubic-bezier(.2,.85,.2,1)`) whenever a headline figure changes. Lists of amounts don't.
 - **Things landing** (a new bill's row, a stamp, a badge) overshoot a little: `cubic-bezier(.3,1.5,.5,1)`, give or take. Everything else starts fast and settles; never `ease-in` on something that has to answer a tap.
@@ -70,7 +71,7 @@ Spesa splits receipts and shared expenses between friends, live, on a phone. The
 
 ## Iconography
 
-A small hand-drawn set of 45 inline SVG icons (`assets/Icons`): 24×24 viewBox, 2px round-capped strokes, occasional 35%-opacity fills, drawn to `currentColor` so they inherit the button's colour. Default size 20px (16px inside buttons). They are always `aria-hidden` — the button carries the label. Don't mix in an icon library; draw new glyphs to the same grid and stroke. No emoji as icons.
+A small hand-drawn set of 48 inline SVG icons (`assets/Icons`): 24×24 viewBox, 2px round-capped strokes, occasional 35%-opacity fills, drawn to `currentColor` so they inherit the button's colour. Default size 20px (16px inside buttons). They are always `aria-hidden` — the button carries the label. Don't mix in an icon library; draw new glyphs to the same grid and stroke. No emoji as icons.
 
 ## Logo
 
