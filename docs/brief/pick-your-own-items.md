@@ -51,7 +51,7 @@ Chosen by Claude, open to change: people can be left out of a bill while setting
 18. "Who are you?" lists only people who aren't done and whom nobody is picking as yet, guest or account, and says who has already picked. A guest is still listed if all they have is what a member tapped for them, and so is anybody whose items were picked by an earlier link.
 19. Somebody with an account: "Marta has an account. You can pick without signing in. Marta gets a notification about it and can change what you picked." with "Go on as Marta" and "Sign in instead". After signing in you're back on the bill.
 20. Only the phone that chose a name can change that name's picks by link, also later on. If another phone chooses it before anything is picked, the first one is asked again who it is.
-21. "Not you?" asks again. Anything picked there as that person is taken out first, after asking. What a member had tapped for a guest comes back, as far as it's still there.
+21. "Not you?" asks again. Anything picked there as that person is taken out first, after asking. What they had before comes back, as far as it's still there: what a member tapped for them, or what was picked with an earlier code.
 22. Done: "All done, Franco", what Franco owes and to whom, that the page can be closed, who's missing, "Change my picks".
 23. Once settled, that phone sees Franco's final part and nothing else of the bill. Any other sees that the link has stopped working.
 24. A signed-in device of the group goes on to the bill's own pick page. A signed-in person who isn't in the group is asked like anyone else.

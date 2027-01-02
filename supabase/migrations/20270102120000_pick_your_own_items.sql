@@ -13,8 +13,9 @@
 --   bill_pickers  its people; link_key belongs to the phone that picks as
 --                 somebody by link, and before_link is what they had before
 --                 that ({ item: units }). `unsigned` is somebody with an
---                 account whose items were picked that way, and unsigned_told
---                 that they've had a notification about it
+--                 account whose items were picked that way, unsigned_before
+--                 that they already were when this phone began, and
+--                 unsigned_told that they've had a notification about it
 --   picked_items  its items: 'everyone' (nobody has to pick it), 'open', or
 --                 'decided' (item_shares stays as it is)
 --   item_picks    who has how many of an open item. item_shares always
@@ -42,6 +43,7 @@ create table bill_pickers (
   link_key uuid,
   before_link jsonb,
   unsigned boolean not null default false,
+  unsigned_before boolean not null default false,
   unsigned_told boolean not null default false,
   primary key (bill_id, member_id)
 );
@@ -322,7 +324,7 @@ security definer
 set search_path = public
 as $$
 declare
-  now_at jsonb := private.picking_summary(target_bill_id);
+  now_at jsonb;
   p bill_pickings%rowtype;
 begin
   -- Its items go with a bill that's deleted, or a whole group.
@@ -330,6 +332,11 @@ begin
     return;
   end if;
   select * into p from bill_pickings where bill_id = target_bill_id for no key update;
+  if not found then
+    return;
+  end if;
+  -- Only now: whoever had it until here may have changed the last thing.
+  now_at := private.picking_summary(target_bill_id);
   if now_at->>'phase' = 'picking' then
     delete from push_outbox where event_type = 'everybody_picked' and entity_id = target_bill_id
       and target_user_id is null and processed_at is null and locked_at is null;
@@ -448,7 +455,8 @@ begin
     where gm.id = person_id and o.target_user_id = gm.user_id
       and o.event_type = 'picked_as_you' and o.entity_id = target_bill_id
       and o.processed_at is null and o.locked_at is null;
-  update bill_pickers set link_key = null, before_link = null, unsigned = false, unsigned_told = unsigned_told and not found
+  update bill_pickers set link_key = null, before_link = null, unsigned_before = false, unsigned = false,
+      unsigned_told = unsigned_told and not found
     where bill_id = target_bill_id and member_id = person_id;
 end;
 $$;
@@ -540,7 +548,7 @@ begin
       expires_at = now() + interval '7 days', closed_at = null
       where bill_id = target_bill_id;
     -- No phone can use its key with the new link.
-    update bill_pickers set link_key = null, before_link = null where bill_id = target_bill_id;
+    update bill_pickers set link_key = null, before_link = null, unsigned_before = false where bill_id = target_bill_id;
     delete from item_picks k using picked_items p
       where p.item_id = k.item_id and p.bill_id = target_bill_id and k.member_id <> all(people);
     delete from bill_pickers where bill_id = target_bill_id and member_id <> all(people);
@@ -891,8 +899,8 @@ as $$
 $$;
 
 -- "I'm Franco": the phone gets a key to pick as him from now on. Without a
--- `key` in the answer somebody else already is. What a member had tapped for
--- a guest before is remembered, for leave_pick_link().
+-- `key` in the answer somebody else already is. What was picked for them before,
+-- by a member or with an earlier link, is remembered for leave_pick_link().
 create function public.claim_pick_link(link_token uuid, person_id uuid)
 returns jsonb
 language plpgsql
@@ -908,12 +916,11 @@ begin
     return null;
   end if;
   update bill_pickers k set link_key = new_key, started_at = coalesce(started_at, now()),
+      unsigned_before = case when k.before_link is null then k.unsigned else k.unsigned_before end,
       before_link = coalesce(k.before_link, (
         select jsonb_object_agg(ip.item_id, ip.units)
-        from item_picks ip
-        join picked_items pi on pi.item_id = ip.item_id
-        join group_members gm on gm.id = ip.member_id
-        where pi.bill_id = the_bill_id and ip.member_id = person_id and gm.user_id is null
+        from item_picks ip join picked_items pi on pi.item_id = ip.item_id
+        where pi.bill_id = the_bill_id and ip.member_id = person_id
       ), '{}'::jsonb)
     where k.bill_id = the_bill_id and k.member_id = person_id and private.can_claim_picker(k)
       and private.picking_summary(the_bill_id)->>'phase' <> 'settled';
@@ -983,7 +990,8 @@ end;
 $$;
 
 -- "Not you?": everything this phone picked as that person goes, and the name
--- is free. What a member tapped for them comes back, as far as it's still there.
+-- is free. What they had before comes back, as far as it's still there, and is
+-- still unsigned if it was.
 create function public.leave_pick_link(link_token uuid, picker_key uuid)
 returns jsonb
 language plpgsql
@@ -994,24 +1002,32 @@ declare
   the_bill_id uuid := private.linked_bill(link_token);
   my_id uuid;
   before jsonb;
+  still_unsigned boolean;
+  has_picks boolean;
   line uuid;
 begin
   perform private.take_turns(the_bill_id);
   if private.linked_bill(link_token) is null then
     return null;
   end if;
-  select member_id, coalesce(before_link, '{}'::jsonb) into my_id, before
+  select member_id, coalesce(before_link, '{}'::jsonb), unsigned_before into my_id, before, still_unsigned
     from bill_pickers where bill_id = the_bill_id and link_key = picker_key;
   if my_id is not null and private.picking_summary(the_bill_id)->>'phase' <> 'settled' then
     for line in select item_id from picked_items where bill_id = the_bill_id and state = 'open' loop
       perform private.put_pick(the_bill_id, line, my_id, coalesce((before->>line::text)::integer, 0));
     end loop;
-    update bill_pickers k set done_at = null, started_at = case when exists (
-        select 1 from item_picks ip join picked_items pi on pi.item_id = ip.item_id
-        where pi.bill_id = the_bill_id and ip.member_id = my_id
-      ) then k.started_at end
-      where k.bill_id = the_bill_id and k.member_id = my_id;
-    perform private.let_go_of_picker(the_bill_id, my_id);
+    has_picks := exists (
+      select 1 from item_picks ip join picked_items pi on pi.item_id = ip.item_id
+      where pi.bill_id = the_bill_id and ip.member_id = my_id
+    );
+    update bill_pickers set done_at = null, started_at = case when has_picks then started_at end
+      where bill_id = the_bill_id and member_id = my_id;
+    if still_unsigned and has_picks then
+      update bill_pickers set link_key = null, before_link = null, unsigned_before = false
+        where bill_id = the_bill_id and member_id = my_id;
+    else
+      perform private.let_go_of_picker(the_bill_id, my_id);
+    end if;
     perform private.picking_changed(the_bill_id);
   end if;
   return private.picking_by_link(the_bill_id, null);
@@ -1213,12 +1229,13 @@ $$;
 
 create or replace function private.member_has_history(target_member_id uuid)
 returns boolean
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public
 as $$
-  select
+begin
+  return
     exists(select 1 from bills where paid_by = target_member_id)
     or exists(select 1 from bill_payers where member_id = target_member_id)
     or exists(select 1 from item_shares where member_id = target_member_id)
@@ -1241,7 +1258,9 @@ as $$
     or exists(
       select 1 from bill_pickers k join bill_pickings p on p.bill_id = k.bill_id
       where k.member_id = target_member_id and p.settled_at is null
+        and private.picking_summary(p.bill_id)->>'phase' <> 'settled'
     );
+end;
 $$;
 
 create or replace function public.set_items_aside(target_bill_id uuid, buyer_ids uuid[])
